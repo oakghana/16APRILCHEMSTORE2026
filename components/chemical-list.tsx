@@ -427,10 +427,10 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                     <SelectValue placeholder="Select unit" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ml">ml (Milliliters)</SelectItem>
-                    <SelectItem value="l">l (Liters)</SelectItem>
-                    <SelectItem value="g">g (Grams)</SelectItem>
-                    <SelectItem value="kg">kg (Kilograms)</SelectItem>
+                    <SelectItem value="Milliliters">Milliliters</SelectItem>
+                    <SelectItem value="Liters">Liters</SelectItem>
+                    <SelectItem value="Grams">Grams</SelectItem>
+                    <SelectItem value="Kg">Kg</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

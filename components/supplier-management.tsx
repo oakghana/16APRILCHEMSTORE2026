@@ -1,0 +1,416 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Edit, Trash2, Building2, Eye, Plus } from "lucide-react"
+import { createClient } from "@/lib/supabase/client"
+import { usePermissions } from "@/lib/permissions"
+import { PermissionGuard } from "@/components/permission-guard"
+import { toast } from "sonner"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+
+interface Supplier {
+  id: number
+  name: string
+  email: string
+  phone: string
+  contact_person: string
+  address: string
+  active: boolean
+  created_at: string
+  updated_at: string
+}
+
+interface SupplierManagementProps {
+  searchTerm: string
+}
+
+export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
+  const { user, hasPermission } = usePermissions()
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [loading, setLoading] = useState(true)
+  const [editDialog, setEditDialog] = useState(false)
+  const [viewDialog, setViewDialog] = useState(false)
+  const [addDialog, setAddDialog] = useState(false)
+  const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null)
+  const [viewingSupplier, setViewingSupplier] = useState<Supplier | null>(null)
+  const [supplierForm, setSupplierForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    contact_person: "",
+    address: "",
+  })
+
+  useEffect(() => {
+    loadSuppliers()
+  }, [searchTerm, user])
+
+  const loadSuppliers = async () => {
+    if (!user) return
+
+    try {
+      setLoading(true)
+      console.log("[v0] Loading suppliers...")
+      const supabase = createClient()
+
+      let query = supabase.from("suppliers").select("*").eq("active", true).order("name")
+
+      if (searchTerm) {
+        query = query.or(`name.ilike.%${searchTerm}%,contact_person.ilike.%${searchTerm}%`)
+      }
+
+      const { data, error } = await query
+
+      if (error) {
+        console.error("[v0] Error loading suppliers:", error)
+        toast.error("Failed to load suppliers. Please try again.")
+        return
+      }
+
+      console.log("[v0] Suppliers loaded:", data)
+      setSuppliers(data || [])
+    } catch (error) {
+      console.error("[v0] Error loading suppliers:", error)
+      toast.error("Failed to load suppliers. Please try again.")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleView = (supplier: Supplier) => {
+    setViewingSupplier(supplier)
+    setViewDialog(true)
+  }
+
+  const handleEdit = (supplier: Supplier) => {
+    setEditingSupplier(supplier)
+    setSupplierForm({
+      name: supplier.name,
+      email: supplier.email,
+      phone: supplier.phone,
+      contact_person: supplier.contact_person,
+      address: supplier.address,
+    })
+    setEditDialog(true)
+  }
+
+  const handleAdd = () => {
+    setSupplierForm({
+      name: "",
+      email: "",
+      phone: "",
+      contact_person: "",
+      address: "",
+    })
+    setAddDialog(true)
+  }
+
+  const handleSave = async (isEdit = false) => {
+    try {
+      const supabase = createClient()
+
+      if (isEdit && editingSupplier) {
+        const { error } = await supabase
+          .from("suppliers")
+          .update({
+            ...supplierForm,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", editingSupplier.id)
+
+        if (error) {
+          console.error("[v0] Error updating supplier:", error)
+          toast.error("Failed to update supplier. Please try again.")
+          return
+        }
+
+        toast.success("Supplier updated successfully.")
+        setEditDialog(false)
+        setEditingSupplier(null)
+      } else {
+        const { error } = await supabase.from("suppliers").insert([
+          {
+            ...supplierForm,
+            active: true,
+          },
+        ])
+
+        if (error) {
+          console.error("[v0] Error creating supplier:", error)
+          toast.error("Failed to create supplier. Please try again.")
+          return
+        }
+
+        toast.success("Supplier created successfully.")
+        setAddDialog(false)
+      }
+
+      loadSuppliers()
+    } catch (error) {
+      console.error("[v0] Error saving supplier:", error)
+      toast.error("Failed to save supplier. Please try again.")
+    }
+  }
+
+  const handleDelete = async (supplier: Supplier) => {
+    if (!confirm("Are you sure you want to delete this supplier?")) {
+      return
+    }
+
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("suppliers").update({ active: false }).eq("id", supplier.id)
+
+      if (error) {
+        console.error("[v0] Error deleting supplier:", error)
+        toast.error("Failed to delete supplier. Please try again.")
+        return
+      }
+
+      toast.success("Supplier deleted successfully.")
+      loadSuppliers()
+    } catch (error) {
+      console.error("[v0] Error deleting supplier:", error)
+      toast.error("Failed to delete supplier. Please try again.")
+    }
+  }
+
+  if (loading) {
+    return (
+      <Card>
+        <CardContent className="p-6">
+          <div className="flex items-center justify-center">
+            <div className="text-muted-foreground">Loading suppliers...</div>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <>
+      <Card className="backdrop-blur-sm bg-background/95 border-border/50">
+        <CardHeader className="pb-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-foreground">
+                <Building2 className="h-5 w-5 text-primary" />
+                Supplier Management
+                <Badge variant="outline" className="ml-2 text-xs">
+                  {suppliers.length} Active
+                </Badge>
+              </CardTitle>
+              <CardDescription>Manage your chemical suppliers and their contact information</CardDescription>
+            </div>
+            <PermissionGuard module="suppliers" action="create">
+              <Button onClick={handleAdd} className="gap-2 bg-primary hover:bg-primary/90">
+                <Plus className="h-4 w-4" />
+                Add Supplier
+              </Button>
+            </PermissionGuard>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {suppliers.length === 0 ? (
+            <div className="text-center py-8">
+              <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-medium mb-2">No suppliers found</h3>
+              <p className="text-muted-foreground mb-4">
+                {searchTerm ? "No suppliers match your search criteria." : "No suppliers available."}
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Name</TableHead>
+                    <TableHead>Contact Person</TableHead>
+                    <TableHead>Email</TableHead>
+                    <TableHead>Phone</TableHead>
+                    <TableHead>Address</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {suppliers.map((supplier) => (
+                    <TableRow key={supplier.id}>
+                      <TableCell className="font-medium">{supplier.name}</TableCell>
+                      <TableCell>{supplier.contact_person}</TableCell>
+                      <TableCell>{supplier.email}</TableCell>
+                      <TableCell>{supplier.phone}</TableCell>
+                      <TableCell className="max-w-xs truncate">{supplier.address}</TableCell>
+                      <TableCell>
+                        <Badge variant={supplier.active ? "default" : "secondary"}>
+                          {supplier.active ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Button variant="ghost" size="sm" onClick={() => handleView(supplier)}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <PermissionGuard module="suppliers" action="update">
+                            <Button variant="ghost" size="sm" onClick={() => handleEdit(supplier)}>
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                          </PermissionGuard>
+                          <PermissionGuard module="suppliers" action="delete">
+                            <Button variant="ghost" size="sm" onClick={() => handleDelete(supplier)}>
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </PermissionGuard>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* View Dialog */}
+      <Dialog open={viewDialog} onOpenChange={setViewDialog}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>Supplier Details</DialogTitle>
+            <DialogDescription>View supplier information and contact details.</DialogDescription>
+          </DialogHeader>
+          {viewingSupplier && (
+            <div className="grid gap-4 py-4">
+              <div className="grid gap-2">
+                <Label className="font-medium">Supplier Name</Label>
+                <p className="text-sm text-muted-foreground">{viewingSupplier.name}</p>
+              </div>
+              <div className="grid gap-2">
+                <Label className="font-medium">Contact Person</Label>
+                <p className="text-sm text-muted-foreground">{viewingSupplier.contact_person}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <Label className="font-medium">Email</Label>
+                  <p className="text-sm text-muted-foreground">{viewingSupplier.email}</p>
+                </div>
+                <div className="grid gap-2">
+                  <Label className="font-medium">Phone</Label>
+                  <p className="text-sm text-muted-foreground">{viewingSupplier.phone}</p>
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label className="font-medium">Address</Label>
+                <p className="text-sm text-muted-foreground">{viewingSupplier.address}</p>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button onClick={() => setViewDialog(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add/Edit Dialog */}
+      <Dialog
+        open={addDialog || editDialog}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAddDialog(false)
+            setEditDialog(false)
+            setEditingSupplier(null)
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>{editingSupplier ? "Edit Supplier" : "Add New Supplier"}</DialogTitle>
+            <DialogDescription>
+              {editingSupplier ? "Update the supplier information below." : "Enter the supplier information below."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label htmlFor="supplier-name">Supplier Name</Label>
+              <Input
+                id="supplier-name"
+                value={supplierForm.name}
+                onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })}
+                placeholder="Enter supplier name"
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="contact-person">Contact Person</Label>
+              <Input
+                id="contact-person"
+                value={supplierForm.contact_person}
+                onChange={(e) => setSupplierForm({ ...supplierForm, contact_person: e.target.value })}
+                placeholder="Enter contact person name"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <Label htmlFor="supplier-email">Email</Label>
+                <Input
+                  id="supplier-email"
+                  type="email"
+                  value={supplierForm.email}
+                  onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })}
+                  placeholder="Enter email address"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="supplier-phone">Phone</Label>
+                <Input
+                  id="supplier-phone"
+                  value={supplierForm.phone}
+                  onChange={(e) => setSupplierForm({ ...supplierForm, phone: e.target.value })}
+                  placeholder="Enter phone number"
+                />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="supplier-address">Address</Label>
+              <Textarea
+                id="supplier-address"
+                value={supplierForm.address}
+                onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })}
+                placeholder="Enter supplier address"
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAddDialog(false)
+                setEditDialog(false)
+                setEditingSupplier(null)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => handleSave(!!editingSupplier)}>
+              {editingSupplier ? "Save Changes" : "Add Supplier"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}

@@ -2,14 +2,10 @@
 
 import type React from "react"
 import { useState, useEffect } from "react"
-import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
   DialogContent,
@@ -18,15 +14,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Send, Package, Edit, Eye, Trash2 } from "lucide-react"
+import { Send, Package } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Check, ChevronsUpDown } from "lucide-react"
-import { cn } from "@/lib/utils"
-import { Badge } from "@/components/ui/badge"
 
 interface Chemical {
   id: number
@@ -857,16 +848,20 @@ export function IssuanceTracking() {
                 New Issuance
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
               <DialogHeader className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                     <Send className="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <DialogTitle className="text-lg font-semibold">Create Chemical Issuance</DialogTitle>
+                    <DialogTitle className="text-lg font-semibold">
+                      {editingIssuance ? "Edit Chemical Issuance" : "Create Chemical Issuance"}
+                    </DialogTitle>
                     <DialogDescription className="text-sm text-muted-foreground">
-                      Issue chemicals to a location or user with proper documentation
+                      {editingIssuance
+                        ? "Update chemical issuance details"
+                        : "Issue chemicals to a location or user with proper documentation"}
                     </DialogDescription>
                   </div>
                 </div>
@@ -875,286 +870,169 @@ export function IssuanceTracking() {
               <div className="flex justify-end pb-4 border-b">
                 <Button type="submit" form="issuance-form" disabled={loading} className="gap-2">
                   <Send className="h-4 w-4" />
-                  {loading ? "Creating..." : "Create Issuance"}
+                  {loading
+                    ? editingIssuance
+                      ? "Updating..."
+                      : "Creating..."
+                    : editingIssuance
+                      ? "Update Issuance"
+                      : "Create Issuance"}
                 </Button>
               </div>
 
               <form id="issuance-form" onSubmit={handleIssuanceSubmit} className="space-y-4">
-                {/* Basic Information Section */}
-                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-                    Basic Information
-                  </h3>
-                  <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium flex items-center gap-2">
-                        <Package className="h-4 w-4 text-muted-foreground" />
-                        Requisition Number *
-                      </Label>
+                      <Label className="text-sm font-medium">Requisition Number *</Label>
                       <Input
                         value={issuanceForm.requisition_number}
                         onChange={(e) => setIssuanceForm({ ...issuanceForm, requisition_number: e.target.value })}
                         placeholder="REQ-001"
-                        className="h-9"
                         required
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Chemical *</Label>
-                      <Select
-                        value={issuanceForm.chemical_id}
-                        onValueChange={(value) => {
-                          setIssuanceForm({ ...issuanceForm, chemical_id: value })
-                          const selectedChemical = assignedChemicals.find(
-                            (item) => item.chemicals?.id.toString() === value,
-                          )
-                          if (selectedChemical?.chemicals?.measurement_unit) {
-                            setIssuanceForm((prev) => ({
-                              ...prev,
-                              unit_type: selectedChemical.chemicals.measurement_unit,
-                            }))
-                          }
-                        }}
-                      >
-                        <SelectTrigger className="h-12">
-                          <SelectValue placeholder="Select chemical" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {assignedChemicals.length === 0 ? (
-                            <SelectItem value="no-chemicals" disabled>
-                              No chemicals available
-                            </SelectItem>
-                          ) : (
-                            assignedChemicals.map((item) => {
-                              const currentStock = item.stock?.current_stock || 0
-                              const expiryDate = item.stock?.expiry_date
-                                ? new Date(item.stock.expiry_date).toLocaleDateString()
-                                : "No expiry date"
-
-                              const stockStatus =
-                                currentStock > 100
-                                  ? "text-green-600"
-                                  : currentStock > 50
-                                    ? "text-yellow-600"
-                                    : "text-red-600"
-
-                              return (
-                                <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
-                                  <div className="flex flex-col py-1">
-                                    <span className="font-medium">{item.chemicals?.name}</span>
-                                    <div className="flex justify-between text-xs text-muted-foreground">
-                                      <span className={stockStatus}>
-                                        Stock: {currentStock} {item.chemicals?.measurement_unit}
-                                      </span>
-                                      <span>Expires: {expiryDate}</span>
-                                    </div>
-                                  </div>
-                                </SelectItem>
-                              )
-                            })
-                          )}
-                        </SelectContent>
-                      </Select>
-                      {issuanceForm.chemical_id && (
-                        <div className="p-2 bg-muted rounded-md text-sm">
-                          {(() => {
-                            const selectedChemical = assignedChemicals.find(
-                              (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
-                            )
-                            if (selectedChemical) {
-                              const currentStock = selectedChemical.stock?.current_stock || 0
-                              const expiryDate = selectedChemical.stock?.expiry_date
-                                ? new Date(selectedChemical.stock.expiry_date).toLocaleDateString()
-                                : "No expiry date"
-                              return (
-                                <div>
-                                  <p>
-                                    <strong>Available Stock:</strong> {currentStock}{" "}
-                                    {selectedChemical.chemicals?.measurement_unit}
-                                  </p>
-                                  <p>
-                                    <strong>Expiry Date:</strong> {expiryDate}
-                                  </p>
-                                </div>
-                              )
-                            }
-                            return null
-                          })()}
-                        </div>
-                      )}
-                    </div>
-
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Purpose *</Label>
                       <Input
                         value={issuanceForm.purpose}
                         onChange={(e) => setIssuanceForm({ ...issuanceForm, purpose: e.target.value })}
                         placeholder="Purpose of issuance"
-                        className="h-9"
                         required
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Chemical *</Label>
+                    <Select
+                      value={issuanceForm.chemical_id}
+                      onValueChange={(value) => {
+                        setIssuanceForm({ ...issuanceForm, chemical_id: value })
+                        const selectedChemical = assignedChemicals.find(
+                          (item) => item.chemicals?.id.toString() === value,
+                        )
+                        if (selectedChemical) {
+                          setIssuanceForm((prev) => ({
+                            ...prev,
+                            unit_type: selectedChemical.chemicals.measurement_unit,
+                            unit_weight: selectedChemical.stock?.unit_weight?.toString() || "",
+                            unit_price: selectedChemical.stock?.unit_price?.toString() || "",
+                          }))
+                        }
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select chemical" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {assignedChemicals.length === 0 ? (
+                          <SelectItem value="no-chemicals" disabled>
+                            No chemicals available
+                          </SelectItem>
+                        ) : (
+                          assignedChemicals.map((item) => {
+                            const currentStock = item.stock?.current_stock || 0
+                            const stockStatus =
+                              currentStock > 100
+                                ? "text-green-600"
+                                : currentStock > 50
+                                  ? "text-yellow-600"
+                                  : "text-red-600"
+
+                            return (
+                              <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
+                                <div className="flex flex-col py-1">
+                                  <span className="font-medium">{item.chemicals?.name}</span>
+                                  <span className={`text-xs ${stockStatus}`}>
+                                    Stock: {currentStock} {item.chemicals?.measurement_unit}
+                                  </span>
+                                </div>
+                              </SelectItem>
+                            )
+                          })
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Issued To *</Label>
-                      <Popover open={issuedToOpen} onOpenChange={setIssuedToOpen}>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            role="combobox"
-                            aria-expanded={issuedToOpen}
-                            className="h-9 w-full justify-between bg-transparent"
-                          >
-                            {issuanceForm.issued_to
-                              ? filteredUsers.find((user) => user.id.toString() === issuanceForm.issued_to)?.full_name
-                              : "Select user..."}
-                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-full p-0">
-                          <Command>
-                            <CommandInput
-                              placeholder="Search users..."
-                              value={issuedToSearch}
-                              onValueChange={setIssuedToSearch}
-                            />
-                            <CommandList>
-                              <CommandEmpty>No user found.</CommandEmpty>
-                              <CommandGroup>
-                                {filteredUsers
-                                  .filter((user) => user.full_name.toLowerCase().includes(issuedToSearch.toLowerCase()))
-                                  .map((user) => (
-                                    <CommandItem
-                                      key={user.id}
-                                      value={user.id.toString()}
-                                      onSelect={(currentValue) => {
-                                        handleIssuedToChange(currentValue)
-                                        setIssuedToOpen(false)
-                                        setIssuedToSearch("")
-                                      }}
-                                    >
-                                      <Check
-                                        className={cn(
-                                          "mr-2 h-4 w-4",
-                                          issuanceForm.issued_to === user.id.toString() ? "opacity-100" : "opacity-0",
-                                        )}
-                                      />
-                                      {user.full_name}
-                                    </CommandItem>
-                                  ))}
-                              </CommandGroup>
-                            </CommandList>
-                          </Command>
-                        </PopoverContent>
-                      </Popover>
+                      <Select
+                        value={issuanceForm.issued_to}
+                        onValueChange={(value) => {
+                          setIssuanceForm({ ...issuanceForm, issued_to: value })
+                          const selectedUser = filteredUsers.find((u) => u.id.toString() === value)
+                          if (selectedUser?.location_id) {
+                            setIssuanceForm((prev) => ({
+                              ...prev,
+                              to_location_id: selectedUser.location_id.toString(),
+                            }))
+                          }
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select user" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {filteredUsers.map((user) => (
+                            <SelectItem key={user.id} value={user.id.toString()}>
+                              <div className="flex flex-col">
+                                <span className="font-medium">{user.full_name}</span>
+                                <span className="text-xs text-muted-foreground">{user.qcc_locations?.name}</span>
+                              </div>
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Issuance Date *</Label>
-                      <Input
-                        type="date"
-                        value={issuanceForm.issuance_date}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, issuance_date: e.target.value })}
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity</h3>
-                  <div className="grid grid-cols-1 gap-3">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Number of Units *</Label>
+                      <Label className="text-sm font-medium">Quantity *</Label>
                       <Input
                         type="number"
                         value={issuanceForm.number_of_units}
                         onChange={(e) => setIssuanceForm({ ...issuanceForm, number_of_units: e.target.value })}
-                        placeholder="10"
-                        className="h-9"
+                        placeholder="Enter quantity"
                         required
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Unit weight and price will be automatically set from chemical database
-                      </p>
                     </div>
                   </div>
-                </div>
 
-                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-                    Locations (Auto-populated)
-                  </h3>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">From Location</Label>
-                      <Input value={user?.qcc_locations?.name || "Your Location"} disabled className="h-9 bg-muted" />
+                  {issuanceForm.number_of_units && issuanceForm.unit_weight && issuanceForm.unit_price && (
+                    <div className="bg-muted/30 p-3 rounded-lg">
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                          <span className="text-muted-foreground">Total Weight:</span>
+                          <span className="ml-2 font-medium">
+                            {(
+                              Number.parseFloat(issuanceForm.number_of_units) *
+                              Number.parseFloat(issuanceForm.unit_weight)
+                            ).toFixed(2)}{" "}
+                            kg
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Total Cost:</span>
+                          <span className="ml-2 font-medium">
+                            GH₵
+                            {(
+                              Number.parseFloat(issuanceForm.number_of_units) *
+                              Number.parseFloat(issuanceForm.unit_price)
+                            ).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">To Location</Label>
-                      <Input
-                        value={
-                          issuanceForm.to_location_id
-                            ? locations.find((loc) => loc.id.toString() === issuanceForm.to_location_id)?.name ||
-                              "Auto-selected"
-                            : "Will be set based on issued to user"
-                        }
-                        disabled
-                        className="h-9 bg-muted"
-                      />
-                    </div>
-                  </div>
-                </div>
+                  )}
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">Notes</Label>
-                  <Textarea
-                    placeholder="Notes"
-                    value={issuanceForm.notes}
-                    onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
-                    className="h-24 resize-none"
-                  />
-                </div>
-
-                <div className="bg-primary/5 p-4 rounded-lg">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide mb-3">
-                    Calculated Totals
-                  </h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="text-center p-3 bg-background rounded-lg">
-                      <p className="text-sm text-muted-foreground">Total Weight</p>
-                      <p className="text-lg font-semibold text-primary">
-                        {(() => {
-                          const selectedChemical = assignedChemicals.find(
-                            (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
-                          )
-                          const unitWeight =
-                            selectedChemical?.stock?.unit_weight || Number.parseFloat(issuanceForm.unit_weight || "0")
-                          const totalWeight = (
-                            Number.parseFloat(issuanceForm.number_of_units || "0") * unitWeight
-                          ).toFixed(2)
-                          return `${totalWeight} kg`
-                        })()}
-                      </p>
-                    </div>
-                    <div className="text-center p-3 bg-background rounded-lg">
-                      <p className="text-sm text-muted-foreground">Total Cost</p>
-                      <p className="text-lg font-semibold text-primary">
-                        {(() => {
-                          const selectedChemical = assignedChemicals.find(
-                            (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
-                          )
-                          const unitPrice =
-                            selectedChemical?.stock?.unit_price || Number.parseFloat(issuanceForm.unit_price || "0")
-                          const totalCost = (
-                            (Number.parseFloat(issuanceForm.number_of_units) || 0) * unitPrice
-                          ).toFixed(2)
-                          return `GH₵ ${totalCost}`
-                        })()}
-                      </p>
-                    </div>
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Notes</Label>
+                    <Input
+                      value={issuanceForm.notes}
+                      onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
+                      placeholder="Additional notes (optional)"
+                    />
                   </div>
                 </div>
               </form>
@@ -1168,16 +1046,20 @@ export function IssuanceTracking() {
                 New Receipt
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
               <DialogHeader className="space-y-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
                     <Package className="h-5 w-5 text-primary" />
                   </div>
                   <div>
-                    <DialogTitle className="text-lg font-semibold">Create Chemical Receipt</DialogTitle>
+                    <DialogTitle className="text-lg font-semibold">
+                      {editingReceipt ? "Edit Chemical Receipt" : "Create Chemical Receipt"}
+                    </DialogTitle>
                     <DialogDescription className="text-sm text-muted-foreground">
-                      Record chemical receipt from supplier with proper documentation
+                      {editingReceipt
+                        ? "Update chemical receipt details"
+                        : "Record chemical receipt from supplier with proper documentation"}
                     </DialogDescription>
                   </div>
                 </div>
@@ -1186,76 +1068,127 @@ export function IssuanceTracking() {
               <div className="flex justify-end pb-4 border-b">
                 <Button type="submit" form="receipt-form" disabled={loading} className="gap-2">
                   <Package className="h-4 w-4" />
-                  {loading ? "Creating..." : "Create Receipt"}
+                  {loading
+                    ? editingReceipt
+                      ? "Updating..."
+                      : "Creating..."
+                    : editingReceipt
+                      ? "Update Receipt"
+                      : "Create Receipt"}
                 </Button>
               </div>
 
               <form id="receipt-form" onSubmit={handleReceiptSubmit} className="space-y-4">
-                {/* Basic Information Section */}
-                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-                    Basic Information
-                  </h3>
-                  <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium flex items-center gap-2">
-                        <Package className="h-4 w-4 text-muted-foreground" />
-                        SIV Number *
-                      </Label>
+                      <Label className="text-sm font-medium">SIV Number *</Label>
                       <Input
                         value={receiptForm.siv_number}
                         onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
                         placeholder="SIV-001"
-                        className="h-9"
                         required
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Batch Number</Label>
+                      <Label className="text-sm font-medium">Batch Number *</Label>
                       <Input
                         value={receiptForm.batch_number}
                         onChange={(e) => setReceiptForm({ ...receiptForm, batch_number: e.target.value })}
                         placeholder="BATCH-001"
-                        className="h-9"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Expiry Date</Label>
-                      <Input
-                        type="date"
-                        value={receiptForm.expiry_date}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, expiry_date: e.target.value })}
-                        className="h-9"
+                        required
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Chemical *</Label>
+                    <Select
+                      value={receiptForm.chemical_id}
+                      onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select chemical" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {chemicals.map((chemical) => (
+                          <SelectItem key={chemical.id} value={chemical.id.toString()}>
+                            {chemical.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Chemical *</Label>
-                      <Select
-                        value={receiptForm.chemical_id}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, chemical_id: e.target.value })}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue placeholder="Select chemical" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {chemicals.map((chemical) => (
-                            <SelectItem key={chemical.id} value={chemical.id.toString()}>
-                              {chemical.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Label className="text-sm font-medium">Quantity *</Label>
+                      <Input
+                        type="number"
+                        value={receiptForm.number_of_units}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, number_of_units: e.target.value })}
+                        placeholder="Enter quantity"
+                        required
+                      />
                     </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Unit Weight *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={receiptForm.unit_weight}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_weight: e.target.value })}
+                        placeholder="Weight per unit"
+                        required
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Unit Price *</Label>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        value={receiptForm.unit_price}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_price: e.target.value })}
+                        placeholder="Price per unit"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {receiptForm.number_of_units && receiptForm.unit_weight && receiptForm.unit_price && (
+                    <div className="bg-muted/30 p-3 rounded-lg">
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                          <span className="text-muted-foreground">Total Weight:</span>
+                          <span className="ml-2 font-medium">
+                            {(
+                              Number.parseFloat(receiptForm.number_of_units) *
+                              Number.parseFloat(receiptForm.unit_weight)
+                            ).toFixed(2)}{" "}
+                            kg
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Total Cost:</span>
+                          <span className="ml-2 font-medium">
+                            GH₵
+                            {(
+                              Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
+                            ).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Supplier *</Label>
                       <Select
                         value={receiptForm.supplier_id}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, supplier_id: e.target.value })}
+                        onValueChange={(value) => setReceiptForm({ ...receiptForm, supplier_id: value })}
                       >
-                        <SelectTrigger className="h-9">
+                        <SelectTrigger>
                           <SelectValue placeholder="Select supplier" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1267,140 +1200,24 @@ export function IssuanceTracking() {
                         </SelectContent>
                       </Select>
                     </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Expiry Date *</Label>
+                      <Input
+                        type="date"
+                        value={receiptForm.expiry_date}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, expiry_date: e.target.value })}
+                        required
+                      />
+                    </div>
                   </div>
 
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium">Received By</Label>
-                    <Input value={user?.full_name || ""} disabled className="h-9 bg-muted/50" />
-                  </div>
-                </div>
-
-                {/* Quantity & Pricing Section */}
-                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-                    Quantity & Pricing
-                  </h3>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Units *</Label>
-                      <Input
-                        type="number"
-                        value={receiptForm.number_of_units}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, number_of_units: e.target.value })}
-                        placeholder="10"
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Weight *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={receiptForm.unit_weight}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_weight: e.target.value })}
-                        placeholder="1.5"
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Price *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={receiptForm.unit_price}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_price: e.target.value })}
-                        placeholder="25.00"
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Location *</Label>
-                      <Select
-                        value={receiptForm.location_id}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, location_id: e.target.value })}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue placeholder="Select location" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {locations.map((location) => (
-                            <SelectItem key={location.id} value={location.id.toString()}>
-                              {location.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Receipt Date *</Label>
-                      <Input
-                        type="date"
-                        value={receiptForm.receipt_date}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, receipt_date: e.target.value })}
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Notes Section */}
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">Notes</Label>
-                  <Textarea
-                    placeholder="Notes"
-                    value={receiptForm.notes}
-                    onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
-                    className="h-24 resize-none"
-                  />
-                </div>
-
-                <div className="bg-primary/5 p-4 rounded-lg">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide mb-3">
-                    Calculated Totals
-                  </h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="text-center p-3 bg-background rounded-lg">
-                      <p className="text-sm text-muted-foreground">Total Weight</p>
-                      <p className="text-lg font-semibold text-primary">
-                        {(
-                          Number.parseFloat(receiptForm.number_of_units || "0") *
-                          Number.parseFloat(receiptForm.unit_weight || "0")
-                        ).toFixed(2)}{" "}
-                        kg
-                      </p>
-                    </div>
-                    <div className="text-center p-3 bg-background rounded-lg">
-                      <p className="text-sm text-muted-foreground">Total Cost</p>
-                      <p className="text-lg font-semibold text-primary">
-                        GH₵{" "}
-                        {(
-                          (Number.parseFloat(receiptForm.number_of_units) || 0) *
-                          (Number.parseFloat(receiptForm.unit_price) || 0)
-                        ).toFixed(2)}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="stock_level_indicator">Stock Level Status</Label>
-                  <div className="flex gap-2">
-                    <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
-                      Normal Stock
-                    </Badge>
-                    <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200">
-                      Low Stock
-                    </Badge>
-                    <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
-                      Critical Stock
-                    </Badge>
+                    <Label className="text-sm font-medium">Notes</Label>
+                    <Input
+                      value={receiptForm.notes}
+                      onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
+                      placeholder="Additional notes (optional)"
+                    />
                   </div>
                 </div>
               </form>
@@ -1408,142 +1225,6 @@ export function IssuanceTracking() {
           </Dialog>
         </div>
       </div>
-
-      <Tabs defaultValue="issuances" className="space-y-4">
-        <TabsList>
-          <TabsTrigger
-            value="issuances"
-            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground"
-          >
-            Chemical Issuances
-          </TabsTrigger>
-          <TabsTrigger
-            value="receipts"
-            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground"
-          >
-            Chemical Receipts
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="issuances" className="space-y-4">
-          <Card>
-            <div className="relative w-full overflow-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[100px]">Requisition No.</TableHead>
-                    <TableHead>Chemical</TableHead>
-                    <TableHead>Issued To</TableHead>
-                    <TableHead>From Location</TableHead>
-                    <TableHead>To Location</TableHead>
-                    <TableHead>Issuance Date</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                {/* Update table to show filtered data and fix action buttons */}
-                <TableBody>
-                  {filterDataByUserRole(issuances, "issuance").length > 0 ? (
-                    filterDataByUserRole(issuances, "issuance").map((issuance) => (
-                      <TableRow key={issuance.id}>
-                        <TableCell className="font-medium">{issuance.requisition_number}</TableCell>
-                        <TableCell>{issuance.chemicals?.name || "N/A"}</TableCell>
-                        <TableCell>{issuance.issued_by_user?.full_name || "N/A"}</TableCell>
-                        <TableCell>{issuance.issued_to_user?.full_name || "N/A"}</TableCell>
-                        <TableCell>{new Date(issuance.issuance_date).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => handleViewIssuance(issuance)}>
-                              <Eye className="h-4 w-4 mr-2" />
-                              View
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleViewIssuance(issuance)}>
-                              <Edit className="h-4 w-4 mr-2" />
-                              Edit
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDeleteIssuance(issuance.id)}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              <Trash2 className="h-4 w-4 mr-2" />
-                              Delete
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8">
-                        No issuances found. Click "New Issuance" to create your first record.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
-        </TabsContent>
-        <TabsContent value="receipts" className="space-y-4">
-          <Card>
-            <div className="relative w-full overflow-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[100px]">SIV Number</TableHead>
-                    <TableHead>Chemical</TableHead>
-                    <TableHead>Supplier</TableHead>
-                    <TableHead>Location</TableHead>
-                    <TableHead>Receipt Date</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                {/* Update receipts table with filtered data and working action buttons */}
-                <TableBody>
-                  {filterDataByUserRole(receipts, "receipt").length > 0 ? (
-                    filterDataByUserRole(receipts, "receipt").map((receipt) => (
-                      <TableRow key={receipt.id}>
-                        <TableCell className="font-medium">{receipt.siv_number}</TableCell>
-                        <TableCell>{receipt.chemicals?.name || "N/A"}</TableCell>
-                        <TableCell>{receipt.suppliers?.name || "N/A"}</TableCell>
-                        <TableCell>{receipt.qcc_locations?.name || "N/A"}</TableCell>
-                        <TableCell>{new Date(receipt.receipt_date).toLocaleDateString()}</TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => handleViewReceipt(receipt)}>
-                              <Eye className="h-4 w-4 mr-2" />
-                              View
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleViewReceipt(receipt)}>
-                              <Edit className="h-4 w-4 mr-2" />
-                              Edit
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleDeleteReceipt(receipt.id)}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              <Trash2 className="h-4 w-4 mr-2" />
-                              Delete
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={6} className="text-center py-8">
-                        No receipts found. Click "New Receipt" to create your first record.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </Card>
-        </TabsContent>
-      </Tabs>
     </div>
   )
 }

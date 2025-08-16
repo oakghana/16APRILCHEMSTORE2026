@@ -11,11 +11,12 @@ import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
 import { ExpirationMonitoring } from "@/components/expiration-monitoring"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
-import { UserManagement } from "@/components/user-management"
 import { LocationManagement } from "@/components/location-management"
 import { MonitoringDashboard } from "@/components/monitoring-dashboard"
 import { LedgerReport } from "@/components/ledger-report"
 import { InventoryModule } from "@/components/inventory-module"
+import { SupplierManagement } from "@/components/supplier-management"
+import { ChemicalUsageTracker } from "@/components/chemical-usage-tracker"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { usePermissions } from "@/lib/permissions"
@@ -70,7 +71,15 @@ export function ChemicalDashboard() {
       const supabase = createClient()
 
       let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
-      chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
+      if (isKeeperRole() && user?.location_id) {
+        chemicalQuery = supabase
+          .from("chemical_stock")
+          .select("chemical_id", { count: "exact", head: true })
+          .eq("location_id", user.location_id)
+          .gt("current_stock", 0)
+      } else {
+        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
+      }
 
       const { count: chemicalCount } = await chemicalQuery
 
@@ -78,7 +87,11 @@ export function ChemicalDashboard() {
         .from("chemical_stock")
         .select("*", { count: "exact", head: true })
         .lt("current_stock", "minimum_stock")
-      stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
+      if (isKeeperRole() && user?.location_id) {
+        stockQuery = stockQuery.eq("location_id", user.location_id)
+      } else {
+        stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
+      }
 
       const { count: lowStockCount } = await stockQuery
 
@@ -89,12 +102,20 @@ export function ChemicalDashboard() {
         .from("chemical_receipts")
         .select("*", { count: "exact", head: true })
         .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
-      expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
+      if (isKeeperRole() && user?.location_id) {
+        expiringQuery = expiringQuery.eq("location_id", user.location_id)
+      } else {
+        expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
+      }
 
       const { count: expiringCount } = await expiringQuery
 
       let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
-      locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
+      if (isKeeperRole() && user?.location_id) {
+        locationQuery = locationQuery.eq("id", user.location_id)
+      } else {
+        locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
+      }
 
       const { count: locationCount } = await locationQuery
 
@@ -242,6 +263,12 @@ export function ChemicalDashboard() {
                     >
                       Stock Levels
                     </TabsTrigger>
+                    <TabsTrigger
+                      value="usage-tracking"
+                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                    >
+                      Usage Tracking
+                    </TabsTrigger>
                   </>
                 ) : (
                   <>
@@ -310,12 +337,6 @@ export function ChemicalDashboard() {
                     {isAdmin() && (
                       <>
                         <TabsTrigger
-                          value="users"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Users
-                        </TabsTrigger>
-                        <TabsTrigger
                           value="locations"
                           className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                         >
@@ -349,21 +370,22 @@ export function ChemicalDashboard() {
                         <CardDescription>View chemicals assigned to you for management</CardDescription>
                       </CardHeader>
                       <CardContent>
-                        <div className="flex items-center justify-center py-12">
-                          <div className="text-center space-y-3">
-                            <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
-                              <Package className="h-8 w-8 text-muted-foreground" />
-                            </div>
-                            <p className="text-muted-foreground">No chemicals assigned to you yet</p>
-                            <p className="text-xs text-muted-foreground">Contact your supervisor to assign chemicals</p>
-                          </div>
-                        </div>
+                        <ChemicalList
+                          searchTerm={searchTerm}
+                          onStatsUpdate={loadDashboardStats}
+                          showAddDialog={false}
+                          setShowAddDialog={() => {}}
+                        />
                       </CardContent>
                     </Card>
                   </TabsContent>
 
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
+                  </TabsContent>
+
+                  <TabsContent value="usage-tracking" className="mt-0 space-y-4">
+                    <ChemicalUsageTracker />
                   </TabsContent>
                 </>
               )}
@@ -423,28 +445,7 @@ export function ChemicalDashboard() {
                   {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
                     <>
                       <TabsContent value="suppliers" className="mt-0 space-y-4">
-                        <Card className="shadow-sm border-gray-200">
-                          <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                              <Package className="h-5 w-5 text-primary" />
-                              Supplier Management
-                            </CardTitle>
-                            <CardDescription>Manage chemical suppliers and vendor information</CardDescription>
-                          </CardHeader>
-                          <CardContent>
-                            <div className="flex items-center justify-center py-12">
-                              <div className="text-center space-y-3">
-                                <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
-                                  <Package className="h-8 w-8 text-muted-foreground" />
-                                </div>
-                                <p className="text-muted-foreground">Supplier management module</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Add, edit, and manage chemical suppliers
-                                </p>
-                              </div>
-                            </div>
-                          </CardContent>
-                        </Card>
+                        <SupplierManagement searchTerm={searchTerm} />
                       </TabsContent>
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">
@@ -471,10 +472,6 @@ export function ChemicalDashboard() {
 
                   {isAdmin() && (
                     <>
-                      <TabsContent value="users" className="mt-0 space-y-4">
-                        <UserManagement />
-                      </TabsContent>
-
                       <TabsContent value="locations" className="mt-0 space-y-4">
                         <LocationManagement />
                       </TabsContent>
