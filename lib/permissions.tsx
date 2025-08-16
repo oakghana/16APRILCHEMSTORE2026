@@ -392,7 +392,6 @@ export class DataFilter {
   }
 }
 
-// Permission-based component wrapper
 export function withPermission<T extends object>(
   Component: React.ComponentType<T>,
   requiredModule: string,
