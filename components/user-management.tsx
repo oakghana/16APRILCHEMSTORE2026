@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key } from "lucide-react"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 
 interface User {
   id: number
@@ -34,11 +34,11 @@ interface User {
   status: string
   created_at: string
   updated_at: string
-  user_roles: {
+  user_roles?: {
     name: string
     description: string
   }
-  qcc_locations: {
+  qcc_locations?: {
     name: string
     type: string
   }
@@ -121,25 +121,62 @@ export function UserManagement() {
 
   const loadUsers = async () => {
     try {
+      console.log("[v0] Loading users...")
       const supabase = createClient()
-      const { data, error } = await supabase
+
+      // Fetch users without foreign key joins
+      const { data: usersData, error: usersError } = await supabase
         .from("qcc_users")
-        .select(`
-          *,
-          user_roles (name, description),
-          qcc_locations (name, type)
-        `)
+        .select("*")
         .order("created_at", { ascending: false })
 
-      if (error) throw error
+      if (usersError) {
+        console.error("[v0] Error loading users:", usersError)
+        throw usersError
+      }
 
-      setUsers(data || [])
+      // Fetch roles separately
+      const { data: rolesData, error: rolesError } = await supabase.from("user_roles").select("*")
+
+      if (rolesError) {
+        console.error("[v0] Error loading roles for users:", rolesError)
+      }
+
+      // Fetch locations separately
+      const { data: locationsData, error: locationsError } = await supabase.from("qcc_locations").select("*")
+
+      if (locationsError) {
+        console.error("[v0] Error loading locations for users:", locationsError)
+      }
+
+      // Create lookup maps
+      const rolesMap = new Map()
+      if (rolesData) {
+        rolesData.forEach((role) => {
+          rolesMap.set(role.id, role)
+        })
+      }
+
+      const locationsMap = new Map()
+      if (locationsData) {
+        locationsData.forEach((location) => {
+          locationsMap.set(location.id, location)
+        })
+      }
+
+      // Enrich users with related data
+      const enrichedUsers = (usersData || []).map((user) => ({
+        ...user,
+        user_roles: rolesMap.get(user.role_id) || null,
+        qcc_locations: locationsMap.get(user.location_id) || null,
+      }))
+
+      console.log("[v0] Users loaded successfully:", enrichedUsers.length)
+      setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load users. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to load users. Please try again.", {
+        position: "bottom-left",
       })
     } finally {
       setLoading(false)
@@ -192,9 +229,8 @@ export function UserManagement() {
 
         if (error) throw error
 
-        toast({
-          title: "Success",
-          description: "User updated successfully.",
+        toast.success("User updated successfully.", {
+          position: "bottom-left",
         })
       } else {
         const { error } = await supabase.from("qcc_users").insert({
@@ -206,14 +242,12 @@ export function UserManagement() {
           department: formData.department,
           password_hash: formData.password, // In production, hash this
           status: "active",
-          active: true,
         })
 
         if (error) throw error
 
-        toast({
-          title: "Success",
-          description: "User created successfully.",
+        toast.success("User created successfully.", {
+          position: "bottom-left",
         })
       }
 
@@ -223,10 +257,8 @@ export function UserManagement() {
       loadUsers()
     } catch (error) {
       console.error("Error saving user:", error)
-      toast({
-        title: "Error",
-        description: "Failed to save user. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to save user. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
@@ -235,10 +267,8 @@ export function UserManagement() {
     e.preventDefault()
 
     if (passwordResetData.newPassword !== passwordResetData.confirmPassword) {
-      toast({
-        title: "Error",
-        description: "Passwords do not match.",
-        variant: "destructive",
+      toast.error("Passwords do not match.", {
+        position: "bottom-left",
       })
       return
     }
@@ -257,9 +287,8 @@ export function UserManagement() {
 
       if (error) throw error
 
-      toast({
-        title: "Success",
-        description: "Password reset successfully.",
+      toast.success("Password reset successfully.", {
+        position: "bottom-left",
       })
 
       setPasswordResetDialogOpen(false)
@@ -267,10 +296,8 @@ export function UserManagement() {
       setEditingUser(null)
     } catch (error) {
       console.error("Error resetting password:", error)
-      toast({
-        title: "Error",
-        description: "Failed to reset password. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to reset password. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
@@ -317,22 +344,19 @@ export function UserManagement() {
 
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("qcc_users").update({ status: "inactive", active: false }).eq("id", userId)
+      const { error } = await supabase.from("qcc_users").update({ status: "inactive" }).eq("id", userId)
 
       if (error) throw error
 
-      toast({
-        title: "Success",
-        description: "User deactivated successfully.",
+      toast.success("User deactivated successfully.", {
+        position: "bottom-left",
       })
 
       loadUsers()
     } catch (error) {
       console.error("Error deactivating user:", error)
-      toast({
-        title: "Error",
-        description: "Failed to deactivate user. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to deactivate user. Please try again.", {
+        position: "bottom-left",
       })
     }
   }

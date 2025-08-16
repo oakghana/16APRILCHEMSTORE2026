@@ -32,16 +32,9 @@ interface ChemicalUsage {
   effectiveness_rating: number
   notes: string
   created_at: string
-  chemical_issuances?: {
-    chemical_id: number
-    chemicals?: {
-      name: string
-      measurement_unit: string
-    }
-  }
-  qcc_users?: {
-    full_name: string
-  }
+  chemical_name?: string
+  measurement_unit?: string
+  staff_name?: string
 }
 
 interface ChemicalUsageTrackerProps {
@@ -78,32 +71,52 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       setLoading(true)
       const supabase = createClient()
 
-      let query = supabase
+      let usageQuery = supabase
         .from("chemical_usage")
-        .select(`
-          *,
-          chemical_issuances!inner(
-            chemical_id,
-            chemicals(name, measurement_unit)
-          ),
-          qcc_users!chemical_usage_staff_id_fkey(full_name)
-        `)
+        .select("*")
         .eq("staff_id", user.id)
         .order("usage_date", { ascending: false })
 
       if (issuanceId) {
-        query = query.eq("issuance_id", issuanceId)
+        usageQuery = usageQuery.eq("issuance_id", issuanceId)
       }
 
-      const { data, error } = await query
+      const { data: usageData, error: usageError } = await usageQuery
 
-      if (error) {
-        console.error("[v0] Error loading chemical usage:", error)
+      if (usageError) {
+        console.error("[v0] Error loading chemical usage:", usageError)
         toast.error("Failed to load usage records.")
         return
       }
 
-      setUsages(data || [])
+      // Get related data separately
+      const [issuancesData, chemicalsData, usersData] = await Promise.all([
+        supabase.from("chemical_issuances").select("id, chemical_id"),
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_users").select("id, full_name"),
+      ])
+
+      // Create lookup maps
+      const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+      const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
+      const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+
+      // Enrich usage data
+      const enrichedUsages =
+        usageData?.map((usage) => {
+          const issuance = issuancesMap.get(usage.issuance_id)
+          const chemical = chemicalsMap.get(issuance?.chemical_id)
+          const staff = usersMap.get(usage.staff_id)
+
+          return {
+            ...usage,
+            chemical_name: chemical?.name || "Unknown",
+            measurement_unit: chemical?.measurement_unit || "units",
+            staff_name: staff?.full_name || "Unknown",
+          }
+        }) || []
+
+      setUsages(enrichedUsages)
     } catch (error) {
       console.error("[v0] Error loading chemical usage:", error)
       toast.error("Failed to load usage records.")
@@ -117,23 +130,29 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       const supabase = createClient()
-      const { data, error } = await supabase
+
+      const { data: issuanceData, error: issuanceError } = await supabase
         .from("chemical_issuances")
-        .select(`
-          id,
-          requisition_number,
-          issuance_date,
-          chemicals(name, measurement_unit)
-        `)
+        .select("id, requisition_number, issuance_date, chemical_id")
         .eq("issued_to", user.id)
         .order("issuance_date", { ascending: false })
 
-      if (error) {
-        console.error("[v0] Error loading issuances:", error)
+      if (issuanceError) {
+        console.error("[v0] Error loading issuances:", issuanceError)
         return
       }
 
-      setAvailableIssuances(data || [])
+      const { data: chemicalsData } = await supabase.from("chemicals").select("id, name, measurement_unit")
+
+      const chemicalsMap = new Map(chemicalsData?.map((c) => [c.id, c]) || [])
+
+      const enrichedIssuances =
+        issuanceData?.map((issuance) => ({
+          ...issuance,
+          chemicals: chemicalsMap.get(issuance.chemical_id),
+        })) || []
+
+      setAvailableIssuances(enrichedIssuances)
     } catch (error) {
       console.error("[v0] Error loading issuances:", error)
     }
@@ -142,6 +161,12 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
   const handleSave = async () => {
     if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated) {
       toast.error("Please fill in all required fields.")
+      return
+    }
+
+    const effectivenessRating = Number.parseInt(usageForm.effectiveness_rating)
+    if (effectivenessRating < 1 || effectivenessRating > 10) {
+      toast.error("Effectiveness rating must be between 1 and 10.")
       return
     }
 
@@ -154,14 +179,14 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           usage_date: usageForm.usage_date,
           volume_used: Number.parseFloat(usageForm.volume_used),
           area_treated: Number.parseFloat(usageForm.area_treated),
-          effectiveness_rating: Number.parseInt(usageForm.effectiveness_rating),
+          effectiveness_rating: effectivenessRating,
           notes: usageForm.notes,
         },
       ])
 
       if (error) {
         console.error("[v0] Error recording usage:", error)
-        toast.error("Failed to record chemical usage.")
+        toast.error(`Failed to record chemical usage: ${error.message}`)
         return
       }
 
@@ -239,12 +264,10 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                           {new Date(usage.usage_date).toLocaleDateString()}
                         </div>
                       </TableCell>
-                      <TableCell className="font-medium">
-                        {usage.chemical_issuances?.chemicals?.name || "Unknown"}
-                      </TableCell>
+                      <TableCell className="font-medium">{usage.chemical_name}</TableCell>
                       <TableCell>
                         <Badge variant="secondary">
-                          {usage.volume_used} {usage.chemical_issuances?.chemicals?.measurement_unit || "units"}
+                          {usage.volume_used} {usage.measurement_unit}
                         </Badge>
                       </TableCell>
                       <TableCell>

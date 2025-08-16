@@ -38,12 +38,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     name: "",
     description: "",
     measurement_unit: "",
-    container_type: "",
-    category_id: "",
     safety_notes: "",
-    recommended_min_stock: "",
-    recommended_max_stock: "",
-    unit_weight: "",
   })
 
   useEffect(() => {
@@ -73,7 +68,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formData.name || !formData.measurement_unit || !formData.container_type) {
+    if (!formData.name || !formData.measurement_unit) {
       toast.error("Please fill in all required fields", {
         position: "bottom-left",
       })
@@ -91,18 +86,8 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
             name: formData.name,
             description: formData.description,
             measurement_unit: formData.measurement_unit,
-            container_type: formData.container_type,
-            category_id: formData.category_id || null,
             safety_notes: formData.safety_notes,
-            recommended_min_stock: formData.recommended_min_stock
-              ? Number.parseInt(formData.recommended_min_stock)
-              : null,
-            recommended_max_stock: formData.recommended_max_stock
-              ? Number.parseInt(formData.recommended_max_stock)
-              : null,
-            unit_weight: formData.unit_weight ? Number.parseFloat(formData.unit_weight) : null,
             active: true,
-            created_at: new Date().toISOString(),
           },
         ])
         .select()
@@ -126,12 +111,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
         name: "",
         description: "",
         measurement_unit: "",
-        container_type: "",
-        category_id: "",
         safety_notes: "",
-        recommended_min_stock: "",
-        recommended_max_stock: "",
-        unit_weight: "",
       })
 
       onSuccess()
@@ -180,114 +160,25 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="unit" className="text-sm font-medium text-foreground">
-                    Measurement Unit *
-                  </Label>
-                  <Select
-                    value={formData.measurement_unit}
-                    onValueChange={(value) => setFormData({ ...formData, measurement_unit: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select unit" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Milliliters">Milliliters</SelectItem>
-                      <SelectItem value="Liters">Liters</SelectItem>
-                      <SelectItem value="Grams">Grams</SelectItem>
-                      <SelectItem value="Kg">Kg</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="container" className="text-sm font-medium text-foreground">
-                    Container Type *
-                  </Label>
-                  <Select
-                    value={formData.container_type}
-                    onValueChange={(value) => setFormData({ ...formData, container_type: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select container" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="bottles">Bottles</SelectItem>
-                      <SelectItem value="canisters">Canisters</SelectItem>
-                      <SelectItem value="pcs">Pieces (pcs)</SelectItem>
-                      <SelectItem value="drums">Drums</SelectItem>
-                      <SelectItem value="bags">Bags</SelectItem>
-                      <SelectItem value="boxes">Boxes</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-2">
+                <Label htmlFor="unit" className="text-sm font-medium text-foreground">
+                  Measurement Unit *
+                </Label>
+                <Select
+                  value={formData.measurement_unit}
+                  onValueChange={(value) => setFormData({ ...formData, measurement_unit: value })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select unit" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Milliliters">Milliliters</SelectItem>
+                    <SelectItem value="Liters">Liters</SelectItem>
+                    <SelectItem value="Grams">Grams</SelectItem>
+                    <SelectItem value="Kg">Kg</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-
-              <div className="grid grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="min_stock" className="text-sm font-medium text-foreground">
-                    Min Stock Level
-                  </Label>
-                  <Input
-                    id="min_stock"
-                    type="number"
-                    value={formData.recommended_min_stock}
-                    onChange={(e) => setFormData({ ...formData, recommended_min_stock: e.target.value })}
-                    placeholder="Min units"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="max_stock" className="text-sm font-medium text-foreground">
-                    Max Stock Level
-                  </Label>
-                  <Input
-                    id="max_stock"
-                    type="number"
-                    value={formData.recommended_max_stock}
-                    onChange={(e) => setFormData({ ...formData, recommended_max_stock: e.target.value })}
-                    placeholder="Max units"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="unit_weight" className="text-sm font-medium text-foreground">
-                    Unit Weight (kg)
-                  </Label>
-                  <Input
-                    id="unit_weight"
-                    type="number"
-                    step="0.01"
-                    value={formData.unit_weight}
-                    onChange={(e) => setFormData({ ...formData, unit_weight: e.target.value })}
-                    placeholder="Weight per unit"
-                  />
-                </div>
-              </div>
-
-              {categories.length > 0 && (
-                <div className="space-y-2">
-                  <Label htmlFor="category" className="text-sm font-medium text-foreground">
-                    Category
-                  </Label>
-                  <Select
-                    value={formData.category_id}
-                    onValueChange={(value) => setFormData({ ...formData, category_id: value })}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select category (optional)" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categories.map((category) => (
-                        <SelectItem key={category.id} value={category.id}>
-                          {category.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
 
               <div className="space-y-2">
                 <Label htmlFor="description" className="text-sm font-medium text-foreground">

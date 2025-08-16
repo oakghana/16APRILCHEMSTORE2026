@@ -405,7 +405,7 @@ export class DataFilter {
         .from("chemical_assignments")
         .select("chemical_id")
         .eq("user_id", userId)
-        .eq("status", "active")
+        .eq("active", true)
 
       if (error) throw error
       return data?.map((item) => item.chemical_id) || []

@@ -24,6 +24,7 @@ import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { StaffStockDashboard } from "@/components/staff-stock-dashboard"
+import { CustomReports } from "@/components/custom-reports"
 
 interface DashboardStats {
   totalChemicals: number
@@ -308,6 +309,12 @@ export function ChemicalDashboard() {
                         >
                           Analytics
                         </TabsTrigger>
+                        <TabsTrigger
+                          value="reports"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Reports
+                        </TabsTrigger>
                       </>
                     )}
                     <PermissionGuard module="expiry_dashboard" action="read">
@@ -438,6 +445,10 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="analytics" className="mt-0 space-y-4">
                         <AnalyticsDashboard />
+                      </TabsContent>
+
+                      <TabsContent value="reports" className="mt-0 space-y-4">
+                        <CustomReports />
                       </TabsContent>
                     </>
                   )}
