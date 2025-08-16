@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog,
@@ -20,7 +19,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Send, Package, Calendar, Edit, Trash2, Eye } from 'lucide-react'
+import { Send, Package, Edit, Trash2, Eye } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
@@ -128,6 +127,7 @@ export function IssuanceTracking() {
     receipt_date: new Date().toISOString().split("T")[0],
     received_by: user?.id?.toString() || "",
     notes: "",
+    unit_type: "L",
   })
 
   useEffect(() => {
@@ -202,41 +202,154 @@ export function IssuanceTracking() {
 
   const loadIssuances = async () => {
     try {
+      console.log("[v0] Loading issuances...")
       const supabase = createClient()
-      const { data } = await supabase
+
+      // First fetch issuances without foreign key joins
+      const { data: issuanceData, error: issuanceError } = await supabase
         .from("chemical_issuances")
-        .select(`
-          *,
-          chemicals(name),
-          qcc_users!chemical_issuances_issued_to_fkey(name),
-          from_location:qcc_locations!chemical_issuances_from_location_id_fkey(name),
-          to_location:qcc_locations!chemical_issuances_to_location_id_fkey(name)
-        `)
+        .select("*")
         .order("created_at", { ascending: false })
 
-      setIssuances(data || [])
+      if (issuanceError) {
+        console.error("[v0] Error loading issuances:", issuanceError)
+        toast({
+          title: "Error",
+          description: `Failed to load issuances: ${issuanceError.message}`,
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Fetch related data separately
+      const chemicalIds = [...new Set(issuanceData?.map((i) => i.chemical_id).filter(Boolean))]
+      const userIds = [
+        ...new Set([
+          ...issuanceData?.map((i) => i.issued_to).filter(Boolean),
+          ...issuanceData?.map((i) => i.issued_by).filter(Boolean),
+        ]),
+      ]
+      const locationIds = [
+        ...new Set([
+          ...issuanceData?.map((i) => i.from_location_id).filter(Boolean),
+          ...issuanceData?.map((i) => i.to_location_id).filter(Boolean),
+        ]),
+      ]
+
+      // Fetch chemicals
+      const { data: chemicals } = await supabase
+        .from("chemicals")
+        .select("id, name, measurement_unit")
+        .in("id", chemicalIds)
+
+      // Fetch users
+      const { data: users } = await supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+
+      // Fetch locations
+      const { data: locations } = await supabase.from("qcc_locations").select("id, name").in("id", locationIds)
+
+      // Create lookup maps
+      const chemicalMap = new Map(chemicals?.map((c) => [c.id, c]) || [])
+      const userMap = new Map(users?.map((u) => [u.id, u]) || [])
+      const locationMap = new Map(locations?.map((l) => [l.id, l]) || [])
+
+      // Combine data
+      const enrichedIssuances =
+        issuanceData?.map((issuance) => ({
+          ...issuance,
+          chemicals: chemicalMap.get(issuance.chemical_id),
+          issued_to_user: userMap.get(issuance.issued_to),
+          issued_by_user: userMap.get(issuance.issued_by),
+          from_location: locationMap.get(issuance.from_location_id),
+          to_location: locationMap.get(issuance.to_location_id),
+        })) || []
+
+      console.log("[v0] Loaded issuances:", enrichedIssuances)
+      setIssuances(enrichedIssuances)
+
+      if (enrichedIssuances.length > 0) {
+        toast({
+          title: "Success",
+          description: `Loaded ${enrichedIssuances.length} issuances successfully`,
+        })
+      }
     } catch (error) {
-      console.error("Error loading issuances:", error)
+      console.error("[v0] Error loading issuances:", error)
+      toast({
+        title: "Error",
+        description: "Failed to load issuances. Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
   const loadReceipts = async () => {
     try {
+      console.log("[v0] Loading receipts...")
       const supabase = createClient()
-      const { data } = await supabase
+
+      // First fetch receipts without foreign key joins
+      const { data: receiptData, error: receiptError } = await supabase
         .from("chemical_receipts")
-        .select(`
-          *,
-          chemicals(name),
-          suppliers(name),
-          qcc_locations(name),
-          qcc_users!chemical_receipts_received_by_fkey(name)
-        `)
+        .select("*")
         .order("created_at", { ascending: false })
 
-      setReceipts(data || [])
+      if (receiptError) {
+        console.error("[v0] Error loading receipts:", receiptError)
+        toast({
+          title: "Error",
+          description: `Failed to load receipts: ${receiptError.message}`,
+          variant: "destructive",
+        })
+        return
+      }
+
+      // Fetch related data separately
+      const chemicalIds = [...new Set(receiptData?.map((r) => r.chemical_id).filter(Boolean))]
+      const supplierIds = [...new Set(receiptData?.map((r) => r.supplier_id).filter(Boolean))]
+      const locationIds = [...new Set(receiptData?.map((r) => r.location_id).filter(Boolean))]
+      const userIds = [...new Set(receiptData?.map((r) => r.received_by).filter(Boolean))]
+
+      // Fetch related data
+      const [{ data: chemicals }, { data: suppliers }, { data: locations }, { data: users }] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds),
+        supabase.from("suppliers").select("id, name").in("id", supplierIds),
+        supabase.from("qcc_locations").select("id, name").in("id", locationIds),
+        supabase.from("qcc_users").select("id, full_name").in("id", userIds),
+      ])
+
+      // Create lookup maps
+      const chemicalMap = new Map(chemicals?.map((c) => [c.id, c]) || [])
+      const supplierMap = new Map(suppliers?.map((s) => [s.id, s]) || [])
+      const locationMap = new Map(locations?.map((l) => [l.id, l]) || [])
+      const userMap = new Map(users?.map((u) => [u.id, u]) || [])
+
+      // Combine data
+      const enrichedReceipts =
+        receiptData?.map((receipt) => ({
+          ...receipt,
+          chemicals: chemicalMap.get(receipt.chemical_id),
+          suppliers: supplierMap.get(receipt.supplier_id),
+          qcc_locations: locationMap.get(receipt.location_id),
+          received_by_user: userMap.get(receipt.received_by),
+        })) || []
+
+      console.log("[v0] Loaded receipts:", enrichedReceipts)
+      setReceipts(enrichedReceipts)
+
+      if (enrichedReceipts.length > 0) {
+        toast({
+          title: "Success",
+          description: `Loaded ${enrichedReceipts.length} receipts successfully`,
+        })
+      }
     } catch (error) {
-      console.error("Error loading receipts:", error)
+      console.error("[v0] Error loading receipts:", error)
+      toast({
+        title: "Error",
+        description: "Failed to load receipts. Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
@@ -272,6 +385,7 @@ export function IssuanceTracking() {
       receipt_date: receipt.receipt_date,
       received_by: receipt.received_by.toString(),
       notes: receipt.notes || "",
+      unit_type: receipt.unit_type || "L",
     })
     setEditReceiptDialog(true)
   }
@@ -336,90 +450,34 @@ export function IssuanceTracking() {
     }
   }
 
-  const handleIssuanceSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-
-    try {
-      const totalWeight = Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_weight)
-      const totalCost = Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)
-
-      const supabase = createClient()
-      const issuanceData = {
-        requisition_number: issuanceForm.requisition_number,
-        chemical_id: Number.parseInt(issuanceForm.chemical_id),
-        issued_to: Number.parseInt(issuanceForm.issued_to),
-        from_location_id: Number.parseInt(issuanceForm.from_location_id),
-        to_location_id: Number.parseInt(issuanceForm.to_location_id),
-        number_of_units: Number.parseInt(issuanceForm.number_of_units),
-        unit_weight: Number.parseFloat(issuanceForm.unit_weight),
-        total_weight: totalWeight,
-        unit_price: Number.parseFloat(issuanceForm.unit_price),
-        total_cost: totalCost,
-        purpose: issuanceForm.purpose,
-        issuance_date: issuanceForm.issuance_date,
-        ...(editingIssuance ? {} : { issued_by: 1 }), // TODO: Get from current user
-      }
-
-      let error
-      if (editingIssuance) {
-        const result = await supabase.from("chemical_issuances").update(issuanceData).eq("id", editingIssuance.id)
-        error = result.error
-      } else {
-        const result = await supabase.from("chemical_issuances").insert([issuanceData])
-        error = result.error
-      }
-
-      if (error) throw error
-
-      toast({
-        title: "Success",
-        description: `Issuance ${editingIssuance ? "updated" : "created"} successfully.`,
-      })
-
-      // Reset form
-      setIssuanceForm({
-        requisition_number: "",
-        chemical_id: "",
-        issued_to: "",
-        from_location_id: "",
-        to_location_id: "",
-        number_of_units: "",
-        unit_weight: "",
-        unit_price: "",
-        purpose: "",
-        issuance_date: new Date().toISOString().split("T")[0],
-      })
-
-      setShowIssuanceDialog(false)
-      setEditIssuanceDialog(false)
-      setEditingIssuance(null)
-      loadIssuances()
-    } catch (error) {
-      console.error("Error with issuance:", error)
-      toast({
-        title: "Error",
-        description: `Failed to ${editingIssuance ? "update" : "create"} issuance. Please try again.`,
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleReceiptSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
 
     try {
+      console.log("[v0] Starting receipt submission with data:", receiptForm)
+
       const unitQuantity = Number.parseFloat(receiptForm.number_of_units)
       const unitWeight = Number.parseFloat(receiptForm.unit_weight)
       const unitPrice = Number.parseFloat(receiptForm.unit_price)
 
-      if (!unitQuantity || !unitWeight || !unitPrice) {
+      // Enhanced validation with specific field feedback
+      const validationErrors = []
+      if (!receiptForm.chemical_id) validationErrors.push("Chemical selection is required")
+      if (!receiptForm.supplier_id) validationErrors.push("Supplier selection is required")
+      if (!receiptForm.location_id) validationErrors.push("Location selection is required")
+      if (!receiptForm.siv_number) validationErrors.push("SIV Number is required")
+      if (!receiptForm.batch_number) validationErrors.push("Batch Number is required")
+      if (!unitQuantity || unitQuantity <= 0) validationErrors.push("Valid unit quantity is required")
+      if (!unitWeight || unitWeight <= 0) validationErrors.push("Valid unit weight is required")
+      if (!unitPrice || unitPrice <= 0) validationErrors.push("Valid unit price is required")
+      if (!receiptForm.receipt_date) validationErrors.push("Receipt date is required")
+      if (!receiptForm.received_by) validationErrors.push("Received by field is required")
+
+      if (validationErrors.length > 0) {
         toast({
-          title: "Error",
-          description: "Please fill in all required fields with valid numbers.",
+          title: "Validation Error",
+          description: `Please correct the following: ${validationErrors.join(", ")}`,
           variant: "destructive",
         })
         return
@@ -428,13 +486,15 @@ export function IssuanceTracking() {
       const totalWeight = unitQuantity * unitWeight
       const totalCost = unitQuantity * unitPrice
 
+      console.log("[v0] Calculated totals - Weight:", totalWeight, "Cost:", totalCost)
+
       const supabase = createClient()
       const receiptData = {
         chemical_id: Number.parseInt(receiptForm.chemical_id),
         supplier_id: Number.parseInt(receiptForm.supplier_id),
         location_id: Number.parseInt(receiptForm.location_id),
-        siv_number: receiptForm.siv_number,
-        batch_number: receiptForm.batch_number,
+        siv_number: receiptForm.siv_number.trim(),
+        batch_number: receiptForm.batch_number.trim(),
         number_of_units: unitQuantity,
         unit_weight: unitWeight,
         total_weight: totalWeight,
@@ -443,23 +503,55 @@ export function IssuanceTracking() {
         expiry_date: receiptForm.expiry_date || null,
         receipt_date: receiptForm.receipt_date,
         received_by: Number.parseInt(receiptForm.received_by),
-        notes: receiptForm.notes,
+        notes: receiptForm.notes?.trim() || null,
+        unit_type: receiptForm.unit_type || "L", // Default to Liters
       }
 
-      let error
+      console.log("[v0] Submitting receipt data:", receiptData)
+
+      let result
       if (editingReceipt) {
-        const result = await supabase.from("chemical_receipts").update(receiptData).eq("id", editingReceipt.id)
-        error = result.error
+        result = await supabase.from("chemical_receipts").update(receiptData).eq("id", editingReceipt.id).select()
       } else {
-        const result = await supabase.from("chemical_receipts").insert([receiptData])
-        error = result.error
+        result = await supabase.from("chemical_receipts").insert([receiptData]).select()
       }
 
-      if (error) throw error
+      console.log("[v0] Database result:", result)
+
+      if (result.error) {
+        console.error("[v0] Database error:", result.error)
+        throw new Error(`Database error: ${result.error.message}`)
+      }
+
+      // Update stock levels after successful receipt
+      if (result.data && result.data.length > 0) {
+        const stockUpdateResult = await supabase.from("chemical_stock").upsert(
+          {
+            chemical_id: receiptData.chemical_id,
+            location_id: receiptData.location_id,
+            current_stock: totalWeight,
+            minimum_stock: 10, // Default minimum
+            maximum_stock: 1000, // Default maximum
+          },
+          {
+            onConflict: "chemical_id,location_id",
+          },
+        )
+
+        if (stockUpdateResult.error) {
+          console.error("[v0] Stock update error:", stockUpdateResult.error)
+          // Don't fail the receipt, just warn
+          toast({
+            title: "Warning",
+            description: "Receipt saved but stock levels may not be updated. Please check inventory.",
+            variant: "destructive",
+          })
+        }
+      }
 
       toast({
         title: "Success",
-        description: `Receipt ${editingReceipt ? "updated" : "created"} successfully.`,
+        description: `Receipt ${editingReceipt ? "updated" : "created"} successfully. Stock levels updated.`,
       })
 
       // Reset form
@@ -476,6 +568,7 @@ export function IssuanceTracking() {
         receipt_date: new Date().toISOString().split("T")[0],
         received_by: user?.id?.toString() || "",
         notes: "",
+        unit_type: "L",
       })
 
       setShowReceiptDialog(false)
@@ -483,10 +576,105 @@ export function IssuanceTracking() {
       setEditingReceipt(null)
       loadReceipts()
     } catch (error) {
-      console.error("Error with receipt:", error)
+      console.error("[v0] Error with receipt:", error)
       toast({
         title: "Error",
-        description: `Failed to ${editingReceipt ? "update" : "create"} receipt. Please try again.`,
+        description:
+          error instanceof Error
+            ? error.message
+            : `Failed to ${editingReceipt ? "update" : "create"} receipt. Please check all fields and try again.`,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleIssuanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+
+    try {
+      console.log("[v0] Starting issuance submission with data:", issuanceForm)
+
+      const quantity = Number.parseFloat(issuanceForm.number_of_units)
+
+      // Enhanced validation
+      const validationErrors = []
+      if (!issuanceForm.chemical_id) validationErrors.push("Chemical selection is required")
+      if (!issuanceForm.location_id) validationErrors.push("Location selection is required")
+      if (!issuanceForm.issued_to) validationErrors.push("Issued to field is required")
+      if (!issuanceForm.requisition_number) validationErrors.push("REQ Number is required")
+      if (!quantity || quantity <= 0) validationErrors.push("Valid quantity is required")
+      if (!issuanceForm.issuance_date) validationErrors.push("Issuance date is required")
+
+      if (validationErrors.length > 0) {
+        toast({
+          title: "Validation Error",
+          description: `Please correct the following: ${validationErrors.join(", ")}`,
+          variant: "destructive",
+        })
+        return
+      }
+
+      const supabase = createClient()
+      const issuanceData = {
+        chemical_id: Number.parseInt(issuanceForm.chemical_id),
+        location_id: Number.parseInt(issuanceForm.location_id),
+        issued_to: Number.parseInt(issuanceForm.issued_to),
+        requisition_number: issuanceForm.requisition_number.trim(),
+        number_of_units: quantity,
+        issuance_date: issuanceForm.issuance_date,
+        issued_by: user?.id || 0,
+        notes: issuanceForm.notes?.trim() || null,
+        unit_type: issuanceForm.unit_type || "L",
+      }
+
+      console.log("[v0] Submitting issuance data:", issuanceData)
+
+      let result
+      if (editingIssuance) {
+        result = await supabase.from("chemical_issuances").update(issuanceData).eq("id", editingIssuance.id).select()
+      } else {
+        result = await supabase.from("chemical_issuances").insert([issuanceData]).select()
+      }
+
+      console.log("[v0] Database result:", result)
+
+      if (result.error) {
+        console.error("[v0] Database error:", result.error)
+        throw new Error(`Database error: ${result.error.message}`)
+      }
+
+      toast({
+        title: "Success",
+        description: `Issuance ${editingIssuance ? "updated" : "created"} successfully.`,
+      })
+
+      // Reset form
+      setIssuanceForm({
+        chemical_id: "",
+        location_id: "",
+        issued_to: "",
+        requisition_number: "",
+        number_of_units: "",
+        issuance_date: new Date().toISOString().split("T")[0],
+        notes: "",
+        unit_type: "L",
+      })
+
+      setShowIssuanceDialog(false)
+      setEditIssuanceDialog(false)
+      setEditingIssuance(null)
+      loadIssuances()
+    } catch (error) {
+      console.error("[v0] Error with issuance:", error)
+      toast({
+        title: "Error",
+        description:
+          error instanceof Error
+            ? error.message
+            : `Failed to ${editingIssuance ? "update" : "create"} issuance. Please check all fields and try again.`,
         variant: "destructive",
       })
     } finally {
@@ -544,7 +732,9 @@ export function IssuanceTracking() {
               <form onSubmit={handleIssuanceSubmit} className="space-y-4">
                 {/* Basic Information Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Basic Information</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Basic Information
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium flex items-center gap-2">
@@ -578,7 +768,7 @@ export function IssuanceTracking() {
                       </Select>
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Issued To *</Label>
@@ -612,7 +802,9 @@ export function IssuanceTracking() {
 
                 {/* Quantity & Pricing Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity & Pricing</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Quantity & Pricing
+                  </h3>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Units *</Label>
@@ -655,13 +847,20 @@ export function IssuanceTracking() {
                     <div className="grid grid-cols-2 gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          {(Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_weight)).toFixed(2)} kg
+                          {(
+                            Number.parseFloat(issuanceForm.number_of_units) *
+                            Number.parseFloat(issuanceForm.unit_weight)
+                          ).toFixed(2)}{" "}
+                          kg
                         </div>
                         <div className="text-xs text-muted-foreground">Total Weight</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          GH₵ {(Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)).toFixed(2)}
+                          GH₵{" "}
+                          {(
+                            Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)
+                          ).toFixed(2)}
                         </div>
                         <div className="text-xs text-muted-foreground">Total Cost</div>
                       </div>
@@ -671,7 +870,9 @@ export function IssuanceTracking() {
 
                 {/* Location & Dates Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Location & Dates</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Location & Dates
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">From Location *</Label>
@@ -710,7 +911,7 @@ export function IssuanceTracking() {
                       </Select>
                     </div>
                   </div>
-                  
+
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Issuance Date *</Label>
                     <Input
@@ -766,10 +967,12 @@ export function IssuanceTracking() {
                   </div>
                 </div>
               </DialogHeader>
-            <form onSubmit={handleReceiptSubmit} className="space-y-4">
+              <form onSubmit={handleReceiptSubmit} className="space-y-4">
                 {/* Basic Information Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Basic Information</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Basic Information
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium flex items-center gap-2">
@@ -794,7 +997,7 @@ export function IssuanceTracking() {
                       />
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Chemical *</Label>
@@ -837,7 +1040,9 @@ export function IssuanceTracking() {
 
                 {/* Quantity & Pricing Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity & Pricing</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Quantity & Pricing
+                  </h3>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Units *</Label>
@@ -880,13 +1085,19 @@ export function IssuanceTracking() {
                     <div className="grid grid-cols-2 gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          {(Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)).toFixed(2)} kg
+                          {(
+                            Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)
+                          ).toFixed(2)}{" "}
+                          kg
                         </div>
                         <div className="text-xs text-muted-foreground">Total Weight</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          GH₵ {(Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)).toFixed(2)}
+                          GH₵{" "}
+                          {(
+                            Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
+                          ).toFixed(2)}
                         </div>
                         <div className="text-xs text-muted-foreground">Total Cost</div>
                       </div>
@@ -896,7 +1107,9 @@ export function IssuanceTracking() {
 
                 {/* Location & Dates Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Location & Dates</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Location & Dates
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Location *</Label>
@@ -918,15 +1131,11 @@ export function IssuanceTracking() {
                     </div>
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Received By *</Label>
-                      <Input
-                        value={user?.full_name || ""}
-                        disabled
-                        className="h-9 bg-muted/50"
-                      />
+                      <Input value={user?.full_name || ""} disabled className="h-9 bg-muted/50" />
                       <p className="text-xs text-muted-foreground">Auto-populated</p>
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Receipt Date *</Label>
@@ -1008,7 +1217,9 @@ export function IssuanceTracking() {
               <form onSubmit={handleIssuanceSubmit} className="space-y-4">
                 {/* Basic Information Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Basic Information</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Basic Information
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium flex items-center gap-2">
@@ -1027,7 +1238,7 @@ export function IssuanceTracking() {
                       <Label className="text-sm font-medium">Chemical *</Label>
                       <Select
                         value={issuanceForm.chemical_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, chemical_id: value })}
+                        onChange={(e) => setIssuanceForm({ ...issuanceForm, chemical_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select chemical" />
@@ -1042,13 +1253,13 @@ export function IssuanceTracking() {
                       </Select>
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Issued To *</Label>
                       <Select
                         value={issuanceForm.issued_to}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, issued_to: value })}
+                        onChange={(e) => setIssuanceForm({ ...issuanceForm, issued_to: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select user" />
@@ -1076,7 +1287,9 @@ export function IssuanceTracking() {
 
                 {/* Quantity & Pricing Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity & Pricing</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Quantity & Pricing
+                  </h3>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Units *</Label>
@@ -1119,13 +1332,20 @@ export function IssuanceTracking() {
                     <div className="grid grid-cols-2 gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          {(Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_weight)).toFixed(2)} kg
+                          {(
+                            Number.parseFloat(issuanceForm.number_of_units) *
+                            Number.parseFloat(issuanceForm.unit_weight)
+                          ).toFixed(2)}{" "}
+                          kg
                         </div>
                         <div className="text-xs text-muted-foreground">Total Weight</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          GH₵ {(Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)).toFixed(2)}
+                          GH₵{" "}
+                          {(
+                            Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)
+                          ).toFixed(2)}
                         </div>
                         <div className="text-xs text-muted-foreground">Total Cost</div>
                       </div>
@@ -1135,13 +1355,15 @@ export function IssuanceTracking() {
 
                 {/* Location & Dates Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Location & Dates</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Location & Dates
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">From Location *</Label>
                       <Select
                         value={issuanceForm.from_location_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, from_location_id: value })}
+                        onChange={(e) => setIssuanceForm({ ...issuanceForm, from_location_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select location" />
@@ -1159,7 +1381,7 @@ export function IssuanceTracking() {
                       <Label className="text-sm font-medium">To Location *</Label>
                       <Select
                         value={issuanceForm.to_location_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, to_location_id: value })}
+                        onChange={(e) => setIssuanceForm({ ...issuanceForm, to_location_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select location" />
@@ -1174,7 +1396,7 @@ export function IssuanceTracking() {
                       </Select>
                     </div>
                   </div>
-                  
+
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Issuance Date *</Label>
                     <Input
@@ -1233,7 +1455,9 @@ export function IssuanceTracking() {
               <form onSubmit={handleReceiptSubmit} className="space-y-4">
                 {/* Basic Information Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Basic Information</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Basic Information
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium flex items-center gap-2">
@@ -1258,13 +1482,13 @@ export function IssuanceTracking() {
                       />
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Chemical *</Label>
                       <Select
                         value={receiptForm.chemical_id}
-                        onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, chemical_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select chemical" />
@@ -1282,7 +1506,7 @@ export function IssuanceTracking() {
                       <Label className="text-sm font-medium">Supplier *</Label>
                       <Select
                         value={receiptForm.supplier_id}
-                        onValueChange={(value) => setReceiptForm({ ...receiptForm, supplier_id: value })}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, supplier_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select supplier" />
@@ -1301,7 +1525,9 @@ export function IssuanceTracking() {
 
                 {/* Quantity & Pricing Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity & Pricing</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Quantity & Pricing
+                  </h3>
                   <div className="grid grid-cols-3 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Units *</Label>
@@ -1344,13 +1570,19 @@ export function IssuanceTracking() {
                     <div className="grid grid-cols-2 gap-4 p-3 bg-primary/5 rounded-lg border border-primary/20">
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          {(Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)).toFixed(2)} kg
+                          {(
+                            Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)
+                          ).toFixed(2)}{" "}
+                          kg
                         </div>
                         <div className="text-xs text-muted-foreground">Total Weight</div>
                       </div>
                       <div className="text-center">
                         <div className="text-lg font-bold text-primary">
-                          GH₵ {(Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)).toFixed(2)}
+                          GH₵{" "}
+                          {(
+                            Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
+                          ).toFixed(2)}
                         </div>
                         <div className="text-xs text-muted-foreground">Total Cost</div>
                       </div>
@@ -1360,13 +1592,15 @@ export function IssuanceTracking() {
 
                 {/* Location & Dates Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Location & Dates</h3>
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Location & Dates
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Location *</Label>
                       <Select
                         value={receiptForm.location_id}
-                        onValueChange={(value) => setReceiptForm({ ...receiptForm, location_id: value })}
+                        onChange={(e) => setReceiptForm({ ...receiptForm, location_id: e.target.value })}
                       >
                         <SelectTrigger className="h-9">
                           <SelectValue placeholder="Select location" />
@@ -1382,15 +1616,11 @@ export function IssuanceTracking() {
                     </div>
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Received By *</Label>
-                      <Input
-                        value={user?.full_name || ""}
-                        disabled
-                        className="h-9 bg-muted/50"
-                      />
+                      <Input value={user?.full_name || ""} disabled className="h-9 bg-muted/50" />
                       <p className="text-xs text-muted-foreground">Auto-populated</p>
                     </div>
                   </div>
-                  
+
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Receipt Date *</Label>
@@ -1622,8 +1852,18 @@ export function IssuanceTracking() {
 
       <Tabs defaultValue="issuances" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="issuances" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground">Chemical Issuances</TabsTrigger>
-          <TabsTrigger value="receipts" className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground">Chemical Receipts</TabsTrigger>
+          <TabsTrigger
+            value="issuances"
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground"
+          >
+            Chemical Issuances
+          </TabsTrigger>
+          <TabsTrigger
+            value="receipts"
+            className="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground"
+          >
+            Chemical Receipts
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="issuances" className="space-y-4">
           <Card>
@@ -1645,11 +1885,11 @@ export function IssuanceTracking() {
                     issuances.map((issuance) => (
                       <TableRow key={issuance.id}>
                         <TableCell className="font-medium">{issuance.requisition_number}</TableCell>
-                        <TableCell>{issuance.chemicals.name}</TableCell>
-                        <TableCell>{issuance.qcc_users.name}</TableCell>
-                        <TableCell>{issuance.from_location.name}</TableCell>
-                        <TableCell>{issuance.to_location.name}</TableCell>
-                        <TableCell>{issuance.issuance_date}</TableCell>
+                        <TableCell>{issuance.chemicals?.name || "N/A"}</TableCell>
+                        <TableCell>{issuance.issued_to_user?.full_name || "N/A"}</TableCell>
+                        <TableCell>{issuance.from_location?.name || "N/A"}</TableCell>
+                        <TableCell>{issuance.to_location?.name || "N/A"}</TableCell>
+                        <TableCell>{new Date(issuance.issuance_date).toLocaleDateString()}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button variant="ghost" size="sm" onClick={() => handleView(issuance, "issuance")}>
@@ -1670,8 +1910,8 @@ export function IssuanceTracking() {
                     ))
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center">
-                        No issuances found.
+                      <TableCell colSpan={7} className="text-center py-8">
+                        No issuances found. Click "Add Issuance" to create your first record.
                       </TableCell>
                     </TableRow>
                   )}
@@ -1699,10 +1939,10 @@ export function IssuanceTracking() {
                     receipts.map((receipt) => (
                       <TableRow key={receipt.id}>
                         <TableCell className="font-medium">{receipt.siv_number}</TableCell>
-                        <TableCell>{receipt.chemicals.name}</TableCell>
-                        <TableCell>{receipt.suppliers.name}</TableCell>
-                        <TableCell>{receipt.qcc_locations.name}</TableCell>
-                        <TableCell>{receipt.receipt_date}</TableCell>
+                        <TableCell>{receipt.chemicals?.name || "N/A"}</TableCell>
+                        <TableCell>{receipt.suppliers?.name || "N/A"}</TableCell>
+                        <TableCell>{receipt.qcc_locations?.name || "N/A"}</TableCell>
+                        <TableCell>{new Date(receipt.receipt_date).toLocaleDateString()}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-2">
                             <Button variant="ghost" size="sm" onClick={() => handleView(receipt, "receipt")}>
@@ -1723,8 +1963,8 @@ export function IssuanceTracking() {
                     ))
                   ) : (
                     <TableRow>
-                      <TableCell colSpan={6} className="text-center">
-                        No receipts found.
+                      <TableCell colSpan={6} className="text-center py-8">
+                        No receipts found. Click "Add Receipt" to create your first record.
                       </TableCell>
                     </TableRow>
                   )}

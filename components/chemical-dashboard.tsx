@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from 'lucide-react'
+import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -14,6 +14,8 @@ import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserManagement } from "@/components/user-management"
 import { LocationManagement } from "@/components/location-management"
 import { MonitoringDashboard } from "@/components/monitoring-dashboard"
+import { LedgerReport } from "@/components/ledger-report"
+import { InventoryModule } from "@/components/inventory-module"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { usePermissions } from "@/lib/permissions"
@@ -207,7 +209,7 @@ export function ChemicalDashboard() {
         <Card className="shadow-sm border-gray-200 bg-white">
           <Tabs defaultValue={isStaff() ? "assigned-chemicals" : "stock"} className="w-full">
             <div className="border-b border-gray-200 px-6 pt-6">
-              <TabsList className="grid w-full grid-cols-4 lg:grid-cols-7 lg:w-auto bg-muted/50 p-1 h-auto">
+              <TabsList className="grid w-full grid-cols-4 lg:grid-cols-9 lg:w-auto bg-muted/50 p-1 h-auto">
                 {isStaff() ? (
                   <>
                     <TabsTrigger
@@ -241,12 +243,20 @@ export function ChemicalDashboard() {
                         Issuance
                       </TabsTrigger>
                     </PermissionGuard>
-                    <PermissionGuard module="expiry_dashboard" action="read">
+                    <PermissionGuard module="audit_trail" action="read">
                       <TabsTrigger
-                        value="expiration"
+                        value="ledger"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                       >
-                        Expiration
+                        Ledger
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="chemical_stock" action="read">
+                      <TabsTrigger
+                        value="inventory"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Inventory
                       </TabsTrigger>
                     </PermissionGuard>
                     <PermissionGuard module="audit_trail" action="read">
@@ -257,21 +267,45 @@ export function ChemicalDashboard() {
                         Analytics
                       </TabsTrigger>
                     </PermissionGuard>
-                    {isAdmin() && (
+                    <PermissionGuard module="expiry_dashboard" action="read">
                       <TabsTrigger
-                        value="users"
+                        value="expiration"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                       >
-                        Users
+                        Expiration
                       </TabsTrigger>
+                    </PermissionGuard>
+                    {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
+                      <>
+                        <TabsTrigger
+                          value="suppliers"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Suppliers
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="chemicals"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Chemicals
+                        </TabsTrigger>
+                      </>
                     )}
                     {isAdmin() && (
-                      <TabsTrigger
-                        value="locations"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Locations
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger
+                          value="users"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Users
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="locations"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Locations
+                        </TabsTrigger>
+                      </>
                     )}
                     <PermissionGuard module="system_monitoring" action="read">
                       <TabsTrigger
@@ -367,9 +401,15 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  <PermissionGuard module="expiry_dashboard" action="read">
-                    <TabsContent value="expiration" className="mt-0 space-y-4">
-                      <ExpirationMonitoring />
+                  <PermissionGuard module="audit_trail" action="read">
+                    <TabsContent value="ledger" className="mt-0 space-y-4">
+                      <LedgerReport />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="chemical_stock" action="read">
+                    <TabsContent value="inventory" className="mt-0 space-y-4">
+                      <InventoryModule />
                     </TabsContent>
                   </PermissionGuard>
 
@@ -379,16 +419,71 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  {isAdmin() && (
-                    <TabsContent value="users" className="mt-0 space-y-4">
-                      <UserManagement />
+                  <PermissionGuard module="expiry_dashboard" action="read">
+                    <TabsContent value="expiration" className="mt-0 space-y-4">
+                      <ExpirationMonitoring />
                     </TabsContent>
+                  </PermissionGuard>
+
+                  {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
+                    <>
+                      <TabsContent value="suppliers" className="mt-0 space-y-4">
+                        <Card className="shadow-sm border-gray-200">
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                              <Package className="h-5 w-5 text-primary" />
+                              Supplier Management
+                            </CardTitle>
+                            <CardDescription>Manage chemical suppliers and vendor information</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <div className="flex items-center justify-center py-12">
+                              <div className="text-center space-y-3">
+                                <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
+                                  <Package className="h-8 w-8 text-muted-foreground" />
+                                </div>
+                                <p className="text-muted-foreground">Supplier management module</p>
+                                <p className="text-xs text-muted-foreground">
+                                  Add, edit, and manage chemical suppliers
+                                </p>
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </TabsContent>
+
+                      <TabsContent value="chemicals" className="mt-0 space-y-4">
+                        <Card className="shadow-sm border-gray-200">
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                              <Package className="h-5 w-5 text-primary" />
+                              Chemical Management
+                            </CardTitle>
+                            <CardDescription>Manage chemical catalog and specifications</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <ChemicalList
+                              searchTerm={searchTerm}
+                              onStatsUpdate={loadDashboardStats}
+                              showAddDialog={showAddDialog}
+                              setShowAddDialog={setShowAddDialog}
+                            />
+                          </CardContent>
+                        </Card>
+                      </TabsContent>
+                    </>
                   )}
 
                   {isAdmin() && (
-                    <TabsContent value="locations" className="mt-0 space-y-4">
-                      <LocationManagement />
-                    </TabsContent>
+                    <>
+                      <TabsContent value="users" className="mt-0 space-y-4">
+                        <UserManagement />
+                      </TabsContent>
+
+                      <TabsContent value="locations" className="mt-0 space-y-4">
+                        <LocationManagement />
+                      </TabsContent>
+                    </>
                   )}
 
                   <PermissionGuard module="system_monitoring" action="read">
