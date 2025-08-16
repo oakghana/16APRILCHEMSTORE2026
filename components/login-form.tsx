@@ -358,16 +358,6 @@ export function LoginForm() {
                         required
                       />
                     </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={sendOTP}
-                      disabled={loading}
-                      className="w-full bg-transparent"
-                    >
-                      Resend OTP
-                    </Button>
                   </>
                 )}
               </>
@@ -383,6 +373,18 @@ export function LoginForm() {
                 ) : (
                   "Sign In"
                 )}
+              </Button>
+            )}
+
+            {loginMethod === "otp" && otpSent && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={sendOTP}
+                disabled={loading}
+                className="w-full bg-transparent"
+              >
+                Resend OTP
               </Button>
             )}
           </form>

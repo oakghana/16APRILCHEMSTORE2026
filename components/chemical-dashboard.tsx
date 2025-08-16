@@ -22,6 +22,7 @@ import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { StaffStockDashboard } from "@/components/staff-stock-dashboard"
 
 interface DashboardStats {
   totalChemicals: number
@@ -48,6 +49,15 @@ export function ChemicalDashboard() {
       user?.user_roles?.name === "District Store Keeper" ||
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "Head Office Central Stores Keeper"
+    )
+  }
+
+  const isRegionalOrDistrictStoreUser = () => {
+    return (
+      user?.user_roles?.name === "Regional Store Keeper" ||
+      user?.user_roles?.name === "District Store Keeper" ||
+      user?.user_roles?.name === "Regional Staff" ||
+      user?.user_roles?.name === "District Staff"
     )
   }
 
@@ -243,7 +253,7 @@ export function ChemicalDashboard() {
                         Stock
                       </TabsTrigger>
                     </PermissionGuard>
-                    {isKeeperRole() && (
+                    {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
                       <TabsTrigger
                         value="issuance"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
@@ -251,30 +261,28 @@ export function ChemicalDashboard() {
                         Issuance
                       </TabsTrigger>
                     )}
-                    <PermissionGuard module="audit_trail" action="read">
-                      <TabsTrigger
-                        value="ledger"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Ledger
-                      </TabsTrigger>
-                    </PermissionGuard>
-                    <PermissionGuard module="chemical_stock" action="read">
-                      <TabsTrigger
-                        value="inventory"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Inventory
-                      </TabsTrigger>
-                    </PermissionGuard>
-                    <PermissionGuard module="audit_trail" action="read">
-                      <TabsTrigger
-                        value="analytics"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Analytics
-                      </TabsTrigger>
-                    </PermissionGuard>
+                    {isKeeperRole() && (
+                      <>
+                        <TabsTrigger
+                          value="inventory"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Inventory
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="ledger"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Ledger
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="analytics"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Analytics
+                        </TabsTrigger>
+                      </>
+                    )}
                     <PermissionGuard module="expiry_dashboard" action="read">
                       <TabsTrigger
                         value="expiration"
@@ -355,26 +363,7 @@ export function ChemicalDashboard() {
                   </TabsContent>
 
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
-                    <Card className="shadow-sm border-gray-200">
-                      <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                          <TrendingUp className="h-5 w-5 text-primary" />
-                          Stock Levels
-                        </CardTitle>
-                        <CardDescription>View stock levels from your Store Keeper</CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="flex items-center justify-center py-12">
-                          <div className="text-center space-y-3">
-                            <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
-                              <TrendingUp className="h-8 w-8 text-muted-foreground" />
-                            </div>
-                            <p className="text-muted-foreground">Stock level monitoring available</p>
-                            <p className="text-xs text-muted-foreground">View-only access to stock information</p>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                    <StaffStockDashboard />
                   </TabsContent>
                 </>
               )}
@@ -403,29 +392,27 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  {isKeeperRole() && (
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
                       <IssuanceTracking />
                     </TabsContent>
                   )}
 
-                  <PermissionGuard module="audit_trail" action="read">
-                    <TabsContent value="ledger" className="mt-0 space-y-4">
-                      <LedgerReport />
-                    </TabsContent>
-                  </PermissionGuard>
+                  {isKeeperRole() && (
+                    <>
+                      <TabsContent value="inventory" className="mt-0 space-y-4">
+                        <InventoryModule />
+                      </TabsContent>
 
-                  <PermissionGuard module="chemical_stock" action="read">
-                    <TabsContent value="inventory" className="mt-0 space-y-4">
-                      <InventoryModule />
-                    </TabsContent>
-                  </PermissionGuard>
+                      <TabsContent value="ledger" className="mt-0 space-y-4">
+                        <LedgerReport />
+                      </TabsContent>
 
-                  <PermissionGuard module="audit_trail" action="read">
-                    <TabsContent value="analytics" className="mt-0 space-y-4">
-                      <AnalyticsDashboard />
-                    </TabsContent>
-                  </PermissionGuard>
+                      <TabsContent value="analytics" className="mt-0 space-y-4">
+                        <AnalyticsDashboard />
+                      </TabsContent>
+                    </>
+                  )}
 
                   <PermissionGuard module="expiry_dashboard" action="read">
                     <TabsContent value="expiration" className="mt-0 space-y-4">

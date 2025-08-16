@@ -1,6 +1,7 @@
 import type React from "react"
 import type { Metadata } from "next"
 import { Inter, Poppins } from "next/font/google"
+import { Toaster } from "sonner"
 import "./globals.css"
 
 const inter = Inter({
@@ -29,7 +30,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${poppins.variable} antialiased`}>
-      <body className="font-sans bg-background text-foreground min-h-screen">{children}</body>
+      <body className="font-sans bg-background text-foreground min-h-screen">
+        {children}
+        <Toaster position="bottom-left" richColors />
+      </body>
     </html>
   )
 }

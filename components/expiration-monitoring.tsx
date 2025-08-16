@@ -65,32 +65,47 @@ export function ExpirationMonitoring() {
     try {
       setLoading(true)
 
-      const { data, error } = await createClient()
+      const supabaseClient = createClient()
+
+      // Fetch chemical receipts without foreign key joins
+      const { data: receiptsData, error: receiptsError } = await supabaseClient
         .from("chemical_receipts")
-        .select(`
-          *,
-          chemicals(name, measurement_unit),
-          suppliers(name),
-          qcc_locations(name),
-          qcc_users(full_name)
-        `)
+        .select("*")
         .not("expiry_date", "is", null)
         .order("expiry_date", { ascending: true })
 
-      if (error) {
-        console.error("Error loading expiring chemicals:", error)
+      if (receiptsError) {
+        console.error("Error loading chemical receipts:", receiptsError)
         return
       }
 
+      // Fetch related data separately
+      const [chemicalsResult, suppliersResult, locationsResult, usersResult] = await Promise.all([
+        supabaseClient.from("chemicals").select("id, name, measurement_unit"),
+        supabaseClient.from("suppliers").select("id, name"),
+        supabaseClient.from("qcc_locations").select("id, name"),
+        supabaseClient.from("qcc_users").select("id, full_name"),
+      ])
+
+      // Create lookup maps
+      const chemicalsMap = new Map(chemicalsResult.data?.map((c) => [c.id, c]) || [])
+      const suppliersMap = new Map(suppliersResult.data?.map((s) => [s.id, s]) || [])
+      const locationsMap = new Map(locationsResult.data?.map((l) => [l.id, l]) || [])
+      const usersMap = new Map(usersResult.data?.map((u) => [u.id, u]) || [])
+
       // Calculate days until expiry and categorize
       const today = new Date()
-      const processedData = (data || []).map((item) => {
+      const processedData = (receiptsData || []).map((item) => {
         const expiryDate = new Date(item.expiry_date)
         const timeDiff = expiryDate.getTime() - today.getTime()
         const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24))
 
         return {
           ...item,
+          chemicals: chemicalsMap.get(item.chemical_id) || { name: "Unknown Chemical", measurement_unit: "" },
+          suppliers: suppliersMap.get(item.supplier_id) || { name: "Unknown Supplier" },
+          qcc_locations: locationsMap.get(item.location_id) || { name: "Unknown Location" },
+          qcc_users: usersMap.get(item.received_by) || { full_name: "Unknown User" },
           days_until_expiry: daysDiff,
           is_expired: daysDiff < 0,
         }
