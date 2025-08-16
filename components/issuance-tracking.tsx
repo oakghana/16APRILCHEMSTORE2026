@@ -363,6 +363,7 @@ export function IssuanceTracking() {
     if (!user) return
 
     try {
+      console.log("[v0] Loading assigned chemicals for user:", user.id)
       const supabase = createClient()
 
       const { data: assignmentData, error: assignmentError } = await supabase
@@ -371,45 +372,67 @@ export function IssuanceTracking() {
         .eq("user_id", user.id)
         .eq("active", true)
 
-      if (assignmentError) {
-        console.error("[v0] Error loading assigned chemicals:", assignmentError)
-        // Fallback to all chemicals if assignments table doesn't exist or has issues
-        const { data: allChemicals } = await supabase.from("chemicals").select("id, name, measurement_unit")
-        setAssignedChemicals(allChemicals?.map((c) => ({ ...c, chemicals: c })) || [])
-        return
-      }
+      console.log("[v0] Assignment data:", assignmentData, "Error:", assignmentError)
 
-      // Fetch related data separately
       const [chemicalsRes, stockRes] = await Promise.all([
         supabase.from("chemicals").select("id, name, measurement_unit"),
-        supabase.from("chemical_stock").select("*").gt("current_stock", 0),
+        supabase.from("chemical_stock").select("*").eq("location_id", user.location_id),
       ])
+
+      console.log("[v0] Chemicals data:", chemicalsRes.data)
+      console.log("[v0] Stock data:", stockRes.data)
+
+      if (chemicalsRes.error) {
+        console.error("[v0] Error loading chemicals:", chemicalsRes.error)
+        toast.error("Failed to load chemicals")
+        return
+      }
 
       // Create lookup maps
       const chemicalsMap = new Map(chemicalsRes.data?.map((c) => [c.id, c]) || [])
       const stockMap = new Map(stockRes.data?.map((s) => [s.chemical_id, s]) || [])
 
-      // Enrich assignment data and filter by stock availability
-      const enrichedAssignments =
-        assignmentData
-          ?.map((assignment) => {
-            const chemical = chemicalsMap.get(assignment.chemical_id)
-            const stock = stockMap.get(assignment.chemical_id)
-            return {
-              ...assignment,
-              chemicals: chemical,
-              chemical_stock: stock,
-            }
-          })
-          .filter((assignment) => assignment.chemical_stock && assignment.chemical_stock.current_stock > 0) || []
+      let availableChemicals = []
 
-      setAssignedChemicals(enrichedAssignments)
+      if (assignmentError || !assignmentData || assignmentData.length === 0) {
+        console.log("[v0] No assignments found, showing all chemicals with stock")
+        availableChemicals =
+          chemicalsRes.data
+            ?.filter((chemical) => {
+              const stock = stockMap.get(chemical.id)
+              return stock && stock.current_stock > 0
+            })
+            .map((chemical) => ({
+              chemical_id: chemical.id,
+              chemicals: chemical,
+              stock: stockMap.get(chemical.id),
+            })) || []
+      } else {
+        availableChemicals =
+          assignmentData
+            ?.map((assignment) => {
+              const chemical = chemicalsMap.get(assignment.chemical_id)
+              const stock = stockMap.get(assignment.chemical_id)
+              return {
+                ...assignment,
+                chemicals: chemical,
+                stock: stock,
+              }
+            })
+            .filter((item) => item.chemicals && item.stock && item.stock.current_stock > 0) || []
+      }
+
+      console.log("[v0] Available chemicals:", availableChemicals)
+      setAssignedChemicals(availableChemicals)
+
+      if (availableChemicals.length === 0) {
+        toast.error("No chemicals with stock available for issuance")
+      } else {
+        toast.success(`Loaded ${availableChemicals.length} chemicals available for issuance`)
+      }
     } catch (error) {
-      console.error("[v0] Error loading assigned chemicals:", error)
-      // Fallback to all chemicals
-      const supabase = createClient()
-      const { data: allChemicals } = await supabase.from("chemicals").select("id, name, measurement_unit")
-      setAssignedChemicals(allChemicals?.map((c) => ({ ...c, chemicals: c })) || [])
+      console.error("[v0] Error in loadAssignedChemicals:", error)
+      toast.error("Failed to load assigned chemicals")
     }
   }
 
@@ -507,33 +530,67 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      const totalWeight = Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_weight)
-      const totalCost = Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)
+      const selectedChemical = assignedChemicals.find(
+        (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
+      )
 
-      const { data, error } = await supabase.from("chemical_issuances").insert([
-        {
-          ...issuanceForm,
-          chemical_id: Number.parseInt(issuanceForm.chemical_id),
-          issued_to: Number.parseInt(issuanceForm.issued_to),
-          issued_by: user?.id,
-          from_location_id: Number.parseInt(issuanceForm.from_location_id),
-          to_location_id: Number.parseInt(issuanceForm.to_location_id),
-          number_of_units: Number.parseInt(issuanceForm.number_of_units),
-          unit_weight: Number.parseFloat(issuanceForm.unit_weight),
-          unit_price: Number.parseFloat(issuanceForm.unit_price),
-          total_weight: totalWeight,
-          total_cost: totalCost,
-        },
-      ])
+      const unitWeight = selectedChemical?.stock?.unit_weight || Number.parseFloat(issuanceForm.unit_weight)
+      const unitPrice = selectedChemical?.stock?.unit_price || Number.parseFloat(issuanceForm.unit_price)
 
-      if (error) throw error
+      const totalWeight = Number.parseFloat(issuanceForm.number_of_units) * unitWeight
+      const totalCost = Number.parseFloat(issuanceForm.number_of_units) * unitPrice
 
-      toast.success("Issuance created successfully!", {
-        description: `REQ No: ${issuanceForm.requisition_number}`,
-        position: "bottom-left",
-      })
+      if (editingIssuance) {
+        const { data, error } = await supabase
+          .from("chemical_issuances")
+          .update({
+            ...issuanceForm,
+            chemical_id: Number.parseInt(issuanceForm.chemical_id),
+            issued_to: Number.parseInt(issuanceForm.issued_to),
+            issued_by: user?.id,
+            from_location_id: user?.location_id || Number.parseInt(issuanceForm.from_location_id),
+            to_location_id: Number.parseInt(issuanceForm.to_location_id),
+            number_of_units: Number.parseInt(issuanceForm.number_of_units),
+            unit_weight: unitWeight,
+            unit_price: unitPrice,
+            total_weight: totalWeight,
+            total_cost: totalCost,
+          })
+          .eq("id", editingIssuance.id)
+
+        if (error) throw error
+
+        toast.success("Issuance updated successfully!", {
+          description: `REQ No: ${issuanceForm.requisition_number}`,
+          position: "bottom-left",
+        })
+      } else {
+        const { data, error } = await supabase.from("chemical_issuances").insert([
+          {
+            ...issuanceForm,
+            chemical_id: Number.parseInt(issuanceForm.chemical_id),
+            issued_to: Number.parseInt(issuanceForm.issued_to),
+            issued_by: user?.id,
+            from_location_id: user?.location_id || Number.parseInt(issuanceForm.from_location_id),
+            to_location_id: Number.parseInt(issuanceForm.to_location_id),
+            number_of_units: Number.parseInt(issuanceForm.number_of_units),
+            unit_weight: unitWeight,
+            unit_price: unitPrice,
+            total_weight: totalWeight,
+            total_cost: totalCost,
+          },
+        ])
+
+        if (error) throw error
+
+        toast.success("Issuance created successfully!", {
+          description: `REQ No: ${issuanceForm.requisition_number}`,
+          position: "bottom-left",
+        })
+      }
 
       setShowIssuanceDialog(false)
+      setEditingIssuance(null)
       setIssuanceForm({
         requisition_number: "",
         chemical_id: "",
@@ -550,8 +607,8 @@ export function IssuanceTracking() {
       })
       loadIssuances()
     } catch (error: any) {
-      console.error("[v0] Error creating issuance:", error)
-      toast.error("Failed to create issuance", {
+      console.error("[v0] Error with issuance:", error)
+      toast.error(editingIssuance ? "Failed to update issuance" : "Failed to create issuance", {
         description: error.message || "Please check all required fields and try again.",
         position: "bottom-left",
       })
@@ -570,29 +627,55 @@ export function IssuanceTracking() {
       const totalWeight = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)
       const totalCost = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
 
-      const { data, error } = await supabase.from("chemical_receipts").insert([
-        {
-          ...receiptForm,
-          chemical_id: Number.parseInt(receiptForm.chemical_id),
-          supplier_id: Number.parseInt(receiptForm.supplier_id),
-          location_id: Number.parseInt(receiptForm.location_id),
-          received_by: Number.parseInt(receiptForm.received_by),
-          number_of_units: Number.parseInt(receiptForm.number_of_units),
-          unit_weight: Number.parseFloat(receiptForm.unit_weight),
-          unit_price: Number.parseFloat(receiptForm.unit_price),
-          total_weight: totalWeight,
-          total_cost: totalCost,
-        },
-      ])
+      if (editingReceipt) {
+        const { data, error } = await supabase
+          .from("chemical_receipts")
+          .update({
+            ...receiptForm,
+            chemical_id: Number.parseInt(receiptForm.chemical_id),
+            supplier_id: Number.parseInt(receiptForm.supplier_id),
+            location_id: Number.parseInt(receiptForm.location_id),
+            received_by: Number.parseInt(receiptForm.received_by),
+            number_of_units: Number.parseInt(receiptForm.number_of_units),
+            unit_weight: Number.parseFloat(receiptForm.unit_weight),
+            unit_price: Number.parseFloat(receiptForm.unit_price),
+            total_weight: totalWeight,
+            total_cost: totalCost,
+          })
+          .eq("id", editingReceipt.id)
 
-      if (error) throw error
+        if (error) throw error
 
-      toast.success("Receipt created successfully!", {
-        description: `SIV No: ${receiptForm.siv_number}`,
-        position: "bottom-left",
-      })
+        toast.success("Receipt updated successfully!", {
+          description: `SIV No: ${receiptForm.siv_number}`,
+          position: "bottom-left",
+        })
+      } else {
+        const { data, error } = await supabase.from("chemical_receipts").insert([
+          {
+            ...receiptForm,
+            chemical_id: Number.parseInt(receiptForm.chemical_id),
+            supplier_id: Number.parseInt(receiptForm.supplier_id),
+            location_id: Number.parseInt(receiptForm.location_id),
+            received_by: Number.parseInt(receiptForm.received_by),
+            number_of_units: Number.parseInt(receiptForm.number_of_units),
+            unit_weight: Number.parseFloat(receiptForm.unit_weight),
+            unit_price: Number.parseFloat(receiptForm.unit_price),
+            total_weight: totalWeight,
+            total_cost: totalCost,
+          },
+        ])
+
+        if (error) throw error
+
+        toast.success("Receipt created successfully!", {
+          description: `SIV No: ${receiptForm.siv_number}`,
+          position: "bottom-left",
+        })
+      }
 
       setShowReceiptDialog(false)
+      setEditingReceipt(null)
       setReceiptForm({
         siv_number: "",
         chemical_id: "",
@@ -610,8 +693,8 @@ export function IssuanceTracking() {
       })
       loadReceipts()
     } catch (error: any) {
-      console.error("[v0] Error creating receipt:", error)
-      toast.error("Failed to create receipt", {
+      console.error("[v0] Error with receipt:", error)
+      toast.error(editingReceipt ? "Failed to update receipt" : "Failed to create receipt", {
         description: error.message || "Please check all required fields and try again.",
         position: "bottom-left",
       })
@@ -621,12 +704,16 @@ export function IssuanceTracking() {
   }
 
   const handleIssuedToChange = (userId: string) => {
-    const selectedUser = filteredUsers.find((u) => u.id.toString() === userId)
-    setIssuanceForm({
-      ...issuanceForm,
-      issued_to: userId,
-      to_location_id: selectedUser?.location_id?.toString() || "",
-    })
+    setIssuanceForm({ ...issuanceForm, issued_to: userId })
+
+    const selectedUser = filteredUsers.find((user) => user.id.toString() === userId)
+    if (selectedUser?.location_id) {
+      setIssuanceForm((prev) => ({
+        ...prev,
+        issued_to: userId,
+        to_location_id: selectedUser.location_id.toString(),
+      }))
+    }
   }
 
   const filterDataByUserRole = (data: any[], type: "issuance" | "receipt") => {
@@ -812,47 +899,99 @@ export function IssuanceTracking() {
                         required
                       />
                     </div>
-                    {/* Update chemical selection to show only assigned chemicals with stock info */}
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Chemical *</Label>
                       <Select
                         value={issuanceForm.chemical_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, chemical_id: value })}
+                        onValueChange={(value) => {
+                          setIssuanceForm({ ...issuanceForm, chemical_id: value })
+                          const selectedChemical = assignedChemicals.find(
+                            (item) => item.chemicals?.id.toString() === value,
+                          )
+                          if (selectedChemical?.chemicals?.measurement_unit) {
+                            setIssuanceForm((prev) => ({
+                              ...prev,
+                              unit_type: selectedChemical.chemicals.measurement_unit,
+                            }))
+                          }
+                        }}
                       >
-                        <SelectTrigger className="h-9">
+                        <SelectTrigger className="h-12">
                           <SelectValue placeholder="Select chemical" />
                         </SelectTrigger>
                         <SelectContent>
-                          {assignedChemicals.map((item) => {
-                            const stock = stockLevels.find(
-                              (s) => s.chemical_id === item.chemicals?.id && s.location_id === user?.location_id,
-                            )
-                            const currentStock = stock?.current_stock || 0
-                            const expiryDate = stock?.expiry_date
-                              ? new Date(stock.expiry_date).toLocaleDateString()
-                              : "N/A"
+                          {assignedChemicals.length === 0 ? (
+                            <SelectItem value="no-chemicals" disabled>
+                              No chemicals available
+                            </SelectItem>
+                          ) : (
+                            assignedChemicals.map((item) => {
+                              const currentStock = item.stock?.current_stock || 0
+                              const expiryDate = item.stock?.expiry_date
+                                ? new Date(item.stock.expiry_date).toLocaleDateString()
+                                : "No expiry date"
 
-                            return (
-                              <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
-                                <div className="flex flex-col">
-                                  <span>{item.chemicals?.name}</span>
-                                  <span className="text-xs text-muted-foreground">
-                                    Stock: {currentStock} {item.chemicals?.measurement_unit} | Expires: {expiryDate}
-                                  </span>
-                                </div>
-                              </SelectItem>
-                            )
-                          })}
+                              const stockStatus =
+                                currentStock > 100
+                                  ? "text-green-600"
+                                  : currentStock > 50
+                                    ? "text-yellow-600"
+                                    : "text-red-600"
+
+                              return (
+                                <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
+                                  <div className="flex flex-col py-1">
+                                    <span className="font-medium">{item.chemicals?.name}</span>
+                                    <div className="flex justify-between text-xs text-muted-foreground">
+                                      <span className={stockStatus}>
+                                        Stock: {currentStock} {item.chemicals?.measurement_unit}
+                                      </span>
+                                      <span>Expires: {expiryDate}</span>
+                                    </div>
+                                  </div>
+                                </SelectItem>
+                              )
+                            })
+                          )}
                         </SelectContent>
                       </Select>
+                      {issuanceForm.chemical_id && (
+                        <div className="p-2 bg-muted rounded-md text-sm">
+                          {(() => {
+                            const selectedChemical = assignedChemicals.find(
+                              (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
+                            )
+                            if (selectedChemical) {
+                              const currentStock = selectedChemical.stock?.current_stock || 0
+                              const expiryDate = selectedChemical.stock?.expiry_date
+                                ? new Date(selectedChemical.stock.expiry_date).toLocaleDateString()
+                                : "No expiry date"
+                              return (
+                                <div>
+                                  <p>
+                                    <strong>Available Stock:</strong> {currentStock}{" "}
+                                    {selectedChemical.chemicals?.measurement_unit}
+                                  </p>
+                                  <p>
+                                    <strong>Expiry Date:</strong> {expiryDate}
+                                  </p>
+                                </div>
+                              )
+                            }
+                            return null
+                          })()}
+                        </div>
+                      )}
                     </div>
+
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Purpose</Label>
+                      <Label className="text-sm font-medium">Purpose *</Label>
                       <Input
                         value={issuanceForm.purpose}
                         onChange={(e) => setIssuanceForm({ ...issuanceForm, purpose: e.target.value })}
-                        placeholder="Research"
+                        placeholder="Purpose of issuance"
                         className="h-9"
+                        required
                       />
                     </div>
                   </div>
@@ -924,14 +1063,11 @@ export function IssuanceTracking() {
                   </div>
                 </div>
 
-                {/* Quantity & Pricing Section */}
                 <div className="bg-muted/30 p-4 rounded-lg space-y-4">
-                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
-                    Quantity & Pricing
-                  </h3>
-                  <div className="grid grid-cols-3 gap-3">
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">Quantity</h3>
+                  <div className="grid grid-cols-1 gap-3">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Units *</Label>
+                      <Label className="text-sm font-medium">Number of Units *</Label>
                       <Input
                         type="number"
                         value={issuanceForm.number_of_units}
@@ -940,81 +1076,46 @@ export function IssuanceTracking() {
                         className="h-9"
                         required
                       />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Weight *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={issuanceForm.unit_weight}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, unit_weight: e.target.value })}
-                        placeholder="1.5"
-                        className="h-9"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Price *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={issuanceForm.unit_price}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, unit_price: e.target.value })}
-                        placeholder="25.00"
-                        className="h-9"
-                        required
-                      />
+                      <p className="text-xs text-muted-foreground">
+                        Unit weight and price will be automatically set from chemical database
+                      </p>
                     </div>
                   </div>
+                </div>
 
+                <div className="bg-muted/30 p-4 rounded-lg space-y-4">
+                  <h3 className="font-medium text-sm text-muted-foreground uppercase tracking-wide">
+                    Locations (Auto-populated)
+                  </h3>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">From Location *</Label>
-                      <Select
-                        value={issuanceForm.from_location_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, from_location_id: value })}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue placeholder="Select location" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {locations.map((location) => (
-                            <SelectItem key={location.id} value={location.id.toString()}>
-                              {location.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Label className="text-sm font-medium">From Location</Label>
+                      <Input value={user?.qcc_locations?.name || "Your Location"} disabled className="h-9 bg-muted" />
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">To Location *</Label>
-                      <Select
-                        value={issuanceForm.to_location_id}
-                        onValueChange={(value) => setIssuanceForm({ ...issuanceForm, to_location_id: value })}
-                      >
-                        <SelectTrigger className="h-9">
-                          <SelectValue placeholder="Select location" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {locations.map((location) => (
-                            <SelectItem key={location.id} value={location.id.toString()}>
-                              {location.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Label className="text-sm font-medium">To Location</Label>
+                      <Input
+                        value={
+                          issuanceForm.to_location_id
+                            ? locations.find((loc) => loc.id.toString() === issuanceForm.to_location_id)?.name ||
+                              "Auto-selected"
+                            : "Will be set based on issued to user"
+                        }
+                        disabled
+                        className="h-9 bg-muted"
+                      />
                     </div>
                   </div>
+                </div>
 
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Notes</Label>
-                    <Textarea
-                      placeholder="Notes"
-                      value={issuanceForm.notes}
-                      onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
-                      className="h-24 resize-none"
-                    />
-                  </div>
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium">Notes</Label>
+                  <Textarea
+                    placeholder="Notes"
+                    value={issuanceForm.notes}
+                    onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
+                    className="h-24 resize-none"
+                  />
                 </div>
 
                 <div className="bg-primary/5 p-4 rounded-lg">
@@ -1025,21 +1126,33 @@ export function IssuanceTracking() {
                     <div className="text-center p-3 bg-background rounded-lg">
                       <p className="text-sm text-muted-foreground">Total Weight</p>
                       <p className="text-lg font-semibold text-primary">
-                        {(
-                          Number.parseFloat(issuanceForm.number_of_units || "0") *
-                          Number.parseFloat(issuanceForm.unit_weight || "0")
-                        ).toFixed(2)}{" "}
-                        kg
+                        {(() => {
+                          const selectedChemical = assignedChemicals.find(
+                            (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
+                          )
+                          const unitWeight =
+                            selectedChemical?.stock?.unit_weight || Number.parseFloat(issuanceForm.unit_weight || "0")
+                          const totalWeight = (
+                            Number.parseFloat(issuanceForm.number_of_units || "0") * unitWeight
+                          ).toFixed(2)
+                          return `${totalWeight} kg`
+                        })()}
                       </p>
                     </div>
                     <div className="text-center p-3 bg-background rounded-lg">
                       <p className="text-sm text-muted-foreground">Total Cost</p>
                       <p className="text-lg font-semibold text-primary">
-                        GH₵{" "}
-                        {(
-                          (Number.parseFloat(issuanceForm.number_of_units) || 0) *
-                          (Number.parseFloat(issuanceForm.unit_price) || 0)
-                        ).toFixed(2)}
+                        {(() => {
+                          const selectedChemical = assignedChemicals.find(
+                            (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
+                          )
+                          const unitPrice =
+                            selectedChemical?.stock?.unit_price || Number.parseFloat(issuanceForm.unit_price || "0")
+                          const totalCost = (
+                            (Number.parseFloat(issuanceForm.number_of_units) || 0) * unitPrice
+                          ).toFixed(2)
+                          return `GH₵ ${totalCost}`
+                        })()}
                       </p>
                     </div>
                   </div>

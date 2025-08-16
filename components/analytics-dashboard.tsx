@@ -18,7 +18,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from "recharts"
-import { TrendingUp, DollarSign, Package, BarChart3, Activity } from "lucide-react"
+import { TrendingUp, Package, BarChart3, Activity } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Download, FileText } from "lucide-react"
@@ -326,43 +326,7 @@ export function AnalyticsDashboard() {
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-            <Card className="bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200 shadow-lg hover:shadow-xl transition-shadow">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-blue-800">Total Spent</CardTitle>
-                <div className="p-2 bg-blue-200 rounded-full">
-                  <DollarSign className="h-4 w-4 text-blue-600" />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-blue-900">
-                  GH₵{data.costAnalysis.totalSpent?.toLocaleString() || "0"}
-                </div>
-                <p className="text-xs text-blue-600 mt-1">{data.costAnalysis.transactions || 0} transactions</p>
-                <div className="mt-2 h-1 bg-blue-200 rounded-full">
-                  <div className="h-1 bg-blue-500 rounded-full" style={{ width: "75%" }}></div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-gradient-to-br from-green-50 to-green-100 border-green-200 shadow-lg hover:shadow-xl transition-shadow">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-green-800">Avg Cost</CardTitle>
-                <div className="p-2 bg-green-200 rounded-full">
-                  <TrendingUp className="h-4 w-4 text-green-600" />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-green-900">
-                  GH₵{data.costAnalysis.averageCost?.toFixed(2) || "0.00"}
-                </div>
-                <p className="text-xs text-green-600 mt-1">Per transaction</p>
-                <div className="mt-2 h-1 bg-green-200 rounded-full">
-                  <div className="h-1 bg-green-500 rounded-full" style={{ width: "60%" }}></div>
-                </div>
-              </CardContent>
-            </Card>
-
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2">
             <Card className="bg-gradient-to-br from-orange-50 to-orange-100 border-orange-200 shadow-lg hover:shadow-xl transition-shadow">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-medium text-orange-800">Active Locations</CardTitle>
