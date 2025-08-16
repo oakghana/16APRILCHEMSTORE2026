@@ -19,7 +19,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Send, Package, Edit, Trash2, Eye } from "lucide-react"
+import { Send, Package, Edit, Eye, Trash2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "@/hooks/use-toast"
 import { useAuth } from "@/lib/auth"
@@ -100,6 +100,7 @@ export function IssuanceTracking() {
   const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null)
   const [viewingItem, setViewingItem] = useState<any>(null)
   const [viewType, setViewType] = useState<"issuance" | "receipt">("issuance")
+  const [activeTab, setActiveTab] = useState<"inventory" | "analytics" | "ledger">("inventory")
 
   const [issuanceForm, setIssuanceForm] = useState({
     requisition_number: "",
@@ -358,12 +359,12 @@ export function IssuanceTracking() {
     setIssuanceForm({
       requisition_number: issuance.requisition_number,
       chemical_id: issuance.chemical_id.toString(),
-      issued_to: issuance.issued_to.toString(),
+      issued_to: issuance.issued_to ? issuance.issued_to.toString() : "",
       from_location_id: issuance.from_location_id.toString(),
       to_location_id: issuance.to_location_id.toString(),
       number_of_units: issuance.number_of_units.toString(),
-      unit_weight: issuance.unit_weight.toString(),
-      unit_price: issuance.unit_price.toString(),
+      unit_weight: issuance.unit_weight ? issuance.unit_weight.toString() : "0",
+      unit_price: issuance.unit_price ? issuance.unit_price.toString() : "0",
       purpose: issuance.purpose || "",
       issuance_date: issuance.issuance_date,
     })
@@ -397,19 +398,38 @@ export function IssuanceTracking() {
   }
 
   const handleDeleteIssuance = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this issuance record?")) {
+    if (
+      !confirm("Are you sure you want to delete this issuance record? This will also delete any related usage records.")
+    ) {
       return
     }
 
     try {
       const supabase = createClient()
+
+      // First check if there are any related chemical_usage records
+      const { data: usageRecords, error: checkError } = await supabase
+        .from("chemical_usage")
+        .select("id")
+        .eq("issuance_id", id)
+
+      if (checkError) throw checkError
+
+      // Delete related chemical_usage records first
+      if (usageRecords && usageRecords.length > 0) {
+        const { error: usageDeleteError } = await supabase.from("chemical_usage").delete().eq("issuance_id", id)
+
+        if (usageDeleteError) throw usageDeleteError
+      }
+
+      // Now delete the issuance record
       const { error } = await supabase.from("chemical_issuances").delete().eq("id", id)
 
       if (error) throw error
 
       toast({
         title: "Success",
-        description: "Issuance record deleted successfully.",
+        description: "Issuance record and related usage records deleted successfully.",
       })
 
       loadIssuances()
@@ -417,7 +437,7 @@ export function IssuanceTracking() {
       console.error("Error deleting issuance:", error)
       toast({
         title: "Error",
-        description: "Failed to delete issuance record. Please try again.",
+        description: `Failed to delete issuance record: ${error.message}`,
         variant: "destructive",
       })
     }
@@ -1900,7 +1920,12 @@ export function IssuanceTracking() {
                               <Edit className="h-4 w-4 mr-2" />
                               Edit
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleDeleteIssuance(issuance.id)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteIssuance(issuance.id)}
+                              className="text-destructive hover:text-destructive"
+                            >
                               <Trash2 className="h-4 w-4 mr-2" />
                               Delete
                             </Button>
@@ -1953,7 +1978,12 @@ export function IssuanceTracking() {
                               <Edit className="h-4 w-4 mr-2" />
                               Edit
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleDeleteReceipt(receipt.id)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteReceipt(receipt.id)}
+                              className="text-destructive hover:text-destructive"
+                            >
                               <Trash2 className="h-4 w-4 mr-2" />
                               Delete
                             </Button>

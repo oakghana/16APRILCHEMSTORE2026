@@ -43,6 +43,14 @@ export function ChemicalDashboard() {
   const [searchTerm, setSearchTerm] = useState("")
   const [showAddDialog, setShowAddDialog] = useState(false)
 
+  const isKeeperRole = () => {
+    return (
+      user?.user_roles?.name === "District Store Keeper" ||
+      user?.user_roles?.name === "Regional Store Keeper" ||
+      user?.user_roles?.name === "Head Office Central Stores Keeper"
+    )
+  }
+
   useEffect(() => {
     loadDashboardStats()
   }, [])
@@ -235,14 +243,14 @@ export function ChemicalDashboard() {
                         Stock
                       </TabsTrigger>
                     </PermissionGuard>
-                    <PermissionGuard module="issuances" action="read">
+                    {isKeeperRole() && (
                       <TabsTrigger
                         value="issuance"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                       >
                         Issuance
                       </TabsTrigger>
-                    </PermissionGuard>
+                    )}
                     <PermissionGuard module="audit_trail" action="read">
                       <TabsTrigger
                         value="ledger"
@@ -395,11 +403,11 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  <PermissionGuard module="issuances" action="read">
+                  {isKeeperRole() && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
                       <IssuanceTracking />
                     </TabsContent>
-                  </PermissionGuard>
+                  )}
 
                   <PermissionGuard module="audit_trail" action="read">
                     <TabsContent value="ledger" className="mt-0 space-y-4">
