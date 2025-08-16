@@ -41,6 +41,9 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     container_type: "",
     category_id: "",
     safety_notes: "",
+    recommended_min_stock: "",
+    recommended_max_stock: "",
+    unit_weight: "",
   })
 
   useEffect(() => {
@@ -91,6 +94,13 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
             container_type: formData.container_type,
             category_id: formData.category_id || null,
             safety_notes: formData.safety_notes,
+            recommended_min_stock: formData.recommended_min_stock
+              ? Number.parseInt(formData.recommended_min_stock)
+              : null,
+            recommended_max_stock: formData.recommended_max_stock
+              ? Number.parseInt(formData.recommended_max_stock)
+              : null,
+            unit_weight: formData.unit_weight ? Number.parseFloat(formData.unit_weight) : null,
             active: true,
             created_at: new Date().toISOString(),
           },
@@ -119,6 +129,9 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
         container_type: "",
         category_id: "",
         safety_notes: "",
+        recommended_min_stock: "",
+        recommended_max_stock: "",
+        unit_weight: "",
       })
 
       onSuccess()
@@ -145,7 +158,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
             <div>
               <DialogTitle className="text-lg font-semibold text-foreground">Add New Chemical</DialogTitle>
               <DialogDescription className="text-sm text-muted-foreground">
-                Add a new chemical to the catalog. Receipt records can be created separately when stock is received.
+                Add a new chemical to the catalog with recommended stock levels.
               </DialogDescription>
             </div>
           </div>
@@ -180,10 +193,10 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                       <SelectValue placeholder="Select unit" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ml">Milliliters (ml)</SelectItem>
-                      <SelectItem value="l">Liters (l)</SelectItem>
-                      <SelectItem value="kg">Kilograms (kg)</SelectItem>
-                      <SelectItem value="g">Grams (g)</SelectItem>
+                      <SelectItem value="Milliliters">Milliliters</SelectItem>
+                      <SelectItem value="Liters">Liters</SelectItem>
+                      <SelectItem value="Grams">Grams</SelectItem>
+                      <SelectItem value="Kg">Kg</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -208,6 +221,48 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                       <SelectItem value="boxes">Boxes</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="min_stock" className="text-sm font-medium text-foreground">
+                    Min Stock Level
+                  </Label>
+                  <Input
+                    id="min_stock"
+                    type="number"
+                    value={formData.recommended_min_stock}
+                    onChange={(e) => setFormData({ ...formData, recommended_min_stock: e.target.value })}
+                    placeholder="Min units"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="max_stock" className="text-sm font-medium text-foreground">
+                    Max Stock Level
+                  </Label>
+                  <Input
+                    id="max_stock"
+                    type="number"
+                    value={formData.recommended_max_stock}
+                    onChange={(e) => setFormData({ ...formData, recommended_max_stock: e.target.value })}
+                    placeholder="Max units"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="unit_weight" className="text-sm font-medium text-foreground">
+                    Unit Weight (kg)
+                  </Label>
+                  <Input
+                    id="unit_weight"
+                    type="number"
+                    step="0.01"
+                    value={formData.unit_weight}
+                    onChange={(e) => setFormData({ ...formData, unit_weight: e.target.value })}
+                    placeholder="Weight per unit"
+                  />
                 </div>
               </div>
 
@@ -261,14 +316,6 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                 />
               </div>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 p-3 rounded-lg bg-info/5 border border-info/20">
-            <AlertCircle className="h-4 w-4 text-info flex-shrink-0" />
-            <p className="text-xs text-info">
-              This will create a chemical record in the catalog. To add stock, create receipt records separately when
-              chemicals are received from suppliers.
-            </p>
           </div>
 
           <DialogFooter className="gap-2">

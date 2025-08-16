@@ -337,6 +337,12 @@ export function ChemicalDashboard() {
                     {isAdmin() && (
                       <>
                         <TabsTrigger
+                          value="users"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Users
+                        </TabsTrigger>
+                        <TabsTrigger
                           value="locations"
                           className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                         >
@@ -472,6 +478,23 @@ export function ChemicalDashboard() {
 
                   {isAdmin() && (
                     <>
+                      <TabsContent value="users" className="mt-0 space-y-4">
+                        <Card className="shadow-sm border-gray-200">
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                              <Users className="h-5 w-5 text-primary" />
+                              User Management
+                            </CardTitle>
+                            <CardDescription>Manage system users and their roles</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <div className="text-center py-8 text-muted-foreground">
+                              User management functionality will be implemented here
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </TabsContent>
+
                       <TabsContent value="locations" className="mt-0 space-y-4">
                         <LocationManagement />
                       </TabsContent>

@@ -21,7 +21,7 @@ import { Edit, Trash2, Package, AlertTriangle, Eye } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 
 interface Chemical {
   id: number
@@ -34,6 +34,9 @@ interface Chemical {
   created_at: string
   updated_at: string
   created_by?: number
+  recommended_min_stock?: number
+  recommended_max_stock?: number
+  unit_weight?: number
 }
 
 interface ChemicalListProps {
@@ -57,6 +60,9 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
     measurement_unit: "",
     container_type: "",
     safety_notes: "",
+    recommended_min_stock: "",
+    recommended_max_stock: "",
+    unit_weight: "",
   })
 
   useEffect(() => {
@@ -88,10 +94,8 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
       if (error) {
         console.error("Error loading chemicals:", error)
-        toast({
-          title: "Error",
-          description: "Failed to load chemicals. Please try again.",
-          variant: "destructive",
+        toast.error("Failed to load chemicals. Please try again.", {
+          position: "bottom-left",
         })
         return
       }
@@ -99,10 +103,8 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       setChemicals(data || [])
     } catch (error) {
       console.error("Error loading chemicals:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load chemicals. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to load chemicals. Please try again.", {
+        position: "bottom-left",
       })
     } finally {
       setLoading(false)
@@ -116,10 +118,8 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
   const handleEdit = (chemical: Chemical) => {
     if (!canEdit(chemical.created_by || 0, "chemicals")) {
-      toast({
-        title: "Access Denied",
-        description: "You don't have permission to edit this chemical.",
-        variant: "destructive",
+      toast.error("You don't have permission to edit this chemical.", {
+        position: "bottom-left",
       })
       return
     }
@@ -131,6 +131,9 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       measurement_unit: chemical.measurement_unit,
       container_type: chemical.unit_types?.container_type || "",
       safety_notes: chemical.safety_notes || "",
+      recommended_min_stock: chemical.recommended_min_stock?.toString() || "",
+      recommended_max_stock: chemical.recommended_max_stock?.toString() || "",
+      unit_weight: chemical.unit_weight?.toString() || "",
     })
     setEditDialog(true)
   }
@@ -148,23 +151,27 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
           measurement_unit: editForm.measurement_unit,
           unit_types: { container_type: editForm.container_type },
           safety_notes: editForm.safety_notes,
+          recommended_min_stock: editForm.recommended_min_stock
+            ? Number.parseInt(editForm.recommended_min_stock)
+            : null,
+          recommended_max_stock: editForm.recommended_max_stock
+            ? Number.parseInt(editForm.recommended_max_stock)
+            : null,
+          unit_weight: editForm.unit_weight ? Number.parseFloat(editForm.unit_weight) : null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", editingChemical.id)
 
       if (error) {
         console.error("Error updating chemical:", error)
-        toast({
-          title: "Error",
-          description: "Failed to update chemical. Please try again.",
-          variant: "destructive",
+        toast.error("Failed to update chemical. Please try again.", {
+          position: "bottom-left",
         })
         return
       }
 
-      toast({
-        title: "Success",
-        description: "Chemical updated successfully.",
+      toast.success("Chemical updated successfully.", {
+        position: "bottom-left",
       })
 
       setEditDialog(false)
@@ -173,20 +180,16 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       onStatsUpdate()
     } catch (error) {
       console.error("Error updating chemical:", error)
-      toast({
-        title: "Error",
-        description: "Failed to update chemical. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to update chemical. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
 
   const handleDelete = async (chemical: Chemical) => {
     if (!canDelete(chemical.created_by || 0, "chemicals")) {
-      toast({
-        title: "Access Denied",
-        description: "You don't have permission to delete this chemical.",
-        variant: "destructive",
+      toast.error("You don't have permission to delete this chemical.", {
+        position: "bottom-left",
       })
       return
     }
@@ -201,27 +204,22 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
       if (error) {
         console.error("Error deleting chemical:", error)
-        toast({
-          title: "Error",
-          description: "Failed to delete chemical. Please try again.",
-          variant: "destructive",
+        toast.error("Failed to delete chemical. Please try again.", {
+          position: "bottom-left",
         })
         return
       }
 
-      toast({
-        title: "Success",
-        description: "Chemical deleted successfully.",
+      toast.success("Chemical deleted successfully.", {
+        position: "bottom-left",
       })
 
       loadChemicals()
       onStatsUpdate()
     } catch (error) {
       console.error("Error deleting chemical:", error)
-      toast({
-        title: "Error",
-        description: "Failed to delete chemical. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to delete chemical. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
@@ -294,6 +292,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                     <TableHead>Description</TableHead>
                     <TableHead>Unit</TableHead>
                     <TableHead>Container</TableHead>
+                    <TableHead>Stock Levels</TableHead>
                     <TableHead>Safety Notes</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -309,6 +308,16 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{chemical.unit_types?.container_type || "N/A"}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        {chemical.recommended_min_stock || chemical.recommended_max_stock ? (
+                          <div className="text-xs">
+                            <div>Min: {chemical.recommended_min_stock || "N/A"}</div>
+                            <div>Max: {chemical.recommended_max_stock || "N/A"}</div>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">Not set</span>
+                        )}
                       </TableCell>
                       <TableCell className="max-w-xs truncate">
                         {chemical.safety_notes && (
@@ -377,6 +386,22 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                   <Badge variant="outline">{viewingChemical.unit_types?.container_type || "N/A"}</Badge>
                 </div>
               </div>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="grid gap-2">
+                  <Label className="font-medium">Min Stock</Label>
+                  <p className="text-sm text-muted-foreground">{viewingChemical.recommended_min_stock || "Not set"}</p>
+                </div>
+                <div className="grid gap-2">
+                  <Label className="font-medium">Max Stock</Label>
+                  <p className="text-sm text-muted-foreground">{viewingChemical.recommended_max_stock || "Not set"}</p>
+                </div>
+                <div className="grid gap-2">
+                  <Label className="font-medium">Unit Weight</Label>
+                  <p className="text-sm text-muted-foreground">
+                    {viewingChemical.unit_weight ? `${viewingChemical.unit_weight} kg` : "Not set"}
+                  </p>
+                </div>
+              </div>
               <div className="grid gap-2">
                 <Label className="font-medium">Safety Notes</Label>
                 <p className="text-sm text-muted-foreground">{viewingChemical.safety_notes || "No safety notes"}</p>
@@ -391,7 +416,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
       {/* Edit Dialog */}
       <Dialog open={editDialog} onOpenChange={setEditDialog}>
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Chemical</DialogTitle>
             <DialogDescription>Update the chemical information below.</DialogDescription>
@@ -452,6 +477,39 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                     <SelectItem value="boxes">Boxes</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-4">
+              <div className="grid gap-2">
+                <Label htmlFor="edit-min-stock">Min Stock Level</Label>
+                <Input
+                  id="edit-min-stock"
+                  type="number"
+                  value={editForm.recommended_min_stock}
+                  onChange={(e) => setEditForm({ ...editForm, recommended_min_stock: e.target.value })}
+                  placeholder="Min units"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="edit-max-stock">Max Stock Level</Label>
+                <Input
+                  id="edit-max-stock"
+                  type="number"
+                  value={editForm.recommended_max_stock}
+                  onChange={(e) => setEditForm({ ...editForm, recommended_max_stock: e.target.value })}
+                  placeholder="Max units"
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="edit-unit-weight">Unit Weight (kg)</Label>
+                <Input
+                  id="edit-unit-weight"
+                  type="number"
+                  step="0.01"
+                  value={editForm.unit_weight}
+                  onChange={(e) => setEditForm({ ...editForm, unit_weight: e.target.value })}
+                  placeholder="Weight per unit"
+                />
               </div>
             </div>
             <div className="grid gap-2">
