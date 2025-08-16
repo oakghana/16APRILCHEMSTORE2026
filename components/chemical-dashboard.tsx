@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Plus, Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
+import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -13,8 +13,11 @@ import { ExpirationMonitoring } from "@/components/expiration-monitoring"
 import { AnalyticsDashboard } from "@/components/analytics-dashboard"
 import { UserManagement } from "@/components/user-management"
 import { LocationManagement } from "@/components/location-management"
+import { MonitoringDashboard } from "@/components/monitoring-dashboard"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { usePermissions } from "@/lib/permissions"
+import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 
@@ -26,7 +29,9 @@ interface DashboardStats {
 }
 
 export function ChemicalDashboard() {
-  const { user, logout, isAdmin, isCentralKeeper } = useAuth()
+  const { user, logout } = useAuth()
+  const { hasPermission, dataFilter, isAdmin, isKeeper, isStaff, canAccessAssignedChemicals, canAccessStockLevels } =
+    usePermissions()
   const [stats, setStats] = useState<DashboardStats>({
     totalChemicals: 0,
     lowStockItems: 0,
@@ -42,28 +47,36 @@ export function ChemicalDashboard() {
 
   const loadDashboardStats = async () => {
     try {
-      const { count: chemicalCount } = await createClient()
-        .from("chemicals")
-        .select("*", { count: "exact", head: true })
-        .eq("active", true)
+      const supabase = createClient()
 
-      const { count: lowStockCount } = await createClient()
+      let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
+      chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
+
+      const { count: chemicalCount } = await chemicalQuery
+
+      let stockQuery = supabase
         .from("chemical_stock")
         .select("*", { count: "exact", head: true })
         .lt("current_stock", "minimum_stock")
+      stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
+
+      const { count: lowStockCount } = await stockQuery
 
       const thirtyDaysFromNow = new Date()
       thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30)
 
-      const { count: expiringCount } = await createClient()
+      let expiringQuery = supabase
         .from("chemical_receipts")
         .select("*", { count: "exact", head: true })
         .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
+      expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
 
-      const { count: locationCount } = await createClient()
-        .from("qcc_locations")
-        .select("*", { count: "exact", head: true })
-        .eq("active", true)
+      const { count: expiringCount } = await expiringQuery
+
+      let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
+      locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
+
+      const { count: locationCount } = await locationQuery
 
       setStats({
         totalChemicals: chemicalCount || 0,
@@ -127,10 +140,6 @@ export function ChemicalDashboard() {
             <Button size="sm" variant="outline" className="gap-2 bg-background/50 hover:bg-background">
               <Bell className="h-4 w-4" />
               <span className="hidden md:inline">Alerts</span>
-            </Button>
-            <Button size="sm" onClick={() => setShowAddDialog(true)} className="gap-2 bg-primary hover:bg-primary/90">
-              <Plus className="h-4 w-4" />
-              <span className="hidden md:inline">Add Chemical</span>
             </Button>
             <Button size="sm" variant="outline" onClick={logout} className="gap-2 bg-background/50 hover:bg-background">
               <LogOut className="h-4 w-4" />
@@ -196,117 +205,207 @@ export function ChemicalDashboard() {
         </div>
 
         <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
-          <Tabs defaultValue="chemicals" className="w-full">
+          <Tabs defaultValue={isStaff() ? "assigned-chemicals" : "stock"} className="w-full">
             <div className="border-b border-border/50 px-6 pt-6">
               <TabsList className="grid w-full grid-cols-4 lg:grid-cols-7 lg:w-auto bg-muted/50 p-1 h-auto">
-                <TabsTrigger
-                  value="chemicals"
-                  className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                >
-                  Chemicals
-                </TabsTrigger>
-                <TabsTrigger
-                  value="stock"
-                  className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                >
-                  Stock
-                </TabsTrigger>
-                <TabsTrigger
-                  value="issuance"
-                  className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                >
-                  Issuance
-                </TabsTrigger>
-                <TabsTrigger
-                  value="expiration"
-                  className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                >
-                  Expiration
-                </TabsTrigger>
-                <TabsTrigger
-                  value="analytics"
-                  className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                >
-                  Analytics
-                </TabsTrigger>
-                {(isAdmin || isCentralKeeper) && (
-                  <TabsTrigger
-                    value="users"
-                    className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                  >
-                    Users
-                  </TabsTrigger>
-                )}
-                {(isAdmin || isCentralKeeper) && (
-                  <TabsTrigger
-                    value="locations"
-                    className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                  >
-                    Locations
-                  </TabsTrigger>
+                {isStaff() ? (
+                  <>
+                    <TabsTrigger
+                      value="assigned-chemicals"
+                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                    >
+                      My Chemicals
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="stock-levels"
+                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                    >
+                      Stock Levels
+                    </TabsTrigger>
+                  </>
+                ) : (
+                  <>
+                    <PermissionGuard module="chemical_stock" action="read">
+                      <TabsTrigger
+                        value="stock"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Stock
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="issuances" action="read">
+                      <TabsTrigger
+                        value="issuance"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Issuance
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="expiry_dashboard" action="read">
+                      <TabsTrigger
+                        value="expiration"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Expiration
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="audit_trail" action="read">
+                      <TabsTrigger
+                        value="analytics"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Analytics
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="users" action="read">
+                      <TabsTrigger
+                        value="users"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Users
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="locations" action="read">
+                      <TabsTrigger
+                        value="locations"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Locations
+                      </TabsTrigger>
+                    </PermissionGuard>
+                    <PermissionGuard module="system_monitoring" action="read">
+                      <TabsTrigger
+                        value="monitoring"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Monitoring
+                      </TabsTrigger>
+                    </PermissionGuard>
+                  </>
                 )}
               </TabsList>
             </div>
 
             <div className="p-6">
-              <TabsContent value="chemicals" className="mt-0 space-y-4">
-                <ChemicalList searchTerm={searchTerm} onStatsUpdate={loadDashboardStats} />
-              </TabsContent>
-
-              <TabsContent value="stock" className="mt-0 space-y-4">
-                <Card className="slack-shadow border-border/50">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Package className="h-5 w-5 text-primary" />
-                      Stock Management
-                    </CardTitle>
-                    <CardDescription>Monitor and manage chemical stock levels across locations</CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex items-center justify-center py-12">
-                      <div className="text-center space-y-3">
-                        <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
-                          <Package className="h-8 w-8 text-muted-foreground" />
+              {isStaff() && (
+                <>
+                  <TabsContent value="assigned-chemicals" className="mt-0 space-y-4">
+                    <Card className="slack-shadow border-border/50">
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <Package className="h-5 w-5 text-primary" />
+                          My Assigned Chemicals
+                        </CardTitle>
+                        <CardDescription>View chemicals assigned to you for management</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="flex items-center justify-center py-12">
+                          <div className="text-center space-y-3">
+                            <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
+                              <Package className="h-8 w-8 text-muted-foreground" />
+                            </div>
+                            <p className="text-muted-foreground">No chemicals assigned to you yet</p>
+                            <p className="text-xs text-muted-foreground">Contact your supervisor to assign chemicals</p>
+                          </div>
                         </div>
-                        <p className="text-muted-foreground">Stock management features coming soon...</p>
-                        <Button variant="outline" size="sm">
-                          Request Feature
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </TabsContent>
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
 
-              <TabsContent value="issuance" className="mt-0 space-y-4">
-                <IssuanceTracking />
-              </TabsContent>
-
-              <TabsContent value="expiration" className="mt-0 space-y-4">
-                <ExpirationMonitoring />
-              </TabsContent>
-
-              <TabsContent value="analytics" className="mt-0 space-y-4">
-                <AnalyticsDashboard />
-              </TabsContent>
-
-              {(isAdmin || isCentralKeeper) && (
-                <TabsContent value="users" className="mt-0 space-y-4">
-                  <UserManagement />
-                </TabsContent>
+                  <TabsContent value="stock-levels" className="mt-0 space-y-4">
+                    <Card className="slack-shadow border-border/50">
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <TrendingUp className="h-5 w-5 text-primary" />
+                          Stock Levels
+                        </CardTitle>
+                        <CardDescription>View stock levels from your Store Keeper</CardDescription>
+                      </CardHeader>
+                      <CardContent>
+                        <div className="flex items-center justify-center py-12">
+                          <div className="text-center space-y-3">
+                            <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
+                              <TrendingUp className="h-8 w-8 text-muted-foreground" />
+                            </div>
+                            <p className="text-muted-foreground">Stock level monitoring available</p>
+                            <p className="text-xs text-muted-foreground">View-only access to stock information</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </TabsContent>
+                </>
               )}
 
-              {(isAdmin || isCentralKeeper) && (
-                <TabsContent value="locations" className="mt-0 space-y-4">
-                  <LocationManagement />
-                </TabsContent>
+              {!isStaff() && (
+                <>
+                  <PermissionGuard module="chemical_stock" action="read">
+                    <TabsContent value="stock" className="mt-0 space-y-4">
+                      <Card className="slack-shadow border-border/50">
+                        <CardHeader>
+                          <CardTitle className="flex items-center gap-2">
+                            <Package className="h-5 w-5 text-primary" />
+                            Stock Management
+                          </CardTitle>
+                          <CardDescription>Monitor and manage chemical stock levels across locations</CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <ChemicalList
+                            searchTerm={searchTerm}
+                            onStatsUpdate={loadDashboardStats}
+                            showAddDialog={showAddDialog}
+                            setShowAddDialog={setShowAddDialog}
+                          />
+                        </CardContent>
+                      </Card>
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="issuances" action="read">
+                    <TabsContent value="issuance" className="mt-0 space-y-4">
+                      <IssuanceTracking />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="expiry_dashboard" action="read">
+                    <TabsContent value="expiration" className="mt-0 space-y-4">
+                      <ExpirationMonitoring />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="audit_trail" action="read">
+                    <TabsContent value="analytics" className="mt-0 space-y-4">
+                      <AnalyticsDashboard />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="users" action="read">
+                    <TabsContent value="users" className="mt-0 space-y-4">
+                      <UserManagement />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="locations" action="read">
+                    <TabsContent value="locations" className="mt-0 space-y-4">
+                      <LocationManagement />
+                    </TabsContent>
+                  </PermissionGuard>
+
+                  <PermissionGuard module="system_monitoring" action="read">
+                    <TabsContent value="monitoring" className="mt-0 space-y-4">
+                      <MonitoringDashboard />
+                    </TabsContent>
+                  </PermissionGuard>
+                </>
               )}
             </div>
           </Tabs>
         </Card>
       </main>
 
-      <AddChemicalDialog open={showAddDialog} onOpenChange={setShowAddDialog} onSuccess={loadDashboardStats} />
+      <PermissionGuard module="chemicals" action="create">
+        <AddChemicalDialog open={showAddDialog} onOpenChange={setShowAddDialog} onSuccess={loadDashboardStats} />
+      </PermissionGuard>
     </div>
   )
 }

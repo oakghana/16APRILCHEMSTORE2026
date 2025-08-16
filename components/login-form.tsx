@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2, Package, Mail, Eye, EyeOff } from 'lucide-react'
+import { Loader2, Package, Mail, Eye, EyeOff } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
@@ -38,15 +38,33 @@ export function LoginForm() {
     try {
       const supabase = createClient()
 
+      console.log("[v0] Looking up user:", formData.email)
+
       const { data: user, error: userError } = await supabase
         .from("qcc_users")
-        .select("id, email, full_name")
+        .select("id, email, full_name, status")
         .eq("email", formData.email)
-        .eq("status", "active")
         .single()
 
-      if (userError || !user) {
+      console.log("[v0] User lookup result:", { user, userError })
+
+      if (userError) {
+        console.log("[v0] User lookup error details:", userError)
+        if (userError.code === "PGRST116") {
+          setError("Email not found in our system")
+        } else {
+          setError("Error looking up user. Please try again.")
+        }
+        return
+      }
+
+      if (!user) {
         setError("Email not found in our system")
+        return
+      }
+
+      if (user.status !== "active") {
+        setError("Your account is not active. Please contact administrator.")
         return
       }
 
@@ -54,29 +72,31 @@ export function LoginForm() {
       setGeneratedOtp(otp)
 
       const expiryTime = new Date(Date.now() + 10 * 60 * 1000).toISOString()
-      
-      await supabase
-        .from("user_otps")
-        .delete()
-        .eq("user_id", user.id)
 
-      const { error: otpError } = await supabase
-        .from("user_otps")
-        .insert({
-          user_id: user.id,
-          otp_code: otp,
-          expires_at: expiryTime,
-          used: false,
-          created_at: new Date().toISOString()
-        })
+      console.log("[v0] Clearing existing OTPs for user:", user.id)
+      const { error: deleteError } = await supabase.from("user_otps").delete().eq("user_id", user.id)
+
+      if (deleteError) {
+        console.log("[v0] Error clearing existing OTPs:", deleteError)
+      }
+
+      console.log("[v0] Inserting new OTP:", { user_id: user.id, otp, expires_at: expiryTime })
+
+      const { error: otpError } = await supabase.from("user_otps").insert({
+        user_id: user.id,
+        otp_code: otp,
+        expires_at: expiryTime,
+        used: false,
+        created_at: new Date().toISOString(),
+      })
 
       if (otpError) {
-        console.log("[v0] OTP insert error:", otpError)
+        console.log("[v0] OTP insert error details:", otpError)
         setError("Failed to generate OTP. Please try again.")
         return
       }
 
-      console.log("[v0] OTP generated and saved:", { otp, user_id: user.id, expires_at: expiryTime })
+      console.log("[v0] OTP generated and saved successfully")
 
       setOtpSent(true)
       setShowOtp(true)
@@ -107,36 +127,53 @@ export function LoginForm() {
 
       if (loginMethod === "otp") {
         console.log("[v0] Validating OTP:", formData.otp)
-        
-        const currentTime = new Date().toISOString()
-        
-        const { data: otpRecord, error: otpError } = await supabase
-          .from("user_otps")
-          .select(`
-            *,
-            qcc_users (
-              id, full_name, email, employee_id, role_id, location_id, region_id, department, status
-            )
-          `)
-          .eq("otp_code", formData.otp)
-          .eq("used", false)
-          .gt("expires_at", currentTime)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .single()
 
-        console.log("[v0] OTP validation result:", { otpRecord, otpError, currentTime })
-
-        if (otpError || !otpRecord) {
-          console.log("[v0] OTP validation failed:", otpError)
-          setError("Invalid or expired OTP. Please request a new one.")
+        if (!formData.otp || formData.otp.length !== 6) {
+          setError("Please enter a valid 6-digit OTP")
           return
         }
 
-        const { error: updateError } = await supabase
+        const currentTime = new Date().toISOString()
+        console.log("[v0] Current time for validation:", currentTime)
+
+        const { data: otpRecords, error: otpError } = await supabase
           .from("user_otps")
-          .update({ used: true, used_at: new Date().toISOString() })
-          .eq("id", otpRecord.id)
+          .select("*")
+          .eq("otp_code", formData.otp)
+          .eq("used", false)
+          .order("created_at", { ascending: false })
+
+        console.log("[v0] OTP records found:", { otpRecords, otpError })
+
+        if (otpError) {
+          console.log("[v0] OTP lookup error:", otpError)
+          setError("Error validating OTP. Please try again.")
+          return
+        }
+
+        if (!otpRecords || otpRecords.length === 0) {
+          console.log("[v0] No matching OTP found")
+          setError("Invalid OTP. Please check and try again.")
+          return
+        }
+
+        const otpRecord = otpRecords[0]
+        const isExpired = new Date(otpRecord.expires_at) < new Date()
+
+        console.log("[v0] OTP validation details:", {
+          otp_expires_at: otpRecord.expires_at,
+          current_time: currentTime,
+          is_expired: isExpired,
+          user_id: otpRecord.user_id,
+        })
+
+        if (isExpired) {
+          console.log("[v0] OTP has expired")
+          setError("OTP has expired. Please request a new one.")
+          return
+        }
+
+        const { error: updateError } = await supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id)
 
         if (updateError) {
           console.log("[v0] OTP update error:", updateError)
@@ -152,16 +189,15 @@ export function LoginForm() {
           .eq("id", otpRecord.user_id)
           .single()
 
+        console.log("[v0] User fetch result:", { user, userError })
+
         if (userError || !user) {
           console.log("[v0] User fetch error:", userError)
           setError("User not found")
           return
         }
 
-        await supabase
-          .from("qcc_users")
-          .update({ last_login: new Date().toISOString() })
-          .eq("id", user.id)
+        await supabase.from("qcc_users").update({ last_login: new Date().toISOString() }).eq("id", user.id)
 
         localStorage.setItem("qcc_user", JSON.stringify(user))
 

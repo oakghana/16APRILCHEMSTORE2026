@@ -1,0 +1,359 @@
+"use client"
+
+import { createClient } from "@/lib/supabase/client"
+import { auditLogger } from "@/lib/audit-logger"
+
+export interface Notification {
+  id: string
+  notification_type_id: string
+  recipient_id: string
+  title: string
+  message: string
+  data?: any
+  severity: "INFO" | "WARNING" | "ERROR" | "CRITICAL"
+  read_at?: string
+  dismissed_at?: string
+  expires_at?: string
+  created_at: string
+  notification_types?: {
+    name: string
+    category: string
+  }
+}
+
+export interface NotificationPreferences {
+  notification_type_id: string
+  in_app_enabled: boolean
+  email_enabled: boolean
+  sms_enabled: boolean
+  push_enabled: boolean
+}
+
+export class NotificationService {
+  private static instance: NotificationService
+  private supabase = createClient()
+  private eventSource?: EventSource
+
+  private constructor() {}
+
+  public static getInstance(): NotificationService {
+    if (!NotificationService.instance) {
+      NotificationService.instance = new NotificationService()
+    }
+    return NotificationService.instance
+  }
+
+  // Get notifications for current user
+  async getNotifications(filters?: {
+    unreadOnly?: boolean
+    severity?: string
+    category?: string
+    limit?: number
+    offset?: number
+  }): Promise<{ data: Notification[]; count: number }> {
+    try {
+      let query = this.supabase
+        .from("notifications")
+        .select(
+          `
+          *,
+          notification_types(name, category)
+        `,
+          { count: "exact" },
+        )
+        .order("created_at", { ascending: false })
+
+      if (filters?.unreadOnly) {
+        query = query.is("read_at", null)
+      }
+
+      if (filters?.severity) {
+        query = query.eq("severity", filters.severity)
+      }
+
+      if (filters?.category) {
+        query = query.eq("notification_types.category", filters.category)
+      }
+
+      if (filters?.limit) {
+        query = query.limit(filters.limit)
+      }
+
+      if (filters?.offset) {
+        query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1)
+      }
+
+      // Only show non-expired notifications
+      query = query.or("expires_at.is.null,expires_at.gt." + new Date().toISOString())
+
+      const { data, error, count } = await query
+
+      if (error) {
+        console.error("Error fetching notifications:", error)
+        return { data: [], count: 0 }
+      }
+
+      return { data: data || [], count: count || 0 }
+    } catch (error) {
+      console.error("Error fetching notifications:", error)
+      return { data: [], count: 0 }
+    }
+  }
+
+  // Mark notification as read
+  async markAsRead(notificationId: string): Promise<boolean> {
+    try {
+      const { error } = await this.supabase
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("id", notificationId)
+
+      if (error) {
+        console.error("Error marking notification as read:", error)
+        return false
+      }
+
+      await auditLogger.log({
+        action: "READ",
+        module: "notifications",
+        description: `Marked notification ${notificationId} as read`,
+      })
+
+      return true
+    } catch (error) {
+      console.error("Error marking notification as read:", error)
+      return false
+    }
+  }
+
+  // Mark all notifications as read
+  async markAllAsRead(): Promise<boolean> {
+    try {
+      const { error } = await this.supabase
+        .from("notifications")
+        .update({ read_at: new Date().toISOString() })
+        .is("read_at", null)
+
+      if (error) {
+        console.error("Error marking all notifications as read:", error)
+        return false
+      }
+
+      await auditLogger.log({
+        action: "READ_ALL",
+        module: "notifications",
+        description: "Marked all notifications as read",
+      })
+
+      return true
+    } catch (error) {
+      console.error("Error marking all notifications as read:", error)
+      return false
+    }
+  }
+
+  // Dismiss notification
+  async dismissNotification(notificationId: string): Promise<boolean> {
+    try {
+      const { error } = await this.supabase
+        .from("notifications")
+        .update({ dismissed_at: new Date().toISOString() })
+        .eq("id", notificationId)
+
+      if (error) {
+        console.error("Error dismissing notification:", error)
+        return false
+      }
+
+      await auditLogger.log({
+        action: "DISMISS",
+        module: "notifications",
+        description: `Dismissed notification ${notificationId}`,
+      })
+
+      return true
+    } catch (error) {
+      console.error("Error dismissing notification:", error)
+      return false
+    }
+  }
+
+  // Send notification (for system use)
+  async sendNotification(
+    type: string,
+    recipientId: string,
+    title: string,
+    message: string,
+    data?: any,
+    expiresAt?: Date,
+  ): Promise<string | null> {
+    try {
+      const { data: result, error } = await this.supabase.rpc("send_notification", {
+        p_notification_type: type,
+        p_recipient_id: recipientId,
+        p_title: title,
+        p_message: message,
+        p_data: data,
+        p_expires_at: expiresAt?.toISOString(),
+      })
+
+      if (error) {
+        console.error("Error sending notification:", error)
+        return null
+      }
+
+      await auditLogger.log({
+        action: "SEND",
+        module: "notifications",
+        description: `Sent ${type} notification to user ${recipientId}`,
+        metadata: { type, title, recipientId },
+      })
+
+      return result
+    } catch (error) {
+      console.error("Error sending notification:", error)
+      return null
+    }
+  }
+
+  // Get user notification preferences
+  async getPreferences(): Promise<NotificationPreferences[]> {
+    try {
+      const { data, error } = await this.supabase.from("user_notification_preferences").select(`
+          *,
+          notification_types(name, description, category)
+        `)
+
+      if (error) {
+        console.error("Error fetching preferences:", error)
+        return []
+      }
+
+      return data || []
+    } catch (error) {
+      console.error("Error fetching preferences:", error)
+      return []
+    }
+  }
+
+  // Update notification preferences
+  async updatePreferences(notificationTypeId: string, preferences: Partial<NotificationPreferences>): Promise<boolean> {
+    try {
+      const { error } = await this.supabase.from("user_notification_preferences").upsert({
+        notification_type_id: notificationTypeId,
+        ...preferences,
+        updated_at: new Date().toISOString(),
+      })
+
+      if (error) {
+        console.error("Error updating preferences:", error)
+        return false
+      }
+
+      await auditLogger.log({
+        action: "UPDATE_PREFERENCES",
+        module: "notifications",
+        description: `Updated notification preferences for type ${notificationTypeId}`,
+      })
+
+      return true
+    } catch (error) {
+      console.error("Error updating preferences:", error)
+      return false
+    }
+  }
+
+  // Subscribe to real-time notifications
+  subscribeToNotifications(callback: (notification: Notification) => void): () => void {
+    const channel = this.supabase
+      .channel("notifications")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+        },
+        (payload) => {
+          callback(payload.new as Notification)
+        },
+      )
+      .subscribe()
+
+    return () => {
+      this.supabase.removeChannel(channel)
+    }
+  }
+
+  // Request browser notification permission
+  async requestNotificationPermission(): Promise<boolean> {
+    if (!("Notification" in window)) {
+      console.warn("This browser does not support notifications")
+      return false
+    }
+
+    if (Notification.permission === "granted") {
+      return true
+    }
+
+    if (Notification.permission === "denied") {
+      return false
+    }
+
+    const permission = await Notification.requestPermission()
+    return permission === "granted"
+  }
+
+  // Show browser notification
+  showBrowserNotification(title: string, options?: NotificationOptions): void {
+    if (Notification.permission === "granted") {
+      new Notification(title, {
+        icon: "/favicon.ico",
+        badge: "/favicon.ico",
+        ...options,
+      })
+    }
+  }
+
+  // Check for expiring chemicals (admin function)
+  async checkExpiringChemicals(): Promise<number> {
+    try {
+      const { data, error } = await this.supabase.rpc("check_expiring_chemicals")
+
+      if (error) {
+        console.error("Error checking expiring chemicals:", error)
+        return 0
+      }
+
+      return data || 0
+    } catch (error) {
+      console.error("Error checking expiring chemicals:", error)
+      return 0
+    }
+  }
+
+  // Check for low stock (admin function)
+  async checkLowStock(): Promise<number> {
+    try {
+      const { data, error } = await this.supabase.rpc("check_low_stock")
+
+      if (error) {
+        console.error("Error checking low stock:", error)
+        return 0
+      }
+
+      return data || 0
+    } catch (error) {
+      console.error("Error checking low stock:", error)
+      return 0
+    }
+  }
+}
+
+// Export singleton instance
+export const notificationService = NotificationService.getInstance()
+
+// Hook for using notification service in React components
+export function useNotifications() {
+  return notificationService
+}

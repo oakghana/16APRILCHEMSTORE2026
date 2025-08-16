@@ -45,9 +45,112 @@ export function useAuth() {
     window.location.href = "/auth/login"
   }
 
-  const hasPermission = (permission: string) => {
+  const hasPermission = (
+    module: string,
+    action?: "create" | "read" | "update" | "delete",
+    resourceOwnerId?: number,
+  ) => {
     if (!user?.user_roles?.permissions) return false
-    return user.user_roles.permissions[permission] === true
+
+    if (!action) {
+      // Check if user has any permission for the module
+      return user.user_roles.permissions[module] !== undefined
+    }
+
+    const permission = user.user_roles.permissions[module]?.[action]
+
+    // Handle boolean permissions (true/false)
+    if (typeof permission === "boolean") {
+      return permission
+    }
+
+    // Handle scope-based permissions
+    if (typeof permission === "string") {
+      switch (permission) {
+        case "own":
+          return resourceOwnerId ? resourceOwnerId === user.id : true
+        case "region":
+        case "district":
+        case "assigned":
+        case "global":
+          return true // Will be filtered at data level
+        default:
+          return false
+      }
+    }
+
+    return false
+  }
+
+  const canAccessLocation = (locationId: number, regionId?: number) => {
+    if (!user) return false
+
+    const roleName = user.user_roles.name
+
+    // Admin and Central Stores Keeper can access all locations
+    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+      return true
+    }
+
+    // Regional Store Keeper can access locations in their region
+    if (roleName === "Regional Store Keeper") {
+      return regionId ? user.region_id === regionId : true
+    }
+
+    // District Store Keeper can access their district and sub-locations
+    if (roleName === "District Store Keeper") {
+      return user.location_id === locationId
+    }
+
+    // Staff can access their assigned location
+    if (["Head Office Staff", "Regional Staff", "District Staff"].includes(roleName)) {
+      return user.location_id === locationId
+    }
+
+    return false
+  }
+
+  const getDataScope = () => {
+    if (!user) return { scope: "none", locationIds: [], regionIds: [] }
+
+    const roleName = user.user_roles.name
+    const scope = user.user_roles.permissions?.scope || "none"
+
+    switch (scope) {
+      case "global":
+        return { scope: "global", locationIds: [], regionIds: [] }
+      case "region":
+        return { scope: "region", locationIds: [], regionIds: [user.region_id] }
+      case "district":
+        return { scope: "district", locationIds: [user.location_id], regionIds: [] }
+      case "assigned":
+        return { scope: "assigned", locationIds: [user.location_id], regionIds: [], userId: user.id }
+      default:
+        return { scope: "none", locationIds: [], regionIds: [] }
+    }
+  }
+
+  const canViewModule = (module: string) => {
+    if (!user?.user_roles?.permissions) return false
+
+    const modulePermissions = user.user_roles.permissions[module]
+    return modulePermissions && Object.keys(modulePermissions).length > 0
+  }
+
+  const canPerformAdminAction = (action: "create_users" | "create_roles" | "manage_suppliers" | "manage_units") => {
+    if (!user) return false
+
+    const roleName = user.user_roles.name
+    if (roleName !== "Admin") return false
+
+    const adminActions = {
+      create_users: hasPermission("users", "create"),
+      create_roles: hasPermission("roles", "create"),
+      manage_suppliers: hasPermission("suppliers", "create"),
+      manage_units: hasPermission("unit_types", "create"),
+    }
+
+    return adminActions[action] || false
   }
 
   const isRole = (roleName: string) => {
@@ -60,9 +163,16 @@ export function useAuth() {
     logout,
     hasPermission,
     isRole,
+    canAccessLocation,
+    canViewModule,
+    canPerformAdminAction,
+    getDataScope,
     isAdmin: isRole("Admin"),
     isCentralKeeper: isRole("Head Office Central Stores Keeper"),
     isRegionalKeeper: isRole("Regional Store Keeper"),
     isDistrictKeeper: isRole("District Store Keeper"),
+    isHeadOfficeStaff: isRole("Head Office Staff"),
+    isRegionalStaff: isRole("Regional Staff"),
+    isDistrictStaff: isRole("District Staff"),
   }
 }

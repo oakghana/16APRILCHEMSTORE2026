@@ -1,0 +1,439 @@
+"use client"
+
+import type React from "react"
+import { useAuth } from "@/lib/auth"
+import { createClient } from "@/lib/supabase/client"
+import type { QCCUser } from "@/lib/auth"
+
+export interface Permission {
+  create?: boolean | string
+  read?: boolean | string
+  update?: boolean | string
+  delete?: boolean | string
+}
+
+export interface RolePermissions {
+  [module: string]: Permission
+}
+
+export class PermissionChecker {
+  private user: QCCUser | null
+  private permissions: RolePermissions
+
+  constructor(user: QCCUser | null) {
+    this.user = user
+    this.permissions = user?.user_roles?.permissions || {}
+  }
+
+  // Check if user has permission for a specific action on a module
+  hasPermission(module: string, action: "create" | "read" | "update" | "delete"): boolean {
+    if (!this.user || !this.permissions[module]) return false
+
+    if (module === "chemicals") {
+      return false
+    }
+
+    const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
+    const keeperRoles = ["Regional Store Keeper", "District Store Keeper"]
+    const restrictedModules = ["chemical_stock", "issuances", "expiry_dashboard", "audit_trail"]
+
+    if (staffRoles.includes(this.user.user_roles.name) && restrictedModules.includes(module)) {
+      return false
+    }
+
+    if (keeperRoles.includes(this.user.user_roles.name) && restrictedModules.includes(module)) {
+      // Allow limited access based on hierarchy
+      if (action === "read") {
+        return this.canAccessHierarchicalData(module)
+      }
+      if (action === "update" || action === "delete") {
+        return this.canEditHierarchicalData(module)
+      }
+      return false
+    }
+
+    const permission = this.permissions[module][action]
+
+    // Boolean permissions (true/false)
+    if (typeof permission === "boolean") return permission
+
+    // String permissions (scope-based)
+    if (typeof permission === "string") {
+      switch (permission) {
+        case "own":
+          return true // Can perform action on own data
+        case "regional":
+          return this.user.user_roles.name === "Regional Store Keeper"
+        case "district":
+          return this.user.user_roles.name === "District Store Keeper"
+        case "assigned":
+          return ["Head Office Staff", "Regional Staff", "District Staff"].includes(this.user.user_roles.name)
+        case "global":
+          return ["Admin", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
+        default:
+          return false
+      }
+    }
+
+    return false
+  }
+
+  // Check if user can access a specific location
+  canAccessLocation(locationId: number): boolean {
+    if (!this.user) return false
+
+    const roleName = this.user.user_roles.name
+
+    // Admin and Central Stores Keeper can access all locations
+    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+      return true
+    }
+
+    // Regional Store Keeper can access their region and districts under it
+    if (roleName === "Regional Store Keeper") {
+      // This would need to be checked against the database
+      return true // Simplified for now
+    }
+
+    // District Store Keeper can access their district
+    if (roleName === "District Store Keeper") {
+      return this.user.location_id === locationId
+    }
+
+    // Staff can access their assigned location
+    if (["Head Office Staff", "Regional Staff", "District Staff"].includes(roleName)) {
+      return this.user.location_id === locationId
+    }
+
+    return false
+  }
+
+  // Check if user can edit specific data (ownership-based)
+  canEdit(dataOwnerId: number, module: string): boolean {
+    if (!this.hasPermission(module, "update")) return false
+
+    const permission = this.permissions[module]?.update
+
+    // If permission is 'own', check ownership
+    if (permission === "own") {
+      return this.user?.id === dataOwnerId
+    }
+
+    // If permission is boolean true, allow editing
+    if (permission === true) {
+      return true
+    }
+
+    return false
+  }
+
+  // Check if user can delete specific data
+  canDelete(dataOwnerId: number, module: string): boolean {
+    if (!this.hasPermission(module, "delete")) return false
+
+    const permission = this.permissions[module]?.delete
+
+    // If permission is 'own', check ownership
+    if (permission === "own") {
+      return this.user?.id === dataOwnerId
+    }
+
+    // If permission is boolean true, allow deletion
+    if (permission === true) {
+      return true
+    }
+
+    return false
+  }
+
+  // Get user's scope for data access
+  getDataScope(module: string): string {
+    if (!this.user || !this.permissions[module]) return "none"
+
+    const readPermission = this.permissions[module].read
+
+    if (typeof readPermission === "string") {
+      return readPermission
+    }
+
+    if (readPermission === true) {
+      return "global"
+    }
+
+    return "none"
+  }
+
+  // Check if user is in a specific role category
+  isKeeper(): boolean {
+    return ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper"].includes(
+      this.user?.user_roles?.name || "",
+    )
+  }
+
+  isStaff(): boolean {
+    return ["Head Office Staff", "Regional Staff", "District Staff"].includes(this.user?.user_roles?.name || "")
+  }
+
+  isAdmin(): boolean {
+    return this.user?.user_roles?.name === "Admin"
+  }
+
+  // Get accessible locations for the user
+  async getAccessibleLocations(): Promise<any[]> {
+    if (!this.user) return []
+
+    const supabase = createClient()
+
+    try {
+      const { data, error } = await supabase.rpc("get_accessible_locations", { user_id: this.user.id })
+
+      if (error) throw error
+      return data || []
+    } catch (error) {
+      console.error("Error fetching accessible locations:", error)
+      return []
+    }
+  }
+
+  // Check if user can access assigned chemicals view
+  canAccessAssignedChemicals(): boolean {
+    if (!this.user) return false
+    const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
+    return staffRoles.includes(this.user.user_roles.name)
+  }
+
+  // Check if user can access stock levels view
+  canAccessStockLevels(): boolean {
+    if (!this.user) return false
+    const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
+    return staffRoles.includes(this.user.user_roles.name)
+  }
+
+  private canAccessHierarchicalData(module: string): boolean {
+    if (!this.user) return false
+
+    const roleName = this.user.user_roles.name
+
+    // Regional Store Keeper can view data from their region and districts under them
+    if (roleName === "Regional Store Keeper") {
+      return true // Will be filtered by location in DataFilter
+    }
+
+    // District Store Keeper can view data from their district and staff under them
+    if (roleName === "District Store Keeper") {
+      return true // Will be filtered by location in DataFilter
+    }
+
+    return false
+  }
+
+  private canEditHierarchicalData(module: string): boolean {
+    if (!this.user) return false
+
+    const roleName = this.user.user_roles.name
+
+    // Regional and District Store Keepers can only edit data they originated
+    if (["Regional Store Keeper", "District Store Keeper"].includes(roleName)) {
+      return true // Will be checked against ownership in canEdit method
+    }
+
+    return false
+  }
+}
+
+// Data filtering utilities
+export class DataFilter {
+  private permissionChecker: PermissionChecker
+
+  constructor(user: QCCUser | null) {
+    this.permissionChecker = new PermissionChecker(user)
+  }
+
+  applyLocationFilter(query: any, locationField = "location_id"): any {
+    const user = this.permissionChecker["user"]
+    if (!user) return query
+
+    const roleName = user.user_roles.name
+
+    // Admin and Central Stores Keeper see all data
+    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+      return query
+    }
+
+    if (roleName === "Regional Store Keeper") {
+      // Filter to show only data from their region and subordinate districts
+      return query.or(
+        `${locationField}.eq.${user.location_id},` +
+          `${locationField}.in.(${this.getDistrictLocationIds(user.region_id).join(",")})`,
+      )
+    }
+
+    if (roleName === "District Store Keeper") {
+      return query.eq(locationField, user.location_id)
+    }
+
+    // Staff see only their location data
+    if (["Head Office Staff", "Regional Staff", "District Staff"].includes(roleName)) {
+      return query.eq(locationField, user.location_id)
+    }
+
+    return query
+  }
+
+  applyOwnershipFilter(query: any, ownerField = "created_by"): any {
+    const user = this.permissionChecker["user"]
+    if (!user) return query
+
+    const roleName = user.user_roles.name
+
+    // Admin and Central Stores Keeper can see all data
+    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+      return query
+    }
+
+    if (roleName === "Regional Store Keeper") {
+      const subordinateIds = this.getSubordinateUserIds(user.id)
+      if (subordinateIds.length > 0) {
+        return query.or(`${ownerField}.eq.${user.id},${ownerField}.in.(${subordinateIds.join(",")})`)
+      }
+      return query.eq(ownerField, user.id)
+    }
+
+    if (roleName === "District Store Keeper") {
+      const subordinateIds = this.getDistrictStaffIds(user.id)
+      if (subordinateIds.length > 0) {
+        return query.or(`${ownerField}.eq.${user.id},${ownerField}.in.(${subordinateIds.join(",")})`)
+      }
+      return query.eq(ownerField, user.id)
+    }
+
+    // Staff can only see their own data
+    return query.eq(ownerField, user.id)
+  }
+
+  async applyAssignmentFilter(query: any): Promise<any> {
+    const user = this.permissionChecker["user"]
+    if (!user) return query
+
+    if (this.permissionChecker.isStaff()) {
+      const assignedChemicalIds = await this.getAssignedChemicalIds(user.id)
+      if (assignedChemicalIds.length === 0) {
+        // Return empty result if no chemicals assigned
+        return query.eq("id", -1)
+      }
+      return query.in("id", assignedChemicalIds)
+    }
+
+    return query
+  }
+
+  async getAccessibleLocations(): Promise<any[]> {
+    const user = this.permissionChecker["user"]
+    if (!user) return []
+
+    const supabase = createClient()
+
+    try {
+      const { data, error } = await supabase.rpc("get_accessible_locations", { user_id: user.id })
+
+      if (error) throw error
+      return data || []
+    } catch (error) {
+      console.error("Error fetching accessible locations:", error)
+      return []
+    }
+  }
+
+  async canAccessLocation(locationId: number): Promise<boolean> {
+    const accessibleLocations = await this.getAccessibleLocations()
+    return accessibleLocations.some((loc) => loc.location_id === locationId)
+  }
+
+  private getRegionalLocationIds(regionId: number): number[] {
+    // This would be populated from database in real implementation
+    // For now, return the region ID itself
+    return [regionId]
+  }
+
+  private getDistrictLocationIds(regionId: number): number[] {
+    // This would fetch district locations under the region from database
+    // For now, return placeholder
+    return []
+  }
+
+  private getSubordinateUserIds(userId: number): number[] {
+    // This would fetch users under the current user's hierarchy
+    // For now, return placeholder
+    return []
+  }
+
+  private getDistrictStaffIds(userId: number): number[] {
+    // This would fetch district staff under the current district keeper
+    // For now, return placeholder
+    return []
+  }
+
+  private async getAssignedChemicalIds(userId: number): Promise<number[]> {
+    const supabase = createClient()
+
+    try {
+      const { data, error } = await supabase
+        .from("chemical_assignments")
+        .select("chemical_id")
+        .eq("user_id", userId)
+        .eq("status", "active")
+
+      if (error) throw error
+      return data?.map((item) => item.chemical_id) || []
+    } catch (error) {
+      console.error("Error fetching assigned chemicals:", error)
+      return []
+    }
+  }
+}
+
+// Permission-based component wrapper
+export function withPermission<T extends object>(
+  Component: React.ComponentType<T>,
+  requiredModule: string,
+  requiredAction: "create" | "read" | "update" | "delete",
+) {
+  return function PermissionWrapper(props: T) {
+    const { user } = useAuth()
+    const permissionChecker = new PermissionChecker(user)
+
+    if (!permissionChecker.hasPermission(requiredModule, requiredAction)) {
+      return (
+        <div className="flex items-center justify-center p-8 text-muted-foreground">
+          <p>You don't have permission to access this feature.</p>
+        </div>
+      )
+    }
+
+    return <Component {...props} />
+  }
+}
+
+// Hook for using permissions in components
+export function usePermissions() {
+  const { user } = useAuth()
+  const permissionChecker = new PermissionChecker(user)
+  const dataFilter = new DataFilter(user)
+
+  return {
+    user,
+    permissionChecker,
+    dataFilter,
+    hasPermission: (module: string, action: "create" | "read" | "update" | "delete") =>
+      permissionChecker.hasPermission(module, action),
+    canAccessLocation: (locationId: number) => permissionChecker.canAccessLocation(locationId),
+    canEdit: (ownerId: number, module: string) => permissionChecker.canEdit(ownerId, module),
+    canDelete: (ownerId: number, module: string) => permissionChecker.canDelete(ownerId, module),
+    getDataScope: (module: string) => permissionChecker.getDataScope(module),
+    isKeeper: () => permissionChecker.isKeeper(),
+    isStaff: () => permissionChecker.isStaff(),
+    isAdmin: () => permissionChecker.isAdmin(),
+    canAccessAssignedChemicals: () => permissionChecker.canAccessAssignedChemicals(),
+    canAccessStockLevels: () => permissionChecker.canAccessStockLevels(),
+  }
+}

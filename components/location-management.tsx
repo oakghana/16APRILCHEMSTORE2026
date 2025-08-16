@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -17,10 +16,12 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, MapPin } from "lucide-react"
-import { useToast } from "@/hooks/use-toast"
+import { Textarea } from "@/components/ui/textarea"
+import { Plus, Edit, Trash2, MapPin, Eye, Search, Phone, Mail, User } from "lucide-react"
+import { toast } from "@/hooks/use-toast"
 
 interface Location {
   id: number
@@ -32,8 +33,11 @@ interface Location {
   contact_person: string
   region_id: number
   active: boolean
+  created_at: string
+  updated_at: string
   qcc_regions?: {
     name: string
+    code: string
   }
 }
 
@@ -45,11 +49,16 @@ interface Region {
 
 export function LocationManagement() {
   const [locations, setLocations] = useState<Location[]>([])
+  const [filteredLocations, setFilteredLocations] = useState<Location[]>([])
   const [regions, setRegions] = useState<Region[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [viewDialogOpen, setViewDialogOpen] = useState(false)
   const [editingLocation, setEditingLocation] = useState<Location | null>(null)
-  const { toast } = useToast()
+  const [viewingLocation, setViewingLocation] = useState<Location | null>(null)
+  const [searchTerm, setSearchTerm] = useState("")
+  const [typeFilter, setTypeFilter] = useState("all")
+  const [statusFilter, setStatusFilter] = useState("all")
 
   const [formData, setFormData] = useState({
     name: "",
@@ -66,41 +75,91 @@ export function LocationManagement() {
     loadRegions()
   }, [])
 
-  const loadLocations = async () => {
-    const supabase = createClient()
-    const { data, error } = await supabase
-      .from("qcc_locations")
-      .select(`
-        *,
-        qcc_regions (name)
-      `)
-      .order("created_at", { ascending: false })
+  useEffect(() => {
+    filterLocations()
+  }, [locations, searchTerm, typeFilter, statusFilter])
 
-    if (error) {
+  const filterLocations = () => {
+    let filtered = locations
+
+    if (searchTerm) {
+      filtered = filtered.filter(
+        (location) =>
+          location.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          location.type.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          location.contact_person?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          location.qcc_regions?.name.toLowerCase().includes(searchTerm.toLowerCase()),
+      )
+    }
+
+    if (typeFilter !== "all") {
+      filtered = filtered.filter((location) => location.type === typeFilter)
+    }
+
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((location) => location.active.toString() === statusFilter)
+    }
+
+    setFilteredLocations(filtered)
+  }
+
+  const loadLocations = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("qcc_locations")
+        .select(`
+          *,
+          qcc_regions (name, code)
+        `)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+
+      setLocations(data || [])
+    } catch (error) {
+      console.error("Error loading locations:", error)
       toast({
         title: "Error",
-        description: "Failed to load locations",
+        description: "Failed to load locations. Please try again.",
         variant: "destructive",
       })
-    } else {
-      setLocations(data || [])
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   const loadRegions = async () => {
-    const supabase = createClient()
-    const { data } = await supabase.from("qcc_regions").select("*").order("name")
-    setRegions(data || [])
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase.from("qcc_regions").select("*").order("name")
+
+      if (error) throw error
+      setRegions(data || [])
+    } catch (error) {
+      console.error("Error loading regions:", error)
+    }
+  }
+
+  const resetForm = () => {
+    setFormData({
+      name: "",
+      type: "",
+      address: "",
+      phone: "",
+      email: "",
+      contact_person: "",
+      region_id: "",
+    })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const supabase = createClient()
 
     try {
+      const supabase = createClient()
+
       if (editingLocation) {
-        // Update location
         const { error } = await supabase
           .from("qcc_locations")
           .update({
@@ -110,18 +169,18 @@ export function LocationManagement() {
             phone: formData.phone,
             email: formData.email,
             contact_person: formData.contact_person,
-            region_id: Number.parseInt(formData.region_id),
+            region_id: formData.region_id ? Number.parseInt(formData.region_id) : null,
             updated_at: new Date().toISOString(),
           })
           .eq("id", editingLocation.id)
 
         if (error) throw error
+
         toast({
           title: "Success",
-          description: "Location updated successfully",
+          description: "Location updated successfully.",
         })
       } else {
-        // Create new location
         const { error } = await supabase.from("qcc_locations").insert({
           name: formData.name,
           type: formData.type,
@@ -129,33 +188,27 @@ export function LocationManagement() {
           phone: formData.phone,
           email: formData.email,
           contact_person: formData.contact_person,
-          region_id: Number.parseInt(formData.region_id),
+          region_id: formData.region_id ? Number.parseInt(formData.region_id) : null,
           active: true,
         })
 
         if (error) throw error
+
         toast({
           title: "Success",
-          description: "Location created successfully",
+          description: "Location created successfully.",
         })
       }
 
       setDialogOpen(false)
       setEditingLocation(null)
-      setFormData({
-        name: "",
-        type: "",
-        address: "",
-        phone: "",
-        email: "",
-        contact_person: "",
-        region_id: "",
-      })
+      resetForm()
       loadLocations()
     } catch (error) {
+      console.error("Error saving location:", error)
       toast({
         title: "Error",
-        description: "Failed to save location",
+        description: "Failed to save location. Please try again.",
         variant: "destructive",
       })
     }
@@ -170,87 +223,120 @@ export function LocationManagement() {
       phone: location.phone || "",
       email: location.email || "",
       contact_person: location.contact_person || "",
-      region_id: location.region_id?.toString() || "",
+      region_id: location.region_id ? location.region_id.toString() : "",
     })
     setDialogOpen(true)
   }
 
+  const handleView = (location: Location) => {
+    setViewingLocation(location)
+    setViewDialogOpen(true)
+  }
+
   const handleDelete = async (locationId: number) => {
-    if (!confirm("Are you sure you want to delete this location?")) return
+    if (!confirm("Are you sure you want to deactivate this location?")) return
 
-    const supabase = createClient()
-    const { error } = await supabase.from("qcc_locations").update({ active: false }).eq("id", locationId)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("qcc_locations").update({ active: false }).eq("id", locationId)
 
-    if (error) {
-      toast({
-        title: "Error",
-        description: "Failed to delete location",
-        variant: "destructive",
-      })
-    } else {
+      if (error) throw error
+
       toast({
         title: "Success",
-        description: "Location deleted successfully",
+        description: "Location deactivated successfully.",
       })
+
       loadLocations()
+    } catch (error) {
+      console.error("Error deactivating location:", error)
+      toast({
+        title: "Error",
+        description: "Failed to deactivate location. Please try again.",
+        variant: "destructive",
+      })
     }
   }
 
+  if (loading) {
+    return (
+      <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
+        <CardContent className="p-6">
+          <div className="flex items-center justify-center">
+            <div className="text-muted-foreground">Loading locations...</div>
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
-    <Card>
-      <CardHeader>
+    <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
+      <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <MapPin className="h-5 w-5" />
-              Location Management
-            </CardTitle>
-            <CardDescription>Manage QCC locations and facilities</CardDescription>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+              <MapPin className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle className="text-lg font-semibold text-foreground">Location Management</CardTitle>
+              <CardDescription className="text-sm text-muted-foreground">
+                Manage QCC locations and facilities
+              </CardDescription>
+            </div>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Button
                 onClick={() => {
                   setEditingLocation(null)
-                  setFormData({
-                    name: "",
-                    type: "",
-                    address: "",
-                    phone: "",
-                    email: "",
-                    contact_person: "",
-                    region_id: "",
-                  })
+                  resetForm()
                 }}
+                className="gap-2 bg-primary hover:bg-primary/90"
               >
-                <Plus className="h-4 w-4 mr-2" />
+                <Plus className="h-4 w-4" />
                 Add Location
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle>{editingLocation ? "Edit Location" : "Add New Location"}</DialogTitle>
-                <DialogDescription>
-                  {editingLocation ? "Update location information" : "Create a new QCC location"}
-                </DialogDescription>
+            <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+              <DialogHeader className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                    <MapPin className="h-5 w-5 text-primary" />
+                  </div>
+                  <div>
+                    <DialogTitle className="text-lg font-semibold">
+                      {editingLocation ? "Edit Location" : "Add New Location"}
+                    </DialogTitle>
+                    <DialogDescription className="text-sm text-muted-foreground">
+                      {editingLocation ? "Update location information" : "Create a new QCC location"}
+                    </DialogDescription>
+                  </div>
+                </div>
               </DialogHeader>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="name">Location Name</Label>
+                  <Label htmlFor="name" className="text-sm font-medium flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-muted-foreground" />
+                    Location Name *
+                  </Label>
                   <Input
                     id="name"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="type">Type</Label>
+                  <Label htmlFor="type" className="text-sm font-medium">
+                    Type *
+                  </Label>
                   <Select value={formData.type} onValueChange={(value) => setFormData({ ...formData, type: value })}>
-                    <SelectTrigger>
+                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
                       <SelectItem value="Head Office">Head Office</SelectItem>
                       <SelectItem value="Regional Office">Regional Office</SelectItem>
                       <SelectItem value="District Office">District Office</SelectItem>
@@ -260,15 +346,17 @@ export function LocationManagement() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="region">Region</Label>
+                  <Label htmlFor="region" className="text-sm font-medium">
+                    Region
+                  </Label>
                   <Select
                     value={formData.region_id}
                     onValueChange={(value) => setFormData({ ...formData, region_id: value })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
                       <SelectValue placeholder="Select region" />
                     </SelectTrigger>
-                    <SelectContent>
+                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
                       {regions.map((region) => (
                         <SelectItem key={region.id} value={region.id.toString()}>
                           {region.name}
@@ -278,48 +366,113 @@ export function LocationManagement() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="address">Address</Label>
-                  <Input
+                  <Label htmlFor="address" className="text-sm font-medium">
+                    Address
+                  </Label>
+                  <Textarea
                     id="address"
                     value={formData.address}
                     onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                    rows={2}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Phone</Label>
-                  <Input
-                    id="phone"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  />
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="phone" className="text-sm font-medium flex items-center gap-2">
+                      <Phone className="h-4 w-4 text-muted-foreground" />
+                      Phone
+                    </Label>
+                    <Input
+                      id="phone"
+                      value={formData.phone}
+                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="email" className="text-sm font-medium flex items-center gap-2">
+                      <Mail className="h-4 w-4 text-muted-foreground" />
+                      Email
+                    </Label>
+                    <Input
+                      id="email"
+                      type="email"
+                      value={formData.email}
+                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="contact_person">Contact Person</Label>
+                  <Label htmlFor="contact_person" className="text-sm font-medium flex items-center gap-2">
+                    <User className="h-4 w-4 text-muted-foreground" />
+                    Contact Person
+                  </Label>
                   <Input
                     id="contact_person"
                     value={formData.contact_person}
                     onChange={(e) => setFormData({ ...formData, contact_person: e.target.value })}
+                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
                   />
                 </div>
-                <Button type="submit" className="w-full">
-                  {editingLocation ? "Update Location" : "Create Location"}
-                </Button>
+                <DialogFooter className="gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setDialogOpen(false)}
+                    className="bg-background/50 hover:bg-background border-border/50"
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="bg-primary hover:bg-primary/90">
+                    {editingLocation ? "Update Location" : "Create Location"}
+                  </Button>
+                </DialogFooter>
               </form>
             </DialogContent>
           </Dialog>
         </div>
       </CardHeader>
-      <CardContent>
-        <div className="rounded-md border">
+      <CardContent className="space-y-4">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-2 flex-1 max-w-sm">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search locations..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="w-40 bg-background/50 border-border/50">
+                <SelectValue placeholder="Type" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Types</SelectItem>
+                <SelectItem value="Head Office">Head Office</SelectItem>
+                <SelectItem value="Regional Office">Regional Office</SelectItem>
+                <SelectItem value="District Office">District Office</SelectItem>
+                <SelectItem value="Store">Store</SelectItem>
+                <SelectItem value="Warehouse">Warehouse</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-32 bg-background/50 border-border/50">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Status</SelectItem>
+                <SelectItem value="true">Active</SelectItem>
+                <SelectItem value="false">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="rounded-md border border-border/50 overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -329,40 +482,137 @@ export function LocationManagement() {
                 <TableHead>Contact Person</TableHead>
                 <TableHead>Phone</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {locations.map((location) => (
-                <TableRow key={location.id}>
-                  <TableCell className="font-medium">{location.name}</TableCell>
-                  <TableCell>
-                    <Badge variant="outline">{location.type}</Badge>
-                  </TableCell>
-                  <TableCell>{location.qcc_regions?.name}</TableCell>
-                  <TableCell>{location.contact_person}</TableCell>
-                  <TableCell>{location.phone}</TableCell>
-                  <TableCell>
-                    <Badge variant={location.active ? "default" : "secondary"}>
-                      {location.active ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" onClick={() => handleEdit(location)}>
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => handleDelete(location.id)}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
+              {filteredLocations.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center py-8">
+                    <MapPin className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No locations found</h3>
+                    <p className="text-muted-foreground mb-4">
+                      {searchTerm || typeFilter !== "all" || statusFilter !== "all"
+                        ? "No locations match your search criteria."
+                        : "Start by adding your first location to the system."}
+                    </p>
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                filteredLocations.map((location) => (
+                  <TableRow key={location.id}>
+                    <TableCell className="font-medium">{location.name}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{location.type}</Badge>
+                    </TableCell>
+                    <TableCell>{location.qcc_regions?.name || "N/A"}</TableCell>
+                    <TableCell>{location.contact_person || "N/A"}</TableCell>
+                    <TableCell>{location.phone || "N/A"}</TableCell>
+                    <TableCell>
+                      <Badge variant={location.active ? "default" : "secondary"}>
+                        {location.active ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => handleView(location)} className="h-8 w-8 p-0">
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(location)} className="h-8 w-8 p-0">
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDelete(location.id)}
+                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </div>
       </CardContent>
+
+      <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
+        <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Eye className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">Location Details</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Complete location information
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          {viewingLocation && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <strong>Name:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.name}</div>
+                </div>
+                <div>
+                  <strong>Type:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.type}</div>
+                </div>
+                <div>
+                  <strong>Region:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.qcc_regions?.name || "N/A"}</div>
+                </div>
+                <div>
+                  <strong>Status:</strong>
+                  <Badge variant={viewingLocation.active ? "default" : "secondary"}>
+                    {viewingLocation.active ? "Active" : "Inactive"}
+                  </Badge>
+                </div>
+                <div>
+                  <strong>Contact Person:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.contact_person || "N/A"}</div>
+                </div>
+                <div>
+                  <strong>Phone:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.phone || "N/A"}</div>
+                </div>
+                <div className="col-span-2">
+                  <strong>Email:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.email || "N/A"}</div>
+                </div>
+                <div className="col-span-2">
+                  <strong>Address:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.address || "N/A"}</div>
+                </div>
+                <div>
+                  <strong>Created:</strong>
+                  <div className="text-muted-foreground">
+                    {new Date(viewingLocation.created_at).toLocaleDateString()}
+                  </div>
+                </div>
+                <div>
+                  <strong>Updated:</strong>
+                  <div className="text-muted-foreground">
+                    {viewingLocation.updated_at ? new Date(viewingLocation.updated_at).toLocaleDateString() : "N/A"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewDialogOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

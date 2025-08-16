@@ -19,8 +19,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin } from "lucide-react"
-import { useToast } from "@/hooks/use-toast"
+import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key } from "lucide-react"
+import { toast } from "@/hooks/use-toast"
 
 interface User {
   id: number
@@ -32,11 +32,15 @@ interface User {
   region_id: number
   department: string
   status: string
+  created_at: string
+  updated_at: string
   user_roles: {
     name: string
+    description: string
   }
   qcc_locations: {
     name: string
+    type: string
   }
 }
 
@@ -54,12 +58,18 @@ interface Location {
 
 export function UserManagement() {
   const [users, setUsers] = useState<User[]>([])
+  const [filteredUsers, setFilteredUsers] = useState<User[]>([])
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [viewDialogOpen, setViewDialogOpen] = useState(false)
+  const [passwordResetDialogOpen, setPasswordResetDialogOpen] = useState(false)
   const [editingUser, setEditingUser] = useState<User | null>(null)
-  const { toast } = useToast()
+  const [viewingUser, setViewingUser] = useState<User | null>(null)
+  const [searchTerm, setSearchTerm] = useState("")
+  const [statusFilter, setStatusFilter] = useState("all")
+  const [roleFilter, setRoleFilter] = useState("all")
 
   const [formData, setFormData] = useState({
     full_name: "",
@@ -71,54 +81,102 @@ export function UserManagement() {
     password: "",
   })
 
+  const [passwordResetData, setPasswordResetData] = useState({
+    newPassword: "",
+    confirmPassword: "",
+  })
+
   useEffect(() => {
     loadUsers()
     loadRoles()
     loadLocations()
   }, [])
 
-  const loadUsers = async () => {
-    const supabase = createClient()
-    const { data, error } = await supabase
-      .from("qcc_users")
-      .select(`
-        *,
-        user_roles (name),
-        qcc_locations (name)
-      `)
-      .order("created_at", { ascending: false })
+  useEffect(() => {
+    filterUsers()
+  }, [users, searchTerm, statusFilter, roleFilter])
 
-    if (error) {
+  const filterUsers = () => {
+    let filtered = users
+
+    if (searchTerm) {
+      filtered = filtered.filter(
+        (user) =>
+          user.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          user.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          user.employee_id.toLowerCase().includes(searchTerm.toLowerCase()),
+      )
+    }
+
+    if (statusFilter !== "all") {
+      filtered = filtered.filter((user) => user.status === statusFilter)
+    }
+
+    if (roleFilter !== "all") {
+      filtered = filtered.filter((user) => user.role_id.toString() === roleFilter)
+    }
+
+    setFilteredUsers(filtered)
+  }
+
+  const loadUsers = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("qcc_users")
+        .select(`
+          *,
+          user_roles (name, description),
+          qcc_locations (name, type)
+        `)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+
+      setUsers(data || [])
+    } catch (error) {
+      console.error("Error loading users:", error)
       toast({
         title: "Error",
-        description: "Failed to load users",
+        description: "Failed to load users. Please try again.",
         variant: "destructive",
       })
-    } else {
-      setUsers(data || [])
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   const loadRoles = async () => {
-    const supabase = createClient()
-    const { data } = await supabase.from("user_roles").select("*").eq("active", true)
-    setRoles(data || [])
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase.from("user_roles").select("*").eq("active", true)
+
+      if (error) throw error
+      setRoles(data || [])
+    } catch (error) {
+      console.error("Error loading roles:", error)
+    }
   }
 
   const loadLocations = async () => {
-    const supabase = createClient()
-    const { data } = await supabase.from("qcc_locations").select("*").eq("active", true)
-    setLocations(data || [])
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase.from("qcc_locations").select("*").eq("active", true)
+
+      if (error) throw error
+      setLocations(data || [])
+    } catch (error) {
+      console.error("Error loading locations:", error)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    const supabase = createClient()
 
     try {
+      const supabase = createClient()
+
       if (editingUser) {
-        // Update user
         const { error } = await supabase
           .from("qcc_users")
           .update({
@@ -133,12 +191,12 @@ export function UserManagement() {
           .eq("id", editingUser.id)
 
         if (error) throw error
+
         toast({
           title: "Success",
-          description: "User updated successfully",
+          description: "User updated successfully.",
         })
       } else {
-        // Create new user
         const { error } = await supabase.from("qcc_users").insert({
           full_name: formData.full_name,
           email: formData.email,
@@ -148,34 +206,85 @@ export function UserManagement() {
           department: formData.department,
           password_hash: formData.password, // In production, hash this
           status: "active",
+          active: true,
         })
 
         if (error) throw error
+
         toast({
           title: "Success",
-          description: "User created successfully",
+          description: "User created successfully.",
         })
       }
 
       setDialogOpen(false)
       setEditingUser(null)
-      setFormData({
-        full_name: "",
-        email: "",
-        employee_id: "",
-        role_id: "",
-        location_id: "",
-        department: "",
-        password: "",
-      })
+      resetForm()
       loadUsers()
     } catch (error) {
+      console.error("Error saving user:", error)
       toast({
         title: "Error",
-        description: "Failed to save user",
+        description: "Failed to save user. Please try again.",
         variant: "destructive",
       })
     }
+  }
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (passwordResetData.newPassword !== passwordResetData.confirmPassword) {
+      toast({
+        title: "Error",
+        description: "Passwords do not match.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (!editingUser) return
+
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({
+          password_hash: passwordResetData.newPassword, // In production, hash this
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editingUser.id)
+
+      if (error) throw error
+
+      toast({
+        title: "Success",
+        description: "Password reset successfully.",
+      })
+
+      setPasswordResetDialogOpen(false)
+      setPasswordResetData({ newPassword: "", confirmPassword: "" })
+      setEditingUser(null)
+    } catch (error) {
+      console.error("Error resetting password:", error)
+      toast({
+        title: "Error",
+        description: "Failed to reset password. Please try again.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const resetForm = () => {
+    setFormData({
+      full_name: "",
+      email: "",
+      employee_id: "",
+      role_id: "",
+      location_id: "",
+      department: "",
+      password: "",
+    })
   }
 
   const handleEdit = (user: User) => {
@@ -192,30 +301,57 @@ export function UserManagement() {
     setDialogOpen(true)
   }
 
+  const handleView = (user: User) => {
+    setViewingUser(user)
+    setViewDialogOpen(true)
+  }
+
+  const handlePasswordResetOpen = (user: User) => {
+    setEditingUser(user)
+    setPasswordResetData({ newPassword: "", confirmPassword: "" })
+    setPasswordResetDialogOpen(true)
+  }
+
   const handleDelete = async (userId: number) => {
-    if (!confirm("Are you sure you want to delete this user?")) return
+    if (!confirm("Are you sure you want to deactivate this user?")) return
 
-    const supabase = createClient()
-    const { error } = await supabase.from("qcc_users").update({ status: "inactive" }).eq("id", userId)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("qcc_users").update({ status: "inactive", active: false }).eq("id", userId)
 
-    if (error) {
-      toast({
-        title: "Error",
-        description: "Failed to delete user",
-        variant: "destructive",
-      })
-    } else {
+      if (error) throw error
+
       toast({
         title: "Success",
-        description: "User deleted successfully",
+        description: "User deactivated successfully.",
       })
+
       loadUsers()
+    } catch (error) {
+      console.error("Error deactivating user:", error)
+      toast({
+        title: "Error",
+        description: "Failed to deactivate user. Please try again.",
+        variant: "destructive",
+      })
     }
+  }
+
+  if (loading) {
+    return (
+      <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
+        <CardContent className="p-6">
+          <div className="flex items-center justify-center">
+            <div className="text-muted-foreground">Loading users...</div>
+          </div>
+        </CardContent>
+      </Card>
+    )
   }
 
   return (
     <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
-      <CardHeader>
+      <CardHeader className="pb-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -233,15 +369,7 @@ export function UserManagement() {
               <Button
                 onClick={() => {
                   setEditingUser(null)
-                  setFormData({
-                    full_name: "",
-                    email: "",
-                    employee_id: "",
-                    role_id: "",
-                    location_id: "",
-                    department: "",
-                    password: "",
-                  })
+                  resetForm()
                 }}
                 className="gap-2 bg-primary hover:bg-primary/90"
               >
@@ -348,22 +476,29 @@ export function UserManagement() {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="department">Department</Label>
+                  <Label htmlFor="department" className="text-sm font-medium">
+                    Department *
+                  </Label>
                   <Input
                     id="department"
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
                     required
                   />
                 </div>
                 {!editingUser && (
                   <div className="space-y-2">
-                    <Label htmlFor="password">Password</Label>
+                    <Label htmlFor="password" className="text-sm font-medium flex items-center gap-2">
+                      <Key className="h-4 w-4 text-muted-foreground" />
+                      Password *
+                    </Label>
                     <Input
                       id="password"
                       type="password"
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      className="bg-background/50 border-border/50 focus:bg-background transition-colors"
                       required
                     />
                   </div>
@@ -386,8 +521,45 @@ export function UserManagement() {
           </Dialog>
         </div>
       </CardHeader>
-      <CardContent>
-        <div className="rounded-md border">
+      <CardContent className="space-y-4">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-2 flex-1 max-w-sm">
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <Input
+              placeholder="Search users..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="w-32 bg-background/50 border-border/50">
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Status</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="inactive">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={roleFilter} onValueChange={setRoleFilter}>
+              <SelectTrigger className="w-40 bg-background/50 border-border/50">
+                <SelectValue placeholder="Role" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Roles</SelectItem>
+                {roles.map((role) => (
+                  <SelectItem key={role.id} value={role.id.toString()}>
+                    {role.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <div className="rounded-md border border-border/50 overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -396,39 +568,199 @@ export function UserManagement() {
                 <TableHead>Employee ID</TableHead>
                 <TableHead>Role</TableHead>
                 <TableHead>Location</TableHead>
+                <TableHead>Department</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {users.map((user) => (
-                <TableRow key={user.id}>
-                  <TableCell className="font-medium">{user.full_name}</TableCell>
-                  <TableCell>{user.email}</TableCell>
-                  <TableCell>{user.employee_id}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{user.user_roles?.name}</Badge>
-                  </TableCell>
-                  <TableCell>{user.qcc_locations?.name}</TableCell>
-                  <TableCell>
-                    <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      <Button variant="outline" size="sm" onClick={() => handleEdit(user)}>
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button variant="outline" size="sm" onClick={() => handleDelete(user.id)}>
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
+              {filteredUsers.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={8} className="text-center py-8">
+                    <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                    <h3 className="text-lg font-medium mb-2">No users found</h3>
+                    <p className="text-muted-foreground mb-4">
+                      {searchTerm || statusFilter !== "all" || roleFilter !== "all"
+                        ? "No users match your search criteria."
+                        : "Start by adding your first user to the system."}
+                    </p>
                   </TableCell>
                 </TableRow>
-              ))}
+              ) : (
+                filteredUsers.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell className="font-medium">{user.full_name}</TableCell>
+                    <TableCell>{user.email}</TableCell>
+                    <TableCell>{user.employee_id}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{user.user_roles?.name}</Badge>
+                    </TableCell>
+                    <TableCell>{user.qcc_locations?.name}</TableCell>
+                    <TableCell>{user.department}</TableCell>
+                    <TableCell>
+                      <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => handleView(user)} className="h-8 w-8 p-0">
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(user)} className="h-8 w-8 p-0">
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handlePasswordResetOpen(user)}
+                          className="h-8 w-8 p-0"
+                        >
+                          <Key className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDelete(user.id)}
+                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
         </div>
       </CardContent>
+
+      <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
+        <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Eye className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">User Details</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Complete user information
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          {viewingUser && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <strong>Full Name:</strong>
+                  <div className="text-muted-foreground">{viewingUser.full_name}</div>
+                </div>
+                <div>
+                  <strong>Employee ID:</strong>
+                  <div className="text-muted-foreground">{viewingUser.employee_id}</div>
+                </div>
+                <div>
+                  <strong>Email:</strong>
+                  <div className="text-muted-foreground">{viewingUser.email}</div>
+                </div>
+                <div>
+                  <strong>Department:</strong>
+                  <div className="text-muted-foreground">{viewingUser.department}</div>
+                </div>
+                <div>
+                  <strong>Role:</strong>
+                  <div className="text-muted-foreground">{viewingUser.user_roles?.name}</div>
+                </div>
+                <div>
+                  <strong>Location:</strong>
+                  <div className="text-muted-foreground">{viewingUser.qcc_locations?.name}</div>
+                </div>
+                <div>
+                  <strong>Status:</strong>
+                  <Badge variant={viewingUser.status === "active" ? "default" : "secondary"}>
+                    {viewingUser.status}
+                  </Badge>
+                </div>
+                <div>
+                  <strong>Created:</strong>
+                  <div className="text-muted-foreground">{new Date(viewingUser.created_at).toLocaleDateString()}</div>
+                </div>
+              </div>
+              {viewingUser.user_roles?.description && (
+                <div>
+                  <strong>Role Description:</strong>
+                  <div className="text-muted-foreground text-sm mt-1">{viewingUser.user_roles.description}</div>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewDialogOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={passwordResetDialogOpen} onOpenChange={setPasswordResetDialogOpen}>
+        <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Key className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">Reset Password</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Set a new password for {editingUser?.full_name}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <form onSubmit={handlePasswordReset} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="newPassword" className="text-sm font-medium">
+                New Password *
+              </Label>
+              <Input
+                id="newPassword"
+                type="password"
+                value={passwordResetData.newPassword}
+                onChange={(e) => setPasswordResetData({ ...passwordResetData, newPassword: e.target.value })}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="confirmPassword" className="text-sm font-medium">
+                Confirm Password *
+              </Label>
+              <Input
+                id="confirmPassword"
+                type="password"
+                value={passwordResetData.confirmPassword}
+                onChange={(e) => setPasswordResetData({ ...passwordResetData, confirmPassword: e.target.value })}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                required
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPasswordResetDialogOpen(false)}
+                className="bg-background/50 hover:bg-background border-border/50"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" className="bg-primary hover:bg-primary/90">
+                Reset Password
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

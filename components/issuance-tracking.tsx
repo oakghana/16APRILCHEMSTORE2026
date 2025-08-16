@@ -20,8 +20,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Send, Package, Calendar } from "lucide-react"
+import { Send, Package, Calendar, Edit, Trash2, Eye } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { toast } from "@/hooks/use-toast"
 
 interface Chemical {
   id: number
@@ -89,6 +90,13 @@ export function IssuanceTracking() {
   const [showIssuanceDialog, setShowIssuanceDialog] = useState(false)
   const [showReceiptDialog, setShowReceiptDialog] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [editIssuanceDialog, setEditIssuanceDialog] = useState(false)
+  const [editReceiptDialog, setEditReceiptDialog] = useState(false)
+  const [viewDialog, setViewDialog] = useState(false)
+  const [editingIssuance, setEditingIssuance] = useState<Issuance | null>(null)
+  const [editingReceipt, setEditingReceipt] = useState<Receipt | null>(null)
+  const [viewingItem, setViewingItem] = useState<any>(null)
+  const [viewType, setViewType] = useState<"issuance" | "receipt">("issuance")
 
   const [issuanceForm, setIssuanceForm] = useState({
     requisition_number: "",
@@ -192,6 +200,102 @@ export function IssuanceTracking() {
     }
   }
 
+  const handleEditIssuance = (issuance: Issuance) => {
+    setEditingIssuance(issuance)
+    setIssuanceForm({
+      requisition_number: issuance.requisition_number,
+      chemical_id: issuance.chemical_id.toString(),
+      issued_to: issuance.issued_to.toString(),
+      from_location_id: issuance.from_location_id.toString(),
+      to_location_id: issuance.to_location_id.toString(),
+      number_of_units: issuance.number_of_units.toString(),
+      unit_weight: issuance.unit_weight.toString(),
+      unit_price: issuance.unit_price.toString(),
+      purpose: issuance.purpose || "",
+      issuance_date: issuance.issuance_date,
+    })
+    setEditIssuanceDialog(true)
+  }
+
+  const handleEditReceipt = (receipt: Receipt) => {
+    setEditingReceipt(receipt)
+    setReceiptForm({
+      chemical_id: receipt.chemical_id.toString(),
+      supplier_id: receipt.supplier_id.toString(),
+      location_id: receipt.location_id.toString(),
+      siv_number: receipt.siv_number,
+      batch_number: receipt.batch_number,
+      number_of_units: receipt.number_of_units.toString(),
+      unit_weight: receipt.unit_weight.toString(),
+      unit_price: receipt.unit_price.toString(),
+      expiry_date: receipt.expiry_date || "",
+      receipt_date: receipt.receipt_date,
+      received_by: receipt.received_by.toString(),
+      notes: receipt.notes || "",
+    })
+    setEditReceiptDialog(true)
+  }
+
+  const handleView = (item: any, type: "issuance" | "receipt") => {
+    setViewingItem(item)
+    setViewType(type)
+    setViewDialog(true)
+  }
+
+  const handleDeleteIssuance = async (id: number) => {
+    if (!confirm("Are you sure you want to delete this issuance record?")) {
+      return
+    }
+
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("chemical_issuances").delete().eq("id", id)
+
+      if (error) throw error
+
+      toast({
+        title: "Success",
+        description: "Issuance record deleted successfully.",
+      })
+
+      loadIssuances()
+    } catch (error) {
+      console.error("Error deleting issuance:", error)
+      toast({
+        title: "Error",
+        description: "Failed to delete issuance record. Please try again.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const handleDeleteReceipt = async (id: number) => {
+    if (!confirm("Are you sure you want to delete this receipt record?")) {
+      return
+    }
+
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("chemical_receipts").delete().eq("id", id)
+
+      if (error) throw error
+
+      toast({
+        title: "Success",
+        description: "Receipt record deleted successfully.",
+      })
+
+      loadReceipts()
+    } catch (error) {
+      console.error("Error deleting receipt:", error)
+      toast({
+        title: "Error",
+        description: "Failed to delete receipt record. Please try again.",
+        variant: "destructive",
+      })
+    }
+  }
+
   const handleIssuanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
@@ -201,25 +305,37 @@ export function IssuanceTracking() {
       const totalCost = Number.parseFloat(issuanceForm.number_of_units) * Number.parseFloat(issuanceForm.unit_price)
 
       const supabase = createClient()
-      const { error } = await supabase.from("chemical_issuances").insert([
-        {
-          requisition_number: issuanceForm.requisition_number,
-          chemical_id: Number.parseInt(issuanceForm.chemical_id),
-          issued_to: Number.parseInt(issuanceForm.issued_to),
-          from_location_id: Number.parseInt(issuanceForm.from_location_id),
-          to_location_id: Number.parseInt(issuanceForm.to_location_id),
-          number_of_units: Number.parseInt(issuanceForm.number_of_units),
-          unit_weight: Number.parseFloat(issuanceForm.unit_weight),
-          total_weight: totalWeight,
-          unit_price: Number.parseFloat(issuanceForm.unit_price),
-          total_cost: totalCost,
-          purpose: issuanceForm.purpose,
-          issuance_date: issuanceForm.issuance_date,
-          issued_by: 1, // TODO: Get from current user
-        },
-      ])
+      const issuanceData = {
+        requisition_number: issuanceForm.requisition_number,
+        chemical_id: Number.parseInt(issuanceForm.chemical_id),
+        issued_to: Number.parseInt(issuanceForm.issued_to),
+        from_location_id: Number.parseInt(issuanceForm.from_location_id),
+        to_location_id: Number.parseInt(issuanceForm.to_location_id),
+        number_of_units: Number.parseInt(issuanceForm.number_of_units),
+        unit_weight: Number.parseFloat(issuanceForm.unit_weight),
+        total_weight: totalWeight,
+        unit_price: Number.parseFloat(issuanceForm.unit_price),
+        total_cost: totalCost,
+        purpose: issuanceForm.purpose,
+        issuance_date: issuanceForm.issuance_date,
+        ...(editingIssuance ? {} : { issued_by: 1 }), // TODO: Get from current user
+      }
+
+      let error
+      if (editingIssuance) {
+        const result = await supabase.from("chemical_issuances").update(issuanceData).eq("id", editingIssuance.id)
+        error = result.error
+      } else {
+        const result = await supabase.from("chemical_issuances").insert([issuanceData])
+        error = result.error
+      }
 
       if (error) throw error
+
+      toast({
+        title: "Success",
+        description: `Issuance ${editingIssuance ? "updated" : "created"} successfully.`,
+      })
 
       // Reset form
       setIssuanceForm({
@@ -236,10 +352,16 @@ export function IssuanceTracking() {
       })
 
       setShowIssuanceDialog(false)
+      setEditIssuanceDialog(false)
+      setEditingIssuance(null)
       loadIssuances()
     } catch (error) {
-      console.error("Error creating issuance:", error)
-      alert("Error creating issuance. Please try again.")
+      console.error("Error with issuance:", error)
+      toast({
+        title: "Error",
+        description: `Failed to ${editingIssuance ? "update" : "create"} issuance. Please try again.`,
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
@@ -254,26 +376,38 @@ export function IssuanceTracking() {
       const totalCost = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
 
       const supabase = createClient()
-      const { error } = await supabase.from("chemical_receipts").insert([
-        {
-          chemical_id: Number.parseInt(receiptForm.chemical_id),
-          supplier_id: Number.parseInt(receiptForm.supplier_id),
-          location_id: Number.parseInt(receiptForm.location_id),
-          siv_number: receiptForm.siv_number,
-          batch_number: receiptForm.batch_number,
-          number_of_units: Number.parseInt(receiptForm.number_of_units),
-          unit_weight: Number.parseFloat(receiptForm.unit_weight),
-          total_weight: totalWeight,
-          unit_price: Number.parseFloat(receiptForm.unit_price),
-          total_cost: totalCost,
-          expiry_date: receiptForm.expiry_date,
-          receipt_date: receiptForm.receipt_date,
-          received_by: Number.parseInt(receiptForm.received_by),
-          notes: receiptForm.notes,
-        },
-      ])
+      const receiptData = {
+        chemical_id: Number.parseInt(receiptForm.chemical_id),
+        supplier_id: Number.parseInt(receiptForm.supplier_id),
+        location_id: Number.parseInt(receiptForm.location_id),
+        siv_number: receiptForm.siv_number,
+        batch_number: receiptForm.batch_number,
+        number_of_units: Number.parseInt(receiptForm.number_of_units),
+        unit_weight: Number.parseFloat(receiptForm.unit_weight),
+        total_weight: totalWeight,
+        unit_price: Number.parseFloat(receiptForm.unit_price),
+        total_cost: totalCost,
+        expiry_date: receiptForm.expiry_date || null,
+        receipt_date: receiptForm.receipt_date,
+        received_by: Number.parseInt(receiptForm.received_by),
+        notes: receiptForm.notes,
+      }
+
+      let error
+      if (editingReceipt) {
+        const result = await supabase.from("chemical_receipts").update(receiptData).eq("id", editingReceipt.id)
+        error = result.error
+      } else {
+        const result = await supabase.from("chemical_receipts").insert([receiptData])
+        error = result.error
+      }
 
       if (error) throw error
+
+      toast({
+        title: "Success",
+        description: `Receipt ${editingReceipt ? "updated" : "created"} successfully.`,
+      })
 
       // Reset form
       setReceiptForm({
@@ -292,10 +426,16 @@ export function IssuanceTracking() {
       })
 
       setShowReceiptDialog(false)
+      setEditReceiptDialog(false)
+      setEditingReceipt(null)
       loadReceipts()
     } catch (error) {
-      console.error("Error creating receipt:", error)
-      alert("Error creating receipt. Please try again.")
+      console.error("Error with receipt:", error)
+      toast({
+        title: "Error",
+        description: `Failed to ${editingReceipt ? "update" : "create"} receipt. Please try again.`,
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
@@ -736,6 +876,7 @@ export function IssuanceTracking() {
                         <TableHead>Total Cost</TableHead>
                         <TableHead>Date</TableHead>
                         <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -761,6 +902,34 @@ export function IssuanceTracking() {
                           <TableCell>
                             <Badge variant="default">Completed</Badge>
                           </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleView(issuance, "issuance")}
+                                className="h-8 w-8 p-0"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleEditIssuance(issuance)}
+                                className="h-8 w-8 p-0"
+                              >
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteIssuance(issuance.id)}
+                                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -784,6 +953,7 @@ export function IssuanceTracking() {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead>SIV No.</TableHead>
                         <TableHead>Chemical</TableHead>
                         <TableHead>Supplier</TableHead>
                         <TableHead>Batch No.</TableHead>
@@ -793,12 +963,14 @@ export function IssuanceTracking() {
                         <TableHead>Expiry</TableHead>
                         <TableHead>Received By</TableHead>
                         <TableHead>Date</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {receipts.map((receipt) => (
                         <TableRow key={receipt.id}>
-                          <TableCell className="font-medium">{receipt.chemicals?.name}</TableCell>
+                          <TableCell className="font-medium">{receipt.siv_number}</TableCell>
+                          <TableCell>{receipt.chemicals?.name}</TableCell>
                           <TableCell>{receipt.suppliers?.name}</TableCell>
                           <TableCell>{receipt.batch_number}</TableCell>
                           <TableCell>{receipt.qcc_locations?.name}</TableCell>
@@ -820,6 +992,34 @@ export function IssuanceTracking() {
                           </TableCell>
                           <TableCell>{receipt.qcc_users?.name}</TableCell>
                           <TableCell>{new Date(receipt.receipt_date).toLocaleDateString()}</TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleView(receipt, "receipt")}
+                                className="h-8 w-8 p-0"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleEditReceipt(receipt)}
+                                className="h-8 w-8 p-0"
+                              >
+                                <Edit className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => handleDeleteReceipt(receipt.id)}
+                                className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -830,6 +1030,490 @@ export function IssuanceTracking() {
           </div>
         </Tabs>
       </Card>
+
+      <Dialog open={editIssuanceDialog} onOpenChange={setEditIssuanceDialog}>
+        <DialogContent className="max-w-2xl slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Edit className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">Edit Chemical Issuance</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Update the issuance information below
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <form onSubmit={handleIssuanceSubmit} className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  REQ No. (Requisition Number) *
+                </Label>
+                <Input
+                  value={issuanceForm.requisition_number}
+                  onChange={(e) => setIssuanceForm({ ...issuanceForm, requisition_number: e.target.value })}
+                  placeholder="REQ-001"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Chemical *</Label>
+                <Select
+                  value={issuanceForm.chemical_id}
+                  onValueChange={(value) => setIssuanceForm({ ...issuanceForm, chemical_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select chemical" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {chemicals.map((chemical) => (
+                      <SelectItem key={chemical.id} value={chemical.id.toString()}>
+                        {chemical.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">From Location *</Label>
+                <Select
+                  value={issuanceForm.from_location_id}
+                  onValueChange={(value) => setIssuanceForm({ ...issuanceForm, from_location_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {locations.map((location) => (
+                      <SelectItem key={location.id} value={location.id.toString()}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">To Location *</Label>
+                <Select
+                  value={issuanceForm.to_location_id}
+                  onValueChange={(value) => setIssuanceForm({ ...issuanceForm, to_location_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {locations.map((location) => (
+                      <SelectItem key={location.id} value={location.id.toString()}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Issued To *</Label>
+                <Select
+                  value={issuanceForm.issued_to}
+                  onValueChange={(value) => setIssuanceForm({ ...issuanceForm, issued_to: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select user" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {users.map((user) => (
+                      <SelectItem key={user.id} value={user.id.toString()}>
+                        {user.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  Issuance Date *
+                </Label>
+                <Input
+                  type="date"
+                  value={issuanceForm.issuance_date}
+                  onChange={(e) => setIssuanceForm({ ...issuanceForm, issuance_date: e.target.value })}
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Number of Units *</Label>
+                <Input
+                  type="number"
+                  value={issuanceForm.number_of_units}
+                  onChange={(e) => setIssuanceForm({ ...issuanceForm, number_of_units: e.target.value })}
+                  placeholder="10"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Unit Weight *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={issuanceForm.unit_weight}
+                  onChange={(e) => setIssuanceForm({ ...issuanceForm, unit_weight: e.target.value })}
+                  placeholder="1.5"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Unit Price *</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={issuanceForm.unit_price}
+                  onChange={(e) => setIssuanceForm({ ...issuanceForm, unit_price: e.target.value })}
+                  placeholder="25.00"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Purpose</Label>
+              <Textarea
+                value={issuanceForm.purpose}
+                onChange={(e) => setIssuanceForm({ ...issuanceForm, purpose: e.target.value })}
+                placeholder="Purpose of issuance"
+                rows={3}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+              />
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setEditIssuanceDialog(false)
+                  setEditingIssuance(null)
+                }}
+                className="bg-background/50 hover:bg-background border-border/50"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={loading} className="bg-primary hover:bg-primary/90">
+                {loading ? "Updating..." : "Update Issuance"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editReceiptDialog} onOpenChange={setEditReceiptDialog}>
+        <DialogContent className="max-w-2xl slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Edit className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">Edit Chemical Receipt</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Update the receipt information below
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <form onSubmit={handleReceiptSubmit} className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Chemical *</Label>
+                <Select
+                  value={receiptForm.chemical_id}
+                  onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select chemical" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {chemicals.map((chemical) => (
+                      <SelectItem key={chemical.id} value={chemical.id.toString()}>
+                        {chemical.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Supplier *</Label>
+                <Select
+                  value={receiptForm.supplier_id}
+                  onValueChange={(value) => setReceiptForm({ ...receiptForm, supplier_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select supplier" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {suppliers.map((supplier) => (
+                      <SelectItem key={supplier.id} value={supplier.id.toString()}>
+                        {supplier.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Location *</Label>
+                <Select
+                  value={receiptForm.location_id}
+                  onValueChange={(value) => setReceiptForm({ ...receiptForm, location_id: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {locations.map((location) => (
+                      <SelectItem key={location.id} value={location.id.toString()}>
+                        {location.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Received By *</Label>
+                <Select
+                  value={receiptForm.received_by}
+                  onValueChange={(value) => setReceiptForm({ ...receiptForm, received_by: value })}
+                >
+                  <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                    <SelectValue placeholder="Select user" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
+                    {users.map((user) => (
+                      <SelectItem key={user.id} value={user.id.toString()}>
+                        {user.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium flex items-center gap-2">
+                  <Package className="h-4 w-4 text-muted-foreground" />
+                  SIV Number *
+                </Label>
+                <Input
+                  value={receiptForm.siv_number}
+                  onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
+                  placeholder="SIV-001"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Batch Number *</Label>
+                <Input
+                  value={receiptForm.batch_number}
+                  onChange={(e) => setReceiptForm({ ...receiptForm, batch_number: e.target.value })}
+                  placeholder="BATCH-001"
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label className="text-sm font-medium flex items-center gap-2">
+                  <Calendar className="h-4 w-4 text-muted-foreground" />
+                  Receipt Date *
+                </Label>
+                <Input
+                  type="date"
+                  value={receiptForm.receipt_date}
+                  onChange={(e) => setReceiptForm({ ...receiptForm, receipt_date: e.target.value })}
+                  className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Expiry Date</Label>
+              <Input
+                type="date"
+                value={receiptForm.expiry_date}
+                onChange={(e) => setReceiptForm({ ...receiptForm, expiry_date: e.target.value })}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-sm font-medium">Notes</Label>
+              <Textarea
+                value={receiptForm.notes}
+                onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
+                placeholder="Additional notes"
+                rows={3}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+              />
+            </div>
+
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setEditReceiptDialog(false)
+                  setEditingReceipt(null)
+                }}
+                className="bg-background/50 hover:bg-background border-border/50"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={loading} className="bg-primary hover:bg-primary/90">
+                {loading ? "Updating..." : "Update Receipt"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={viewDialog} onOpenChange={setViewDialog}>
+        <DialogContent className="max-w-2xl slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Eye className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">
+                  {viewType === "issuance" ? "Issuance Details" : "Receipt Details"}
+                </DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  View complete transaction information
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          {viewingItem && (
+            <div className="space-y-4">
+              {viewType === "issuance" ? (
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <strong>REQ No.:</strong> {viewingItem.requisition_number}
+                  </div>
+                  <div>
+                    <strong>Chemical:</strong> {viewingItem.chemicals?.name}
+                  </div>
+                  <div>
+                    <strong>From:</strong> {viewingItem.from_location?.name}
+                  </div>
+                  <div>
+                    <strong>To:</strong> {viewingItem.to_location?.name}
+                  </div>
+                  <div>
+                    <strong>Issued To:</strong> {viewingItem.qcc_users?.name}
+                  </div>
+                  <div>
+                    <strong>Date:</strong> {new Date(viewingItem.issuance_date).toLocaleDateString()}
+                  </div>
+                  <div>
+                    <strong>Units:</strong> {viewingItem.number_of_units}
+                  </div>
+                  <div>
+                    <strong>Unit Weight:</strong> {viewingItem.unit_weight}kg
+                  </div>
+                  <div>
+                    <strong>Total Weight:</strong> {viewingItem.total_weight}kg
+                  </div>
+                  <div>
+                    <strong>Unit Price:</strong> GH₵ {viewingItem.unit_price}
+                  </div>
+                  <div>
+                    <strong>Total Cost:</strong> GH₵ {viewingItem.total_cost?.toFixed(2)}
+                  </div>
+                  <div className="col-span-2">
+                    <strong>Purpose:</strong> {viewingItem.purpose || "N/A"}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <strong>SIV No.:</strong> {viewingItem.siv_number}
+                  </div>
+                  <div>
+                    <strong>Batch No.:</strong> {viewingItem.batch_number}
+                  </div>
+                  <div>
+                    <strong>Chemical:</strong> {viewingItem.chemicals?.name}
+                  </div>
+                  <div>
+                    <strong>Supplier:</strong> {viewingItem.suppliers?.name}
+                  </div>
+                  <div>
+                    <strong>Location:</strong> {viewingItem.qcc_locations?.name}
+                  </div>
+                  <div>
+                    <strong>Received By:</strong> {viewingItem.qcc_users?.name}
+                  </div>
+                  <div>
+                    <strong>Receipt Date:</strong> {new Date(viewingItem.receipt_date).toLocaleDateString()}
+                  </div>
+                  <div>
+                    <strong>Expiry Date:</strong>{" "}
+                    {viewingItem.expiry_date ? new Date(viewingItem.expiry_date).toLocaleDateString() : "N/A"}
+                  </div>
+                  <div>
+                    <strong>Units:</strong> {viewingItem.number_of_units}
+                  </div>
+                  <div>
+                    <strong>Unit Weight:</strong> {viewingItem.unit_weight}kg
+                  </div>
+                  <div>
+                    <strong>Total Weight:</strong> {viewingItem.total_weight}kg
+                  </div>
+                  <div>
+                    <strong>Unit Price:</strong> GH₵ {viewingItem.unit_price}
+                  </div>
+                  <div>
+                    <strong>Total Cost:</strong> GH₵ {viewingItem.total_cost?.toFixed(2)}
+                  </div>
+                  <div className="col-span-2">
+                    <strong>Notes:</strong> {viewingItem.notes || "N/A"}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewDialog(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
