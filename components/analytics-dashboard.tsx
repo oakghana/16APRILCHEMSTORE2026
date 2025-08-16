@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input"
 import { Download, FileText } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
+import { usePermissions } from "@/lib/permissions"
 
 import { Brain, MessageSquare } from "lucide-react"
 
@@ -65,6 +66,7 @@ export function AnalyticsDashboard() {
   const [chatMessages, setChatMessages] = useState<Array<{ role: string; content: string }>>([])
   const [chatInput, setChatInput] = useState("")
   const { toast } = useToast()
+  const { user, permissionChecker, dataFilter, isAdmin, isKeeper } = usePermissions()
 
   useEffect(() => {
     loadAnalyticsData()
@@ -76,8 +78,7 @@ export function AnalyticsDashboard() {
       setLoading(true)
       const supabase = createClient()
 
-      // Load basic analytics data
-      const { data: issuances } = await supabase
+      let issuancesQuery = supabase
         .from("chemical_issuances")
         .select(`
           *,
@@ -86,7 +87,7 @@ export function AnalyticsDashboard() {
         `)
         .gte("created_at", getDateRange())
 
-      const { data: receipts } = await supabase
+      let receiptsQuery = supabase
         .from("chemical_receipts")
         .select(`
           *,
@@ -95,7 +96,14 @@ export function AnalyticsDashboard() {
         `)
         .gte("created_at", getDateRange())
 
-      // Process data for charts
+      if (!isAdmin() && user) {
+        issuancesQuery = dataFilter.applyLocationFilter(issuancesQuery, "location_id")
+        receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
+      }
+
+      const { data: issuances } = await issuancesQuery
+      const { data: receipts } = await receiptsQuery
+
       setData({
         monthlyTrends: processMonthlyTrends(issuances || [], receipts || []),
         supplierPerformance: processSupplierData(receipts || []),
@@ -120,7 +128,6 @@ export function AnalyticsDashboard() {
   const loadAIInsights = async () => {
     try {
       setAiLoading(true)
-      // Simulate AI insights generation
       const insights: AIInsight[] = [
         {
           id: "1",
@@ -245,7 +252,6 @@ export function AnalyticsDashboard() {
     setChatMessages((prev) => [...prev, { role: "user", content: message }])
     setChatInput("")
 
-    // Simulate AI response
     setTimeout(() => {
       const responses = [
         "Based on current data, I recommend increasing safety stock levels for high-usage items.",
@@ -271,11 +277,19 @@ export function AnalyticsDashboard() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 bg-white/50 backdrop-blur-sm rounded-lg p-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold text-foreground">Analytics Dashboard</h2>
-          <p className="text-muted-foreground">Comprehensive insights and AI-powered analytics</p>
+          <h2 className="text-2xl font-bold text-foreground">
+            {isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
+              ? "Global Analytics Dashboard"
+              : `${user?.user_roles?.name} Analytics Dashboard`}
+          </h2>
+          <p className="text-muted-foreground">
+            {isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
+              ? "Comprehensive insights across all locations"
+              : "Analytics for your assigned locations and stock"}
+          </p>
         </div>
         <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
           <SelectTrigger className="w-40">
@@ -290,81 +304,150 @@ export function AnalyticsDashboard() {
       </div>
 
       <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="ai-insights">AI Insights</TabsTrigger>
-          <TabsTrigger value="reports">Reports</TabsTrigger>
+        <TabsList className="grid w-full grid-cols-3 bg-white/80">
+          <TabsTrigger
+            value="overview"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            Overview
+          </TabsTrigger>
+          <TabsTrigger
+            value="ai-insights"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            AI Insights
+          </TabsTrigger>
+          <TabsTrigger
+            value="reports"
+            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+          >
+            Reports
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <Card>
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <Card className="bg-gradient-to-br from-blue-50 to-blue-100 border-blue-200 shadow-lg hover:shadow-xl transition-shadow">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Total Spent</CardTitle>
-                <DollarSign className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium text-blue-800">Total Spent</CardTitle>
+                <div className="p-2 bg-blue-200 rounded-full">
+                  <DollarSign className="h-4 w-4 text-blue-600" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">GH₵{data.costAnalysis.totalSpent?.toLocaleString() || "0"}</div>
-                <p className="text-xs text-muted-foreground">{data.costAnalysis.transactions || 0} transactions</p>
+                <div className="text-2xl font-bold text-blue-900">
+                  GH₵{data.costAnalysis.totalSpent?.toLocaleString() || "0"}
+                </div>
+                <p className="text-xs text-blue-600 mt-1">{data.costAnalysis.transactions || 0} transactions</p>
+                <div className="mt-2 h-1 bg-blue-200 rounded-full">
+                  <div className="h-1 bg-blue-500 rounded-full" style={{ width: "75%" }}></div>
+                </div>
               </CardContent>
             </Card>
-            <Card>
+
+            <Card className="bg-gradient-to-br from-green-50 to-green-100 border-green-200 shadow-lg hover:shadow-xl transition-shadow">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Avg Cost</CardTitle>
-                <TrendingUp className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium text-green-800">Avg Cost</CardTitle>
+                <div className="p-2 bg-green-200 rounded-full">
+                  <TrendingUp className="h-4 w-4 text-green-600" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">GH₵{data.costAnalysis.averageCost?.toFixed(2) || "0.00"}</div>
-                <p className="text-xs text-muted-foreground">Per transaction</p>
+                <div className="text-2xl font-bold text-green-900">
+                  GH₵{data.costAnalysis.averageCost?.toFixed(2) || "0.00"}
+                </div>
+                <p className="text-xs text-green-600 mt-1">Per transaction</p>
+                <div className="mt-2 h-1 bg-green-200 rounded-full">
+                  <div className="h-1 bg-green-500 rounded-full" style={{ width: "60%" }}></div>
+                </div>
               </CardContent>
             </Card>
-            <Card>
+
+            <Card className="bg-gradient-to-br from-orange-50 to-orange-100 border-orange-200 shadow-lg hover:shadow-xl transition-shadow">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Active Locations</CardTitle>
-                <Package className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium text-orange-800">Active Locations</CardTitle>
+                <div className="p-2 bg-orange-200 rounded-full">
+                  <Package className="h-4 w-4 text-orange-600" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{data.locationActivity.length}</div>
-                <p className="text-xs text-muted-foreground">With activity</p>
+                <div className="text-2xl font-bold text-orange-900">{data.locationActivity.length}</div>
+                <p className="text-xs text-orange-600 mt-1">With activity</p>
+                <div className="mt-2 h-1 bg-orange-200 rounded-full">
+                  <div className="h-1 bg-orange-500 rounded-full" style={{ width: "85%" }}></div>
+                </div>
               </CardContent>
             </Card>
-            <Card>
+
+            <Card className="bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200 shadow-lg hover:shadow-xl transition-shadow">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">Top Chemicals</CardTitle>
-                <Activity className="h-4 w-4 text-muted-foreground" />
+                <CardTitle className="text-sm font-medium text-purple-800">Top Chemicals</CardTitle>
+                <div className="p-2 bg-purple-200 rounded-full">
+                  <Activity className="h-4 w-4 text-purple-600" />
+                </div>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-bold">{data.topChemicals.length}</div>
-                <p className="text-xs text-muted-foreground">Most issued</p>
+                <div className="text-2xl font-bold text-purple-900">{data.topChemicals.length}</div>
+                <p className="text-xs text-purple-600 mt-1">Most issued</p>
+                <div className="mt-2 h-1 bg-purple-200 rounded-full">
+                  <div className="h-1 bg-purple-500 rounded-full" style={{ width: "90%" }}></div>
+                </div>
               </CardContent>
             </Card>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Monthly Trends</CardTitle>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
+              <CardHeader className="bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-t-lg">
+                <CardTitle className="flex items-center gap-2">
+                  <TrendingUp className="h-5 w-5" />
+                  Monthly Trends
+                </CardTitle>
+                <CardDescription className="text-blue-100">Issuances vs Receipts over time</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-6">
                 <ResponsiveContainer width="100%" height={300}>
                   <LineChart data={data.monthlyTrends}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="month" />
-                    <YAxis />
-                    <Tooltip />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e0e7ff" />
+                    <XAxis dataKey="month" stroke="#6b7280" />
+                    <YAxis stroke="#6b7280" />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "white",
+                        border: "1px solid #e5e7eb",
+                        borderRadius: "8px",
+                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+                      }}
+                    />
                     <Legend />
-                    <Line type="monotone" dataKey="issuances" stroke="#8884d8" />
-                    <Line type="monotone" dataKey="receipts" stroke="#82ca9d" />
+                    <Line
+                      type="monotone"
+                      dataKey="issuances"
+                      stroke="#3b82f6"
+                      strokeWidth={3}
+                      dot={{ fill: "#3b82f6", strokeWidth: 2, r: 4 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="receipts"
+                      stroke="#10b981"
+                      strokeWidth={3}
+                      dot={{ fill: "#10b981", strokeWidth: 2, r: 4 }}
+                    />
                   </LineChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Chemical Categories</CardTitle>
+            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
+              <CardHeader className="bg-gradient-to-r from-green-500 to-green-600 text-white rounded-t-lg">
+                <CardTitle className="flex items-center gap-2">
+                  <BarChart3 className="h-5 w-5" />
+                  Chemical Categories
+                </CardTitle>
+                <CardDescription className="text-green-100">Distribution by measurement unit</CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-6">
                 <ResponsiveContainer width="100%" height={300}>
                   <PieChart>
                     <Pie
@@ -372,42 +455,100 @@ export function AnalyticsDashboard() {
                       cx="50%"
                       cy="50%"
                       labelLine={false}
-                      outerRadius={80}
+                      outerRadius={100}
                       fill="#8884d8"
                       dataKey="value"
+                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                     >
                       {data.chemicalCategories.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={`hsl(${index * 45}, 70%, 60%)`} />
+                        <Cell key={`cell-${index}`} fill={`hsl(${index * 60 + 200}, 70%, 60%)`} />
                       ))}
                     </Pie>
-                    <Tooltip />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "white",
+                        border: "1px solid #e5e7eb",
+                        borderRadius: "8px",
+                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
+                      }}
+                    />
                   </PieChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
           </div>
+
+          {isKeeper() && (
+            <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200 shadow-lg">
+              <CardHeader>
+                <CardTitle className="text-indigo-800">Your Location Insights</CardTitle>
+                <CardDescription className="text-indigo-600">Key metrics for your assigned locations</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-4 md:grid-cols-3">
+                  <div className="text-center p-4 bg-white rounded-lg shadow">
+                    <div className="text-2xl font-bold text-indigo-600">{data.locationActivity.length}</div>
+                    <div className="text-sm text-gray-600">Active Locations</div>
+                  </div>
+                  <div className="text-center p-4 bg-white rounded-lg shadow">
+                    <div className="text-2xl font-bold text-green-600">
+                      {data.monthlyTrends.reduce((sum, month) => sum + month.receipts, 0)}
+                    </div>
+                    <div className="text-sm text-gray-600">Total Receipts</div>
+                  </div>
+                  <div className="text-center p-4 bg-white rounded-lg shadow">
+                    <div className="text-2xl font-bold text-orange-600">
+                      {data.monthlyTrends.reduce((sum, month) => sum + month.issuances, 0)}
+                    </div>
+                    <div className="text-sm text-gray-600">Total Issuances</div>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
 
         <TabsContent value="ai-insights" className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader>
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
+              <CardHeader className="bg-gradient-to-r from-purple-500 to-purple-600 text-white rounded-t-lg">
                 <CardTitle className="flex items-center gap-2">
                   <Brain className="h-5 w-5" />
                   AI Insights
                 </CardTitle>
-                <CardDescription>AI-powered predictions and recommendations</CardDescription>
+                <CardDescription className="text-purple-100">
+                  AI-powered predictions and recommendations
+                </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-4">
+              <CardContent className="p-6 space-y-4">
                 {aiInsights.map((insight) => (
-                  <div key={insight.id} className="border rounded-lg p-4 space-y-2">
+                  <div
+                    key={insight.id}
+                    className="border rounded-lg p-4 space-y-2 bg-gradient-to-r from-gray-50 to-gray-100"
+                  >
                     <div className="flex items-center justify-between">
-                      <Badge variant={insight.impact === "high" ? "destructive" : "secondary"}>{insight.type}</Badge>
-                      <span className="text-sm text-muted-foreground">
-                        {Math.round(insight.confidence * 100)}% confidence
-                      </span>
+                      <Badge
+                        variant={
+                          insight.impact === "high"
+                            ? "destructive"
+                            : insight.impact === "medium"
+                              ? "default"
+                              : "secondary"
+                        }
+                      >
+                        {insight.type}
+                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <div className="h-2 w-16 bg-gray-200 rounded-full">
+                          <div
+                            className="h-2 bg-blue-500 rounded-full"
+                            style={{ width: `${insight.confidence * 100}%` }}
+                          ></div>
+                        </div>
+                        <span className="text-sm text-muted-foreground">{Math.round(insight.confidence * 100)}%</span>
+                      </div>
                     </div>
-                    <h4 className="font-medium">{insight.title}</h4>
+                    <h4 className="font-medium text-gray-800">{insight.title}</h4>
                     <p className="text-sm text-muted-foreground">{insight.description}</p>
                   </div>
                 ))}
@@ -415,12 +556,9 @@ export function AnalyticsDashboard() {
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <MessageSquare className="h-5 w-5" />
-                  AI Assistant
-                </CardTitle>
-                <CardDescription>Ask questions about your chemical inventory data</CardDescription>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-sm font-medium">AI Assistant</CardTitle>
+                <MessageSquare className="h-4 w-4 text-muted-foreground" />
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">

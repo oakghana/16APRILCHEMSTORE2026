@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
+import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from 'lucide-react'
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -90,8 +90,8 @@ export function ChemicalDashboard() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-background">
-      <header className="bg-card/50 backdrop-blur-sm border-b border-border/50 px-4 py-3 md:px-6 slack-shadow">
+    <div className="flex flex-col min-h-screen bg-white">
+      <header className="bg-white/95 backdrop-blur-sm border-b border-gray-200 px-4 py-3 md:px-6 shadow-sm">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-3">
@@ -104,7 +104,7 @@ export function ChemicalDashboard() {
               </div>
             </div>
             {user && (
-              <div className="flex items-center gap-3 ml-4 pl-4 border-l border-border/50">
+              <div className="flex items-center gap-3 ml-4 pl-4 border-l border-gray-200">
                 <Avatar className="h-8 w-8">
                   <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">
                     {user.full_name
@@ -134,7 +134,7 @@ export function ChemicalDashboard() {
                 placeholder="Search chemicals, batches, or locations..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 bg-background/50 border-border/50 focus:bg-background transition-colors"
+                className="pl-9 bg-background/50 border-gray-200 focus:bg-background transition-colors"
               />
             </div>
             <Button size="sm" variant="outline" className="gap-2 bg-background/50 hover:bg-background">
@@ -151,7 +151,7 @@ export function ChemicalDashboard() {
 
       <main className="flex-1 p-4 md:p-6 space-y-6">
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="slack-shadow hover:slack-shadow-lg transition-all duration-200 border-border/50 bg-card/50 backdrop-blur-sm">
+          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Total Chemicals</CardTitle>
               <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -164,7 +164,7 @@ export function ChemicalDashboard() {
             </CardContent>
           </Card>
 
-          <Card className="slack-shadow hover:slack-shadow-lg transition-all duration-200 border-border/50 bg-card/50 backdrop-blur-sm">
+          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Low Stock Items</CardTitle>
               <div className="w-8 h-8 rounded-lg bg-destructive/10 flex items-center justify-center">
@@ -177,7 +177,7 @@ export function ChemicalDashboard() {
             </CardContent>
           </Card>
 
-          <Card className="slack-shadow hover:slack-shadow-lg transition-all duration-200 border-border/50 bg-card/50 backdrop-blur-sm">
+          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Expiring Soon</CardTitle>
               <div className="w-8 h-8 rounded-lg bg-warning/10 flex items-center justify-center">
@@ -190,7 +190,7 @@ export function ChemicalDashboard() {
             </CardContent>
           </Card>
 
-          <Card className="slack-shadow hover:slack-shadow-lg transition-all duration-200 border-border/50 bg-card/50 backdrop-blur-sm">
+          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-medium text-muted-foreground">Locations</CardTitle>
               <div className="w-8 h-8 rounded-lg bg-secondary/10 flex items-center justify-center">
@@ -204,9 +204,9 @@ export function ChemicalDashboard() {
           </Card>
         </div>
 
-        <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
+        <Card className="shadow-sm border-gray-200 bg-white">
           <Tabs defaultValue={isStaff() ? "assigned-chemicals" : "stock"} className="w-full">
-            <div className="border-b border-border/50 px-6 pt-6">
+            <div className="border-b border-gray-200 px-6 pt-6">
               <TabsList className="grid w-full grid-cols-4 lg:grid-cols-7 lg:w-auto bg-muted/50 p-1 h-auto">
                 {isStaff() ? (
                   <>
@@ -257,22 +257,22 @@ export function ChemicalDashboard() {
                         Analytics
                       </TabsTrigger>
                     </PermissionGuard>
-                    <PermissionGuard module="users" action="read">
+                    {isAdmin() && (
                       <TabsTrigger
                         value="users"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                       >
                         Users
                       </TabsTrigger>
-                    </PermissionGuard>
-                    <PermissionGuard module="locations" action="read">
+                    )}
+                    {isAdmin() && (
                       <TabsTrigger
                         value="locations"
                         className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                       >
                         Locations
                       </TabsTrigger>
-                    </PermissionGuard>
+                    )}
                     <PermissionGuard module="system_monitoring" action="read">
                       <TabsTrigger
                         value="monitoring"
@@ -290,7 +290,7 @@ export function ChemicalDashboard() {
               {isStaff() && (
                 <>
                   <TabsContent value="assigned-chemicals" className="mt-0 space-y-4">
-                    <Card className="slack-shadow border-border/50">
+                    <Card className="shadow-sm border-gray-200">
                       <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                           <Package className="h-5 w-5 text-primary" />
@@ -313,7 +313,7 @@ export function ChemicalDashboard() {
                   </TabsContent>
 
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
-                    <Card className="slack-shadow border-border/50">
+                    <Card className="shadow-sm border-gray-200">
                       <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                           <TrendingUp className="h-5 w-5 text-primary" />
@@ -341,7 +341,7 @@ export function ChemicalDashboard() {
                 <>
                   <PermissionGuard module="chemical_stock" action="read">
                     <TabsContent value="stock" className="mt-0 space-y-4">
-                      <Card className="slack-shadow border-border/50">
+                      <Card className="shadow-sm border-gray-200">
                         <CardHeader>
                           <CardTitle className="flex items-center gap-2">
                             <Package className="h-5 w-5 text-primary" />
@@ -379,17 +379,17 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  <PermissionGuard module="users" action="read">
+                  {isAdmin() && (
                     <TabsContent value="users" className="mt-0 space-y-4">
                       <UserManagement />
                     </TabsContent>
-                  </PermissionGuard>
+                  )}
 
-                  <PermissionGuard module="locations" action="read">
+                  {isAdmin() && (
                     <TabsContent value="locations" className="mt-0 space-y-4">
                       <LocationManagement />
                     </TabsContent>
-                  </PermissionGuard>
+                  )}
 
                   <PermissionGuard module="system_monitoring" action="read">
                     <TabsContent value="monitoring" className="mt-0 space-y-4">

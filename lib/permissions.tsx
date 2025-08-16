@@ -29,6 +29,10 @@ export class PermissionChecker {
   hasPermission(module: string, action: "create" | "read" | "update" | "delete"): boolean {
     if (!this.user || !this.permissions[module]) return false
 
+    if (this.user.user_roles.name === "Admin") {
+      return true
+    }
+
     if (module === "chemicals") {
       return false
     }
@@ -209,12 +213,32 @@ export class PermissionChecker {
     return staffRoles.includes(this.user.user_roles.name)
   }
 
+  // Check if user can manage lookup data (active/inactive)
+  canManageLookupData(): boolean {
+    return this.user?.user_roles?.name === "Admin"
+  }
+
+  // Check if user has full audit trail access
+  canAccessAuditTrail(): boolean {
+    return this.user?.user_roles?.name === "Admin"
+  }
+
+  // Check if user has full expiry dashboard access
+  canAccessExpiryDashboard(): boolean {
+    return this.user?.user_roles?.name === "Admin"
+  }
+
+  // Check if user has full stock dashboard access
+  canAccessStockDashboard(): boolean {
+    return this.user?.user_roles?.name === "Admin"
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
     const roleName = this.user.user_roles.name
 
-    // Regional Store Keeper can view data from their region and districts under them
+    // Regional Store Keeper can view data from their region and subordinate districts
     if (roleName === "Regional Store Keeper") {
       return true // Will be filtered by location in DataFilter
     }
@@ -434,5 +458,9 @@ export function usePermissions() {
     isAdmin: () => permissionChecker.isAdmin(),
     canAccessAssignedChemicals: () => permissionChecker.canAccessAssignedChemicals(),
     canAccessStockLevels: () => permissionChecker.canAccessStockLevels(),
+    canManageLookupData: () => permissionChecker.canManageLookupData(),
+    canAccessAuditTrail: () => permissionChecker.canAccessAuditTrail(),
+    canAccessExpiryDashboard: () => permissionChecker.canAccessExpiryDashboard(),
+    canAccessStockDashboard: () => permissionChecker.canAccessStockDashboard(),
   }
 }

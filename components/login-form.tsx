@@ -388,26 +388,6 @@ export function LoginForm() {
           </form>
         </CardContent>
       </Card>
-
-      <Card className="bg-muted/50">
-        <CardHeader>
-          <CardTitle className="text-sm">Demo Credentials</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-xs">
-          <div>
-            <strong>Admin:</strong> admin@qcc.gov.gh / admin123
-          </div>
-          <div>
-            <strong>Central Keeper:</strong> kwame.asante@qcc.gov.gh / keeper123
-          </div>
-          <div>
-            <strong>Regional Keeper:</strong> ama.osei@qcc.gov.gh / regional123
-          </div>
-          <div>
-            <strong>District Keeper:</strong> kofi.mensah@qcc.gov.gh / district123
-          </div>
-        </CardContent>
-      </Card>
     </div>
   )
 }
