@@ -21,7 +21,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { Plus, Edit, Trash2, MapPin, Eye, Search, Phone, Mail, User } from "lucide-react"
-import { toast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 
 interface Location {
   id: number
@@ -105,24 +105,46 @@ export function LocationManagement() {
 
   const loadLocations = async () => {
     try {
+      console.log("[v0] Loading locations...")
       const supabase = createClient()
-      const { data, error } = await supabase
+
+      const { data: locationsData, error: locationsError } = await supabase
         .from("qcc_locations")
-        .select(`
-          *,
-          qcc_regions (name, code)
-        `)
+        .select("*")
         .order("created_at", { ascending: false })
 
-      if (error) throw error
+      if (locationsError) {
+        console.error("[v0] Error loading locations:", locationsError)
+        throw locationsError
+      }
 
-      setLocations(data || [])
+      // Fetch regions separately
+      const { data: regionsData, error: regionsError } = await supabase.from("qcc_regions").select("*")
+
+      if (regionsError) {
+        console.error("[v0] Error loading regions for locations:", regionsError)
+      }
+
+      // Create regions lookup map
+      const regionsMap = new Map()
+      if (regionsData) {
+        regionsData.forEach((region) => {
+          regionsMap.set(region.id, region)
+        })
+      }
+
+      // Enrich locations with region data
+      const enrichedLocations = (locationsData || []).map((location) => ({
+        ...location,
+        qcc_regions: regionsMap.get(location.region_id) || null,
+      }))
+
+      console.log("[v0] Locations loaded successfully:", enrichedLocations.length)
+      setLocations(enrichedLocations)
     } catch (error) {
       console.error("Error loading locations:", error)
-      toast({
-        title: "Error",
-        description: "Failed to load locations. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to load locations. Please try again.", {
+        position: "bottom-left",
       })
     } finally {
       setLoading(false)
@@ -176,9 +198,8 @@ export function LocationManagement() {
 
         if (error) throw error
 
-        toast({
-          title: "Success",
-          description: "Location updated successfully.",
+        toast.success("Location updated successfully.", {
+          position: "bottom-left",
         })
       } else {
         const { error } = await supabase.from("qcc_locations").insert({
@@ -194,9 +215,8 @@ export function LocationManagement() {
 
         if (error) throw error
 
-        toast({
-          title: "Success",
-          description: "Location created successfully.",
+        toast.success("Location created successfully.", {
+          position: "bottom-left",
         })
       }
 
@@ -206,10 +226,8 @@ export function LocationManagement() {
       loadLocations()
     } catch (error) {
       console.error("Error saving location:", error)
-      toast({
-        title: "Error",
-        description: "Failed to save location. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to save location. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
@@ -242,18 +260,15 @@ export function LocationManagement() {
 
       if (error) throw error
 
-      toast({
-        title: "Success",
-        description: "Location deactivated successfully.",
+      toast.success("Location deactivated successfully.", {
+        position: "bottom-left",
       })
 
       loadLocations()
     } catch (error) {
       console.error("Error deactivating location:", error)
-      toast({
-        title: "Error",
-        description: "Failed to deactivate location. Please try again.",
-        variant: "destructive",
+      toast.error("Failed to deactivate location. Please try again.", {
+        position: "bottom-left",
       })
     }
   }
@@ -337,11 +352,11 @@ export function LocationManagement() {
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      <SelectItem value="Head Office">Head Office</SelectItem>
-                      <SelectItem value="Regional Office">Regional Office</SelectItem>
-                      <SelectItem value="District Office">District Office</SelectItem>
-                      <SelectItem value="Store">Store</SelectItem>
-                      <SelectItem value="Warehouse">Warehouse</SelectItem>
+                      <SelectItem value="office">Office</SelectItem>
+                      <SelectItem value="store">Store</SelectItem>
+                      <SelectItem value="warehouse">Warehouse</SelectItem>
+                      <SelectItem value="laboratory">Laboratory</SelectItem>
+                      <SelectItem value="facility">Facility</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -452,11 +467,11 @@ export function LocationManagement() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="Head Office">Head Office</SelectItem>
-                <SelectItem value="Regional Office">Regional Office</SelectItem>
-                <SelectItem value="District Office">District Office</SelectItem>
-                <SelectItem value="Store">Store</SelectItem>
-                <SelectItem value="Warehouse">Warehouse</SelectItem>
+                <SelectItem value="office">Office</SelectItem>
+                <SelectItem value="store">Store</SelectItem>
+                <SelectItem value="warehouse">Warehouse</SelectItem>
+                <SelectItem value="laboratory">Laboratory</SelectItem>
+                <SelectItem value="facility">Facility</SelectItem>
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>

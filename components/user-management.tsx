@@ -135,6 +135,8 @@ export function UserManagement() {
         throw usersError
       }
 
+      console.log("[v0] Raw users data:", usersData)
+
       // Fetch roles separately
       const { data: rolesData, error: rolesError } = await supabase.from("user_roles").select("*")
 
@@ -142,12 +144,16 @@ export function UserManagement() {
         console.error("[v0] Error loading roles for users:", rolesError)
       }
 
+      console.log("[v0] Roles data:", rolesData)
+
       // Fetch locations separately
       const { data: locationsData, error: locationsError } = await supabase.from("qcc_locations").select("*")
 
       if (locationsError) {
         console.error("[v0] Error loading locations for users:", locationsError)
       }
+
+      console.log("[v0] Locations data:", locationsData)
 
       // Create lookup maps
       const rolesMap = new Map()
@@ -172,6 +178,7 @@ export function UserManagement() {
       }))
 
       console.log("[v0] Users loaded successfully:", enrichedUsers.length)
+      console.log("[v0] Enriched users sample:", enrichedUsers.slice(0, 2))
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)

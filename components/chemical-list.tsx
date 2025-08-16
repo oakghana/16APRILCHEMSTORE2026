@@ -34,9 +34,6 @@ interface Chemical {
   created_at: string
   updated_at: string
   created_by?: number
-  recommended_min_stock?: number
-  recommended_max_stock?: number
-  unit_weight?: number
 }
 
 interface ChemicalListProps {
@@ -58,11 +55,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
     name: "",
     description: "",
     measurement_unit: "",
-    container_type: "",
     safety_notes: "",
-    recommended_min_stock: "",
-    recommended_max_stock: "",
-    unit_weight: "",
   })
 
   useEffect(() => {
@@ -129,11 +122,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       name: chemical.name,
       description: chemical.description || "",
       measurement_unit: chemical.measurement_unit,
-      container_type: chemical.unit_types?.container_type || "",
       safety_notes: chemical.safety_notes || "",
-      recommended_min_stock: chemical.recommended_min_stock?.toString() || "",
-      recommended_max_stock: chemical.recommended_max_stock?.toString() || "",
-      unit_weight: chemical.unit_weight?.toString() || "",
     })
     setEditDialog(true)
   }
@@ -149,15 +138,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
           name: editForm.name,
           description: editForm.description,
           measurement_unit: editForm.measurement_unit,
-          unit_types: { container_type: editForm.container_type },
           safety_notes: editForm.safety_notes,
-          recommended_min_stock: editForm.recommended_min_stock
-            ? Number.parseInt(editForm.recommended_min_stock)
-            : null,
-          recommended_max_stock: editForm.recommended_max_stock
-            ? Number.parseInt(editForm.recommended_max_stock)
-            : null,
-          unit_weight: editForm.unit_weight ? Number.parseFloat(editForm.unit_weight) : null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", editingChemical.id)
@@ -291,8 +272,6 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                     <TableHead>Name</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead>Unit</TableHead>
-                    <TableHead>Container</TableHead>
-                    <TableHead>Stock Levels</TableHead>
                     <TableHead>Safety Notes</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
@@ -305,19 +284,6 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                       <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
                       <TableCell>
                         <Badge variant="secondary">{chemical.measurement_unit}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline">{chemical.unit_types?.container_type || "N/A"}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        {chemical.recommended_min_stock || chemical.recommended_max_stock ? (
-                          <div className="text-xs">
-                            <div>Min: {chemical.recommended_min_stock || "N/A"}</div>
-                            <div>Max: {chemical.recommended_max_stock || "N/A"}</div>
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground text-xs">Not set</span>
-                        )}
                       </TableCell>
                       <TableCell className="max-w-xs truncate">
                         {chemical.safety_notes && (
@@ -382,24 +348,10 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                   <Badge variant="secondary">{viewingChemical.measurement_unit}</Badge>
                 </div>
                 <div className="grid gap-2">
-                  <Label className="font-medium">Container Type</Label>
-                  <Badge variant="outline">{viewingChemical.unit_types?.container_type || "N/A"}</Badge>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div className="grid gap-2">
-                  <Label className="font-medium">Min Stock</Label>
-                  <p className="text-sm text-muted-foreground">{viewingChemical.recommended_min_stock || "Not set"}</p>
-                </div>
-                <div className="grid gap-2">
-                  <Label className="font-medium">Max Stock</Label>
-                  <p className="text-sm text-muted-foreground">{viewingChemical.recommended_max_stock || "Not set"}</p>
-                </div>
-                <div className="grid gap-2">
-                  <Label className="font-medium">Unit Weight</Label>
-                  <p className="text-sm text-muted-foreground">
-                    {viewingChemical.unit_weight ? `${viewingChemical.unit_weight} kg` : "Not set"}
-                  </p>
+                  <Label className="font-medium">Status</Label>
+                  <Badge variant={viewingChemical.active ? "default" : "secondary"}>
+                    {viewingChemical.active ? "Active" : "Inactive"}
+                  </Badge>
                 </div>
               </div>
               <div className="grid gap-2">
@@ -441,7 +393,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                 rows={3}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="edit-unit">Measurement Unit</Label>
                 <Select
@@ -458,58 +410,6 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
                     <SelectItem value="Kg">Kg</SelectItem>
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="edit-container">Container Type</Label>
-                <Select
-                  value={editForm.container_type}
-                  onValueChange={(value) => setEditForm({ ...editForm, container_type: value })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select container" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="bottles">Bottles</SelectItem>
-                    <SelectItem value="canisters">Canisters</SelectItem>
-                    <SelectItem value="pcs">Pieces</SelectItem>
-                    <SelectItem value="drums">Drums</SelectItem>
-                    <SelectItem value="bags">Bags</SelectItem>
-                    <SelectItem value="boxes">Boxes</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="edit-min-stock">Min Stock Level</Label>
-                <Input
-                  id="edit-min-stock"
-                  type="number"
-                  value={editForm.recommended_min_stock}
-                  onChange={(e) => setEditForm({ ...editForm, recommended_min_stock: e.target.value })}
-                  placeholder="Min units"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="edit-max-stock">Max Stock Level</Label>
-                <Input
-                  id="edit-max-stock"
-                  type="number"
-                  value={editForm.recommended_max_stock}
-                  onChange={(e) => setEditForm({ ...editForm, recommended_max_stock: e.target.value })}
-                  placeholder="Max units"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="edit-unit-weight">Unit Weight (kg)</Label>
-                <Input
-                  id="edit-unit-weight"
-                  type="number"
-                  step="0.01"
-                  value={editForm.unit_weight}
-                  onChange={(e) => setEditForm({ ...editForm, unit_weight: e.target.value })}
-                  placeholder="Weight per unit"
-                />
               </div>
             </div>
             <div className="grid gap-2">
