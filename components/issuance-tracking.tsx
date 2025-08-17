@@ -79,6 +79,10 @@ interface Receipt {
 export function IssuanceTracking() {
   const { user } = useAuth()
 
+  // State for central-to-regional issuance popup
+  const [pendingCentralIssuance, setPendingCentralIssuance] = useState<any[]>([])
+  const [showCentralIssuanceDialog, setShowCentralIssuanceDialog] = useState(false)
+
   const [chemicals, setChemicals] = useState<Chemical[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [users, setUsers] = useState<any[]>([])
@@ -381,36 +385,39 @@ export function IssuanceTracking() {
 
       // Create lookup maps
       const chemicalsMap = new Map(chemicalsRes.data?.map((c) => [c.id, c]) || [])
-      const stockMap = new Map(stockRes.data?.map((s) => [s.chemical_id, s]) || [])
+      // Use composite key: `${chemical_id}_${location_id}`
+      const stockMap = new Map(
+        (stockRes.data || []).map((s) => [`${s.chemical_id}_${s.location_id}`, s])
+      );
 
-      let availableChemicals = []
+      let availableChemicals = [];
 
       if (assignmentError || !assignmentData || assignmentData.length === 0) {
-        console.log("[v0] No assignments found, showing all chemicals with stock")
+        console.log("[v0] No assignments found, showing all chemicals with stock");
         availableChemicals =
           chemicalsRes.data
             ?.filter((chemical) => {
-              const stock = stockMap.get(chemical.id)
-              return stock && stock.current_stock > 0
+              const stock = stockMap.get(`${chemical.id}_${user.location_id}`);
+              return stock && stock.current_stock > 0;
             })
             .map((chemical) => ({
               chemical_id: chemical.id,
               chemicals: chemical,
-              stock: stockMap.get(chemical.id),
-            })) || []
+              stock: stockMap.get(`${chemical.id}_${user.location_id}`),
+            })) || [];
       } else {
         availableChemicals =
           assignmentData
             ?.map((assignment) => {
-              const chemical = chemicalsMap.get(assignment.chemical_id)
-              const stock = stockMap.get(assignment.chemical_id)
+              const chemical = chemicalsMap.get(assignment.chemical_id);
+              const stock = stockMap.get(`${assignment.chemical_id}_${user.location_id}`);
               return {
                 ...assignment,
                 chemicals: chemical,
                 stock: stock,
-              }
+              };
             })
-            .filter((item) => item.chemicals && item.stock && item.stock.current_stock > 0) || []
+            .filter((item) => item.chemicals && item.stock && item.stock.current_stock > 0) || [];
       }
 
       console.log("[v0] Available chemicals:", availableChemicals)
@@ -531,6 +538,19 @@ export function IssuanceTracking() {
       const totalWeight = Number.parseFloat(issuanceForm.number_of_units) * unitWeight
       const totalCost = Number.parseFloat(issuanceForm.number_of_units) * unitPrice
 
+      // Prevent issuance above current stock
+      const selectedChemicalStock = assignedChemicals.find(
+        (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id
+      )?.stock?.current_stock || 0;
+
+      if (Number.parseInt(issuanceForm.number_of_units) > selectedChemicalStock) {
+        toast.error("Cannot issue more than available stock.", {
+          position: "bottom-left",
+        });
+        setLoading(false);
+        return;
+      }
+
       if (editingIssuance) {
         const { data, error } = await supabase
           .from("chemical_issuances")
@@ -572,7 +592,43 @@ export function IssuanceTracking() {
           },
         ])
 
+        console.log("[DEBUG] Supabase insert response:", { data, error })
+
         if (error) throw error
+
+        // Deduct stock if issued to staff (not a store keeper)
+        const issuedToUser = filteredUsers.find(
+          (u) => u.id === Number.parseInt(issuanceForm.issued_to)
+        );
+        const staffRoles = [
+          "Head Office Staff",
+          "Regional Staff",
+          "District Staff",
+          "Research Staff"
+        ];
+        if (
+          issuedToUser &&
+          staffRoles.includes(issuedToUser.user_roles?.name)
+        ) {
+          // Decrement current_stock for the chemical at the issuing location
+          const { error: stockError } = await supabase
+            .from("chemical_stock")
+            .update({
+              current_stock:
+                (selectedChemical?.stock?.current_stock || 0) -
+                Number.parseInt(issuanceForm.number_of_units),
+            })
+            .eq("chemical_id", Number.parseInt(issuanceForm.chemical_id))
+            .eq("location_id", user?.location_id);
+
+          if (stockError) {
+            toast.error("Failed to update stock after staff issuance", {
+              description: stockError.message,
+              position: "bottom-left",
+            });
+            // Optionally: throw stockError;
+          }
+        }
 
         toast.success("Issuance created successfully!", {
           description: `REQ No: ${issuanceForm.requisition_number}`,
@@ -782,35 +838,83 @@ export function IssuanceTracking() {
   }
 
   const filterUsersForIssuance = () => {
-    if (!user) return
+    if (!user) return;
 
-    const userRole = user.user_roles?.name
+    const userRole = user.user_roles?.name;
 
-    if (userRole === "Admin" || userRole === "Head Office Central Stores Keeper") {
-      setFilteredUsers(users) // Admin and Central Keeper see all
-      return
+    if (userRole === "Head Office Central Stores Keeper") {
+      // Can issue to Regional Store Keepers and Head Office Staff only
+      const filtered = users.filter(
+        (u) =>
+          u.user_roles?.name === "Regional Store Keeper" ||
+          u.user_roles?.name === "Head Office Staff"
+      );
+      setFilteredUsers(filtered);
+      return;
     }
 
     if (userRole === "Regional Store Keeper") {
-      // Regional keepers see users from their region
-      const regionalUsers = users.filter((u) => u.location_id === user.location_id || u.region_id === user.region_id)
-      setFilteredUsers(regionalUsers)
-      return
+      // Can issue to District Store Keepers and Regional Staff under their region/location,
+      // and to any staff whose location matches theirs
+      const filtered = users.filter(
+        (u) =>
+          (
+            (u.user_roles?.name === "District Store Keeper" && u.region_id === user.region_id) ||
+            (u.user_roles?.name === "Regional Staff" && u.region_id === user.region_id) ||
+            (u.location_id === user.location_id) // Any staff at same location
+          )
+      );
+      setFilteredUsers(filtered);
+      return;
     }
 
     if (userRole === "District Store Keeper") {
-      // District keepers see only users from their location
-      const districtUsers = users.filter((u) => u.location_id === user.location_id)
-      setFilteredUsers(districtUsers)
-      return
+      // Can issue to District Staff in their district only
+      const filtered = users.filter(
+        (u) =>
+          u.user_roles?.name === "District Staff" && u.location_id === user.location_id
+      );
+      setFilteredUsers(filtered);
+      return;
     }
 
-    setFilteredUsers(users)
+    // Admin and others see all
+    setFilteredUsers(users);
   }
 
   useEffect(() => {
     loadInitialData()
   }, [])
+
+  // Check for pending central-to-regional issuances for regional keepers
+  useEffect(() => {
+    const checkCentralToRegionalIssuance = async () => {
+      if (!user || user.user_roles?.name !== "Regional Store Keeper") return
+
+      const supabase = createClient()
+      // Find central store location id
+      const { data: centralStores } = await supabase
+        .from("qcc_locations")
+        .select("id")
+        .eq("type", "Central Store")
+        .eq("active", true)
+      const centralStoreIds = (centralStores || []).map((loc) => loc.id)
+
+      // Find pending issuances from central to this region
+      const { data: issuances } = await supabase
+        .from("chemical_issuances")
+        .select("*")
+        .eq("to_location_id", user.location_id)
+        .in("from_location_id", centralStoreIds)
+        .order("created_at", { ascending: false })
+
+      if (issuances && issuances.length > 0) {
+        setPendingCentralIssuance(issuances)
+        setShowCentralIssuanceDialog(true)
+      }
+    }
+    checkCentralToRegionalIssuance()
+  }, [user])
 
   useEffect(() => {
     if (user) {
@@ -828,8 +932,44 @@ export function IssuanceTracking() {
     }
   }, [user, users])
 
+  // DEBUG: Log assignedChemicals and filteredUsers for dropdown troubleshooting
+  if (typeof window !== "undefined") {
+    console.log("assignedChemicals", assignedChemicals)
+    console.log("filteredUsers", filteredUsers)
+  }
+
   return (
     <div className="space-y-6">
+      {/* Central-to-Regional Issuance Dialog */}
+      {showCentralIssuanceDialog && (
+        <Dialog open={showCentralIssuanceDialog} onOpenChange={setShowCentralIssuanceDialog}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Pending Central Store Issuance</DialogTitle>
+              <DialogDescription>
+                There are chemicals issued from the Central Store to your region. Please record the regional issuance.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              {pendingCentralIssuance.map((item) => (
+                <div key={item.id} className="p-2 border rounded">
+                  <div>
+                    <strong>Chemical ID:</strong> {item.chemical_id}
+                  </div>
+                  <div>
+                    <strong>Quantity:</strong> {item.number_of_units}
+                  </div>
+                  <div>
+                    <strong>Issued On:</strong> {item.issuance_date}
+                  </div>
+                  {/* Add more details as needed */}
+                </div>
+              ))}
+            </div>
+            <Button onClick={() => setShowCentralIssuanceDialog(false)}>Close</Button>
+          </DialogContent>
+        </Dialog>
+      )}
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center overflow-hidden">
@@ -880,127 +1020,157 @@ export function IssuanceTracking() {
                 </Button>
               </div>
 
-              <form id="issuance-form" onSubmit={handleIssuanceSubmit} className="space-y-4">
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Requisition Number *</Label>
-                      <Input
-                        value={issuanceForm.requisition_number}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, requisition_number: e.target.value })}
-                        placeholder="REQ-001"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Purpose *</Label>
-                      <Input
-                        value={issuanceForm.purpose}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, purpose: e.target.value })}
-                        placeholder="Purpose of issuance"
-                        required
-                      />
-                    </div>
-                  </div>
+              <form
+                id="issuance-form"
+                onSubmit={handleIssuanceSubmit}
+                className="space-y-6 bg-white rounded-xl shadow-lg p-6 border border-primary/10"
+              >
+                <div className="space-y-6">
+                  <div className="flex flex-col md:flex-row gap-6">
+                    <div className="flex-1 space-y-4">
+                      <Label className="text-base font-semibold text-primary">Issuance Details</Label>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Requisition Number *</Label>
+                        <Input
+                          className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
+                          value={issuanceForm.requisition_number}
+                          onChange={(e) => setIssuanceForm({ ...issuanceForm, requisition_number: e.target.value })}
+                          placeholder="REQ-001"
+                          required
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Purpose *</Label>
+                        <Input
+                          className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
+                          value={issuanceForm.purpose}
+                          onChange={(e) => setIssuanceForm({ ...issuanceForm, purpose: e.target.value })}
+                          placeholder="Purpose of issuance"
+                          required
+                        />
+                      </div>
+                      <div className="flex gap-4">
+                        <div className="flex-1 space-y-2">
+                          <Label className="text-sm font-medium">Chemical *</Label>
+                          <Select
+                            value={issuanceForm.chemical_id}
+                            onValueChange={(value) => {
+                              setIssuanceForm({ ...issuanceForm, chemical_id: value })
+                              const selectedChemical = assignedChemicals.find(
+                                (item) => item.chemicals?.id.toString() === value,
+                              )
+                              if (selectedChemical) {
+                                setIssuanceForm((prev) => ({
+                                  ...prev,
+                                  unit_type: selectedChemical.chemicals.measurement_unit,
+                                  unit_weight: selectedChemical.stock?.unit_weight?.toString() || "",
+                                  unit_price: selectedChemical.stock?.unit_price?.toString() || "",
+                                }))
+                              }
+                            }}
+                          >
+                            <SelectTrigger className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40">
+                              <SelectValue placeholder="Select chemical" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {assignedChemicals.length === 0 ? (
+                                <SelectItem value="no-chemicals" disabled>
+                                  No chemicals available
+                                </SelectItem>
+                              ) : (
+                                assignedChemicals.map((item) => {
+                                  // Only show stock for login location
+                                  const currentStock =
+                                    item.stock?.location_id === user?.location_id
+                                      ? item.stock?.current_stock || 0
+                                      : 0;
+                                  const stockStatus =
+                                    currentStock > 100
+                                      ? "text-green-600"
+                                      : currentStock > 50
+                                        ? "text-yellow-600"
+                                        : "text-red-600"
 
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Chemical *</Label>
-                    <Select
-                      value={issuanceForm.chemical_id}
-                      onValueChange={(value) => {
-                        setIssuanceForm({ ...issuanceForm, chemical_id: value })
-                        const selectedChemical = assignedChemicals.find(
-                          (item) => item.chemicals?.id.toString() === value,
-                        )
-                        if (selectedChemical) {
-                          setIssuanceForm((prev) => ({
-                            ...prev,
-                            unit_type: selectedChemical.chemicals.measurement_unit,
-                            unit_weight: selectedChemical.stock?.unit_weight?.toString() || "",
-                            unit_price: selectedChemical.stock?.unit_price?.toString() || "",
-                          }))
-                        }
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select chemical" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {assignedChemicals.length === 0 ? (
-                          <SelectItem value="no-chemicals" disabled>
-                            No chemicals available
-                          </SelectItem>
-                        ) : (
-                          assignedChemicals.map((item) => {
-                            const currentStock = item.stock?.current_stock || 0
-                            const stockStatus =
-                              currentStock > 100
-                                ? "text-green-600"
-                                : currentStock > 50
-                                  ? "text-yellow-600"
-                                  : "text-red-600"
-
-                            return (
-                              <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
-                                <div className="flex flex-col py-1">
-                                  <span className="font-medium">{item.chemicals?.name}</span>
-                                  <span className={`text-xs ${stockStatus}`}>
-                                    Stock: {currentStock} {item.chemicals?.measurement_unit}
-                                  </span>
-                                </div>
-                              </SelectItem>
-                            )
-                          })
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Issued To *</Label>
-                      <Select
-                        value={issuanceForm.issued_to}
-                        onValueChange={(value) => {
-                          setIssuanceForm({ ...issuanceForm, issued_to: value })
-                          const selectedUser = filteredUsers.find((u) => u.id.toString() === value)
-                          if (selectedUser?.location_id) {
-                            setIssuanceForm((prev) => ({
-                              ...prev,
-                              to_location_id: selectedUser.location_id.toString(),
-                            }))
-                          }
-                        }}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select user" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {filteredUsers.map((user) => (
-                            <SelectItem key={user.id} value={user.id.toString()}>
-                              <div className="flex flex-col">
-                                <span className="font-medium">{user.full_name}</span>
-                                <span className="text-xs text-muted-foreground">{user.qcc_locations?.name}</span>
-                              </div>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Quantity *</Label>
-                      <Input
-                        type="number"
-                        value={issuanceForm.number_of_units}
-                        onChange={(e) => setIssuanceForm({ ...issuanceForm, number_of_units: e.target.value })}
-                        placeholder="Enter quantity"
-                        required
-                      />
+                                  return (
+                                    <SelectItem key={item.chemicals?.id} value={item.chemicals?.id.toString()}>
+                                      <div className="flex flex-col py-1">
+                                        <span className="font-medium">{item.chemicals?.name}</span>
+                                        <span className={`text-xs ${stockStatus}`}>
+                                          Stock: {currentStock} {item.chemicals?.measurement_unit} (at your location)
+                                        </span>
+                                      </div>
+                                    </SelectItem>
+                                  )
+                                })
+                              )}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="w-40 space-y-2">
+                          <Label className="text-sm font-medium">Quantity *</Label>
+                          <Input
+                            type="number"
+                            className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
+                            value={issuanceForm.number_of_units}
+                            onChange={(e) => setIssuanceForm({ ...issuanceForm, number_of_units: e.target.value })}
+                            placeholder="Enter quantity"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Issued To *</Label>
+                        <Select
+                          value={issuanceForm.issued_to}
+                          onValueChange={(value) => {
+                            setIssuanceForm({ ...issuanceForm, issued_to: value })
+                            const selectedUser = filteredUsers.find((u) => u.id.toString() === value)
+                            if (selectedUser?.location_id) {
+                              setIssuanceForm((prev) => ({
+                                ...prev,
+                                to_location_id: selectedUser.location_id.toString(),
+                              }))
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40">
+                            <SelectValue placeholder="Select user" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {filteredUsers.map((user) => {
+                              // Find location name
+                              const location = locations.find((loc) => loc.id === user.location_id);
+                              // Find stock for selected chemical at this user's location
+                              const stock = stockLevels.find(
+                                (s) =>
+                                  s.chemical_id?.toString() === issuanceForm.chemical_id &&
+                                  s.location_id === user.location_id
+                              );
+                              return (
+                                <SelectItem key={user.id} value={user.id.toString()}>
+                                  <div className="flex flex-col">
+                                    <span className="font-medium">{user.full_name}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      {user.user_roles?.name
+                                        ? user.user_roles.name
+                                        : "Unknown Role"}
+                                      {" | "}
+                                      {location ? location.name : "Unknown Location"}
+                                      {" | Stock: "}
+                                      {stock ? stock.current_stock : 0}
+                                    </span>
+                                  </div>
+                                </SelectItem>
+                              );
+                            })}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
                   </div>
 
                   {issuanceForm.number_of_units && issuanceForm.unit_weight && issuanceForm.unit_price && (
-                    <div className="bg-muted/30 p-3 rounded-lg">
+                    <div className="bg-muted/30 p-4 rounded-xl border border-primary/10 mt-4">
                       <div className="grid grid-cols-2 gap-4 text-sm">
                         <div>
                           <span className="text-muted-foreground">Total Weight:</span>
@@ -1029,6 +1199,7 @@ export function IssuanceTracking() {
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Notes</Label>
                     <Input
+                      className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
                       value={issuanceForm.notes}
                       onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
                       placeholder="Additional notes (optional)"
@@ -1101,28 +1272,45 @@ export function IssuanceTracking() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Chemical *</Label>
-                    <Select
-                      value={receiptForm.chemical_id}
-                      onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select chemical" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {chemicals.map((chemical) => (
-                          <SelectItem key={chemical.id} value={chemical.id.toString()}>
-                            {chemical.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">Quantity *</Label>
+                      <Label className="text-sm font-medium">Chemical *</Label>
+                      <Select
+                        value={receiptForm.chemical_id}
+                        onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
+                      >
+                        <SelectTrigger className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40">
+                          <SelectValue placeholder="Select or search chemical" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {chemicals.map((chemical) => (
+                            <SelectItem key={chemical.id} value={chemical.id.toString()}>
+                              {chemical.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {receiptForm.chemical_id && (
+                        <div className="flex gap-4 mt-2 text-sm">
+                          <span className="text-muted-foreground">
+                            Unit:{" "}
+                            <span className="font-semibold">
+                              {chemicals.find((c) => c.id.toString() === receiptForm.chemical_id)
+                                ?.measurement_unit || "-"}
+                            </span>
+                          </span>
+                          <span className="text-muted-foreground">
+                            Container:{" "}
+                            <span className="font-semibold">
+                              {/* Placeholder for container, replace with actual field if available */}
+                              Bottle
+                            </span>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-medium">Quantity of unit received *</Label>
                       <Input
                         type="number"
                         value={receiptForm.number_of_units}
@@ -1131,6 +1319,9 @@ export function IssuanceTracking() {
                         required
                       />
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-4">
                     <div className="space-y-2">
                       <Label className="text-sm font-medium">Unit Weight *</Label>
                       <Input
@@ -1210,7 +1401,6 @@ export function IssuanceTracking() {
                       />
                     </div>
                   </div>
-
                   <div className="space-y-2">
                     <Label className="text-sm font-medium">Notes</Label>
                     <Input

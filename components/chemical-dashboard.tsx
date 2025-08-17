@@ -25,6 +25,9 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { StaffStockDashboard } from "@/components/staff-stock-dashboard"
 import { CustomReports } from "@/components/custom-reports"
+import KeeperUsageDashboard from "@/components/keeper-usage-dashboard"
+import { TransactionsTable } from "@/components/transactions-table"
+import { UserManagement } from "@/components/user-management"
 
 interface DashboardStats {
   totalChemicals: number
@@ -82,7 +85,9 @@ export function ChemicalDashboard() {
         chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
       }
 
-      const { count: chemicalCount } = await chemicalQuery
+      const chemicalResult = await chemicalQuery
+      console.log("[DEBUG] chemicalQuery result:", chemicalResult)
+      const { count: chemicalCount } = chemicalResult
 
       let stockQuery = supabase
         .from("chemical_stock")
@@ -94,7 +99,9 @@ export function ChemicalDashboard() {
         stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
       }
 
-      const { count: lowStockCount } = await stockQuery
+      const stockResult = await stockQuery
+      console.log("[DEBUG] stockQuery result:", stockResult)
+      const { count: lowStockCount } = stockResult
 
       const thirtyDaysFromNow = new Date()
       thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30)
@@ -109,7 +116,9 @@ export function ChemicalDashboard() {
         expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
       }
 
-      const { count: expiringCount } = await expiringQuery
+      const expiringResult = await expiringQuery
+      console.log("[DEBUG] expiringQuery result:", expiringResult)
+      const { count: expiringCount } = expiringResult
 
       let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
       if (isKeeperRole() && user?.location_id) {
@@ -118,7 +127,9 @@ export function ChemicalDashboard() {
         locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
       }
 
-      const { count: locationCount } = await locationQuery
+      const locationResult = await locationQuery
+      console.log("[DEBUG] locationQuery result:", locationResult)
+      const { count: locationCount } = locationResult
 
       setStats({
         totalChemicals: chemicalCount || 0,
@@ -247,17 +258,11 @@ export function ChemicalDashboard() {
         </div>
 
         <Card className="shadow-sm border-gray-200 bg-white">
-          <Tabs defaultValue={isStaff() ? "assigned-chemicals" : "stock"} className="w-full">
+          <Tabs defaultValue="stock-levels" className="w-full">
             <div className="border-b border-gray-200 px-6 pt-6">
               <TabsList className="grid w-full grid-cols-4 lg:grid-cols-9 lg:w-auto bg-muted/50 p-1 h-auto">
                 {isStaff() ? (
                   <>
-                    <TabsTrigger
-                      value="assigned-chemicals"
-                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                    >
-                      My Chemicals
-                    </TabsTrigger>
                     <TabsTrigger
                       value="stock-levels"
                       className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
@@ -297,12 +302,18 @@ export function ChemicalDashboard() {
                         >
                           Inventory
                         </TabsTrigger>
-                        <TabsTrigger
-                          value="ledger"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Ledger
-                        </TabsTrigger>
+                      <TabsTrigger
+                        value="ledger"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Ledger
+                      </TabsTrigger>
+                      <TabsTrigger
+                        value="transactions"
+                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                      >
+                        Transactions
+                      </TabsTrigger>
                         <TabsTrigger
                           value="analytics"
                           className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
@@ -314,6 +325,12 @@ export function ChemicalDashboard() {
                           className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
                         >
                           Reports
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="keeper-usage"
+                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
+                        >
+                          Staff Usage
                         </TabsTrigger>
                       </>
                     )}
@@ -373,26 +390,6 @@ export function ChemicalDashboard() {
             <div className="p-6">
               {isStaff() && (
                 <>
-                  <TabsContent value="assigned-chemicals" className="mt-0 space-y-4">
-                    <Card className="shadow-sm border-gray-200">
-                      <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                          <Package className="h-5 w-5 text-primary" />
-                          My Assigned Chemicals
-                        </CardTitle>
-                        <CardDescription>View chemicals assigned to you for management</CardDescription>
-                      </CardHeader>
-                      <CardContent>
-                        <ChemicalList
-                          searchTerm={searchTerm}
-                          onStatsUpdate={loadDashboardStats}
-                          showAddDialog={false}
-                          setShowAddDialog={() => {}}
-                        />
-                      </CardContent>
-                    </Card>
-                  </TabsContent>
-
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
                   </TabsContent>
@@ -443,12 +440,20 @@ export function ChemicalDashboard() {
                         <LedgerReport />
                       </TabsContent>
 
+                      <TabsContent value="transactions" className="mt-0 space-y-4">
+                        {/* Transactions Table */}
+                        <TransactionsTable />
+                      </TabsContent>
+
                       <TabsContent value="analytics" className="mt-0 space-y-4">
                         <AnalyticsDashboard />
                       </TabsContent>
 
                       <TabsContent value="reports" className="mt-0 space-y-4">
                         <CustomReports />
+                      </TabsContent>
+                      <TabsContent value="keeper-usage" className="mt-0 space-y-4">
+                        <KeeperUsageDashboard />
                       </TabsContent>
                     </>
                   )}
@@ -473,6 +478,83 @@ export function ChemicalDashboard() {
                               Chemical Management
                             </CardTitle>
                             <CardDescription>Manage chemical catalog and specifications</CardDescription>
+                            <div className="flex gap-2 mt-2">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  const supabase = createClient();
+                                  const { data, error } = await supabase.from("chemicals").select("*");
+                                  if (error) {
+                                    alert("Error exporting chemicals: " + error.message);
+                                    return;
+                                  }
+                                  const csvRows = [
+                                    ["id", "name", "measurement_unit", "description", "safety_notes", "active", "created_at", "updated_at"],
+                                    ...(data || []).map((c) => [
+                                      c.id,
+                                      c.name,
+                                      c.measurement_unit,
+                                      c.description,
+                                      c.safety_notes,
+                                      c.active,
+                                      c.created_at,
+                                      c.updated_at,
+                                    ]),
+                                  ];
+                                  const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+                                  const blob = new Blob([csvContent], { type: "text/csv" });
+                                  const url = window.URL.createObjectURL(blob);
+                                  const a = document.createElement("a");
+                                  a.href = url;
+                                  a.download = "chemicals.csv";
+                                  document.body.appendChild(a);
+                                  a.click();
+                                  document.body.removeChild(a);
+                                  window.URL.revokeObjectURL(url);
+                                }}
+                              >
+                                Export CSV
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                asChild
+                              >
+                                <label>
+                                  Import CSV
+                                  <input
+                                    type="file"
+                                    accept=".csv"
+                                    style={{ display: "none" }}
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      if (!file) return;
+                                      const text = await file.text();
+                                      const lines = text.split("\n").filter(Boolean);
+                                      const [header, ...rows] = lines;
+                                      const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
+                                      const chemicals = rows.map((row) => {
+                                        const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
+                                        const obj = {};
+                                        columns.forEach((col, idx) => {
+                                          obj[col] = values[idx];
+                                        });
+                                        return obj;
+                                      });
+                                      const supabase = createClient();
+                                      const { error } = await supabase.from("chemicals").insert(chemicals);
+                                      if (error) {
+                                        alert("Error importing chemicals: " + error.message);
+                                      } else {
+                                        alert("Chemicals imported successfully!");
+                                        loadDashboardStats();
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              </Button>
+                            </div>
                           </CardHeader>
                           <CardContent>
                             <ChemicalList
@@ -498,11 +580,9 @@ export function ChemicalDashboard() {
                             </CardTitle>
                             <CardDescription>Manage system users and their roles</CardDescription>
                           </CardHeader>
-                          <CardContent>
-                            <div className="text-center py-8 text-muted-foreground">
-                              User management functionality will be implemented here
-                            </div>
-                          </CardContent>
+<CardContent>
+  <UserManagement />
+</CardContent>
                         </Card>
                       </TabsContent>
 

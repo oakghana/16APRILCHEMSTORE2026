@@ -154,8 +154,7 @@ export function LocationManagement() {
   const loadRegions = async () => {
     try {
       const supabase = createClient()
-      const { data, error } = await supabase.from("qcc_regions").select("*").order("name")
-
+      const { data, error } = await supabase.from("qcc_regions").select("*")
       if (error) throw error
       setRegions(data || [])
     } catch (error) {
@@ -163,6 +162,7 @@ export function LocationManagement() {
     }
   }
 
+  // Add missing resetForm function
   const resetForm = () => {
     setFormData({
       name: "",
@@ -202,7 +202,8 @@ export function LocationManagement() {
           position: "bottom-left",
         })
       } else {
-        const { error } = await supabase.from("qcc_locations").insert({
+        console.log("[DEBUG] formData for insert:", formData)
+        const { data, error } = await supabase.from("qcc_locations").insert({
           name: formData.name,
           type: formData.type,
           address: formData.address,
@@ -213,7 +214,14 @@ export function LocationManagement() {
           active: true,
         })
 
-        if (error) throw error
+        console.log("[DEBUG] Supabase insert location data:", data)
+        console.log("[DEBUG] Supabase insert location error:", error)
+        if (error) {
+          toast.error("Supabase error: " + JSON.stringify(error), {
+            position: "bottom-left",
+          })
+          throw error
+        }
 
         toast.success("Location created successfully.", {
           position: "bottom-left",
@@ -298,6 +306,86 @@ export function LocationManagement() {
               <CardDescription className="text-sm text-muted-foreground">
                 Manage QCC locations and facilities
               </CardDescription>
+              <div className="flex gap-2 mt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const supabase = createClient();
+                    const { data, error } = await supabase.from("qcc_locations").select("*");
+                    if (error) {
+                      alert("Error exporting locations: " + error.message);
+                      return;
+                    }
+                    const csvRows = [
+                      ["id", "name", "type", "address", "phone", "email", "contact_person", "region_id", "active", "created_at", "updated_at"],
+                      ...(data || []).map((l) => [
+                        l.id,
+                        l.name,
+                        l.type,
+                        l.address,
+                        l.phone,
+                        l.email,
+                        l.contact_person,
+                        l.region_id,
+                        l.active,
+                        l.created_at,
+                        l.updated_at,
+                      ]),
+                    ];
+                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+                    const blob = new Blob([csvContent], { type: "text/csv" });
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "locations.csv";
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    window.URL.revokeObjectURL(url);
+                  }}
+                >
+                  Export CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  asChild
+                >
+                  <label>
+                    Import CSV
+                    <input
+                      type="file"
+                      accept=".csv"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        const lines = text.split("\n").filter(Boolean);
+                        const [header, ...rows] = lines;
+                        const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
+                        const locations = rows.map((row) => {
+                          const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
+                          const obj = {};
+                          columns.forEach((col, idx) => {
+                            obj[col] = values[idx];
+                          });
+                          return obj;
+                        });
+                        const supabase = createClient();
+                        const { error } = await supabase.from("qcc_locations").insert(locations);
+                        if (error) {
+                          alert("Error importing locations: " + error.message);
+                        } else {
+                          alert("Locations imported successfully!");
+                          loadLocations();
+                        }
+                      }}
+                    />
+                  </label>
+                </Button>
+              </div>
             </div>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

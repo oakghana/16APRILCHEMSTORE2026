@@ -45,6 +45,7 @@ interface ChemicalListProps {
 
 export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShowAddDialog }: ChemicalListProps) {
   const { user, dataFilter, hasPermission, canEdit, canDelete } = usePermissions()
+  const [assignments, setAssignments] = useState<any[]>([])
   const [chemicals, setChemicals] = useState<Chemical[]>([])
   const [loading, setLoading] = useState(true)
   const [editDialog, setEditDialog] = useState(false)
@@ -59,46 +60,81 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
   })
 
   useEffect(() => {
-    loadChemicals()
+    if (user?.user_roles.name.includes("Staff")) {
+      loadAssignments()
+    } else {
+      loadChemicals()
+    }
   }, [searchTerm, user])
 
-  const loadChemicals = async () => {
+  // For staff: fetch assignments with chemical details
+  const loadAssignments = async () => {
     if (!user) return
-
     try {
       setLoading(true)
       const supabase = createClient()
-
-      let query = supabase.from("chemicals").select("*").eq("active", true).order("name")
-
-      // Apply location-based filtering based on user permissions
-      query = dataFilter.applyLocationFilter(query, "id")
-
-      // Apply assignment filtering for staff roles
-      if (user.user_roles.name.includes("Staff")) {
-        query = dataFilter.applyAssignmentFilter(query)
+      console.log("[DEBUG] user:", user)
+      let query = supabase
+        .from("chemical_assignments")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("active", true)
+      const { data: assignmentsRaw, error } = await query
+      console.log("[DEBUG] assignmentsRaw:", assignmentsRaw)
+      if (error) {
+        console.error("Error loading assignments:", error)
+        toast.error("Failed to load assigned chemicals.", { position: "bottom-left" })
+        return
       }
+      // Fetch chemical details for each assignment
+      const chemicalIds = (assignmentsRaw || []).map(a => a.chemical_id)
+      console.log("[DEBUG] chemicalIds:", chemicalIds)
+      let chemicalsMap: Record<number, any> = {}
+      if (chemicalIds.length > 0) {
+        const { data: chemicalsData } = await supabase
+          .from("chemicals")
+          .select("*")
+          .in("id", chemicalIds)
+        chemicalsMap = (chemicalsData || []).reduce((acc, chem) => {
+          acc[chem.id] = chem
+          return acc
+        }, {} as Record<number, any>)
+      }
+      // Attach chemical details to assignments
+      const assignments = (assignmentsRaw || []).map(a => ({
+        ...a,
+        chemicals: chemicalsMap[a.chemical_id] || null,
+      }))
+      setAssignments(assignments)
+    } catch (error) {
+      console.error("Error loading assignments:", error)
+      toast.error("Failed to load assigned chemicals.", { position: "bottom-left" })
+    } finally {
+      setLoading(false)
+    }
+  }
 
+  // For non-staff: fetch all chemicals as before
+  const loadChemicals = async () => {
+    if (!user) return
+    try {
+      setLoading(true)
+      const supabase = createClient()
+      let query = supabase.from("chemicals").select("*").eq("active", true).order("name")
+      query = dataFilter.applyLocationFilter(query, "id")
       if (searchTerm) {
         query = query.ilike("name", `%${searchTerm}%`)
       }
-
       const { data, error } = await query
-
       if (error) {
         console.error("Error loading chemicals:", error)
-        toast.error("Failed to load chemicals. Please try again.", {
-          position: "bottom-left",
-        })
+        toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
         return
       }
-
       setChemicals(data || [])
     } catch (error) {
       console.error("Error loading chemicals:", error)
-      toast.error("Failed to load chemicals. Please try again.", {
-        position: "bottom-left",
-      })
+      toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
     } finally {
       setLoading(false)
     }
@@ -220,110 +256,222 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
   return (
     <>
       <Card className="backdrop-blur-sm bg-background/95 border-border/50">
-        <CardHeader className="pb-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-foreground">
-                <Package className="h-5 w-5 text-primary" />
-                Chemical Inventory
-                <Badge variant="outline" className="ml-2 text-xs">
-                  {user?.user_roles.name === "Admin"
-                    ? "Global Access"
-                    : user?.user_roles.name.includes("Staff")
-                      ? "Assigned Only"
-                      : user?.user_roles.name.includes("Regional")
-                        ? "Regional Access"
-                        : user?.user_roles.name.includes("District")
-                          ? "District Access"
-                          : "Limited Access"}
-                </Badge>
-              </CardTitle>
-              <CardDescription>
-                Manage your chemical inventory with detailed information and safety notes
-              </CardDescription>
+        {user?.user_roles.name.includes("Staff") ? (
+          <>
+            <div className="p-4 bg-yellow-50 border-l-4 border-yellow-400 mb-4 rounded">
+              <span className="font-semibold text-yellow-700">Action Required:</span> Please confirm all assigned chemicals before use.
             </div>
-            <PermissionGuard module="chemicals" action="create">
-              <Button
-                onClick={() => setShowAddDialog && setShowAddDialog(true)}
-                className="gap-2 bg-primary hover:bg-primary/90"
-              >
-                <Package className="h-4 w-4" />
-                Add Chemical
-              </Button>
-            </PermissionGuard>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {chemicals.length === 0 ? (
-            <div className="text-center py-8">
-              <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-medium mb-2">No chemicals found</h3>
-              <p className="text-muted-foreground mb-4">
-                {searchTerm
-                  ? "No chemicals match your search criteria."
-                  : "No chemicals available for your access level."}
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Description</TableHead>
-                    <TableHead>Unit</TableHead>
-                    <TableHead>Safety Notes</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {chemicals.map((chemical) => (
-                    <TableRow key={chemical.id}>
-                      <TableCell className="font-medium">{chemical.name}</TableCell>
-                      <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">{chemical.measurement_unit}</Badge>
-                      </TableCell>
-                      <TableCell className="max-w-xs truncate">
-                        {chemical.safety_notes && (
-                          <div className="flex items-center gap-1">
-                            <AlertTriangle className="h-3 w-3 text-warning" />
-                            <span className="truncate">{chemical.safety_notes}</span>
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={chemical.active ? "default" : "secondary"}>
-                          {chemical.active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button variant="ghost" size="sm" onClick={() => handleView(chemical)}>
-                            <Eye className="h-4 w-4" />
-                          </Button>
-
-                          <PermissionGuard module="chemicals" action="update" ownerId={chemical.created_by}>
-                            <Button variant="ghost" size="sm" onClick={() => handleEdit(chemical)}>
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                          </PermissionGuard>
-
-                          <PermissionGuard module="chemicals" action="delete" ownerId={chemical.created_by}>
-                            <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </PermissionGuard>
+            <CardHeader className="pb-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Package className="h-5 w-5 text-primary" />
+                    My Assigned Chemicals
+                  </CardTitle>
+                  <CardDescription>
+                    View, confirm, and use chemicals assigned to you for management.
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {assignments.length === 0 ? (
+                <div className="text-center py-8">
+                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No assigned chemicals found</h3>
+                  <p className="text-muted-foreground mb-4">
+                    {searchTerm
+                      ? "No assigned chemicals match your search criteria."
+                      : "No chemicals have been assigned to you yet."}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                  {assignments.map((assignment) => (
+                    <Card key={assignment.id} className="border shadow-sm flex flex-col">
+                      <CardHeader>
+                        <div className="flex items-center gap-2">
+                          <Package className="h-5 w-5 text-primary" />
+                          <span className="font-semibold text-lg">{assignment.chemicals?.name}</span>
                         </div>
-                      </TableCell>
-                    </TableRow>
+                        <CardDescription className="mt-1 text-sm text-muted-foreground">
+                          {assignment.chemicals?.description}
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="flex-1 flex flex-col gap-2">
+                        <div className="flex flex-wrap gap-2">
+                          <Badge variant="secondary">{assignment.chemicals?.measurement_unit}</Badge>
+                          <Badge variant="secondary">Assigned: {assignment.quantity_assigned || "N/A"}</Badge>
+                          <Badge variant={assignment.active ? "default" : "secondary"}>
+                            {assignment.active ? "Active" : "Inactive"}
+                          </Badge>
+                          <Badge variant={assignment.confirmed ? "default" : "secondary"}>
+                            {assignment.confirmed ? "Confirmed" : "Not Confirmed"}
+                          </Badge>
+                          <Badge variant={assignment.chemical_usage?.length > 0 ? "default" : "secondary"}>
+                            {assignment.chemical_usage?.length > 0 ? "Used" : "Not Used"}
+                          </Badge>
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          {!assignment.confirmed && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={async () => {
+                                const supabase = createClient()
+                                const { error } = await supabase
+                                  .from("chemical_assignments")
+                                  .update({ confirmed: true, confirmed_at: new Date().toISOString() })
+                                  .eq("id", assignment.id)
+                                if (!error) {
+                                  toast.success("Chemical confirmed for use.", { position: "bottom-left" })
+                                  loadAssignments()
+                                } else {
+                                  toast.error("Failed to confirm chemical.", { position: "bottom-left" })
+                                }
+                              }}
+                            >
+                              Confirm
+                            </Button>
+                          )}
+                          {assignment.confirmed && (
+                            <Button
+                              variant="default"
+                              size="sm"
+                              onClick={async () => {
+                                const supabase = createClient()
+                                const { error } = await supabase
+                                  .from("chemical_usage")
+                                  .insert({
+                                    user_id: user.id,
+                                    chemical_id: assignment.chemical_id,
+                                    assignment_id: assignment.id,
+                                    used_at: new Date().toISOString(),
+                                    keeper_id: assignment.issued_by,
+                                  })
+                                if (!error) {
+                                  toast.success("Chemical usage logged.", { position: "bottom-left" })
+                                  loadAssignments()
+                                } else {
+                                  toast.error("Failed to log usage.", { position: "bottom-left" })
+                                }
+                              }}
+                            >
+                              Use
+                            </Button>
+                          )}
+                        </div>
+                      </CardContent>
+                    </Card>
                   ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
+                </div>
+              )}
+            </CardContent>
+          </>
+        ) : (
+          <>
+            <CardHeader className="pb-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-foreground">
+                    <Package className="h-5 w-5 text-primary" />
+                    Chemical Inventory
+                    <Badge variant="outline" className="ml-2 text-xs">
+                      {user?.user_roles.name === "Admin"
+                        ? "Global Access"
+                        : user?.user_roles.name.includes("Regional")
+                          ? "Regional Access"
+                          : user?.user_roles.name.includes("District")
+                            ? "District Access"
+                            : "Limited Access"}
+                    </Badge>
+                  </CardTitle>
+                  <CardDescription>
+                    Manage your chemical inventory with detailed information and safety notes
+                  </CardDescription>
+                </div>
+                <PermissionGuard module="chemicals" action="create">
+                  <Button
+                    onClick={() => setShowAddDialog && setShowAddDialog(true)}
+                    className="gap-2 bg-primary hover:bg-primary/90"
+                  >
+                    <Package className="h-4 w-4" />
+                    Add Chemical
+                  </Button>
+                </PermissionGuard>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {chemicals.length === 0 ? (
+                <div className="text-center py-8">
+                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No chemicals found</h3>
+                  <p className="text-muted-foreground mb-4">
+                    {searchTerm
+                      ? "No chemicals match your search criteria."
+                      : "No chemicals available for your access level."}
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Description</TableHead>
+                        <TableHead>Unit</TableHead>
+                        <TableHead>Safety Notes</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {chemicals.map((chemical) => (
+                        <TableRow key={chemical.id}>
+                          <TableCell className="font-medium">{chemical.name}</TableCell>
+                          <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
+                          <TableCell>
+                            <Badge variant="secondary">{chemical.measurement_unit}</Badge>
+                          </TableCell>
+                          <TableCell className="max-w-xs truncate">
+                            {chemical.safety_notes && (
+                              <div className="flex items-center gap-1">
+                                <AlertTriangle className="h-3 w-3 text-warning" />
+                                <span className="truncate">{chemical.safety_notes}</span>
+                              </div>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={chemical.active ? "default" : "secondary"}>
+                              {chemical.active ? "Active" : "Inactive"}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-2">
+                              <Button variant="ghost" size="sm" onClick={() => handleView(chemical)}>
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              <PermissionGuard module="chemicals" action="update" ownerId={chemical.created_by}>
+                                <Button variant="ghost" size="sm" onClick={() => handleEdit(chemical)}>
+                                  <Edit className="h-4 w-4" />
+                                </Button>
+                              </PermissionGuard>
+                              <PermissionGuard module="chemicals" action="delete" ownerId={chemical.created_by}>
+                                <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)}>
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </PermissionGuard>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </>
+        )}
       </Card>
 
       <Dialog open={viewDialog} onOpenChange={setViewDialog}>

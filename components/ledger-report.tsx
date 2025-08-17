@@ -28,6 +28,8 @@ interface LedgerEntry {
   balance: number
   details: string
   type: "receipt" | "issuance"
+  from_location?: string
+  to_location?: string
 }
 
 export function LedgerReport() {
@@ -83,7 +85,7 @@ export function LedgerReport() {
     try {
       const supabase = createClient()
 
-      // Get receipts
+      // Get receipts for this location
       const { data: receipts, error: receiptsError } = await supabase
         .from("chemical_receipts")
         .select(`
@@ -91,6 +93,8 @@ export function LedgerReport() {
           number_of_units,
           siv_number,
           notes,
+          location_id,
+          chemical_id,
           chemicals!inner(name, measurement_unit)
         `)
         .eq("location_id", selectedLocation)
@@ -98,7 +102,7 @@ export function LedgerReport() {
 
       if (receiptsError) throw receiptsError
 
-      // Get issuances
+      // Get all issuances where this location is either the issuer or recipient
       const { data: issuances, error: issuancesError } = await supabase
         .from("chemical_issuances")
         .select(`
@@ -106,57 +110,253 @@ export function LedgerReport() {
           number_of_units,
           requisition_number,
           notes,
+          from_location_id,
+          to_location_id,
+          chemical_id,
           chemicals!inner(name, measurement_unit)
         `)
-        .eq("from_location_id", selectedLocation)
+        .or(`from_location_id.eq.${selectedLocation},to_location_id.eq.${selectedLocation}`)
         .order("issuance_date", { ascending: true })
 
       if (issuancesError) throw issuancesError
 
-      // Combine and process data
+      // Get all chemical usage where the related issuance involves this location
+      const { data: usageRecords, error: usageError } = await supabase
+        .from("chemical_usage")
+        .select(`
+          id,
+          issuance_id,
+          staff_id,
+          usage_date,
+          volume_used,
+          quantity_used,
+          area_treated,
+          notes,
+          chemical_issuances:issuance_id (
+            id,
+            chemical_id,
+            from_location_id,
+            to_location_id,
+            chemicals!inner(name, measurement_unit)
+          )
+        `)
+
+      if (usageError) throw usageError
+
+      // Get all receipts and issuances for this location and all chemicals
+      // Compute per-chemical balances
+      const allChemicals = new Set([
+        ...(receipts?.map(r => r.chemical_id) || []),
+        ...(issuances?.map(i => i.chemical_id) || []),
+        ...(usageRecords?.map(u => u.chemical_issuances?.chemical_id) || [])
+      ]);
+
+      // Fetch all locations for mapping
+      const { data: allLocations } = await supabase
+        .from("qcc_locations")
+        .select("id, name")
+
+      const locationMap = new Map((allLocations || []).map((loc) => [loc.id, loc.name]))
+
+      // Combine and process data per chemical
       const ledgerEntries: LedgerEntry[] = []
+      const mirroredReceipts: LedgerEntry[] = []
       const balanceTracker: { [key: string]: number } = {}
 
-      // Process receipts
-      receipts?.forEach((receipt) => {
-        const chemicalName = receipt.chemicals.name
-        if (!balanceTracker[chemicalName]) balanceTracker[chemicalName] = 0
-        balanceTracker[chemicalName] += receipt.number_of_units
+      for (const chemicalId of allChemicals) {
+        const chemicalReceipts = receipts?.filter(r => r.chemical_id === chemicalId) || [];
+        const chemicalIssuances = issuances?.filter(i => i.chemical_id === chemicalId) || [];
+        // Fix usageRecords relation: chemical_issuances is an array, use first element if present
+        const fixedUsageRecords = (usageRecords || []).map(u => {
+          let issuance = u.chemical_issuances;
+          if (Array.isArray(issuance)) issuance = issuance[0];
+          if (issuance && Array.isArray(issuance.chemicals)) issuance.chemicals = issuance.chemicals[0];
+          return { ...u, chemical_issuances: issuance };
+        });
 
-        ledgerEntries.push({
-          date: receipt.receipt_date,
-          chemical_name: chemicalName,
-          qty_received: receipt.number_of_units,
-          req_no: "",
-          siv_no: receipt.siv_number || "",
-          qty_issued: 0,
-          balance: balanceTracker[chemicalName],
-          details: receipt.notes || "Stock received",
-          type: "receipt",
-        })
-      })
+        // Fix chemicals field for receipts/issuances if array
+        const safeChemicals = (obj: any) => {
+          if (!obj) return undefined;
+          if (Array.isArray(obj.chemicals)) return obj.chemicals[0];
+          return obj.chemicals;
+        };
+        const safeField = (obj: any, field: string) => {
+          if (!obj) return undefined;
+          if (Array.isArray(obj[field])) return obj[field][0];
+          return obj[field];
+        };
 
-      // Process issuances
-      issuances?.forEach((issuance) => {
-        const chemicalName = issuance.chemicals.name
-        if (!balanceTracker[chemicalName]) balanceTracker[chemicalName] = 0
-        balanceTracker[chemicalName] -= issuance.number_of_units
+        const chemicalUsages = fixedUsageRecords.filter(
+          u =>
+            u.chemical_issuances &&
+            safeField(u.chemical_issuances, "chemical_id") === chemicalId &&
+            (safeField(u.chemical_issuances, "from_location_id")?.toString() === selectedLocation ||
+             safeField(u.chemical_issuances, "to_location_id")?.toString() === selectedLocation)
+        );
+        let chemicalName = "Unknown";
+        if (
+          chemicalReceipts[0] &&
+          safeChemicals(chemicalReceipts[0]) &&
+          typeof safeChemicals(chemicalReceipts[0]) === "object" &&
+          "name" in safeChemicals(chemicalReceipts[0])
+        ) {
+          chemicalName = safeChemicals(chemicalReceipts[0]).name;
+        } else if (
+          chemicalIssuances[0] &&
+          safeChemicals(chemicalIssuances[0]) &&
+          typeof safeChemicals(chemicalIssuances[0]) === "object" &&
+          "name" in safeChemicals(chemicalIssuances[0])
+        ) {
+          chemicalName = safeChemicals(chemicalIssuances[0]).name;
+        } else if (
+          chemicalUsages[0] &&
+          chemicalUsages[0].chemical_issuances &&
+          safeChemicals(chemicalUsages[0].chemical_issuances) &&
+          typeof safeChemicals(chemicalUsages[0].chemical_issuances) === "object" &&
+          "name" in safeChemicals(chemicalUsages[0].chemical_issuances)
+        ) {
+          chemicalName = safeChemicals(chemicalUsages[0].chemical_issuances).name;
+        }
 
-        ledgerEntries.push({
-          date: issuance.issuance_date,
-          chemical_name: chemicalName,
-          qty_received: 0,
-          req_no: issuance.requisition_number || "",
-          siv_no: "",
-          qty_issued: issuance.number_of_units,
-          balance: balanceTracker[chemicalName],
-          details: issuance.notes || "Stock issued",
-          type: "issuance",
-        })
-      })
+        // Track running balance for this chemical
+        let balance = 0;
 
-      // Sort by date
-      ledgerEntries.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        // Merge and sort all transactions for this chemical
+        const transactions = [
+          ...chemicalReceipts.map(r => ({
+            type: "receipt" as const,
+            date: r.receipt_date,
+            qty: r.number_of_units,
+            req_no: "",
+            siv_no: r.siv_number || "",
+            notes: r.notes || "Stock received",
+            from_location: "-",
+            to_location: locationMap.get(r.location_id) || "-",
+          })),
+          ...chemicalIssuances.map(i => ({
+            type: "issuance" as const,
+            date: i.issuance_date,
+            qty: i.number_of_units,
+            req_no: i.requisition_number || "",
+            siv_no: "",
+            notes: i.notes || "Stock issued",
+            from_location: locationMap.get(safeField(i, "from_location_id")) || "-",
+            to_location: locationMap.get(safeField(i, "to_location_id")) || "-",
+            chemical_id: safeField(i, "chemical_id"),
+            from_location_id: safeField(i, "from_location_id"),
+            to_location_id: safeField(i, "to_location_id"),
+            same_location: (
+              locationMap.get(safeField(i, "from_location_id")) &&
+              locationMap.get(safeField(i, "to_location_id")) &&
+              locationMap.get(safeField(i, "from_location_id")) === locationMap.get(safeField(i, "to_location_id"))
+            )
+          })),
+          ...chemicalUsages.map(u => ({
+            type: "usage" as const,
+            date: u.usage_date,
+            qty: u.quantity_used,
+            req_no: "",
+            siv_no: "",
+            notes: u.notes || "Chemical used",
+            from_location: locationMap.get(safeField(u.chemical_issuances, "from_location_id")) || "-",
+            to_location: locationMap.get(safeField(u.chemical_issuances, "to_location_id")) || "-",
+          })),
+        ].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+        for (const tx of transactions) {
+          if (tx.type === "receipt") {
+            balance += tx.qty;
+            ledgerEntries.push({
+              date: tx.date,
+              chemical_name: chemicalName,
+              qty_received: tx.qty,
+              req_no: tx.req_no,
+              siv_no: tx.siv_no,
+              qty_issued: 0,
+              balance,
+              details: tx.notes,
+              type: "receipt",
+              from_location: tx.from_location,
+              to_location: tx.to_location,
+            });
+          } else if (tx.type === "issuance") {
+            // If from_location and to_location names are the same, always treat as issuance and deduct
+            if (tx.same_location) {
+              balance -= tx.qty;
+              ledgerEntries.push({
+                date: tx.date,
+                chemical_name: chemicalName,
+                qty_received: 0,
+                req_no: tx.req_no,
+                siv_no: tx.siv_no,
+                qty_issued: tx.qty,
+                balance,
+                details: `Issuance (same location: ${tx.from_location})`,
+                type: "issuance",
+                from_location: tx.from_location,
+                to_location: tx.to_location,
+              });
+            } else if (tx.to_location_id && tx.to_location_id.toString() === selectedLocation) {
+              balance += tx.qty;
+              ledgerEntries.push({
+                date: tx.date,
+                chemical_name: chemicalName,
+                qty_received: tx.qty,
+                req_no: tx.req_no,
+                siv_no: tx.siv_no,
+                qty_issued: 0,
+                balance,
+                details: `Receipt from ${tx.from_location}`,
+                type: "receipt",
+                from_location: tx.from_location,
+                to_location: tx.to_location,
+              });
+            } else if (tx.from_location_id && tx.from_location_id.toString() === selectedLocation) {
+              balance -= tx.qty;
+              ledgerEntries.push({
+                date: tx.date,
+                chemical_name: chemicalName,
+                qty_received: 0,
+                req_no: tx.req_no,
+                siv_no: tx.siv_no,
+                qty_issued: tx.qty,
+                balance,
+                details: tx.notes,
+                type: "issuance",
+                from_location: tx.from_location,
+                to_location: tx.to_location,
+              });
+            }
+            // No mirrored receipts needed with this logic
+          } else if (tx.type === "usage") {
+            balance -= parseFloat(tx.qty || 0);
+            ledgerEntries.push({
+              date: tx.date,
+              chemical_name: chemicalName,
+              qty_received: 0,
+              req_no: tx.req_no,
+              siv_no: tx.siv_no,
+              qty_issued: parseFloat(tx.qty || 0),
+              balance,
+              details: tx.notes,
+              type: "issuance",
+              from_location: tx.from_location,
+              to_location: tx.to_location,
+            });
+          }
+        }
+      }
+
+      // Add mirrored receipts for this location
+      const selectedLocationName = locationMap.get(Number(selectedLocation));
+      for (const entry of mirroredReceipts) {
+        if (entry.to_location === selectedLocationName) {
+          ledgerEntries.push(entry);
+        }
+      }
+
+      // Sort all ledger entries by date
+      ledgerEntries.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
       setLedgerData(ledgerEntries)
     } catch (error) {
@@ -271,6 +471,8 @@ export function LedgerReport() {
                 <TableRow className="bg-muted/50">
                   <TableHead>Date</TableHead>
                   <TableHead>Chemical</TableHead>
+                  <TableHead>From Location</TableHead>
+                  <TableHead>To Location</TableHead>
                   <TableHead className="text-right">Qty Rec'd</TableHead>
                   <TableHead>Req No.</TableHead>
                   <TableHead>SIV No.</TableHead>
@@ -284,6 +486,8 @@ export function LedgerReport() {
                   <TableRow key={index} className={entry.type === "receipt" ? "bg-green-50/50" : "bg-red-50/50"}>
                     <TableCell className="font-medium">{format(new Date(entry.date), "dd/MM/yyyy")}</TableCell>
                     <TableCell>{entry.chemical_name}</TableCell>
+                    <TableCell>{entry.from_location || "-"}</TableCell>
+                    <TableCell>{entry.to_location || "-"}</TableCell>
                     <TableCell className="text-right">{entry.qty_received > 0 ? entry.qty_received : "-"}</TableCell>
                     <TableCell>{entry.req_no || "-"}</TableCell>
                     <TableCell>{entry.siv_no || "-"}</TableCell>

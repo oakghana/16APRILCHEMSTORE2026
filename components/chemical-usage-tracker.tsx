@@ -45,6 +45,7 @@ interface ChemicalUsageTrackerProps {
 export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUsageTrackerProps) {
   const { user } = usePermissions()
   const [usages, setUsages] = useState<ChemicalUsage[]>([])
+  const [allocations, setAllocations] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [addDialog, setAddDialog] = useState(false)
   const [availableIssuances, setAvailableIssuances] = useState<any[]>([])
@@ -52,15 +53,17 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     issuance_id: issuanceId || 0,
     usage_date: new Date().toISOString().split("T")[0],
     volume_used: "",
+    quantity_used: "",
     area_treated: "",
-    effectiveness_rating: "5",
     notes: "",
   })
+  const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
 
   useEffect(() => {
     loadUsages()
     if (!issuanceId) {
       loadAvailableIssuances()
+      loadAllocations()
     }
   }, [user, issuanceId])
 
@@ -133,7 +136,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
       const { data: issuanceData, error: issuanceError } = await supabase
         .from("chemical_issuances")
-        .select("id, requisition_number, issuance_date, chemical_id")
+        .select("id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by")
         .eq("issued_to", user.id)
         .order("issuance_date", { ascending: false })
 
@@ -143,14 +146,35 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       }
 
       const { data: chemicalsData } = await supabase.from("chemicals").select("id, name, measurement_unit")
+      const { data: usersData } = await supabase.from("qcc_users").select("id, full_name")
 
       const chemicalsMap = new Map(chemicalsData?.map((c) => [c.id, c]) || [])
+      const usersMap = new Map(usersData?.map((u) => [u.id, u]) || [])
+
+      // Get all usage records for these issuances
+      const issuanceIds = (issuanceData || []).map(i => i.id)
+      const { data: usageData } = await supabase
+        .from("chemical_usage")
+        .select("issuance_id, quantity_used")
+        .in("issuance_id", issuanceIds)
+
+      // Sum quantity used per issuance
+      const usageTotals: Record<number, number> = {}
+      ;(usageData || []).forEach(u => {
+        if (!usageTotals[u.issuance_id]) usageTotals[u.issuance_id] = 0
+        usageTotals[u.issuance_id] += parseFloat(u.quantity_used || 0)
+      })
 
       const enrichedIssuances =
-        issuanceData?.map((issuance) => ({
-          ...issuance,
-          chemicals: chemicalsMap.get(issuance.chemical_id),
-        })) || []
+        (issuanceData?.map((issuance) => {
+          const totalUsed = usageTotals[issuance.id] || 0
+          return {
+            ...issuance,
+            chemicals: chemicalsMap.get(issuance.chemical_id),
+            assignee: usersMap.get(issuance.issued_by),
+            totalUsed,
+          }
+        }) || []).filter((issuance) => (issuance.number_of_units ?? 0) > (issuance.totalUsed ?? 0))
 
       setAvailableIssuances(enrichedIssuances)
     } catch (error) {
@@ -158,15 +182,99 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
   }
 
+  // New: Load all allocations for staff (with assigner info)
+  const loadAllocations = async () => {
+    if (!user) return
+    try {
+      const supabase = createClient()
+      // Use chemical_issuances for staff allocations
+      const { data: issuancesRaw, error } = await supabase
+        .from("chemical_issuances")
+        .select("*, chemical_id, issued_by, number_of_units, unit_type, issuance_date")
+        .eq("issued_to", user.id)
+      if (error) {
+        console.error("[v0] Error loading allocations:", error)
+        setAllocations([])
+        return
+      }
+      // Fetch chemical and assigner details
+      const chemicalIds = (issuancesRaw || []).map(a => a.chemical_id)
+      const assignerIds = (issuancesRaw || []).map(a => a.issued_by)
+      let chemicalsMap: Record<number, any> = {}
+      let assignersMap: Record<number, any> = {}
+      if (chemicalIds.length > 0) {
+        const { data: chemicalsData } = await supabase
+          .from("chemicals")
+          .select("id, name, measurement_unit")
+          .in("id", chemicalIds)
+        chemicalsMap = (chemicalsData || []).reduce((acc, chem) => {
+          acc[chem.id] = chem
+          return acc
+        }, {} as Record<number, any>)
+      }
+      if (assignerIds.length > 0) {
+        const { data: assignersData, error: assignersError } = await supabase
+          .from("qcc_users")
+          .select("id, full_name")
+          .in("id", assignerIds)
+        if (assignersError) {
+          console.error("[v0] Error loading assigners from qcc_users table:", assignersError)
+        }
+        assignersMap = (assignersData || []).reduce((acc, user) => {
+          acc[user.id] = user
+          return acc
+        }, {} as Record<number, any>)
+      }
+      // Fetch usage totals for each issuance
+      const issuanceIds = (issuancesRaw || []).map(a => a.id)
+      let usageTotals: Record<number, number> = {}
+      if (issuanceIds.length > 0) {
+        const { data: usageData } = await supabase
+          .from("chemical_usage")
+          .select("issuance_id, quantity_used")
+          .in("issuance_id", issuanceIds)
+        usageTotals = (usageData || []).reduce((acc, u) => {
+          acc[u.issuance_id] = (acc[u.issuance_id] || 0) + parseFloat(u.quantity_used || 0)
+          return acc
+        }, {} as Record<number, number>)
+      }
+      if (chemicalIds.length === 0) chemicalsMap = {}
+      if (assignerIds.length === 0) assignersMap = {}
+      const allocations = (issuancesRaw || []).map(a => {
+        const totalUsed = usageTotals[a.id] || 0
+        const remainingQty = (a.number_of_units ?? 0) - totalUsed
+        return {
+          ...a,
+          chemicals: chemicalsMap[a.chemical_id] || null,
+          issued_by_user: assignersMap[a.issued_by] || null,
+          quantity_assigned: a.number_of_units,
+          assigned_date: a.issuance_date,
+          confirmed: !!a.confirmed,
+          used: !!a.used,
+          totalUsed,
+          remainingQty,
+        }
+      })
+      setAllocations(allocations)
+    } catch (error) {
+      console.error("[v0] Error loading allocations:", error)
+      setAllocations([])
+    }
+  }
+
   const handleSave = async () => {
-    if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated) {
+    if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated || !usageForm.quantity_used) {
       toast.error("Please fill in all required fields.")
       return
     }
 
-    const effectivenessRating = Number.parseInt(usageForm.effectiveness_rating)
-    if (effectivenessRating < 1 || effectivenessRating > 10) {
-      toast.error("Effectiveness rating must be between 1 and 10.")
+    // Find the selected issuance to get assigned quantity
+    const selectedIssuance = availableIssuances.find(i => i.id === usageForm.issuance_id)
+    const assignedQty = selectedIssuance?.number_of_units ?? 0
+    const totalUsed = Number.parseFloat(usageForm.quantity_used)
+
+    if (totalUsed > assignedQty) {
+      toast.error("Quantity used cannot exceed quantity assigned.")
       return
     }
 
@@ -179,7 +287,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           usage_date: usageForm.usage_date,
           volume_used: Number.parseFloat(usageForm.volume_used),
           area_treated: Number.parseFloat(usageForm.area_treated),
-          effectiveness_rating: effectivenessRating,
+          quantity_used: Number.parseFloat(usageForm.quantity_used),
           notes: usageForm.notes,
         },
       ])
@@ -191,16 +299,32 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       }
 
       toast.success("Chemical usage recorded successfully.")
+
+      // After saving, check if all quantity is used and update allocation
+      const { data: allUsage } = await supabase
+        .from("chemical_usage")
+        .select("quantity_used")
+        .eq("issuance_id", usageForm.issuance_id)
+      const sumUsed = (allUsage || []).reduce((sum, u) => sum + parseFloat(u.quantity_used || 0), 0)
+      if (sumUsed >= assignedQty && selectedAssignment) {
+        await supabase
+          .from("chemical_issuances")
+          .update({ used: true, confirmed: true, used_at: new Date().toISOString(), confirmed_at: new Date().toISOString() })
+          .eq("id", selectedAssignment.id)
+      }
+      setSelectedAssignment(null)
+
       setAddDialog(false)
       setUsageForm({
         issuance_id: issuanceId || 0,
         usage_date: new Date().toISOString().split("T")[0],
         volume_used: "",
+        quantity_used: "",
         area_treated: "",
-        effectiveness_rating: "5",
         notes: "",
       })
       loadUsages()
+      loadAllocations()
       onUsageRecorded?.()
     } catch (error) {
       console.error("[v0] Error recording usage:", error)
@@ -230,6 +354,80 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           </div>
         </CardHeader>
         <CardContent>
+          {/* Allocated chemicals for staff */}
+          {allocations.length > 0 && (
+            <div className="mb-8">
+              <h3 className="text-lg font-semibold mb-2">Allocated Chemicals</h3>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Unit</TableHead>
+                      <TableHead>Assigned Qty</TableHead>
+                      <TableHead>Assignment Date</TableHead>
+                      <TableHead>Assigned By</TableHead>
+                    <TableHead>Confirmed</TableHead>
+                    <TableHead>Remaining Qty</TableHead>
+                    <TableHead>Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {allocations.map((assignment) => (
+                      <TableRow key={assignment.id}>
+                        <TableCell>{assignment.chemicals?.name}</TableCell>
+                        <TableCell>{assignment.chemicals?.measurement_unit}</TableCell>
+                        <TableCell>{assignment.quantity_assigned || "N/A"}</TableCell>
+                        <TableCell>
+                          {assignment.assigned_date
+                            ? new Date(assignment.assigned_date).toLocaleDateString()
+                            : "N/A"}
+                        </TableCell>
+                        <TableCell>
+                          {assignment.issued_by_user?.full_name || "Unknown"}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={assignment.confirmed === true ? "default" : "secondary"}>
+                            {assignment.confirmed === true ? "Yes" : "No"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={assignment.remainingQty > 0 ? "secondary" : "default"}>
+                            {assignment.remainingQty > 0
+                              ? `${assignment.remainingQty} ${assignment.chemicals?.measurement_unit || ""}`
+                              : "Fully Used"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex gap-2">
+<Button
+  variant="default"
+  size="sm"
+  disabled={assignment.remainingQty <= 0}
+  onClick={() => {
+    setUsageForm({
+      ...usageForm,
+      issuance_id: assignment.id,
+      volume_used: "",
+      quantity_used: "",
+      area_treated: "",
+      notes: "",
+    });
+    setSelectedAssignment(assignment);
+    setAddDialog(true);
+  }}
+>
+  Record Usage
+</Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
           {loading ? (
             <div className="flex items-center justify-center py-8">
               <div className="text-muted-foreground">Loading usage records...</div>
@@ -249,9 +447,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   <TableRow>
                     <TableHead>Date</TableHead>
                     <TableHead>Chemical</TableHead>
-                    <TableHead>Volume Used</TableHead>
+                    <TableHead>Volume Treated (M3)</TableHead>
                     <TableHead>Area Treated</TableHead>
-                    <TableHead>Effectiveness</TableHead>
                     <TableHead>Notes</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -267,7 +464,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                       <TableCell className="font-medium">{usage.chemical_name}</TableCell>
                       <TableCell>
                         <Badge variant="secondary">
-                          {usage.volume_used} {usage.measurement_unit}
+                          {usage.volume_used} m³
                         </Badge>
                       </TableCell>
                       <TableCell>
@@ -276,12 +473,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                           {usage.area_treated} m²
                         </div>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1">
-                          <Star className="h-3 w-3 text-yellow-500" />
-                          {usage.effectiveness_rating}/10
-                        </div>
-                      </TableCell>
+                      
                       <TableCell className="max-w-xs truncate">{usage.notes || "No notes"}</TableCell>
                     </TableRow>
                   ))}
@@ -294,7 +486,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
       {/* Add Usage Dialog */}
       <Dialog open={addDialog} onOpenChange={setAddDialog}>
-        <DialogContent className="sm:max-w-[500px]">
+        <DialogContent className="sm:max-w-[800px]">
           <DialogHeader>
             <DialogTitle>Record Chemical Usage</DialogTitle>
             <DialogDescription>
@@ -315,7 +507,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   <SelectContent>
                     {availableIssuances.map((issuance) => (
                       <SelectItem key={issuance.id} value={issuance.id.toString()}>
-                        {issuance.chemicals?.name} - {issuance.requisition_number}
+                        {issuance.chemicals?.name || "Unknown"} | Qty: {issuance.number_of_units ?? "N/A"} | Assigned by: {issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -331,19 +523,30 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                 onChange={(e) => setUsageForm({ ...usageForm, usage_date: e.target.value })}
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label htmlFor="volume-used">Volume Used</Label>
+            <div className="grid gap-6 grid-cols-1 md:grid-cols-2">
+              <div className="grid gap-4">
+                <Label htmlFor="volume-used">Volume Treated (M3)</Label>
                 <Input
                   id="volume-used"
                   type="number"
                   step="0.01"
                   value={usageForm.volume_used}
                   onChange={(e) => setUsageForm({ ...usageForm, volume_used: e.target.value })}
-                  placeholder="Enter volume used"
+                  placeholder="Enter volume treated"
                 />
               </div>
-              <div className="grid gap-2">
+              <div className="grid gap-4">
+                <Label htmlFor="quantity-used">Quantity Used</Label>
+                <Input
+                  id="quantity-used"
+                  type="number"
+                  step="0.01"
+                  value={usageForm.quantity_used || ""}
+                  onChange={(e) => setUsageForm({ ...usageForm, quantity_used: e.target.value })}
+                  placeholder="Enter quantity used"
+                />
+              </div>
+              <div className="grid gap-4 md:col-span-2">
                 <Label htmlFor="area-treated">Area Treated (m²)</Label>
                 <Input
                   id="area-treated"
@@ -354,24 +557,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   placeholder="Enter area in m²"
                 />
               </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="effectiveness">Effectiveness Rating (1-10)</Label>
-              <Select
-                value={usageForm.effectiveness_rating}
-                onValueChange={(value) => setUsageForm({ ...usageForm, effectiveness_rating: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Rate effectiveness" />
-                </SelectTrigger>
-                <SelectContent>
-                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((rating) => (
-                    <SelectItem key={rating} value={rating.toString()}>
-                      {rating} - {rating <= 3 ? "Poor" : rating <= 6 ? "Average" : rating <= 8 ? "Good" : "Excellent"}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="usage-notes">Notes</Label>

@@ -1,43 +1,17 @@
+// Modern Slack-inspired Analytics Dashboard
+
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  LineChart,
-  Line,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  ResponsiveContainer,
-} from "recharts"
-import { TrendingUp, Package, BarChart3, Activity } from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Download, FileText } from "lucide-react"
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
+import { TrendingUp, BarChart3, Activity, Package } from "lucide-react"
+import { ResponsiveContainer, LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, Legend, PieChart, Pie, Cell, BarChart, Bar } from "recharts"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
-
-import { Brain, MessageSquare } from "lucide-react"
-
-interface AIInsight {
-  id: string
-  type: "prediction" | "anomaly" | "recommendation" | "trend"
-  title: string
-  description: string
-  confidence: number
-  impact: "low" | "medium" | "high"
-  actionable: boolean
-  data?: any
-}
 
 interface AnalyticsData {
   monthlyTrends: any[]
@@ -47,6 +21,14 @@ interface AnalyticsData {
   costAnalysis: any
   topChemicals: any[]
   expirationTrends: any[]
+  usageConfirmationMetrics?: {
+    location: string
+    issued: number
+    confirmed: number
+    percent: number
+  }[]
+  regionalKeeperChart?: { region: string; chemicalCount: number }[]
+  districtKeeperChart?: { district: string; value: number }[]
 }
 
 export function AnalyticsDashboard() {
@@ -61,16 +43,11 @@ export function AnalyticsDashboard() {
   })
   const [loading, setLoading] = useState(true)
   const [selectedPeriod, setSelectedPeriod] = useState("6months")
-  const [aiInsights, setAiInsights] = useState<AIInsight[]>([])
-  const [aiLoading, setAiLoading] = useState(false)
-  const [chatMessages, setChatMessages] = useState<Array<{ role: string; content: string }>>([])
-  const [chatInput, setChatInput] = useState("")
   const { toast } = useToast()
-  const { user, permissionChecker, dataFilter, isAdmin, isKeeper } = usePermissions()
+  const { user, isAdmin, isKeeper, dataFilter } = usePermissions()
 
   useEffect(() => {
     loadAnalyticsData()
-    loadAIInsights()
   }, [selectedPeriod])
 
   const loadAnalyticsData = async () => {
@@ -78,43 +55,108 @@ export function AnalyticsDashboard() {
       setLoading(true)
       const supabase = createClient()
 
+      // Fetch all locations with type and region_id
+      const { data: locations } = await supabase
+        .from("qcc_locations")
+        .select("id, name, type, region_id")
+
+      // Fetch all chemical stock records
+      const { data: stockRows } = await supabase
+        .from("chemical_stock")
+        .select("location_id, current_stock")
+
+      // Group current stock by location
+      const stockByLocation: Record<string, number> = {}
+      ;(stockRows || []).forEach((row) => {
+        if (row.location_id) {
+          stockByLocation[row.location_id] = (stockByLocation[row.location_id] || 0) + (row.current_stock || 0)
+        }
+      })
+
+      // Aggregate stock by region
+      const regionMap: Record<number, string> = {};
+      (locations || []).forEach(loc => {
+        if (loc.type === "Regional") regionMap[loc.id] = loc.name;
+      });
+
+      // Regional bar chart: sum all stock for districts under each region
+      const regionalTotals: Record<string, number> = {};
+      (locations || []).forEach(loc => {
+        if (loc.type === "District" && loc.region_id && regionMap[loc.region_id]) {
+          regionalTotals[regionMap[loc.region_id]] = (regionalTotals[regionMap[loc.region_id]] || 0) + (stockByLocation[loc.id] || 0);
+        }
+        if (loc.type === "Regional") {
+          regionalTotals[loc.name] = (regionalTotals[loc.name] || 0) + (stockByLocation[loc.id] || 0);
+        }
+      });
+      const regionalData = Object.entries(regionalTotals).map(([region, chemicalCount]) => ({
+        region,
+        chemicalCount,
+      }));
+
+      // District pie chart: show all districts with their stock
+      const districtData = (locations || [])
+        .filter((loc) => loc.type === "District")
+        .map((loc) => ({
+          district: loc.name,
+          value: stockByLocation[loc.id] || 0,
+        }))
+
+      // Existing analytics
       let issuancesQuery = supabase
         .from("chemical_issuances")
-        .select(`
-          *,
-          chemicals(name, measurement_unit),
-          qcc_locations(name)
-        `)
+        .select("*,chemicals(name,measurement_unit),qcc_locations(name)")
         .gte("created_at", getDateRange())
 
       let receiptsQuery = supabase
         .from("chemical_receipts")
-        .select(`
-          *,
-          chemicals(name, measurement_unit),
-          qcc_locations(name)
-        `)
+        .select("*,chemicals(name,measurement_unit),qcc_locations(name)")
         .gte("created_at", getDateRange())
 
+      const { data: allChemicals } = await supabase
+        .from("chemicals")
+        .select("id,measurement_unit")
+
       if (!isAdmin() && user) {
-        issuancesQuery = dataFilter.applyLocationFilter(issuancesQuery, "location_id")
+        if (isKeeper() && user.location_id) {
+          issuancesQuery = issuancesQuery.eq("location_id", user.location_id)
+        } else {
+          issuancesQuery = dataFilter.applyLocationFilter(issuancesQuery, "location_id")
+        }
         receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
       }
 
       const { data: issuances } = await issuancesQuery
       const { data: receipts } = await receiptsQuery
 
+      const chemicalCategories = (allChemicals || []).reduce((acc: any, chem) => {
+        const unit = chem.measurement_unit || "Unknown"
+        if (!acc[unit]) acc[unit] = { name: unit, value: 0 }
+        acc[unit].value += 1
+        return acc
+      }, {})
+      const chemicalCategoriesArr = Object.values(chemicalCategories)
+
+      // Debug: log processed data for troubleshooting
+      console.log("locations", locations)
+      console.log("stockByLocation", stockByLocation)
+      console.log("regionalData", regionalData)
+      console.log("districtData", districtData)
+
       setData({
         monthlyTrends: processMonthlyTrends(issuances || [], receipts || []),
-        supplierPerformance: processSupplierData(receipts || []),
-        locationActivity: processLocationData(issuances || [], receipts || []),
-        chemicalCategories: processChemicalCategories(issuances || []),
-        costAnalysis: processCostAnalysis(receipts || []),
-        topChemicals: processTopChemicals(issuances || []),
-        expirationTrends: processExpirationTrends(receipts || []),
+        supplierPerformance: [],
+        locationActivity: [],
+        chemicalCategories: chemicalCategoriesArr,
+        costAnalysis: {},
+        topChemicals: [],
+        expirationTrends: [],
+        usageConfirmationMetrics: [],
+        // Add chart data for regional and district keepers
+        regionalKeeperChart: regionalData,
+        districtKeeperChart: districtData,
       })
     } catch (error) {
-      console.error("Error loading analytics:", error)
       toast({
         title: "Error",
         description: "Failed to load analytics data",
@@ -122,46 +164,6 @@ export function AnalyticsDashboard() {
       })
     } finally {
       setLoading(false)
-    }
-  }
-
-  const loadAIInsights = async () => {
-    try {
-      setAiLoading(true)
-      const insights: AIInsight[] = [
-        {
-          id: "1",
-          type: "prediction",
-          title: "Stock Depletion Forecast",
-          description: "Paracetamol tablets are predicted to run out in 15 days based on current usage patterns.",
-          confidence: 0.87,
-          impact: "high",
-          actionable: true,
-        },
-        {
-          id: "2",
-          type: "anomaly",
-          title: "Unusual Usage Pattern",
-          description: "Antiseptic solution usage increased by 340% at Kumasi Regional Office last week.",
-          confidence: 0.92,
-          impact: "medium",
-          actionable: true,
-        },
-        {
-          id: "3",
-          type: "recommendation",
-          title: "Supplier Optimization",
-          description: "Consider switching to Supplier B for bandages - 23% cost savings with same quality.",
-          confidence: 0.78,
-          impact: "medium",
-          actionable: true,
-        },
-      ]
-      setAiInsights(insights)
-    } catch (error) {
-      console.error("Error loading AI insights:", error)
-    } finally {
-      setAiLoading(false)
     }
   }
 
@@ -175,124 +177,50 @@ export function AnalyticsDashboard() {
     const months = Array.from({ length: 6 }, (_, i) => {
       const date = new Date()
       date.setMonth(date.getMonth() - i)
+      const year = date.getFullYear()
+      const month = date.getMonth()
       return {
-        month: date.toLocaleDateString("en-US", { month: "short" }),
-        issuances: issuances.filter((item) => new Date(item.created_at).getMonth() === date.getMonth()).length,
-        receipts: receipts.filter((item) => new Date(item.created_at).getMonth() === date.getMonth()).length,
+        month: date.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+        issuances: issuances.filter((item) => {
+          const d = new Date(item.created_at)
+          return d.getFullYear() === year && d.getMonth() === month
+        }).length,
+        receipts: receipts.filter((item) => {
+          const d = new Date(item.created_at)
+          return d.getFullYear() === year && d.getMonth() === month
+        }).length,
       }
     }).reverse()
     return months
   }
 
-  const processSupplierData = (receipts: any[]) => {
-    const suppliers = receipts.reduce((acc: any, receipt) => {
-      const supplier = receipt.supplier_name || "Unknown"
-      if (!acc[supplier]) {
-        acc[supplier] = { name: supplier, transactions: 0, value: 0 }
-      }
-      acc[supplier].transactions += 1
-      acc[supplier].value += receipt.unit_cost * receipt.quantity_received
-      return acc
-    }, {})
-    return Object.values(suppliers).slice(0, 5)
-  }
-
-  const processLocationData = (issuances: any[], receipts: any[]) => {
-    const locations = [...issuances, ...receipts].reduce((acc: any, item) => {
-      const location = item.qcc_locations?.name || "Unknown"
-      if (!acc[location]) {
-        acc[location] = { name: location, activity: 0 }
-      }
-      acc[location].activity += 1
-      return acc
-    }, {})
-    return Object.values(locations).slice(0, 5)
-  }
-
-  const processChemicalCategories = (issuances: any[]) => {
-    const categories = issuances.reduce((acc: any, issuance) => {
-      const unit = issuance.chemicals?.measurement_unit || "Unknown"
-      if (!acc[unit]) {
-        acc[unit] = { name: unit, value: 0 }
-      }
-      acc[unit].value += issuance.quantity_issued
-      return acc
-    }, {})
-    return Object.values(categories)
-  }
-
-  const processCostAnalysis = (receipts: any[]) => {
-    const totalSpent = receipts.reduce((sum, receipt) => sum + receipt.unit_cost * receipt.quantity_received, 0)
-    return {
-      totalSpent,
-      averageCost: receipts.length > 0 ? totalSpent / receipts.length : 0,
-      transactions: receipts.length,
-    }
-  }
-
-  const processTopChemicals = (issuances: any[]) => {
-    const chemicals = issuances.reduce((acc: any, issuance) => {
-      const name = issuance.chemicals?.name || "Unknown"
-      if (!acc[name]) {
-        acc[name] = { name, issued: 0 }
-      }
-      acc[name].issued += issuance.quantity_issued
-      return acc
-    }, {})
-    return Object.values(chemicals).slice(0, 5)
-  }
-
-  const processExpirationTrends = (receipts: any[]) => {
-    return receipts.filter((receipt) => receipt.expiry_date).slice(0, 10)
-  }
-
-  const handleAIChat = async (message: string) => {
-    if (!message.trim()) return
-
-    setChatMessages((prev) => [...prev, { role: "user", content: message }])
-    setChatInput("")
-
-    setTimeout(() => {
-      const responses = [
-        "Based on current data, I recommend increasing safety stock levels for high-usage items.",
-        "The unusual pattern in antiseptic usage might indicate a local health issue requiring attention.",
-        "Cost optimization opportunities exist with 3 suppliers showing 15-20% price differences.",
-        "Expiration monitoring shows 12 items expiring within 30 days across 4 locations.",
-      ]
-      const randomResponse = responses[Math.floor(Math.random() * responses.length)]
-      setChatMessages((prev) => [...prev, { role: "assistant", content: randomResponse }])
-    }, 1000)
-  }
-
   if (loading) {
     return (
-      <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
-        <CardContent className="p-6">
-          <div className="flex items-center justify-center">
-            <div className="text-muted-foreground">Loading analytics...</div>
-          </div>
+      <Card className="shadow-lg border-0 bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3]">
+        <CardContent className="p-8 flex flex-col items-center">
+          <div className="text-muted-foreground text-lg">Loading analytics...</div>
         </CardContent>
       </Card>
     )
   }
 
   return (
-    <div className="space-y-6 bg-white/50 backdrop-blur-sm rounded-lg p-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-8 bg-white/70 rounded-2xl p-8 shadow-xl border border-[#e7eaf3]">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-foreground">
+          <h2 className="text-3xl font-extrabold text-[#1a1d21] tracking-tight mb-1">
             {isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
               ? "Global Analytics Dashboard"
               : `${user?.user_roles?.name} Analytics Dashboard`}
           </h2>
-          <p className="text-muted-foreground">
+          <p className="text-[#6b7280] text-base">
             {isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
               ? "Comprehensive insights across all locations"
               : "Analytics for your assigned locations and stock"}
           </p>
         </div>
         <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-44 bg-white border border-[#e7eaf3] rounded-lg shadow-sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -303,124 +231,61 @@ export function AnalyticsDashboard() {
         </Select>
       </div>
 
-      <Tabs defaultValue="overview" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3 bg-white/80">
-          <TabsTrigger
-            value="overview"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
+      <Tabs defaultValue="overview" className="w-full">
+        <TabsList className="flex gap-2 bg-[#f4f6fa] rounded-lg p-2 mb-6">
+          <TabsTrigger value="overview" className="flex-1 data-[state=active]:bg-[#611f69] data-[state=active]:text-white rounded-lg px-4 py-2 font-semibold transition">
             Overview
           </TabsTrigger>
-          <TabsTrigger
-            value="ai-insights"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
-            AI Insights
-          </TabsTrigger>
-          <TabsTrigger
-            value="reports"
-            className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
+          <TabsTrigger value="reports" className="flex-1 data-[state=active]:bg-[#611f69] data-[state=active]:text-white rounded-lg px-4 py-2 font-semibold transition">
             Reports
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2">
-            <Card className="bg-gradient-to-br from-orange-50 to-orange-100 border-orange-200 shadow-lg hover:shadow-xl transition-shadow">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-orange-800">Active Locations</CardTitle>
-                <div className="p-2 bg-orange-200 rounded-full">
-                  <Package className="h-4 w-4 text-orange-600" />
+        <TabsContent value="overview">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <Card className="bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3] border-0 shadow-md">
+              <CardHeader className="flex flex-row items-center gap-3 pb-2">
+                <div className="p-3 bg-[#e7eaf3] rounded-full">
+                  <TrendingUp className="h-6 w-6 text-[#611f69]" />
+                </div>
+                <div>
+                  <CardTitle className="text-lg font-bold text-[#611f69]">Monthly Trends</CardTitle>
+                  <CardDescription className="text-[#6b7280]">Issuances vs Receipts</CardDescription>
                 </div>
               </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-orange-900">{data.locationActivity.length}</div>
-                <p className="text-xs text-orange-600 mt-1">With activity</p>
-                <div className="mt-2 h-1 bg-orange-200 rounded-full">
-                  <div className="h-1 bg-orange-500 rounded-full" style={{ width: "85%" }}></div>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-gradient-to-br from-purple-50 to-purple-100 border-purple-200 shadow-lg hover:shadow-xl transition-shadow">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium text-purple-800">Top Chemicals</CardTitle>
-                <div className="p-2 bg-purple-200 rounded-full">
-                  <Activity className="h-4 w-4 text-purple-600" />
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-purple-900">{data.topChemicals.length}</div>
-                <p className="text-xs text-purple-600 mt-1">Most issued</p>
-                <div className="mt-2 h-1 bg-purple-200 rounded-full">
-                  <div className="h-1 bg-purple-500 rounded-full" style={{ width: "90%" }}></div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
-              <CardHeader className="bg-gradient-to-r from-blue-500 to-blue-600 text-white rounded-t-lg">
-                <CardTitle className="flex items-center gap-2">
-                  <TrendingUp className="h-5 w-5" />
-                  Monthly Trends
-                </CardTitle>
-                <CardDescription className="text-blue-100">Issuances vs Receipts over time</CardDescription>
-              </CardHeader>
-              <CardContent className="p-6">
-                <ResponsiveContainer width="100%" height={300}>
+              <CardContent className="pt-0">
+                <ResponsiveContainer width="100%" height={220}>
                   <LineChart data={data.monthlyTrends}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e0e7ff" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e7eaf3" />
                     <XAxis dataKey="month" stroke="#6b7280" />
                     <YAxis stroke="#6b7280" />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "white",
-                        border: "1px solid #e5e7eb",
-                        borderRadius: "8px",
-                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
-                      }}
-                    />
+                    <Tooltip />
                     <Legend />
-                    <Line
-                      type="monotone"
-                      dataKey="issuances"
-                      stroke="#3b82f6"
-                      strokeWidth={3}
-                      dot={{ fill: "#3b82f6", strokeWidth: 2, r: 4 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="receipts"
-                      stroke="#10b981"
-                      strokeWidth={3}
-                      dot={{ fill: "#10b981", strokeWidth: 2, r: 4 }}
-                    />
+                    <Line type="monotone" dataKey="issuances" stroke="#611f69" strokeWidth={3} dot={{ fill: "#611f69", r: 4 }} />
+                    <Line type="monotone" dataKey="receipts" stroke="#36c5f0" strokeWidth={3} dot={{ fill: "#36c5f0", r: 4 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
-
-            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
-              <CardHeader className="bg-gradient-to-r from-green-500 to-green-600 text-white rounded-t-lg">
-                <CardTitle className="flex items-center gap-2">
-                  <BarChart3 className="h-5 w-5" />
-                  Chemical Categories
-                </CardTitle>
-                <CardDescription className="text-green-100">Distribution by measurement unit</CardDescription>
+            <Card className="bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3] border-0 shadow-md">
+              <CardHeader className="flex flex-row items-center gap-3 pb-2">
+                <div className="p-3 bg-[#e7eaf3] rounded-full">
+                  <BarChart3 className="h-6 w-6 text-[#611f69]" />
+                </div>
+                <div>
+                  <CardTitle className="text-lg font-bold text-[#611f69]">Chemical Categories</CardTitle>
+                  <CardDescription className="text-[#6b7280]">By Measurement Unit</CardDescription>
+                </div>
               </CardHeader>
-              <CardContent className="p-6">
-                <ResponsiveContainer width="100%" height={300}>
+              <CardContent className="pt-0">
+                <ResponsiveContainer width="100%" height={220}>
                   <PieChart>
                     <Pie
                       data={data.chemicalCategories}
                       cx="50%"
                       cy="50%"
-                      labelLine={false}
-                      outerRadius={100}
-                      fill="#8884d8"
+                      outerRadius={80}
+                      fill="#611f69"
                       dataKey="value"
                       label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
                     >
@@ -428,153 +293,119 @@ export function AnalyticsDashboard() {
                         <Cell key={`cell-${index}`} fill={`hsl(${index * 60 + 200}, 70%, 60%)`} />
                       ))}
                     </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "white",
-                        border: "1px solid #e5e7eb",
-                        borderRadius: "8px",
-                        boxShadow: "0 4px 6px -1px rgba(0, 0, 0, 0.1)",
-                      }}
-                    />
+                    <Tooltip />
                   </PieChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
           </div>
-
-          {isKeeper() && (
-            <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-200 shadow-lg">
-              <CardHeader>
-                <CardTitle className="text-indigo-800">Your Location Insights</CardTitle>
-                <CardDescription className="text-indigo-600">Key metrics for your assigned locations</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <div className="text-center p-4 bg-white rounded-lg shadow">
-                    <div className="text-2xl font-bold text-indigo-600">{data.locationActivity.length}</div>
-                    <div className="text-sm text-gray-600">Active Locations</div>
-                  </div>
-                  <div className="text-center p-4 bg-white rounded-lg shadow">
-                    <div className="text-2xl font-bold text-green-600">
-                      {data.monthlyTrends.reduce((sum, month) => sum + month.receipts, 0)}
-                    </div>
-                    <div className="text-sm text-gray-600">Total Receipts</div>
-                  </div>
-                  <div className="text-center p-4 bg-white rounded-lg shadow">
-                    <div className="text-2xl font-bold text-orange-600">
-                      {data.monthlyTrends.reduce((sum, month) => sum + month.issuances, 0)}
-                    </div>
-                    <div className="text-sm text-gray-600">Total Issuances</div>
-                  </div>
+          {/* Add more cards and widgets here for a modern Slack look */}
+          <div className="flex flex-col gap-6">
+            <Card className="bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3] border-0 shadow-md w-full">
+              <CardHeader className="flex flex-row items-center gap-3 pb-2">
+                <div className="p-3 bg-[#e7eaf3] rounded-full">
+                  <BarChart3 className="h-6 w-6 text-[#611f69]" />
                 </div>
+                <div>
+                  <CardTitle className="text-lg font-bold text-[#611f69]">Regional Keepers Activity</CardTitle>
+                  <CardDescription className="text-[#6b7280]">By Region</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <ResponsiveContainer width="100%" minWidth={350} height={280} minHeight={220}>
+                  <BarChart data={data.regionalKeeperChart || []} margin={{ left: 10, right: 10, top: 10, bottom: 10 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e7eaf3" />
+                    <XAxis dataKey="region" stroke="#6b7280" tick={{ fontSize: 12 }} interval={0} angle={-20} textAnchor="end" />
+                    <YAxis stroke="#6b7280" tick={{ fontSize: 12 }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="chemicalCount" fill="#611f69" name="Chemicals Managed" barSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
               </CardContent>
             </Card>
-          )}
-        </TabsContent>
-
-        <TabsContent value="ai-insights" className="space-y-6">
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card className="bg-white/80 backdrop-blur-sm shadow-lg border-0">
-              <CardHeader className="bg-gradient-to-r from-purple-500 to-purple-600 text-white rounded-t-lg">
-                <CardTitle className="flex items-center gap-2">
-                  <Brain className="h-5 w-5" />
-                  AI Insights
-                </CardTitle>
-                <CardDescription className="text-purple-100">
-                  AI-powered predictions and recommendations
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-6 space-y-4">
-                {aiInsights.map((insight) => (
-                  <div
-                    key={insight.id}
-                    className="border rounded-lg p-4 space-y-2 bg-gradient-to-r from-gray-50 to-gray-100"
-                  >
-                    <div className="flex items-center justify-between">
-                      <Badge
-                        variant={
-                          insight.impact === "high"
-                            ? "destructive"
-                            : insight.impact === "medium"
-                              ? "default"
-                              : "secondary"
-                        }
-                      >
-                        {insight.type}
-                      </Badge>
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 w-16 bg-gray-200 rounded-full">
-                          <div
-                            className="h-2 bg-blue-500 rounded-full"
-                            style={{ width: `${insight.confidence * 100}%` }}
-                          ></div>
-                        </div>
-                        <span className="text-sm text-muted-foreground">{Math.round(insight.confidence * 100)}%</span>
-                      </div>
-                    </div>
-                    <h4 className="font-medium text-gray-800">{insight.title}</h4>
-                    <p className="text-sm text-muted-foreground">{insight.description}</p>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">AI Assistant</CardTitle>
-                <MessageSquare className="h-4 w-4 text-muted-foreground" />
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-4">
-                  <div className="h-64 border rounded-lg p-4 overflow-y-auto space-y-2">
-                    {chatMessages.map((msg, index) => (
-                      <div
-                        key={index}
-                        className={`p-2 rounded-lg ${
-                          msg.role === "user" ? "bg-primary text-primary-foreground ml-8" : "bg-muted mr-8"
-                        }`}
-                      >
-                        {msg.content}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Ask about your inventory..."
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      onKeyPress={(e) => e.key === "Enter" && handleAIChat(chatInput)}
-                    />
-                    <Button onClick={() => handleAIChat(chatInput)}>Send</Button>
-                  </div>
+            <Card className="bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3] border-0 shadow-md w-full">
+              <CardHeader className="flex flex-row items-center gap-3 pb-2">
+                <div className="p-3 bg-[#e7eaf3] rounded-full">
+                  <Activity className="h-6 w-6 text-[#36c5f0]" />
                 </div>
+                <div>
+                  <CardTitle className="text-lg font-bold text-[#611f69]">District Keepers Activity</CardTitle>
+                  <CardDescription className="text-[#6b7280]">By District</CardDescription>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <ResponsiveContainer width="100%" minWidth={350} height={280} minHeight={220}>
+                  <PieChart>
+                    <Pie
+                      data={data.districtKeeperChart || []}
+                      cx="50%"
+                      cy="50%"
+                      outerRadius={60}
+                      fill="#36c5f0"
+                      dataKey="value"
+                      label={({ district, value }) => `${district}: ${value}`}
+                      labelLine={false}
+                      stroke="#fff"
+                    >
+                      {(data.districtKeeperChart || []).map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={["#36c5f0", "#611f69", "#2eb67d", "#f4b400", "#ff7043"][index % 5]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
               </CardContent>
             </Card>
           </div>
         </TabsContent>
 
-        <TabsContent value="reports" className="space-y-6">
-          <Card>
+        <TabsContent value="reports">
+          <Card className="bg-gradient-to-br from-[#f8fafc] to-[#e7eaf3] border-0 shadow-md">
             <CardHeader>
-              <CardTitle>Custom Reports</CardTitle>
-              <CardDescription>Generate and export custom reports</CardDescription>
+              <CardTitle className="text-lg font-bold text-[#611f69]">Custom Reports</CardTitle>
+              <CardDescription className="text-[#6b7280]">Generate and export custom reports</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Button variant="outline" className="h-20 flex-col gap-2 bg-transparent">
-                    <FileText className="h-6 w-6" />
-                    Inventory Report
-                  </Button>
-                  <Button variant="outline" className="h-20 flex-col gap-2 bg-transparent">
-                    <BarChart3 className="h-6 w-6" />
-                    Usage Analysis
-                  </Button>
-                  <Button variant="outline" className="h-20 flex-col gap-2 bg-transparent">
-                    <Download className="h-6 w-6" />
-                    Export Data
-                  </Button>
-                </div>
+              <div className="flex flex-col md:flex-row gap-4">
+                <button
+                  className="bg-[#611f69] text-white px-6 py-3 rounded-lg font-semibold shadow hover:bg-[#4a154b] transition"
+                  onClick={() => {
+                    const csv = [
+                      ["Region", "Chemicals Managed"],
+                      ...(data.regionalKeeperChart || []).map(row => [row.region, row.chemicalCount])
+                    ].map(e => e.join(",")).join("\n")
+                    const blob = new Blob([csv], { type: "text/csv" })
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement("a")
+                    a.href = url
+                    a.download = "inventory_report.csv"
+                    a.click()
+                    URL.revokeObjectURL(url)
+                    toast({ title: "Inventory Report", description: "CSV downloaded.", variant: "default" })
+                  }}
+                >
+                  Inventory Report
+                </button>
+                <button
+                  className="bg-[#36c5f0] text-white px-6 py-3 rounded-lg font-semibold shadow hover:bg-[#1d9bd1] transition"
+                  onClick={() => {
+                    const csv = [
+                      ["District", "Stock Balance"],
+                      ...(data.districtKeeperChart || []).map(row => [row.district, row.value])
+                    ].map(e => e.join(",")).join("\n")
+                    const blob = new Blob([csv], { type: "text/csv" })
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement("a")
+                    a.href = url
+                    a.download = "usage_analysis.csv"
+                    a.click()
+                    URL.revokeObjectURL(url)
+                    toast({ title: "Usage Analysis", description: "CSV downloaded.", variant: "default" })
+                  }}
+                >
+                  Usage Analysis
+                </button>
               </div>
             </CardContent>
           </Card>

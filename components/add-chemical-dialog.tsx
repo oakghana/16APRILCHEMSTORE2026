@@ -95,7 +95,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
       if (chemicalError) {
         console.error("Error adding chemical:", chemicalError)
         toast.error("Error adding chemical", {
-          description: "Please try again.",
+          description: chemicalError.message || JSON.stringify(chemicalError) || "Please try again.",
           position: "bottom-left",
         })
         return
@@ -166,15 +166,15 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                 </Label>
                 <Select
                   value={formData.measurement_unit}
-                  onValueChange={(value) => setFormData({ ...formData, measurement_unit: value })}
+                  onValueChange={(value) =>
+                    setFormData({ ...formData, measurement_unit: value === "Kg" ? "Kg" : "Liters" })
+                  }
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select unit" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Milliliters">Milliliters</SelectItem>
                     <SelectItem value="Liters">Liters</SelectItem>
-                    <SelectItem value="Grams">Grams</SelectItem>
                     <SelectItem value="Kg">Kg</SelectItem>
                   </SelectContent>
                 </Select>

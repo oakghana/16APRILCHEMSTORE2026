@@ -122,6 +122,8 @@ export function UserManagement() {
   const loadUsers = async () => {
     try {
       console.log("[v0] Loading users...")
+      console.log("[DEBUG] SUPABASE_URL:", process.env.NEXT_PUBLIC_SUPABASE_URL)
+      console.log("[DEBUG] SUPABASE_ANON_KEY:", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
       const supabase = createClient()
 
       // Fetch users without foreign key joins
@@ -129,6 +131,9 @@ export function UserManagement() {
         .from("qcc_users")
         .select("*")
         .order("created_at", { ascending: false })
+
+      console.log("[DEBUG] usersError:", usersError)
+      console.log("[DEBUG] usersData:", usersData)
 
       if (usersError) {
         console.error("[v0] Error loading users:", usersError)
@@ -140,6 +145,9 @@ export function UserManagement() {
       // Fetch roles separately
       const { data: rolesData, error: rolesError } = await supabase.from("user_roles").select("*")
 
+      console.log("[DEBUG] rolesError:", rolesError)
+      console.log("[DEBUG] rolesData:", rolesData)
+
       if (rolesError) {
         console.error("[v0] Error loading roles for users:", rolesError)
       }
@@ -148,6 +156,9 @@ export function UserManagement() {
 
       // Fetch locations separately
       const { data: locationsData, error: locationsError } = await supabase.from("qcc_locations").select("*")
+
+      console.log("[DEBUG] locationsError:", locationsError)
+      console.log("[DEBUG] locationsData:", locationsData)
 
       if (locationsError) {
         console.error("[v0] Error loading locations for users:", locationsError)
@@ -393,6 +404,85 @@ export function UserManagement() {
               <CardDescription className="text-sm text-muted-foreground">
                 Manage system users and their roles
               </CardDescription>
+              <div className="flex gap-2 mt-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const supabase = createClient();
+                    const { data, error } = await supabase.from("qcc_users").select("*");
+                    if (error) {
+                      alert("Error exporting users: " + error.message);
+                      return;
+                    }
+                    const csvRows = [
+                      ["id", "full_name", "email", "employee_id", "role_id", "location_id", "department", "status", "created_at", "updated_at"],
+                      ...(data || []).map((u) => [
+                        u.id,
+                        u.full_name,
+                        u.email,
+                        u.employee_id,
+                        u.role_id,
+                        u.location_id,
+                        u.department,
+                        u.status,
+                        u.created_at,
+                        u.updated_at,
+                      ]),
+                    ];
+                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+                    const blob = new Blob([csvContent], { type: "text/csv" });
+                    const url = window.URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "users.csv";
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    window.URL.revokeObjectURL(url);
+                  }}
+                >
+                  Export CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  asChild
+                >
+                  <label>
+                    Import CSV
+                    <input
+                      type="file"
+                      accept=".csv"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const text = await file.text();
+                        const lines = text.split("\n").filter(Boolean);
+                        const [header, ...rows] = lines;
+                        const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
+                        const users = rows.map((row) => {
+                          const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
+                          const obj = {};
+                          columns.forEach((col, idx) => {
+                            obj[col] = values[idx];
+                          });
+                          return obj;
+                        });
+                        const supabase = createClient();
+                        const { error } = await supabase.from("qcc_users").insert(users);
+                        if (error) {
+                          alert("Error importing users: " + error.message);
+                        } else {
+                          alert("Users imported successfully!");
+                          loadUsers();
+                        }
+                      }}
+                    />
+                  </label>
+                </Button>
+              </div>
             </div>
           </div>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
