@@ -1253,7 +1253,7 @@ export function IssuanceTracking() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">SIV Number *</Label>
+                      <Label className="text-sm font-medium">SIV Number/Req. No. *</Label>
                       <Input
                         value={receiptForm.siv_number}
                         onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
