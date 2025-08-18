@@ -1030,7 +1030,7 @@ export function IssuanceTracking() {
                     <div className="flex-1 space-y-4">
                       <Label className="text-base font-semibold text-primary">Issuance Details</Label>
                       <div className="space-y-2">
-                        <Label className="text-sm font-medium">Requisition Number *</Label>
+                        <Label className="text-sm font-medium">Requisition/SIV Number *</Label>
                         <Input
                           className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
                           value={issuanceForm.requisition_number}
@@ -1253,11 +1253,11 @@ export function IssuanceTracking() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-2">
-                      <Label className="text-sm font-medium">SIV Number/Req. No. *</Label>
+                      <Label className="text-sm font-medium">SIV Number/SWB. No. *</Label>
                       <Input
                         value={receiptForm.siv_number}
                         onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
-                        placeholder="SIV-001"
+                        placeholder="SIV/Supplier Way Bill No-001"
                         required
                       />
                     </div>
