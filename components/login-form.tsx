@@ -174,7 +174,7 @@ export function LoginForm() {
         }
 
         // Mark OTP as used (fire-and-forget)
-        supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id).catch(() => {})
+        supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id).then(() => {}).catch(() => {})
 
         // OPTIMIZATION: Use user data already fetched, no second query needed
         const user = userLookup as any
@@ -186,7 +186,7 @@ export function LoginForm() {
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
-          .catch(() => {})
+          .then(() => {})
 
         toast({
           title: "Welcome!",
@@ -228,7 +228,7 @@ export function LoginForm() {
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", (user as any).id)
-          .catch(() => {})
+          .then(() => {})
 
         toast({
           title: "Welcome!",

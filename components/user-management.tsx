@@ -687,7 +687,7 @@ export function UserManagement() {
               </form>
             </DialogContent>
           </Dialog>
-      <CardContent className="space-y-4">
+        <CardContent className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Search className="h-4 w-4 text-muted-foreground" />
