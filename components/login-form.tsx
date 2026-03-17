@@ -248,50 +248,57 @@ export function LoginForm() {
   }
 
   return (
-    <div className="w-full max-w-md space-y-6">
-      <Card>
-        <CardHeader className="text-center">
-          <div className="flex items-center justify-center mb-4">
-            <div className="bg-primary rounded-full p-3">
-              <Package className="h-6 w-6 text-primary-foreground" />
+    <div className="w-full max-w-md space-y-4 md:space-y-6 px-4 md:px-0">
+      <Card className="border-border shadow-lg">
+        <CardHeader className="text-center space-y-3 md:space-y-4 pb-4 md:pb-6">
+          <div className="flex items-center justify-center mb-2 md:mb-4">
+            <div className="bg-primary rounded-full p-2.5 md:p-3">
+              <Package className="h-5 md:h-6 w-5 md:w-6 text-primary-foreground" />
             </div>
           </div>
-          <CardTitle className="text-2xl font-bold text-primary font-serif">QCC CHEMSTORE</CardTitle>
-          <CardDescription>Sign in to access the chemical store management system</CardDescription>
+          <div>
+            <CardTitle className="text-xl md:text-2xl font-bold text-primary font-serif">QCC CHEMSTORE</CardTitle>
+            <CardDescription className="text-xs md:text-sm mt-1.5">Chemical store management system</CardDescription>
+          </div>
         </CardHeader>
 
-        <CardContent>
-          <div className="flex gap-2 mb-6">
+        <CardContent className="space-y-4 md:space-y-5">
+          {/* Login Method Tabs */}
+          <div className="flex gap-2 p-1 bg-muted rounded-lg">
             <Button
               type="button"
-              variant={loginMethod === "password" ? "default" : "outline"}
+              variant={loginMethod === "password" ? "default" : "ghost"}
               size="sm"
               onClick={() => setLoginMethod("password")}
-              className="flex-1"
+              className="flex-1 text-xs md:text-sm h-8 md:h-9"
             >
               Password
             </Button>
             <Button
               type="button"
-              variant={loginMethod === "otp" ? "default" : "outline"}
+              variant={loginMethod === "otp" ? "default" : "ghost"}
               size="sm"
               onClick={() => setLoginMethod("otp")}
-              className="flex-1"
+              className="flex-1 text-xs md:text-sm h-8 md:h-9 gap-1.5"
             >
-              <Mail className="h-4 w-4 mr-1" />
+              <Mail className="h-3.5 md:h-4 w-3.5 md:w-4" />
               OTP
             </Button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Login Form */}
+          <form onSubmit={handleSubmit} className="space-y-3 md:space-y-4">
             {error && (
-              <div className="bg-destructive/10 border border-destructive/50 text-destructive px-4 py-3 rounded text-sm">
+              <div className="bg-destructive/10 border border-destructive/50 text-destructive px-3 md:px-4 py-2.5 md:py-3 rounded text-xs md:text-sm font-medium">
                 {error}
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+            {/* Email Field */}
+            <div className="space-y-1.5 md:space-y-2">
+              <Label htmlFor="email" className="text-xs md:text-sm font-medium">
+                Email
+              </Label>
               <Input
                 id="email"
                 type="email"
@@ -299,12 +306,17 @@ export function LoginForm() {
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                 placeholder="Enter your email"
                 required
+                inputMode="email"
+                className="h-9 md:h-10 text-sm"
               />
             </div>
 
+            {/* Password or OTP Field */}
             {loginMethod === "password" ? (
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
+              <div className="space-y-1.5 md:space-y-2">
+                <Label htmlFor="password" className="text-xs md:text-sm font-medium">
+                  Password
+                </Label>
                 <Input
                   id="password"
                   type="password"
@@ -312,12 +324,18 @@ export function LoginForm() {
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                   placeholder="Enter your password"
                   required
+                  className="h-9 md:h-10 text-sm"
                 />
               </div>
             ) : (
               <>
                 {!otpSent ? (
-                  <Button type="button" onClick={sendOTP} className="w-full" disabled={loading || !formData.email}>
+                  <Button
+                    type="button"
+                    onClick={sendOTP}
+                    className="w-full h-9 md:h-10 text-sm md:text-base"
+                    disabled={loading || !formData.email}
+                  >
                     {loading ? (
                       <>
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -326,36 +344,50 @@ export function LoginForm() {
                     ) : (
                       <>
                         <Mail className="mr-2 h-4 w-4" />
-                        Send OTP to Email
+                        Send OTP
                       </>
                     )}
                   </Button>
                 ) : (
                   <>
                     {showOtp && generatedOtp && (
-                      <div className="bg-green-50 border border-green-200 p-4 rounded-lg">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm font-medium text-green-800">Demo OTP (Auto-hide in 15s)</p>
-                            <p className="text-lg font-mono font-bold text-green-900">{generatedOtp}</p>
+                      <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 p-3 md:p-4 rounded-lg">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs md:text-sm font-medium text-green-800 dark:text-green-200">
+                              Demo OTP
+                            </p>
+                            <p className="text-lg md:text-xl font-mono font-bold text-green-900 dark:text-green-100 break-all">
+                              {generatedOtp}
+                            </p>
                           </div>
-                          <Button type="button" variant="ghost" size="sm" onClick={() => setShowOtp(!showOtp)}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShowOtp(!showOtp)}
+                            className="h-8 w-8 flex-shrink-0"
+                          >
                             {showOtp ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                           </Button>
                         </div>
                       </div>
                     )}
 
-                    <div className="space-y-2">
-                      <Label htmlFor="otp">Enter OTP</Label>
+                    <div className="space-y-1.5 md:space-y-2">
+                      <Label htmlFor="otp" className="text-xs md:text-sm font-medium">
+                        Enter OTP
+                      </Label>
                       <Input
                         id="otp"
                         type="text"
+                        inputMode="numeric"
                         value={formData.otp}
-                        onChange={(e) => setFormData({ ...formData, otp: e.target.value })}
-                        placeholder="Enter 6-digit OTP"
+                        onChange={(e) => setFormData({ ...formData, otp: e.target.value.slice(0, 6) })}
+                        placeholder="000000"
                         maxLength={6}
                         required
+                        className="h-9 md:h-10 text-sm text-center text-lg tracking-widest"
                       />
                     </div>
                   </>
@@ -363,8 +395,9 @@ export function LoginForm() {
               </>
             )}
 
+            {/* Submit Button */}
             {(loginMethod === "password" || otpSent) && (
-              <Button type="submit" className="w-full" disabled={loading}>
+              <Button type="submit" className="w-full h-9 md:h-10 text-sm md:text-base font-medium" disabled={loading}>
                 {loading ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -376,13 +409,14 @@ export function LoginForm() {
               </Button>
             )}
 
+            {/* Resend Button */}
             {loginMethod === "otp" && otpSent && (
               <Button
                 type="button"
                 variant="outline"
                 onClick={sendOTP}
                 disabled={loading}
-                className="w-full bg-transparent"
+                className="w-full h-9 md:h-10 text-sm md:text-base"
               >
                 Resend OTP
               </Button>

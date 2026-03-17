@@ -149,6 +149,23 @@
     font-variant-ligatures: common-ligatures;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* Mobile optimization */
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: rgba(0, 0, 0, 0.1);
+  }
+
+  /* Mobile optimizations */
+  input[type="email"],
+  input[type="tel"],
+  input[type="number"] {
+    font-size: 16px; /* Prevent iOS zoom on input focus */
+  }
+
+  /* Smooth scrolling for better UX */
+  html {
+    scroll-behavior: smooth;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
   }
 
   /* Added Slack-inspired utility classes */
@@ -182,5 +199,53 @@
 
   .status-info {
     @apply bg-info/10 text-info border border-info/20;
+  }
+
+  /* Mobile-specific utilities */
+  .mobile-safe-area {
+    padding-left: max(env(safe-area-inset-left), 0.5rem);
+    padding-right: max(env(safe-area-inset-right), 0.5rem);
+    padding-top: max(env(safe-area-inset-top), 0rem);
+    padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+  }
+
+  .touch-target {
+    @apply min-h-10 min-w-10; /* Apple HIG recommends 44x44pt, ~1rem = 16px */
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Improved focus styles for accessibility */
+  @media (prefers-reduced-motion: no-preference) {
+    button,
+    a,
+    input,
+    select,
+    textarea {
+      transition: all 0.2s ease-in-out;
+    }
+  }
+
+  /* High contrast mode support */
+  @media (prefers-contrast: more) {
+    * {
+      @apply border-foreground;
+    }
+  }
+
+  /* Reduced motion mode support */
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }

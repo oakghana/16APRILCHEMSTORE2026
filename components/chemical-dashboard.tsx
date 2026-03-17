@@ -143,23 +143,42 @@ export function ChemicalDashboard() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen bg-white">
-      <header className="bg-white/95 backdrop-blur-sm border-b border-gray-200 px-4 py-3 md:px-6 shadow-sm">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Package className="h-5 w-5 text-primary" />
-              </div>
-              <div>
-                <h1 className="text-xl font-bold text-foreground font-serif tracking-tight">QCC CHEMSTORE</h1>
-                <p className="text-sm text-muted-foreground">Chemical Store Management</p>
-              </div>
+    <div className="flex flex-col min-h-screen bg-background">
+      <header className="bg-card/95 backdrop-blur-sm border-b border-border px-3 py-2 md:px-6 md:py-3 sticky top-0 z-40 shadow-sm">
+        <div className="flex items-center justify-between gap-2 md:gap-4">
+          {/* Logo */}
+          <div className="flex items-center gap-2 min-w-0 flex-shrink-0">
+            <div className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+              <Package className="h-4 w-4 text-primary" />
             </div>
+            <h1 className="text-sm md:text-base font-bold text-foreground font-serif truncate">CHEMSTORE</h1>
+          </div>
+
+          {/* Search bar - responsive */}
+          <div className="flex-1 max-w-xs md:max-w-md">
+            <div className="relative">
+              <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder="Search..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-7 pr-3 py-1.5 md:py-2 text-xs md:text-sm bg-background/50 border-border h-8 md:h-9 focus:bg-background transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Right actions */}
+          <div className="flex items-center gap-1 md:gap-2 flex-shrink-0">
+            <Button size="icon" variant="ghost" className="h-7 w-7 md:h-8 md:w-8">
+              <Bell className="h-4 w-4" />
+            </Button>
+            <Button size="icon" variant="ghost" onClick={logout} className="h-7 w-7 md:h-8 md:w-8">
+              <LogOut className="h-4 w-4" />
+            </Button>
             {user && (
-              <div className="flex items-center gap-3 ml-4 pl-4 border-l border-gray-200">
-                <Avatar className="h-8 w-8">
-                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">
+              <div className="flex items-center gap-2 pl-1.5 border-l border-border">
+                <Avatar className="h-6 w-6 md:h-7 md:w-7">
+                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium text-[10px]">
                     {user.full_name
                       ?.split(" ")
                       .map((n) => n[0])
@@ -167,92 +186,64 @@ export function ChemicalDashboard() {
                       .toUpperCase() || "U"}
                   </AvatarFallback>
                 </Avatar>
-                <div className="hidden md:block">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-foreground">{user.full_name}</span>
-                    <Badge variant="secondary" className="text-xs px-2 py-0.5">
-                      {user.user_roles?.name}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{user.qcc_locations?.name}</p>
-                </div>
               </div>
             )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 md:w-80">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search chemicals, batches, or locations..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-9 bg-background/50 border-gray-200 focus:bg-background transition-colors"
-              />
-            </div>
-            <Button size="sm" variant="outline" className="gap-2 bg-background/50 hover:bg-background">
-              <Bell className="h-4 w-4" />
-              <span className="hidden md:inline">Alerts</span>
-            </Button>
-            <Button size="sm" variant="outline" onClick={logout} className="gap-2 bg-background/50 hover:bg-background">
-              <LogOut className="h-4 w-4" />
-              <span className="hidden md:inline">Logout</span>
-            </Button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 p-4 md:p-6 space-y-6">
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Total Chemicals</CardTitle>
-              <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Package className="h-4 w-4 text-primary" />
+      <main className="flex-1 p-3 md:p-6 space-y-4 md:space-y-6">
+        {/* Stats Grid - Optimized for mobile */}
+        <div className="grid gap-3 md:gap-4 grid-cols-2 lg:grid-cols-4">
+          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
+              <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Total Chemicals</CardTitle>
+              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                <Package className="h-3.5 md:h-4 w-3.5 md:w-4 text-primary" />
               </div>
             </CardHeader>
             <CardContent className="pt-0">
-              <div className="text-2xl font-bold text-foreground mb-1">{stats.totalChemicals}</div>
-              <p className="text-xs text-muted-foreground">Active chemicals in inventory</p>
+              <div className="text-xl md:text-2xl font-bold text-foreground mb-0.5 md:mb-1">{stats.totalChemicals}</div>
+              <p className="text-xs text-muted-foreground line-clamp-1">Active in inventory</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Low Stock Items</CardTitle>
-              <div className="w-8 h-8 rounded-lg bg-destructive/10 flex items-center justify-center">
-                <AlertTriangle className="h-4 w-4 text-destructive" />
+          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
+              <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Low Stock</CardTitle>
+              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-destructive/10 flex items-center justify-center flex-shrink-0">
+                <AlertTriangle className="h-3.5 md:h-4 w-3.5 md:w-4 text-destructive" />
               </div>
             </CardHeader>
             <CardContent className="pt-0">
-              <div className="text-2xl font-bold text-destructive mb-1">{stats.lowStockItems}</div>
-              <p className="text-xs text-muted-foreground">Items below minimum stock</p>
+              <div className="text-xl md:text-2xl font-bold text-destructive mb-0.5 md:mb-1">{stats.lowStockItems}</div>
+              <p className="text-xs text-muted-foreground line-clamp-1">Below minimum</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Expiring Soon</CardTitle>
-              <div className="w-8 h-8 rounded-lg bg-warning/10 flex items-center justify-center">
-                <TrendingUp className="h-4 w-4 text-warning" />
+          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
+              <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Expiring</CardTitle>
+              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-warning/10 flex items-center justify-center flex-shrink-0">
+                <TrendingUp className="h-3.5 md:h-4 w-3.5 md:w-4 text-warning" />
               </div>
             </CardHeader>
             <CardContent className="pt-0">
-              <div className="text-2xl font-bold text-warning mb-1">{stats.expiringItems}</div>
-              <p className="text-xs text-muted-foreground">Expiring within 30 days</p>
+              <div className="text-xl md:text-2xl font-bold text-warning mb-0.5 md:mb-1">{stats.expiringItems}</div>
+              <p className="text-xs text-muted-foreground line-clamp-1">In 30 days</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-lg transition-all duration-200 border-gray-200 bg-white">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Locations</CardTitle>
-              <div className="w-8 h-8 rounded-lg bg-secondary/10 flex items-center justify-center">
-                <Users className="h-4 w-4 text-secondary" />
+          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
+              <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Locations</CardTitle>
+              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-secondary/10 flex items-center justify-center flex-shrink-0">
+                <Users className="h-3.5 md:h-4 w-3.5 md:w-4 text-secondary" />
               </div>
             </CardHeader>
             <CardContent className="pt-0">
-              <div className="text-2xl font-bold text-secondary mb-1">{stats.totalLocations}</div>
-              <p className="text-xs text-muted-foreground">Active storage locations</p>
+              <div className="text-xl md:text-2xl font-bold text-secondary mb-0.5 md:mb-1">{stats.totalLocations}</div>
+              <p className="text-xs text-muted-foreground line-clamp-1">Active storage</p>
             </CardContent>
           </Card>
         </div>
