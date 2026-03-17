@@ -4,7 +4,8 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
 import { useAuth } from "@/lib/auth"
-import { Loader2, Package, AlertTriangle } from 'lucide-react'
+import { Loader2, AlertTriangle } from 'lucide-react'
+import Image from "next/image"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 
@@ -15,6 +16,16 @@ export default function HomePage() {
   const [authError, setAuthError] = useState<string | null>(null)
 
   useEffect(() => {
+    // Initialize theme from localStorage
+    const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
+    if (savedTheme) {
+      const html = document.documentElement
+      if (savedTheme === "dark") {
+        html.classList.add("dark")
+      } else {
+        html.classList.remove("dark")
+      }
+    }
     setMounted(true)
   }, [])
 
@@ -43,16 +54,21 @@ export default function HomePage() {
 
   if (!mounted || loading) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
-            <Package className="h-8 w-8 text-primary animate-pulse" />
-          </div>
+          <Image 
+            src="/logo.png" 
+            alt="QCC Logo" 
+            width={80} 
+            height={80} 
+            className="w-16 h-16 md:w-20 md:h-20 rounded-full object-contain animate-pulse shadow-lg"
+            priority
+          />
           <div className="flex items-center gap-2">
-            <Loader2 className="h-5 w-5 animate-spin text-primary" />
-            <span className="text-foreground font-medium">Loading QCC CHEMSTORE...</span>
+            <Loader2 className="h-5 w-5 animate-spin text-green-600" />
+            <span className="text-green-800 font-medium">Loading QCC CHEMSTORE...</span>
           </div>
-          <p className="text-sm text-muted-foreground">Initializing chemical management system</p>
+          <p className="text-sm text-green-600">Quality Control Company Ltd.</p>
         </div>
       </div>
     )
@@ -61,26 +77,26 @@ export default function HomePage() {
   // <CHANGE> Show error state for authentication/authorization issues
   if (authError) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+      <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-white/90 border-green-200 shadow-xl">
           <CardHeader className="text-center">
             <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="h-8 w-8 text-destructive" />
             </div>
             <CardTitle className="text-destructive">Access Error</CardTitle>
-            <CardDescription>{authError}</CardDescription>
+            <CardDescription className="text-green-600">{authError}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <Button 
               onClick={() => router.push("/auth/login")} 
-              className="w-full"
+              className="w-full bg-green-600 hover:bg-green-700 text-white"
             >
               Return to Login
             </Button>
             <Button 
               variant="outline" 
               onClick={() => window.location.reload()} 
-              className="w-full"
+              className="w-full border-green-300 text-green-700 hover:bg-green-50"
             >
               Retry
             </Button>

@@ -5,7 +5,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun } from "lucide-react"
+import Image from "next/image"
+import { useRouter } from "next/navigation"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -28,6 +30,7 @@ import { CustomReports } from "@/components/custom-reports"
 import KeeperUsageDashboard from "@/components/keeper-usage-dashboard"
 import { TransactionsTable } from "@/components/transactions-table"
 import { UserManagement } from "@/components/user-management"
+import { DatabaseBackup } from "@/components/database-backup"
 
 interface DashboardStats {
   totalChemicals: number
@@ -37,6 +40,7 @@ interface DashboardStats {
 }
 
 export function ChemicalDashboard() {
+  const router = useRouter()
   const { user, logout } = useAuth()
   const { hasPermission, dataFilter, isAdmin, isKeeper, isStaff, canAccessAssignedChemicals, canAccessStockLevels } =
     usePermissions()
@@ -48,6 +52,7 @@ export function ChemicalDashboard() {
   })
   const [searchTerm, setSearchTerm] = useState("")
   const [showAddDialog, setShowAddDialog] = useState(false)
+  const [theme, setTheme] = useState<"light" | "dark">("light")
 
   const isKeeperRole = () => {
     return (
@@ -68,7 +73,24 @@ export function ChemicalDashboard() {
 
   useEffect(() => {
     loadDashboardStats()
+    // Load theme from localStorage
+    const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
+    if (savedTheme) {
+      setTheme(savedTheme)
+    }
   }, [])
+
+  const toggleTheme = () => {
+    const newTheme = theme === "light" ? "dark" : "light"
+    setTheme(newTheme)
+    localStorage.setItem("theme", newTheme)
+    const html = document.documentElement
+    if (newTheme === "dark") {
+      html.classList.add("dark")
+    } else {
+      html.classList.remove("dark")
+    }
+  }
 
   const loadDashboardStats = async () => {
     try {
@@ -144,10 +166,14 @@ export function ChemicalDashboard() {
         <div className="flex items-center justify-between gap-2 md:gap-4">
           {/* Logo */}
           <div className="flex items-center gap-2 min-w-0 flex-shrink-0">
-            <div className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Package className="h-4 w-4 text-primary" />
-            </div>
-            <h1 className="text-sm md:text-base font-bold text-foreground font-serif truncate">CHEMSTORE</h1>
+            <Image 
+              src="/logo.png" 
+              alt="QCC Logo" 
+              width={36} 
+              height={36} 
+              className="w-8 h-8 md:w-9 md:h-9 rounded-full object-contain"
+            />
+            <h1 className="text-sm md:text-base font-bold text-foreground font-serif truncate">QCC CHEMSTORE</h1>
           </div>
 
           {/* Search bar - responsive */}
@@ -165,10 +191,37 @@ export function ChemicalDashboard() {
 
           {/* Right actions */}
           <div className="flex items-center gap-1 md:gap-2 flex-shrink-0">
-            <Button size="icon" variant="ghost" className="h-7 w-7 md:h-8 md:w-8">
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              onClick={() => router.push("/messages")}
+              title="Messages"
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
+              <Mail className="h-4 w-4" />
+            </Button>
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              title="Notifications"
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
               <Bell className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" onClick={logout} className="h-7 w-7 md:h-8 md:w-8">
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              onClick={toggleTheme}
+              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
+              {theme === "light" ? (
+                <Moon className="h-4 w-4" />
+              ) : (
+                <Sun className="h-4 w-4" />
+              )}
+            </Button>
+            <Button size="icon" variant="ghost" onClick={logout} title="Logout" className="h-7 w-7 md:h-8 md:w-8">
               <LogOut className="h-4 w-4" />
             </Button>
             {user && (
@@ -194,9 +247,13 @@ export function ChemicalDashboard() {
           <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Total Chemicals</CardTitle>
-              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <Package className="h-3.5 md:h-4 w-3.5 md:w-4 text-primary" />
-              </div>
+              <Image 
+                src="/logo.png" 
+                alt="QCC" 
+                width={32} 
+                height={32} 
+                className="w-7 h-7 md:w-8 md:h-8 rounded-full object-contain flex-shrink-0"
+              />
             </CardHeader>
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-foreground mb-0.5 md:mb-1">{stats.totalChemicals}</div>
@@ -248,7 +305,7 @@ export function ChemicalDashboard() {
         <Card className="shadow-sm border-border bg-card">
           <Tabs defaultValue="stock" className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
-              <TabsList className="grid w-full grid-cols-3 md:grid-cols-4 lg:grid-cols-7 bg-muted/50 p-1 h-auto">
+              <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
                   <>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
@@ -299,9 +356,14 @@ export function ChemicalDashboard() {
                       </>
                     )}
                     {isAdmin() && (
-                      <TabsTrigger value="users" className="text-xs md:text-sm py-2">
-                        Users
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="users" className="text-xs md:text-sm py-2">
+                          Users
+                        </TabsTrigger>
+                        <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
+                          Backup
+                        </TabsTrigger>
+                      </>
                     )}
                   </>
                 )}
@@ -491,6 +553,10 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="locations" className="mt-0 space-y-4">
                         <LocationManagement />
+                      </TabsContent>
+
+                      <TabsContent value="backup" className="mt-0 space-y-4">
+                        <DatabaseBackup />
                       </TabsContent>
                     </>
                   )}

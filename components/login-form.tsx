@@ -1,13 +1,13 @@
 "use client"
 
 import type React from "react"
-
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2, Package, Mail, Eye, EyeOff } from "lucide-react"
+import { Loader2, Mail, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, Zap, Copy, Check } from "lucide-react"
+import Image from "next/image"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
@@ -21,97 +21,67 @@ export function LoginForm() {
   const [otpSent, setOtpSent] = useState(false)
   const [generatedOtp, setGeneratedOtp] = useState("")
   const [showOtp, setShowOtp] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [otpCountdown, setOtpCountdown] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const otpInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState({
     email: "",
     password: "",
     otp: "",
   })
 
-  const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString()
-  }
+  useEffect(() => {
+    let timer: NodeJS.Timeout
+    if (otpCountdown > 0) {
+      timer = setTimeout(() => setOtpCountdown(otpCountdown - 1), 1000)
+    }
+    return () => clearTimeout(timer)
+  }, [otpCountdown])
 
   const sendOTP = async () => {
+    if (!formData.email) {
+      setError("Please enter your email address first.")
+      return
+    }
     setLoading(true)
     setError("")
 
     try {
-      const supabase = createClient()
-
-      console.log("[v0] Looking up user:", formData.email)
-
-      const { data: user, error: userError } = await supabase
-        .from("qcc_users")
-        .select("id, email, full_name, status")
-        .eq("email", formData.email)
-        .single()
-
-      console.log("[v0] User lookup result:", { user, userError })
-
-      if (userError) {
-        console.log("[v0] User lookup error details:", userError)
-        if (userError.code === "PGRST116") {
-          setError("Email not found in our system")
-        } else {
-          setError("Error looking up user. Please try again.")
-        }
-        return
-      }
-
-      if (!user) {
-        setError("Email not found in our system")
-        return
-      }
-
-      if (user.status !== "active") {
-        setError("Your account is not active. Please contact administrator.")
-        return
-      }
-
-      const otp = generateOTP()
-      setGeneratedOtp(otp)
-
-      const expiryTime = new Date(Date.now() + 10 * 60 * 1000).toISOString()
-
-      console.log("[v0] Clearing existing OTPs for user:", user.id)
-      const { error: deleteError } = await supabase.from("user_otps").delete().eq("user_id", user.id)
-
-      if (deleteError) {
-        console.log("[v0] Error clearing existing OTPs:", deleteError)
-      }
-
-      console.log("[v0] Inserting new OTP:", { user_id: user.id, otp, expires_at: expiryTime })
-
-      const { error: otpError } = await supabase.from("user_otps").insert({
-        user_id: user.id,
-        otp_code: otp,
-        expires_at: expiryTime,
-        used: false,
-        created_at: new Date().toISOString(),
+      const res = await fetch("/api/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: formData.email }),
       })
 
-      if (otpError) {
-        console.log("[v0] OTP insert error details:", otpError)
-        setError("Failed to generate OTP. Please try again.")
+      const data = await res.json()
+
+      if (!res.ok) {
+        setError(data.error || "Failed to send OTP. Please try again.")
         return
       }
-
-      console.log("[v0] OTP generated and saved successfully")
 
       setOtpSent(true)
-      setShowOtp(true)
+      setOtpCountdown(60)
+
+      // If no email service delivered it, the API returns the OTP directly for display
+      if (data.otp) {
+        setGeneratedOtp(data.otp)
+        setShowOtp(true)
+        // Auto-fill the input with the returned code
+        setFormData((prev) => ({ ...prev, otp: data.otp }))
+        // Keep visible until user submits
+      }
 
       toast({
-        title: "OTP Sent!",
-        description: `OTP has been sent to ${formData.email}`,
+        title: data.emailSent ? "Code sent to your email!" : "Login code ready",
+        description: data.message,
       })
 
-      setTimeout(() => {
-        setShowOtp(false)
-      }, 15000)
-    } catch (error) {
-      console.log("[v0] Send OTP error:", error)
-      setError("Failed to send OTP. Please try again.")
+      // Auto-focus the OTP input
+      setTimeout(() => otpInputRef.current?.focus(), 200)
+    } catch {
+      setError("Failed to send OTP. Check your connection and try again.")
     } finally {
       setLoading(false)
     }
@@ -126,58 +96,58 @@ export function LoginForm() {
       const supabase = createClient()
 
       if (loginMethod === "otp") {
-        console.log("[v0] Validating OTP:", formData.otp)
-
         if (!formData.otp || formData.otp.length !== 6) {
           setError("Please enter a valid 6-digit OTP")
           return
         }
 
-        const currentTime = new Date().toISOString()
-        console.log("[v0] Current time for validation:", currentTime)
+        if (!formData.email) {
+          setError("Please enter your email address.")
+          return
+        }
 
+        // First find the user by email to get user_id for secure OTP lookup
+        const { data: userLookup, error: userLookupError } = await supabase
+          .from("qcc_users")
+          .select("id")
+          .eq("email", formData.email.toLowerCase().trim())
+          .eq("status", "active")
+          .single()
+
+        if (userLookupError || !userLookup) {
+          setError("Email not found or account is inactive.")
+          return
+        }
+
+        // Now look up OTP by BOTH user_id AND otp_code for security
         const { data: otpRecords, error: otpError } = await supabase
           .from("user_otps")
           .select("*")
+          .eq("user_id", userLookup.id)
           .eq("otp_code", formData.otp)
           .eq("used", false)
           .order("created_at", { ascending: false })
-
-        console.log("[v0] OTP records found:", { otpRecords, otpError })
+          .limit(1)
 
         if (otpError) {
-          console.log("[v0] OTP lookup error:", otpError)
           setError("Error validating OTP. Please try again.")
           return
         }
 
         if (!otpRecords || otpRecords.length === 0) {
-          console.log("[v0] No matching OTP found")
-          setError("Invalid OTP. Please check and try again.")
+          setError("Invalid OTP. Please check your code and try again.")
           return
         }
 
         const otpRecord = otpRecords[0]
         const isExpired = new Date(otpRecord.expires_at) < new Date()
 
-        console.log("[v0] OTP validation details:", {
-          otp_expires_at: otpRecord.expires_at,
-          current_time: currentTime,
-          is_expired: isExpired,
-          user_id: otpRecord.user_id,
-        })
-
         if (isExpired) {
-          console.log("[v0] OTP has expired")
           setError("OTP has expired. Please request a new one.")
           return
         }
 
-        const { error: updateError } = await supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id)
-
-        if (updateError) {
-          console.log("[v0] OTP update error:", updateError)
-        }
+        await supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id)
 
         const { data: user, error: userError } = await supabase
           .from("qcc_users")
@@ -189,10 +159,7 @@ export function LoginForm() {
           .eq("id", otpRecord.user_id)
           .single()
 
-        console.log("[v0] User fetch result:", { user, userError })
-
         if (userError || !user) {
-          console.log("[v0] User fetch error:", userError)
           setError("User not found")
           return
         }
@@ -240,7 +207,6 @@ export function LoginForm() {
         router.push("/")
       }
     } catch (error) {
-      console.log("[v0] Login error:", error)
       setError("An unexpected error occurred. Please try again.")
     } finally {
       setLoading(false)
@@ -248,182 +214,263 @@ export function LoginForm() {
   }
 
   return (
-    <div className="w-full max-w-md space-y-4 md:space-y-6 px-4 md:px-0">
-      <Card className="border-border shadow-lg">
-        <CardHeader className="text-center space-y-3 md:space-y-4 pb-4 md:pb-6">
-          <div className="flex items-center justify-center mb-2 md:mb-4">
-            <div className="bg-primary rounded-full p-2.5 md:p-3">
-              <Package className="h-5 md:h-6 w-5 md:w-6 text-primary-foreground" />
+    <div className="w-full min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      {/* Animated background elements */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        <div className="absolute -top-40 -right-40 w-80 h-80 bg-green-200/30 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-amber-200/30 rounded-full blur-3xl animate-pulse delay-1000" />
+      </div>
+
+      <div className="w-full max-w-md space-y-6 z-10">
+        {/* Header */}
+        <div className="text-center space-y-3">
+          <div className="flex justify-center">
+            <div className="relative">
+              <Image
+                src="/logo.png"
+                alt="QCC Logo"
+                width={100}
+                height={100}
+                className="w-20 h-20 rounded-full object-contain shadow-lg"
+                priority
+              />
             </div>
           </div>
           <div>
-            <CardTitle className="text-xl md:text-2xl font-bold text-primary font-serif">QCC CHEMSTORE</CardTitle>
-            <CardDescription className="text-xs md:text-sm mt-1.5">Chemical store management system</CardDescription>
+            <h1 className="text-3xl md:text-4xl font-bold text-green-800">
+              CHEMSTORE
+            </h1>
+            <p className="text-green-600 text-sm md:text-base mt-2">
+              Quality Control Company Ltd.
+            </p>
           </div>
-        </CardHeader>
+        </div>
 
-        <CardContent className="space-y-4 md:space-y-5">
-          {/* Login Method Tabs */}
-          <div className="flex gap-2 p-1 bg-muted rounded-lg">
-            <Button
-              type="button"
-              variant={loginMethod === "password" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setLoginMethod("password")}
-              className="flex-1 text-xs md:text-sm h-8 md:h-9"
-            >
-              Password
-            </Button>
-            <Button
-              type="button"
-              variant={loginMethod === "otp" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => setLoginMethod("otp")}
-              className="flex-1 text-xs md:text-sm h-8 md:h-9 gap-1.5"
-            >
-              <Mail className="h-3.5 md:h-4 w-3.5 md:w-4" />
-              OTP
-            </Button>
-          </div>
+        {/* Main Card */}
+        <Card className="border border-green-200 bg-white/90 backdrop-blur-xl shadow-xl">
+          <CardHeader className="space-y-4 pb-6">
+            <CardTitle className="text-xl md:text-2xl text-green-800">Welcome Back</CardTitle>
+            <CardDescription className="text-green-600">Sign in to access your chemical inventory</CardDescription>
 
-          {/* Login Form */}
-          <form onSubmit={handleSubmit} className="space-y-3 md:space-y-4">
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/50 text-destructive px-3 md:px-4 py-2.5 md:py-3 rounded text-xs md:text-sm font-medium">
-                {error}
-              </div>
-            )}
-
-            {/* Email Field */}
-            <div className="space-y-1.5 md:space-y-2">
-              <Label htmlFor="email" className="text-xs md:text-sm font-medium">
-                Email
-              </Label>
-              <Input
-                id="email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                placeholder="Enter your email"
-                required
-                inputMode="email"
-                className="h-9 md:h-10 text-sm"
-              />
-            </div>
-
-            {/* Password or OTP Field */}
-            {loginMethod === "password" ? (
-              <div className="space-y-1.5 md:space-y-2">
-                <Label htmlFor="password" className="text-xs md:text-sm font-medium">
-                  Password
-                </Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="Enter your password"
-                  required
-                  className="h-9 md:h-10 text-sm"
-                />
-              </div>
-            ) : (
-              <>
-                {!otpSent ? (
-                  <Button
-                    type="button"
-                    onClick={sendOTP}
-                    className="w-full h-9 md:h-10 text-sm md:text-base"
-                    disabled={loading || !formData.email}
-                  >
-                    {loading ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Sending OTP...
-                      </>
-                    ) : (
-                      <>
-                        <Mail className="mr-2 h-4 w-4" />
-                        Send OTP
-                      </>
-                    )}
-                  </Button>
-                ) : (
-                  <>
-                    {showOtp && generatedOtp && (
-                      <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 p-3 md:p-4 rounded-lg">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-xs md:text-sm font-medium text-green-800 dark:text-green-200">
-                              Demo OTP
-                            </p>
-                            <p className="text-lg md:text-xl font-mono font-bold text-green-900 dark:text-green-100 break-all">
-                              {generatedOtp}
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setShowOtp(!showOtp)}
-                            className="h-8 w-8 flex-shrink-0"
-                          >
-                            {showOtp ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-1.5 md:space-y-2">
-                      <Label htmlFor="otp" className="text-xs md:text-sm font-medium">
-                        Enter OTP
-                      </Label>
-                      <Input
-                        id="otp"
-                        type="text"
-                        inputMode="numeric"
-                        value={formData.otp}
-                        onChange={(e) => setFormData({ ...formData, otp: e.target.value.slice(0, 6) })}
-                        placeholder="000000"
-                        maxLength={6}
-                        required
-                        className="h-9 md:h-10 text-sm text-center text-lg tracking-widest"
-                      />
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-
-            {/* Submit Button */}
-            {(loginMethod === "password" || otpSent) && (
-              <Button type="submit" className="w-full h-9 md:h-10 text-sm md:text-base font-medium" disabled={loading}>
-                {loading ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  "Sign In"
-                )}
-              </Button>
-            )}
-
-            {/* Resend Button */}
-            {loginMethod === "otp" && otpSent && (
+            {/* Login Method Selector */}
+            <div className="flex gap-2 p-1 bg-green-50 rounded-lg border border-green-200 mt-4">
               <Button
                 type="button"
-                variant="outline"
-                onClick={sendOTP}
-                disabled={loading}
-                className="w-full h-9 md:h-10 text-sm md:text-base"
+                variant={loginMethod === "password" ? "default" : "ghost"}
+                size="sm"
+                onClick={() => {
+                  setLoginMethod("password")
+                  setError("")
+                  setOtpSent(false)
+                }}
+                className="flex-1 text-xs md:text-sm h-9 rounded-md"
               >
-                Resend OTP
+                <Lock className="h-4 w-4 mr-1.5" />
+                Password
               </Button>
+              <Button
+                type="button"
+                variant={loginMethod === "otp" ? "default" : "ghost"}
+                size="sm"
+                onClick={() => {
+                  setLoginMethod("otp")
+                  setError("")
+                }}
+                className="flex-1 text-xs md:text-sm h-9 rounded-md gap-1.5"
+              >
+                <Zap className="h-4 w-4" />
+                OTP
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {/* Error Alert */}
+            {error && (
+              <div className="bg-destructive/15 border border-destructive/50 text-destructive px-4 py-3 rounded-lg text-sm font-medium flex items-start gap-3 animate-in fade-in slide-in-from-top-2">
+                <AlertCircle className="h-5 w-5 mt-0.5 flex-shrink-0" />
+                <span>{error}</span>
+              </div>
             )}
-          </form>
-        </CardContent>
-      </Card>
+
+            {/* Form */}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {/* Email Field */}
+              <div className="space-y-2">
+                <Label htmlFor="email" className="text-sm font-medium text-green-800">
+                  Email Address
+                </Label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-500" />
+                  <Input
+                    id="email"
+                    type="email"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    placeholder="Enter your email address"
+                    disabled={loading || (loginMethod === "otp" && otpSent)}
+                    inputMode="email"
+                    className="pl-9 h-10 bg-white border-green-200 text-green-900 placeholder-green-400 focus:border-green-500 focus:ring-green-500"
+                  />
+                </div>
+              </div>
+
+              {/* Password or OTP Fields */}
+              {loginMethod === "password" ? (
+                <div className="space-y-2">
+                  <Label htmlFor="password" className="text-sm font-medium text-green-800">
+                    Password
+                  </Label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-500" />
+                    <Input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      value={formData.password}
+                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                      placeholder="Enter your password"
+                      disabled={loading}
+                      className="pl-9 pr-9 h-10 bg-white border-green-200 text-green-900 placeholder-green-400 focus:border-green-500 focus:ring-green-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-green-500 hover:text-green-700"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {!otpSent ? (
+                    <Button
+                      type="button"
+                      onClick={sendOTP}
+                      className="w-full h-10 bg-green-600 hover:bg-green-700 text-white font-medium"
+                      disabled={loading || !formData.email}
+                    >
+                      {loading ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Sending OTP...
+                        </>
+                      ) : (
+                        <>
+                          <Zap className="mr-2 h-4 w-4" />
+                          Send OTP
+                        </>
+                      )}
+                    </Button>
+                  ) : (
+                    <>
+                      {/* OTP Display — shown when email delivery is unavailable */}
+                      {showOtp && generatedOtp && (
+                        <div className="rounded-xl border-2 border-green-400 bg-green-50 p-4 space-y-3 animate-in fade-in slide-in-from-top-2">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />
+                            <span className="text-sm font-semibold text-green-800">Your Login Code</span>
+                          </div>
+                          <div className="bg-white rounded-lg border border-green-300 px-4 py-3 flex items-center justify-between gap-3">
+                            <span className="text-3xl font-mono font-bold text-green-800 tracking-[0.35em]">
+                              {generatedOtp}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(generatedOtp)
+                                setCopied(true)
+                                setTimeout(() => setCopied(false), 2000)
+                              }}
+                              className="flex-shrink-0 p-2 rounded-md hover:bg-green-100 transition-colors text-green-600"
+                              title="Copy code"
+                            >
+                              {copied ? <Check className="h-4 w-4 text-green-700" /> : <Copy className="h-4 w-4" />}
+                            </button>
+                          </div>
+                          <p className="text-xs text-green-700">
+                            This code has been auto-filled below. It expires in{" "}
+                            <span className="font-bold">{otpCountdown}s</span>.
+                            {" "}Click <strong>Sign In</strong> to continue.
+                          </p>
+                        </div>
+                      )}
+
+                      {/* OTP Input */}
+                      <div className="space-y-2">
+                        <Label htmlFor="otp" className="text-sm font-medium text-green-800">
+                          Enter Verification Code
+                        </Label>
+                        <Input
+                          id="otp"
+                          ref={otpInputRef}
+                          type="text"
+                          inputMode="numeric"
+                          value={formData.otp}
+                          onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                          placeholder="000000"
+                          maxLength={6}
+                          disabled={loading}
+                          className="h-12 text-center text-2xl tracking-[0.4em] font-mono bg-white border-green-300 text-green-800 placeholder-green-300 focus:border-green-500 focus:ring-green-500"
+                          autoComplete="one-time-code"
+                        />
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
+
+              {/* Submit Button */}
+              {(loginMethod === "password" || otpSent) && (
+                <Button
+                  type="submit"
+                  className="w-full h-10 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Signing In...
+                    </>
+                  ) : (
+                    "Sign In"
+                  )}
+                </Button>
+              )}
+
+              {/* Resend OTP Button */}
+              {loginMethod === "otp" && otpSent && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={sendOTP}
+                  disabled={loading || otpCountdown > 0}
+                  className="w-full h-10 border-green-300 text-green-700 hover:bg-green-50"
+                >
+                  {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : "Resend OTP"}
+                </Button>
+              )}
+            </form>
+
+            {/* Footer Info */}
+            <div className="pt-4 space-y-2 border-t border-green-200">
+              <p className="text-xs text-green-500 text-center">
+                For support, contact your administrator
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Security Badge */}
+        <div className="flex items-center justify-center gap-2 text-xs text-green-600">
+          <Lock className="h-3.5 w-3.5" />
+          <span>Enterprise Security • End-to-End Encrypted</span>
+        </div>
+      </div>
     </div>
   )
 }

@@ -19,9 +19,14 @@ const poppins = Poppins({
 
 export const metadata: Metadata = {
   title: "QCC CHEMSTORE APP",
-  description: "Chemical Store Management System for QCC Ghana",
+  description: "Chemical Store Management System for Quality Control Company Ltd. Ghana",
   generator: "v0.app",
   applicationName: "QCC CHEMSTORE",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",

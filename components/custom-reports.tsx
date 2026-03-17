@@ -11,6 +11,7 @@ import { Download, FileText, BarChart3 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { toast } from "sonner"
+import { formatCurrency } from "@/lib/utils/currency"
 
 interface ReportData {
   [key: string]: any
@@ -347,7 +348,11 @@ export function CustomReports() {
                   {reportData.map((row, index) => (
                     <TableRow key={index}>
                       {getReportColumns().map((column) => (
-                        <TableCell key={column}>{row[column] || "-"}</TableCell>
+                        <TableCell key={column}>
+                          {column === "total_cost" && row[column] != null
+                            ? formatCurrency(row[column])
+                            : row[column] ?? "-"}
+                        </TableCell>
                       ))}
                     </TableRow>
                   ))}

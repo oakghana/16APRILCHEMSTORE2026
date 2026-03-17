@@ -15,11 +15,10 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key } from "lucide-react"
+import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key, Moon, Sun } from "lucide-react"
 import { toast } from "sonner"
 
 interface User {
@@ -70,6 +69,7 @@ export function UserManagement() {
   const [searchTerm, setSearchTerm] = useState("")
   const [statusFilter, setStatusFilter] = useState("all")
   const [roleFilter, setRoleFilter] = useState("all")
+  const [theme, setTheme] = useState<"light" | "dark">("light")
 
   const [formData, setFormData] = useState({
     full_name: "",
@@ -90,7 +90,29 @@ export function UserManagement() {
     loadUsers()
     loadRoles()
     loadLocations()
+    // Load theme from localStorage
+    const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
+    if (savedTheme) {
+      setTheme(savedTheme)
+      applyTheme(savedTheme)
+    }
   }, [])
+
+  const applyTheme = (themeName: "light" | "dark") => {
+    const html = document.documentElement
+    if (themeName === "dark") {
+      html.classList.add("dark")
+    } else {
+      html.classList.remove("dark")
+    }
+    localStorage.setItem("theme", themeName)
+  }
+
+  const toggleTheme = () => {
+    const newTheme = theme === "light" ? "dark" : "light"
+    setTheme(newTheme)
+    applyTheme(newTheme)
+  }
 
   useEffect(() => {
     filterUsers()
@@ -404,7 +426,45 @@ export function UserManagement() {
               <CardDescription className="text-sm text-muted-foreground">
                 Manage system users and their roles
               </CardDescription>
-              <div className="flex gap-2 mt-2">
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingUser(null)
+                setFormData({
+                  full_name: "",
+                  email: "",
+                  employee_id: "",
+                  role_id: "",
+                  location_id: "",
+                  department: "",
+                  password: "",
+                })
+                setDialogOpen(true)
+              }}
+              className="gap-2 bg-primary hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" />
+              Add User
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={toggleTheme}
+              className="gap-2"
+              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+            >
+              {theme === "light" ? (
+                <Moon className="h-4 w-4" />
+              ) : (
+                <Sun className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
+        </div>
+        <div className="flex gap-2 mt-4">
                 <Button
                   size="sm"
                   variant="outline"
@@ -482,22 +542,9 @@ export function UserManagement() {
                     />
                   </label>
                 </Button>
-              </div>
-            </div>
-          </div>
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger asChild>
-              <Button
-                onClick={() => {
-                  setEditingUser(null)
-                  resetForm()
-                }}
-                className="gap-2 bg-primary hover:bg-primary/90"
-              >
-                <Plus className="h-4 w-4" />
-                Add User
-              </Button>
-            </DialogTrigger>
+        </div>
+      </CardHeader>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
               <DialogHeader className="space-y-3">
                 <div className="flex items-center gap-3">
@@ -640,8 +687,6 @@ export function UserManagement() {
               </form>
             </DialogContent>
           </Dialog>
-        </div>
-      </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">

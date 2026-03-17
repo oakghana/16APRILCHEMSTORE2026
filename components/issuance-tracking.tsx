@@ -18,6 +18,7 @@ import { Send, Package } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
+import { formatCurrency } from "@/lib/utils/currency"
 
 interface Chemical {
   id: number
@@ -1185,11 +1186,10 @@ export function IssuanceTracking() {
                         <div>
                           <span className="text-muted-foreground">Total Cost:</span>
                           <span className="ml-2 font-medium">
-                            GH₵
-                            {(
+                            {formatCurrency(
                               Number.parseFloat(issuanceForm.number_of_units) *
                               Number.parseFloat(issuanceForm.unit_price)
-                            ).toFixed(2)}
+                            )}
                           </span>
                         </div>
                       </div>
@@ -1362,10 +1362,9 @@ export function IssuanceTracking() {
                         <div>
                           <span className="text-muted-foreground">Total Cost:</span>
                           <span className="ml-2 font-medium">
-                            GH₵
-                            {(
+                            {formatCurrency(
                               Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
-                            ).toFixed(2)}
+                            )}
                           </span>
                         </div>
                       </div>
