@@ -1,12 +1,12 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2, Mail, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, Zap } from "lucide-react"
+import { Loader2, Mail, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, Zap, Copy, Check } from "lucide-react"
 import Image from "next/image"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
@@ -23,6 +23,8 @@ export function LoginForm() {
   const [showOtp, setShowOtp] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [otpCountdown, setOtpCountdown] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const otpInputRef = useRef<HTMLInputElement>(null)
   const [formData, setFormData] = useState({
     email: "",
     password: "",
@@ -59,21 +61,25 @@ export function LoginForm() {
         return
       }
 
-      // If no email service is configured, the API returns the OTP directly
-      // so the user can still log in (fallback display)
-      if (data.otp || data.devOtp) {
-        setGeneratedOtp(data.otp || data.devOtp)
-        setShowOtp(true)
-        setTimeout(() => setShowOtp(false), 30000)
-      }
-
       setOtpSent(true)
       setOtpCountdown(60)
 
+      // If no email service delivered it, the API returns the OTP directly for display
+      if (data.otp) {
+        setGeneratedOtp(data.otp)
+        setShowOtp(true)
+        // Auto-fill the input with the returned code
+        setFormData((prev) => ({ ...prev, otp: data.otp }))
+        // Keep visible until user submits
+      }
+
       toast({
-        title: data.emailSent ? "OTP Sent to your email!" : "OTP Generated",
+        title: data.emailSent ? "Code sent to your email!" : "Login code ready",
         description: data.message,
       })
+
+      // Auto-focus the OTP input
+      setTimeout(() => otpInputRef.current?.focus(), 200)
     } catch {
       setError("Failed to send OTP. Check your connection and try again.")
     } finally {
@@ -362,36 +368,34 @@ export function LoginForm() {
                     </Button>
                   ) : (
                     <>
-                      {/* OTP Display */}
+                      {/* OTP Display — shown when email delivery is unavailable */}
                       {showOtp && generatedOtp && (
-                        <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-300 rounded-lg p-4 space-y-2 animate-in fade-in slide-in-from-top-2">
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <CheckCircle2 className="h-5 w-5 text-green-600" />
-                              <span className="text-sm font-medium text-green-700">OTP Sent</span>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setShowOtp(!showOtp)}
-                              className="h-8 w-8 p-0"
-                            >
-                              {showOtp ? (
-                                <EyeOff className="h-4 w-4 text-green-600" />
-                              ) : (
-                                <Eye className="h-4 w-4 text-green-600" />
-                              )}
-                            </Button>
+                        <div className="rounded-xl border-2 border-green-400 bg-green-50 p-4 space-y-3 animate-in fade-in slide-in-from-top-2">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />
+                            <span className="text-sm font-semibold text-green-800">Your Login Code</span>
                           </div>
-                          <div className="bg-white rounded-md p-3 border border-green-200">
-                            <p className="text-xs text-green-600 mb-2">Verification Code</p>
-                            <p className="text-2xl font-mono font-bold text-green-700 tracking-widest">
+                          <div className="bg-white rounded-lg border border-green-300 px-4 py-3 flex items-center justify-between gap-3">
+                            <span className="text-3xl font-mono font-bold text-green-800 tracking-[0.35em]">
                               {generatedOtp}
-                            </p>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(generatedOtp)
+                                setCopied(true)
+                                setTimeout(() => setCopied(false), 2000)
+                              }}
+                              className="flex-shrink-0 p-2 rounded-md hover:bg-green-100 transition-colors text-green-600"
+                              title="Copy code"
+                            >
+                              {copied ? <Check className="h-4 w-4 text-green-700" /> : <Copy className="h-4 w-4" />}
+                            </button>
                           </div>
-                          <p className="text-xs text-green-600">
-                            Expires in: <span className="text-green-700 font-semibold">{otpCountdown}s</span>
+                          <p className="text-xs text-green-700">
+                            This code has been auto-filled below. It expires in{" "}
+                            <span className="font-bold">{otpCountdown}s</span>.
+                            {" "}Click <strong>Sign In</strong> to continue.
                           </p>
                         </div>
                       )}
@@ -403,14 +407,16 @@ export function LoginForm() {
                         </Label>
                         <Input
                           id="otp"
+                          ref={otpInputRef}
                           type="text"
                           inputMode="numeric"
                           value={formData.otp}
-                          onChange={(e) => setFormData({ ...formData, otp: e.target.value.slice(0, 6) })}
+                          onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, "").slice(0, 6) })}
                           placeholder="000000"
                           maxLength={6}
                           disabled={loading}
-                          className="h-10 text-center text-2xl tracking-widest font-mono bg-white border-green-200 text-green-800 placeholder-green-300 focus:border-green-500 focus:ring-green-500"
+                          className="h-12 text-center text-2xl tracking-[0.4em] font-mono bg-white border-green-300 text-green-800 placeholder-green-300 focus:border-green-500 focus:ring-green-500"
+                          autoComplete="one-time-code"
                         />
                       </div>
                     </>
