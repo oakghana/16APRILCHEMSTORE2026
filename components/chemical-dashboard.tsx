@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect, useCallback, useMemo, memo, lazy, Suspense } from "react"
+import { useState, useEffect, useCallback, useMemo, memo } from "react"
+import dynamic from "next/dynamic"
 import { useDebounce } from "@/hooks/use-debounce"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -10,29 +11,33 @@ import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, 
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
+import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 
-// Lazy loaded modules
-const ChemicalList = lazy(() => import("@/components/chemical-list").then(mod => ({ default: mod.ChemicalList })))
-const IssuanceTracking = lazy(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })))
-const ExpirationMonitoring = lazy(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })))
-const AnalyticsDashboard = lazy(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })))
-const LedgerReport = lazy(() => import("@/components/ledger-report").then(mod => ({ default: mod.LedgerReport })))
-const InventoryModule = lazy(() => import("@/components/inventory-module").then(mod => ({ default: mod.InventoryModule })))
-const SupplierManagement = lazy(() => import("@/components/supplier-management").then(mod => ({ default: mod.SupplierManagement })))
-const ChemicalUsageTracker = lazy(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })))
-const CustomReports = lazy(() => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })))
-const KeeperUsageDashboard = lazy(() => import("@/components/keeper-usage-dashboard").then(mod => ({ default: mod.default })))
-const TransactionsTable = lazy(() => import("@/components/transactions-table").then(mod => ({ default: mod.TransactionsTable })))
-const StaffStockDashboard = lazy(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })))
-const UserManagement = lazy(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })))
-const DatabaseBackup = lazy(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })))
+// Lazy loaded modules using dynamic imports with loading fallback
+const LoadingFallback = () => <ModuleLoadingFallback />
+const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod => ({ default: mod.ChemicalList })), { loading: LoadingFallback, ssr: false })
+const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })), { loading: LoadingFallback, ssr: false })
+const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
+const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
+const LedgerReport = dynamic(() => import("@/components/ledger-report").then(mod => ({ default: mod.LedgerReport })), { loading: LoadingFallback, ssr: false })
+const InventoryModule = dynamic(() => import("@/components/inventory-module").then(mod => ({ default: mod.InventoryModule })), { loading: LoadingFallback, ssr: false })
+const SupplierManagement = dynamic(() => import("@/components/supplier-management").then(mod => ({ default: mod.SupplierManagement })), { loading: LoadingFallback, ssr: false })
+const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })), { loading: LoadingFallback, ssr: false })
+const CustomReports = dynamic(() => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })), { loading: LoadingFallback, ssr: false })
+const KeeperUsageDashboard = dynamic(() => import("@/components/keeper-usage-dashboard"), { loading: LoadingFallback, ssr: false })
+const TransactionsTable = dynamic(() => import("@/components/transactions-table").then(mod => ({ default: mod.TransactionsTable })), { loading: LoadingFallback, ssr: false })
+const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
+const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
+const DatabaseBackup = dynamic(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })), { loading: LoadingFallback, ssr: false })
+const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
+const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
+
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 
 interface DashboardStats {
   totalChemicals: number
@@ -381,14 +386,10 @@ export function ChemicalDashboard() {
               {isStaff() && (
                 <>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
-                    <Suspense fallback={<ModuleLoadingFallback />}>
-                      <StaffStockDashboard />
-                    </Suspense>
+                    <StaffStockDashboard />
                   </TabsContent>
                   <TabsContent value="usage-tracking" className="mt-0 space-y-4">
-                    <Suspense fallback={<ModuleLoadingFallback />}>
-                      <ChemicalUsageTracker />
-                    </Suspense>
+                    <ChemicalUsageTracker />
                   </TabsContent>
                 </>
               )}
@@ -396,73 +397,53 @@ export function ChemicalDashboard() {
                 <>
                   <PermissionGuard module="chemical_stock" action="read">
                     <TabsContent value="stock" className="mt-0 space-y-4">
-                      <Suspense fallback={<ModuleLoadingFallback />}>
-                        <ChemicalList showAddButton={true} searchTerm={debouncedSearchTerm} />
-                      </Suspense>
+                      <ChemicalList showAddButton={true} searchTerm={debouncedSearchTerm} />
                     </TabsContent>
                   </PermissionGuard>
 
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
-                      <Suspense fallback={<ModuleLoadingFallback />}>
-                        <IssuanceTracking />
-                      </Suspense>
+                      <IssuanceTracking />
                     </TabsContent>
                   )}
 
                   {isKeeperRole() && (
                     <>
                       <TabsContent value="inventory" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <InventoryModule />
-                        </Suspense>
+                        <InventoryModule />
                       </TabsContent>
 
                       <TabsContent value="ledger" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <LedgerReport />
-                        </Suspense>
+                        <LedgerReport />
                       </TabsContent>
 
                       <TabsContent value="transactions" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <TransactionsTable />
-                        </Suspense>
+                        <TransactionsTable />
                       </TabsContent>
 
                       <TabsContent value="analytics" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <AnalyticsDashboard />
-                        </Suspense>
+                        <AnalyticsDashboard />
                       </TabsContent>
 
                       <TabsContent value="reports" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <CustomReports />
-                        </Suspense>
+                        <CustomReports />
                       </TabsContent>
                       <TabsContent value="keeper-usage" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <KeeperUsageDashboard />
-                        </Suspense>
+                        <KeeperUsageDashboard />
                       </TabsContent>
                     </>
                   )}
 
                   <PermissionGuard module="expiry_dashboard" action="read">
                     <TabsContent value="expiration" className="mt-0 space-y-4">
-                      <Suspense fallback={<ModuleLoadingFallback />}>
-                        <ExpirationMonitoring />
-                      </Suspense>
+                      <ExpirationMonitoring />
                     </TabsContent>
                   </PermissionGuard>
 
                   {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
                     <>
                       <TabsContent value="suppliers" className="mt-0 space-y-4">
-                        <Suspense fallback={<ModuleLoadingFallback />}>
-                          <SupplierManagement searchTerm={debouncedSearchTerm} />
-                        </Suspense>
+                        <SupplierManagement searchTerm={debouncedSearchTerm} />
                       </TabsContent>
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">

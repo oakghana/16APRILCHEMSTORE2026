@@ -161,9 +161,8 @@
     font-size: 16px; /* Prevent iOS zoom on input focus */
   }
 
-  /* Smooth scrolling for better UX */
+  /* Smooth scrolling managed via data-scroll-behavior attribute */
   html {
-    scroll-behavior: smooth;
     -webkit-user-select: none;
     -webkit-user-drag: none;
   }
