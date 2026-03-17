@@ -543,8 +543,7 @@ export function UserManagement() {
                   </label>
                 </Button>
         </div>
-      </CardHeader>
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
               <DialogHeader className="space-y-3">
                 <div className="flex items-center gap-3">
@@ -687,6 +686,7 @@ export function UserManagement() {
               </form>
             </DialogContent>
           </Dialog>
+        </CardHeader>
         <CardContent className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">

@@ -1,11 +1,11 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState, useEffect, useMemo } from "react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
-import { Search, Package, TrendingUp, AlertTriangle } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Search, Package, TrendingUp, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 
@@ -21,20 +21,18 @@ interface InventoryItem {
   status: "normal" | "low" | "critical" | "overstocked"
 }
 
+const ITEMS_PER_PAGE = 15
+
 export function InventoryModule() {
-  const { dataFilter, isAdmin, isKeeper } = usePermissions()
+  const { dataFilter } = usePermissions()
   const [inventoryData, setInventoryData] = useState<InventoryItem[]>([])
-  const [filteredData, setFilteredData] = useState<InventoryItem[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(true)
+  const [currentPage, setCurrentPage] = useState(1)
 
   useEffect(() => {
     loadInventoryData()
   }, [])
-
-  useEffect(() => {
-    filterInventoryData()
-  }, [searchTerm, inventoryData])
 
   const loadInventoryData = async () => {
     try {
@@ -99,166 +97,158 @@ export function InventoryModule() {
     }
   }
 
-  const filterInventoryData = () => {
-    if (!searchTerm) {
-      setFilteredData(inventoryData)
-      return
-    }
-
-    const filtered = inventoryData.filter(
+  // Memoized filtering for performance
+  const filteredData = useMemo(() => {
+    if (!searchTerm) return inventoryData
+    const term = searchTerm.toLowerCase()
+    return inventoryData.filter(
       (item) =>
-        item.location_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.chemical_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.region_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.location_type.toLowerCase().includes(searchTerm.toLowerCase()),
+        item.location_name.toLowerCase().includes(term) ||
+        item.chemical_name.toLowerCase().includes(term) ||
+        item.region_name.toLowerCase().includes(term) ||
+        item.location_type.toLowerCase().includes(term)
     )
+  }, [searchTerm, inventoryData])
 
-    setFilteredData(filtered)
-  }
+  // Pagination
+  const totalPages = Math.ceil(filteredData.length / ITEMS_PER_PAGE)
+  const paginatedData = useMemo(() => {
+    const start = (currentPage - 1) * ITEMS_PER_PAGE
+    return filteredData.slice(start, start + ITEMS_PER_PAGE)
+  }, [filteredData, currentPage])
 
-  const getStatusBadge = (status: string, stock: number) => {
+  // Reset page when filter changes
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm])
+
+  // Status counts
+  const totals = useMemo(() => ({
+    total: filteredData.length,
+    critical: filteredData.filter((item) => item.status === "critical").length,
+    low: filteredData.filter((item) => item.status === "low").length,
+  }), [filteredData])
+
+  const getStatusColor = (status: string) => {
     switch (status) {
-      case "critical":
-        return (
-          <Badge variant="destructive" className="gap-1">
-            <AlertTriangle className="h-3 w-3" />
-            Critical
-          </Badge>
-        )
-      case "low":
-        return (
-          <Badge variant="secondary" className="gap-1">
-            <TrendingUp className="h-3 w-3" />
-            Low
-          </Badge>
-        )
-      case "overstocked":
-        return (
-          <Badge variant="outline" className="gap-1">
-            <Package className="h-3 w-3" />
-            Overstocked
-          </Badge>
-        )
-      default:
-        return (
-          <Badge variant="default" className="gap-1">
-            <Package className="h-3 w-3" />
-            Normal
-          </Badge>
-        )
+      case "critical": return "bg-red-100 text-red-700"
+      case "low": return "bg-amber-100 text-amber-700"
+      case "overstocked": return "bg-blue-100 text-blue-700"
+      default: return "bg-green-100 text-green-700"
     }
   }
-
-  const getTotalsByStatus = () => {
-    const totals = {
-      total: filteredData.length,
-      critical: filteredData.filter((item) => item.status === "critical").length,
-      low: filteredData.filter((item) => item.status === "low").length,
-      normal: filteredData.filter((item) => item.status === "normal").length,
-      overstocked: filteredData.filter((item) => item.status === "overstocked").length,
-    }
-    return totals
-  }
-
-  const totals = getTotalsByStatus()
 
   return (
-    <Card className="shadow-sm border-gray-200 bg-white">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Package className="h-5 w-5 text-primary" />
-          Chemical Stock Levels
-        </CardTitle>
-        <CardDescription>Current chemical stock levels at all locations across Ghana.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Search locations, chemicals, or regions..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9"
-            />
-          </div>
-
-          <div className="flex gap-2 flex-wrap">
-            <Badge variant="outline" className="gap-1">
-              <Package className="h-3 w-3" />
-              Total: {totals.total}
-            </Badge>
+    <Card className="border-0 shadow-sm bg-white">
+      <CardHeader className="pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <CardTitle className="text-lg font-semibold text-gray-900">Stock Levels</CardTitle>
+          <div className="flex items-center gap-3 text-sm">
+            <span className="text-gray-500">{totals.total} items</span>
             {totals.critical > 0 && (
-              <Badge variant="destructive" className="gap-1">
-                <AlertTriangle className="h-3 w-3" />
-                Critical: {totals.critical}
-              </Badge>
+              <span className="flex items-center gap-1 text-red-600">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {totals.critical} critical
+              </span>
             )}
             {totals.low > 0 && (
-              <Badge variant="secondary" className="gap-1">
-                <TrendingUp className="h-3 w-3" />
-                Low: {totals.low}
-              </Badge>
+              <span className="flex items-center gap-1 text-amber-600">
+                <TrendingUp className="h-3.5 w-3.5" />
+                {totals.low} low
+              </span>
             )}
           </div>
         </div>
-
+        <div className="relative mt-3">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <Input
+            placeholder="Search..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-9 h-9 bg-gray-50 border-gray-200 focus:bg-white"
+          />
+        </div>
+      </CardHeader>
+      <CardContent className="p-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto animate-pulse">
-                <Package className="h-8 w-8 text-muted-foreground" />
+          <div className="divide-y divide-gray-100">
+            {[...Array(8)].map((_, i) => (
+              <div key={i} className="px-6 py-3 flex items-center gap-4">
+                <div className="h-4 bg-gray-100 rounded w-32 animate-pulse" />
+                <div className="h-4 bg-gray-100 rounded w-20 animate-pulse" />
+                <div className="h-4 bg-gray-100 rounded w-24 animate-pulse" />
+                <div className="ml-auto h-4 bg-gray-100 rounded w-16 animate-pulse" />
               </div>
-              <p className="text-muted-foreground">Loading inventory data...</p>
-            </div>
+            ))}
           </div>
-        ) : filteredData.length === 0 ? (
-          <div className="flex items-center justify-center py-12 bg-muted/20 rounded-lg">
-            <div className="text-center space-y-3">
-              <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
-                <Package className="h-8 w-8 text-muted-foreground" />
-              </div>
-              <p className="text-muted-foreground">
-                {searchTerm ? "No inventory items match your search." : "No inventory data available."}
-              </p>
-            </div>
+        ) : paginatedData.length === 0 ? (
+          <div className="py-12 text-center text-gray-500">
+            <Package className="h-8 w-8 mx-auto mb-2 text-gray-300" />
+            <p>{searchTerm ? "No results found" : "No inventory data"}</p>
           </div>
         ) : (
-          <div className="border rounded-lg overflow-hidden">
-            <Table>
-              <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead>Location Name</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Region</TableHead>
-                  <TableHead>Chemical</TableHead>
-                  <TableHead className="text-right">Current Stock</TableHead>
-                  <TableHead className="text-center">Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredData.map((item, index) => (
-                  <TableRow key={index} className="hover:bg-muted/30">
-                    <TableCell className="font-medium">{item.location_name}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="text-xs">
-                        {item.location_type}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{item.region_name}</TableCell>
-                    <TableCell>{item.chemical_name}</TableCell>
-                    <TableCell className="text-right font-medium">
-                      <div className="flex flex-col items-end">
-                        <span className="text-lg">{item.current_stock.toLocaleString()}</span>
-                        <span className="text-xs text-muted-foreground">{item.measurement_unit}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">{getStatusBadge(item.status, item.current_stock)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <>
+            {/* Table Header */}
+            <div className="hidden sm:grid grid-cols-[1.5fr_1fr_1fr_1fr_100px_80px] gap-4 px-6 py-2 bg-gray-50 border-y border-gray-100 text-xs font-medium text-gray-500 uppercase tracking-wide">
+              <span>Location</span>
+              <span>Type</span>
+              <span>Region</span>
+              <span>Chemical</span>
+              <span className="text-right">Stock</span>
+              <span className="text-center">Status</span>
+            </div>
+            {/* Table Rows */}
+            <div className="divide-y divide-gray-50">
+              {paginatedData.map((item, index) => (
+                <div
+                  key={index}
+                  className="grid sm:grid-cols-[1.5fr_1fr_1fr_1fr_100px_80px] gap-2 sm:gap-4 px-6 py-3 hover:bg-gray-50 transition-colors"
+                >
+                  <div className="font-medium text-gray-900 truncate">{item.location_name}</div>
+                  <div className="text-gray-600 text-sm">{item.location_type}</div>
+                  <div className="text-gray-500 text-sm truncate">{item.region_name}</div>
+                  <div className="text-gray-700 truncate">{item.chemical_name}</div>
+                  <div className="text-right">
+                    <span className="font-semibold text-gray-900">{item.current_stock.toLocaleString()}</span>
+                    <span className="text-xs text-gray-400 ml-1">{item.measurement_unit}</span>
+                  </div>
+                  <div className="text-center">
+                    <span className={`inline-flex px-2 py-0.5 text-xs font-medium rounded-full ${getStatusColor(item.status)}`}>
+                      {item.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* Pagination */}
+            {totalPages > 1 && (
+              <div className="flex items-center justify-between px-6 py-3 border-t border-gray-100 bg-gray-50">
+                <span className="text-sm text-gray-500">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <div className="flex gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    disabled={currentPage === 1}
+                    className="h-8 w-8 p-0"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                    disabled={currentPage === totalPages}
+                    className="h-8 w-8 p-0"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
