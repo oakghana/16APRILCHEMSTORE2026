@@ -19,6 +19,7 @@ import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatCurrency } from "@/lib/utils/currency"
+import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
 
 interface Chemical {
   id: number

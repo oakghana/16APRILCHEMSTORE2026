@@ -1,6 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, useMemo, memo, lazy, Suspense } from "react"
+import { useDebounce } from "@/hooks/use-debounce"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -8,29 +9,30 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
-import { IssuanceTracking } from "@/components/issuance-tracking"
-import { ExpirationMonitoring } from "@/components/expiration-monitoring"
-import { AnalyticsDashboard } from "@/components/analytics-dashboard"
-import { LocationManagement } from "@/components/location-management"
-import { MonitoringDashboard } from "@/components/monitoring-dashboard"
-import { LedgerReport } from "@/components/ledger-report"
-import { InventoryModule } from "@/components/inventory-module"
-import { SupplierManagement } from "@/components/supplier-management"
-import { ChemicalUsageTracker } from "@/components/chemical-usage-tracker"
+
+// Lazy loaded modules
+const ChemicalList = lazy(() => import("@/components/chemical-list").then(mod => ({ default: mod.ChemicalList })))
+const IssuanceTracking = lazy(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })))
+const ExpirationMonitoring = lazy(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })))
+const AnalyticsDashboard = lazy(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })))
+const LedgerReport = lazy(() => import("@/components/ledger-report").then(mod => ({ default: mod.LedgerReport })))
+const InventoryModule = lazy(() => import("@/components/inventory-module").then(mod => ({ default: mod.InventoryModule })))
+const SupplierManagement = lazy(() => import("@/components/supplier-management").then(mod => ({ default: mod.SupplierManagement })))
+const ChemicalUsageTracker = lazy(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })))
+const CustomReports = lazy(() => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })))
+const KeeperUsageDashboard = lazy(() => import("@/components/keeper-usage-dashboard").then(mod => ({ default: mod.default })))
+const TransactionsTable = lazy(() => import("@/components/transactions-table").then(mod => ({ default: mod.TransactionsTable })))
+const StaffStockDashboard = lazy(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })))
+const UserManagement = lazy(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })))
+const DatabaseBackup = lazy(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })))
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { StaffStockDashboard } from "@/components/staff-stock-dashboard"
-import { CustomReports } from "@/components/custom-reports"
-import KeeperUsageDashboard from "@/components/keeper-usage-dashboard"
-import { TransactionsTable } from "@/components/transactions-table"
-import { UserManagement } from "@/components/user-management"
-import { DatabaseBackup } from "@/components/database-backup"
+import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 
 interface DashboardStats {
   totalChemicals: number
@@ -51,25 +53,26 @@ export function ChemicalDashboard() {
     totalLocations: 0,
   })
   const [searchTerm, setSearchTerm] = useState("")
+  const debouncedSearchTerm = useDebounce(searchTerm, 300)
   const [showAddDialog, setShowAddDialog] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">("light")
 
-  const isKeeperRole = () => {
+  const isKeeperRole = useCallback(() => {
     return (
       user?.user_roles?.name === "District Store Keeper" ||
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "Head Office Central Stores Keeper"
     )
-  }
+  }, [user?.user_roles?.name])
 
-  const isRegionalOrDistrictStoreUser = () => {
+  const isRegionalOrDistrictStoreUser = useCallback(() => {
     return (
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "District Store Keeper" ||
       user?.user_roles?.name === "Regional Staff" ||
       user?.user_roles?.name === "District Staff"
     )
-  }
+  }, [user?.user_roles?.name])
 
   useEffect(() => {
     loadDashboardStats()
@@ -80,30 +83,34 @@ export function ChemicalDashboard() {
     }
   }, [])
 
-  const toggleTheme = () => {
-    const newTheme = theme === "light" ? "dark" : "light"
-    setTheme(newTheme)
-    localStorage.setItem("theme", newTheme)
-    const html = document.documentElement
-    if (newTheme === "dark") {
-      html.classList.add("dark")
-    } else {
-      html.classList.remove("dark")
-    }
-  }
+  const toggleTheme = useCallback(() => {
+    setTheme(prev => {
+      const newTheme = prev === "light" ? "dark" : "light"
+      localStorage.setItem("theme", newTheme)
+      const html = document.documentElement
+      if (newTheme === "dark") {
+        html.classList.add("dark")
+      } else {
+        html.classList.remove("dark")
+      }
+      return newTheme
+    })
+  }, [])
 
-  const loadDashboardStats = async () => {
+  const loadDashboardStats = useCallback(async () => {
     try {
       const supabase = createClient()
+      const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+      const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
       let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         chemicalQuery = supabase
           .from("chemical_stock")
           .select("chemical_id", { count: "exact", head: true })
           .eq("location_id", user.location_id)
           .gt("current_stock", 0)
-      } else {
+      } else if (!isCentralKeeper) {
         chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
       }
 
@@ -114,9 +121,9 @@ export function ChemicalDashboard() {
         .from("chemical_stock")
         .select("*", { count: "exact", head: true })
         .lt("current_stock", "minimum_stock")
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         stockQuery = stockQuery.eq("location_id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
       }
 
@@ -130,9 +137,9 @@ export function ChemicalDashboard() {
         .from("chemical_receipts")
         .select("*", { count: "exact", head: true })
         .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         expiringQuery = expiringQuery.eq("location_id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
       }
 
@@ -140,9 +147,9 @@ export function ChemicalDashboard() {
       const { count: expiringCount } = expiringResult
 
       let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         locationQuery = locationQuery.eq("id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
       }
 
@@ -158,7 +165,7 @@ export function ChemicalDashboard() {
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
     }
-  }
+  }, [user, dataFilter])
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -183,7 +190,7 @@ export function ChemicalDashboard() {
               <Input
                 placeholder="Search..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={useCallback((e) => setSearchTerm(e.target.value), [])}
                 className="pl-7 pr-3 py-1.5 md:py-2 text-xs md:text-sm bg-background/50 border-border h-8 md:h-9 focus:bg-background transition-colors"
               />
             </div>
@@ -374,10 +381,14 @@ export function ChemicalDashboard() {
               {isStaff() && (
                 <>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
-                    <StaffStockDashboard />
+                    <Suspense fallback={<ModuleLoadingFallback />}>
+                      <StaffStockDashboard />
+                    </Suspense>
                   </TabsContent>
                   <TabsContent value="usage-tracking" className="mt-0 space-y-4">
-                    <ChemicalUsageTracker />
+                    <Suspense fallback={<ModuleLoadingFallback />}>
+                      <ChemicalUsageTracker />
+                    </Suspense>
                   </TabsContent>
                 </>
               )}
@@ -385,54 +396,73 @@ export function ChemicalDashboard() {
                 <>
                   <PermissionGuard module="chemical_stock" action="read">
                     <TabsContent value="stock" className="mt-0 space-y-4">
-                      <ChemicalList showAddButton={true} searchTerm={searchTerm} />
+                      <Suspense fallback={<ModuleLoadingFallback />}>
+                        <ChemicalList showAddButton={true} searchTerm={debouncedSearchTerm} />
+                      </Suspense>
                     </TabsContent>
                   </PermissionGuard>
 
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
-                      <IssuanceTracking />
+                      <Suspense fallback={<ModuleLoadingFallback />}>
+                        <IssuanceTracking />
+                      </Suspense>
                     </TabsContent>
                   )}
 
                   {isKeeperRole() && (
                     <>
                       <TabsContent value="inventory" className="mt-0 space-y-4">
-                        <InventoryModule />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <InventoryModule />
+                        </Suspense>
                       </TabsContent>
 
                       <TabsContent value="ledger" className="mt-0 space-y-4">
-                        <LedgerReport />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <LedgerReport />
+                        </Suspense>
                       </TabsContent>
 
                       <TabsContent value="transactions" className="mt-0 space-y-4">
-                        {/* Transactions Table */}
-                        <TransactionsTable />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <TransactionsTable />
+                        </Suspense>
                       </TabsContent>
 
                       <TabsContent value="analytics" className="mt-0 space-y-4">
-                        <AnalyticsDashboard />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <AnalyticsDashboard />
+                        </Suspense>
                       </TabsContent>
 
                       <TabsContent value="reports" className="mt-0 space-y-4">
-                        <CustomReports />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <CustomReports />
+                        </Suspense>
                       </TabsContent>
                       <TabsContent value="keeper-usage" className="mt-0 space-y-4">
-                        <KeeperUsageDashboard />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <KeeperUsageDashboard />
+                        </Suspense>
                       </TabsContent>
                     </>
                   )}
 
                   <PermissionGuard module="expiry_dashboard" action="read">
                     <TabsContent value="expiration" className="mt-0 space-y-4">
-                      <ExpirationMonitoring />
+                      <Suspense fallback={<ModuleLoadingFallback />}>
+                        <ExpirationMonitoring />
+                      </Suspense>
                     </TabsContent>
                   </PermissionGuard>
 
                   {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
                     <>
                       <TabsContent value="suppliers" className="mt-0 space-y-4">
-                        <SupplierManagement searchTerm={searchTerm} />
+                        <Suspense fallback={<ModuleLoadingFallback />}>
+                          <SupplierManagement searchTerm={debouncedSearchTerm} />
+                        </Suspense>
                       </TabsContent>
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">

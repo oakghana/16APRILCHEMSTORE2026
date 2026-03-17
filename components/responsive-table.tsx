@@ -2,7 +2,7 @@
 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Card, CardContent } from "@/components/ui/card"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback, memo } from "react"
 
 interface ResponsiveTableProps {
   columns: Array<{
@@ -14,15 +14,16 @@ interface ResponsiveTableProps {
   onRowClick?: (row: any) => void
 }
 
-export function ResponsiveTable({ columns, data, onRowClick }: ResponsiveTableProps) {
+const ResponsiveTableComponent = memo(function ({ columns, data, onRowClick }: ResponsiveTableProps) {
   const [isMobile, setIsMobile] = useState(false)
 
+  const checkMobile = useCallback(() => setIsMobile(window.innerWidth < 768), [])
+
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 768)
     checkMobile()
     window.addEventListener("resize", checkMobile)
     return () => window.removeEventListener("resize", checkMobile)
-  }, [])
+  }, [checkMobile])
 
   if (isMobile) {
     return (
@@ -81,4 +82,6 @@ export function ResponsiveTable({ columns, data, onRowClick }: ResponsiveTablePr
       </Table>
     </div>
   )
-}
+})
+
+export const ResponsiveTable = ResponsiveTableComponent
