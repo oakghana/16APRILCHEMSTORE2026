@@ -16,6 +16,16 @@ export default function HomePage() {
   const [authError, setAuthError] = useState<string | null>(null)
 
   useEffect(() => {
+    // Initialize theme from localStorage
+    const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
+    if (savedTheme) {
+      const html = document.documentElement
+      if (savedTheme === "dark") {
+        html.classList.add("dark")
+      } else {
+        html.classList.remove("dark")
+      }
+    }
     setMounted(true)
   }, [])
 

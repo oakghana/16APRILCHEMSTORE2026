@@ -545,7 +545,7 @@ export function UserManagement() {
                 </Button>
               </div>
             </div>
-          </div>
+          </CardHeader>
           <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
               <DialogHeader className="space-y-3">
@@ -729,7 +729,8 @@ export function UserManagement() {
           </div>
         </div>
 
-        <div className="rounded-md border border-border/50 overflow-hidden">
+        <CardContent className="pt-4">
+          <div className="rounded-md border border-border/50 overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -801,8 +802,8 @@ export function UserManagement() {
               )}
             </TableBody>
           </Table>
-        </div>
-      </CardContent>
+          </div>
+        </CardContent>
 
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
         <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
