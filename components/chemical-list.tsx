@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback, memo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -44,7 +44,7 @@ interface ChemicalListProps {
   setShowAddDialog?: (show: boolean) => void
 }
 
-export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShowAddDialog }: ChemicalListProps) {
+const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDialog, setShowAddDialog }: ChemicalListProps) {
   const { user, dataFilter, hasPermission, canEdit, canDelete } = usePermissions()
   const [assignments, setAssignments] = useState<any[]>([])
   const [chemicals, setChemicals] = useState<Chemical[]>([])
@@ -113,7 +113,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
   }
 
   // For non-staff: fetch all chemicals as before
-  const loadChemicals = async () => {
+  const loadChemicals = useCallback(async () => {
     if (!user) return
     try {
       setLoading(true)
@@ -136,14 +136,14 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
     } finally {
       setLoading(false)
     }
-  }
+  }, [user, dataFilter, searchTerm])
 
-  const handleView = (chemical: Chemical) => {
+  const handleView = useCallback((chemical: Chemical) => {
     setViewingChemical(chemical)
     setViewDialog(true)
-  }
+  }, [])
 
-  const handleEdit = (chemical: Chemical) => {
+  const handleEdit = useCallback((chemical: Chemical) => {
     if (!canEdit(chemical.created_by || 0, "chemicals")) {
       showErrorToast.operationFailed("You don't have permission to edit this chemical.")
       return
@@ -157,9 +157,9 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       safety_notes: chemical.safety_notes || "",
     })
     setEditDialog(true)
-  }
+  }, [canEdit])
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = useCallback(async () => {
     if (!editingChemical) return
 
     try {
@@ -191,9 +191,9 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       console.error("Error updating chemical:", error)
       showErrorToast.chemicalUpdateFailed()
     }
-  }
+  }, [editingChemical, editForm, onStatsUpdate, loadChemicals])
 
-  const handleDelete = async (chemical: Chemical) => {
+  const handleDelete = useCallback(async (chemical: Chemical) => {
     if (!canDelete(chemical.created_by || 0, "chemicals")) {
       showErrorToast.operationFailed("You don't have permission to delete this chemical.")
       return
@@ -221,7 +221,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       console.error("Error deleting chemical:", error)
       showErrorToast.chemicalDeleteFailed()
     }
-  }
+  }, [canDelete, loadChemicals, onStatsUpdate])
 
   if (loading) {
     return (
@@ -574,3 +574,5 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
     </>
   )
 }
+
+export const ChemicalList = memo(ChemicalListComponent)
