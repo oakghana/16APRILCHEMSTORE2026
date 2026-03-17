@@ -8,88 +8,88 @@
 }
 
 :root {
-  /* Updated to modern Slack-inspired color palette with light orange, green, yellow, and red */
-  --background: oklch(0.99 0.005 85); /* Very light warm background */
-  --foreground: oklch(0.15 0.02 280); /* Deep purple-gray text */
-  --card: oklch(0.98 0.01 85); /* Light orange card background */
-  --card-foreground: oklch(0.15 0.02 280);
-  --popover: oklch(0.99 0.005 85);
-  --popover-foreground: oklch(0.15 0.02 280);
-  --primary: oklch(0.65 0.15 45); /* Vibrant orange primary */
-  --primary-foreground: oklch(0.99 0.005 85);
-  --secondary: oklch(0.75 0.12 120); /* Light green secondary */
-  --secondary-foreground: oklch(0.15 0.02 280);
-  --muted: oklch(0.95 0.02 85); /* Light orange muted */
-  --muted-foreground: oklch(0.45 0.05 280);
-  --accent: oklch(0.85 0.08 85); /* Light yellow accent */
-  --accent-foreground: oklch(0.15 0.02 280);
+  /* Dark green and dark brown color palette with white fonts */
+  --background: oklch(0.15 0.02 140); /* Very dark green background */
+  --foreground: oklch(0.95 0.01 85); /* White text */
+  --card: oklch(0.18 0.02 140); /* Dark green card background */
+  --card-foreground: oklch(0.95 0.01 85); /* White text on cards */
+  --popover: oklch(0.15 0.02 140);
+  --popover-foreground: oklch(0.95 0.01 85);
+  --primary: oklch(0.45 0.12 140); /* Deep forest green primary */
+  --primary-foreground: oklch(0.95 0.01 85); /* White text on primary */
+  --secondary: oklch(0.35 0.08 30); /* Dark brown secondary */
+  --secondary-foreground: oklch(0.95 0.01 85); /* White text on secondary */
+  --muted: oklch(0.25 0.02 140); /* Medium dark green muted */
+  --muted-foreground: oklch(0.75 0.05 85); /* Light gray text on muted */
+  --accent: oklch(0.55 0.12 140); /* Bright forest green accent */
+  --accent-foreground: oklch(0.15 0.02 140); /* Dark green text on accent */
   --destructive: oklch(0.6 0.2 25); /* Red for destructive actions */
-  --destructive-foreground: oklch(0.99 0.005 85);
-  --border: oklch(0.9 0.03 85); /* Light orange border */
-  --input: oklch(0.97 0.01 85);
-  --ring: oklch(0.65 0.15 45); /* Orange focus ring */
-  --success: oklch(0.7 0.15 140); /* Green for success states */
-  --success-foreground: oklch(0.99 0.005 85);
+  --destructive-foreground: oklch(0.95 0.01 85); /* White text */
+  --border: oklch(0.25 0.03 140); /* Dark green border */
+  --input: oklch(0.2 0.01 140); /* Dark green input background */
+  --ring: oklch(0.45 0.12 140); /* Green focus ring */
+  --success: oklch(0.55 0.15 140); /* Bright green for success */
+  --success-foreground: oklch(0.95 0.01 85); /* White text */
   --warning: oklch(0.8 0.12 75); /* Yellow for warnings */
-  --warning-foreground: oklch(0.15 0.02 280);
-  --info: oklch(0.7 0.12 220); /* Blue for info */
-  --info-foreground: oklch(0.99 0.005 85);
-  --chart-1: oklch(0.65 0.15 45); /* Orange */
-  --chart-2: oklch(0.7 0.15 140); /* Green */
+  --warning-foreground: oklch(0.15 0.02 140); /* Dark text on warning */
+  --info: oklch(0.6 0.15 220); /* Blue for info */
+  --info-foreground: oklch(0.95 0.01 85); /* White text */
+  --chart-1: oklch(0.45 0.12 140); /* Green */
+  --chart-2: oklch(0.35 0.08 30); /* Brown */
   --chart-3: oklch(0.8 0.12 75); /* Yellow */
   --chart-4: oklch(0.6 0.2 25); /* Red */
-  --chart-5: oklch(0.7 0.12 220); /* Blue */
+  --chart-5: oklch(0.6 0.15 220); /* Blue */
   --radius: 0.75rem;
-  --sidebar: oklch(0.96 0.02 85);
-  --sidebar-foreground: oklch(0.15 0.02 280);
-  --sidebar-primary: oklch(0.65 0.15 45);
-  --sidebar-primary-foreground: oklch(0.99 0.005 85);
-  --sidebar-accent: oklch(0.85 0.08 85);
-  --sidebar-accent-foreground: oklch(0.15 0.02 280);
-  --sidebar-border: oklch(0.9 0.03 85);
-  --sidebar-ring: oklch(0.65 0.15 45);
+  --sidebar: oklch(0.16 0.01 140); /* Dark green sidebar */
+  --sidebar-foreground: oklch(0.95 0.01 85); /* White text */
+  --sidebar-primary: oklch(0.45 0.12 140); /* Green */
+  --sidebar-primary-foreground: oklch(0.95 0.01 85); /* White */
+  --sidebar-accent: oklch(0.55 0.12 140); /* Bright green */
+  --sidebar-accent-foreground: oklch(0.15 0.02 140); /* Dark text */
+  --sidebar-border: oklch(0.25 0.03 140); /* Green border */
+  --sidebar-ring: oklch(0.45 0.12 140); /* Green ring */
 }
 
 .dark {
-  /* Dark mode with enhanced contrast and modern colors */
-  --background: oklch(0.08 0.01 280);
-  --foreground: oklch(0.95 0.01 85);
-  --card: oklch(0.1 0.01 280);
-  --card-foreground: oklch(0.95 0.01 85);
-  --popover: oklch(0.08 0.01 280);
+  /* Dark mode with dark green and brown colors with white fonts */
+  --background: oklch(0.1 0.01 140); /* Very dark green background */
+  --foreground: oklch(0.95 0.01 85); /* White text */
+  --card: oklch(0.14 0.01 140); /* Dark green card */
+  --card-foreground: oklch(0.95 0.01 85); /* White text */
+  --popover: oklch(0.1 0.01 140);
   --popover-foreground: oklch(0.95 0.01 85);
-  --primary: oklch(0.7 0.18 45); /* Brighter orange for dark mode */
-  --primary-foreground: oklch(0.08 0.01 280);
-  --secondary: oklch(0.6 0.15 140); /* Vibrant green */
-  --secondary-foreground: oklch(0.95 0.01 85);
-  --muted: oklch(0.15 0.02 280);
-  --muted-foreground: oklch(0.65 0.05 280);
-  --accent: oklch(0.75 0.12 75); /* Bright yellow */
-  --accent-foreground: oklch(0.08 0.01 280);
-  --destructive: oklch(0.65 0.22 25);
-  --destructive-foreground: oklch(0.95 0.01 85);
-  --border: oklch(0.2 0.02 280);
-  --input: oklch(0.15 0.02 280);
-  --ring: oklch(0.7 0.18 45);
-  --success: oklch(0.65 0.18 140);
-  --success-foreground: oklch(0.08 0.01 280);
-  --warning: oklch(0.75 0.15 75);
-  --warning-foreground: oklch(0.08 0.01 280);
-  --info: oklch(0.65 0.15 220);
-  --info-foreground: oklch(0.95 0.01 85);
-  --chart-1: oklch(0.7 0.18 45);
-  --chart-2: oklch(0.65 0.18 140);
-  --chart-3: oklch(0.75 0.15 75);
-  --chart-4: oklch(0.65 0.22 25);
-  --chart-5: oklch(0.65 0.15 220);
-  --sidebar: oklch(0.12 0.01 280);
-  --sidebar-foreground: oklch(0.95 0.01 85);
-  --sidebar-primary: oklch(0.7 0.18 45);
-  --sidebar-primary-foreground: oklch(0.08 0.01 280);
-  --sidebar-accent: oklch(0.75 0.12 75);
-  --sidebar-accent-foreground: oklch(0.08 0.01 280);
-  --sidebar-border: oklch(0.2 0.02 280);
-  --sidebar-ring: oklch(0.7 0.18 45);
+  --primary: oklch(0.5 0.14 140); /* Forest green primary */
+  --primary-foreground: oklch(0.95 0.01 85); /* White text on primary */
+  --secondary: oklch(0.4 0.1 30); /* Dark brown secondary */
+  --secondary-foreground: oklch(0.95 0.01 85); /* White text on secondary */
+  --muted: oklch(0.2 0.01 140); /* Muted dark green */
+  --muted-foreground: oklch(0.7 0.05 85); /* Light gray text */
+  --accent: oklch(0.6 0.14 140); /* Bright green accent */
+  --accent-foreground: oklch(0.1 0.01 140); /* Dark text on accent */
+  --destructive: oklch(0.65 0.22 25); /* Red for destructive */
+  --destructive-foreground: oklch(0.95 0.01 85); /* White text */
+  --border: oklch(0.2 0.02 140); /* Green border */
+  --input: oklch(0.12 0.01 140); /* Dark green input */
+  --ring: oklch(0.5 0.14 140); /* Green focus ring */
+  --success: oklch(0.6 0.18 140); /* Bright green success */
+  --success-foreground: oklch(0.95 0.01 85); /* White text */
+  --warning: oklch(0.75 0.15 75); /* Bright yellow warning */
+  --warning-foreground: oklch(0.1 0.01 140); /* Dark text on warning */
+  --info: oklch(0.65 0.15 220); /* Blue info */
+  --info-foreground: oklch(0.95 0.01 85); /* White text */
+  --chart-1: oklch(0.5 0.14 140); /* Green */
+  --chart-2: oklch(0.4 0.1 30); /* Brown */
+  --chart-3: oklch(0.75 0.15 75); /* Yellow */
+  --chart-4: oklch(0.65 0.22 25); /* Red */
+  --chart-5: oklch(0.65 0.15 220); /* Blue */
+  --sidebar: oklch(0.12 0.01 140); /* Dark green sidebar */
+  --sidebar-foreground: oklch(0.95 0.01 85); /* White text */
+  --sidebar-primary: oklch(0.5 0.14 140); /* Green */
+  --sidebar-primary-foreground: oklch(0.95 0.01 85); /* White text */
+  --sidebar-accent: oklch(0.6 0.14 140); /* Bright green */
+  --sidebar-accent-foreground: oklch(0.1 0.01 140); /* Dark text */
+  --sidebar-border: oklch(0.2 0.02 140); /* Green border */
+  --sidebar-ring: oklch(0.5 0.14 140); /* Green ring */
 }
 
 @theme inline {
