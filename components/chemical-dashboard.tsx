@@ -5,7 +5,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
+import { ModernModuleDashboard } from "@/components/modern-module-dashboard"
+import { modulesCatalog } from "@/lib/modules-catalog"
+import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell, Grid3x3 } from "lucide-react"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -48,6 +50,8 @@ export function ChemicalDashboard() {
   })
   const [searchTerm, setSearchTerm] = useState("")
   const [showAddDialog, setShowAddDialog] = useState(false)
+  const [selectedModule, setSelectedModule] = useState<string>("stock")
+  const [showModuleGrid, setShowModuleGrid] = useState(false)
 
   const isKeeperRole = () => {
     return (
@@ -248,105 +252,82 @@ export function ChemicalDashboard() {
           </Card>
         </div>
 
-        <Card className="shadow-sm border-gray-200 bg-white">
-          <Tabs defaultValue="stock-levels" className="w-full">
-            <div className="border-b border-gray-200 px-6 pt-6">
-              <TabsList className="grid w-full grid-cols-4 lg:grid-cols-9 lg:w-auto bg-muted/50 p-1 h-auto">
-                {isStaff() ? (
-                  <>
-                    <TabsTrigger
-                      value="stock-levels"
-                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                    >
-                      Stock Levels
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="usage-tracking"
-                      className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                    >
-                      Usage Tracking
-                    </TabsTrigger>
-                  </>
-                ) : (
-                  <>
-                    <PermissionGuard module="chemical_stock" action="read">
-                      <TabsTrigger
-                        value="stock"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
+        {/* Modern Module Dashboard Grid */}
+        {!showModuleGrid ? (
+          <Card className="shadow-sm border-border bg-card">
+            <Tabs defaultValue="stock" className="w-full">
+              <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 pb-2 overflow-x-auto">
+                <TabsList className="grid w-full grid-cols-3 md:grid-cols-4 lg:grid-cols-6 bg-muted/50 p-1 h-auto gap-1">
+                  {isStaff() ? (
+                    <>
+                      <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                         Stock
                       </TabsTrigger>
-                    </PermissionGuard>
-                    {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
-                      <TabsTrigger
-                        value="issuance"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Issuance
+                      <TabsTrigger value="usage-tracking" className="text-xs md:text-sm py-2">
+                        Usage
                       </TabsTrigger>
-                    )}
-                    {isKeeperRole() && (
-                      <>
-                        <TabsTrigger
-                          value="inventory"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Inventory
+                    </>
+                  ) : (
+                    <>
+                      <PermissionGuard module="chemical_stock" action="read">
+                        <TabsTrigger value="stock" className="text-xs md:text-sm py-2">
+                          Stock
                         </TabsTrigger>
-                      <TabsTrigger
-                        value="ledger"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Ledger
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="transactions"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Transactions
-                      </TabsTrigger>
-                        <TabsTrigger
-                          value="analytics"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Analytics
+                      </PermissionGuard>
+                      {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                        <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
+                          Issuance
                         </TabsTrigger>
-                        <TabsTrigger
-                          value="reports"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Reports
+                      )}
+                      {isKeeperRole() && (
+                        <>
+                          <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
+                            Inventory
+                          </TabsTrigger>
+                          <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
+                            Analytics
+                          </TabsTrigger>
+                          <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
+                            Reports
+                          </TabsTrigger>
+                        </>
+                      )}
+                      <PermissionGuard module="expiry_dashboard" action="read">
+                        <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
+                          Expiration
                         </TabsTrigger>
-                        <TabsTrigger
-                          value="keeper-usage"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Staff Usage
+                      </PermissionGuard>
+                      {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
+                        <>
+                          <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
+                            Suppliers
+                          </TabsTrigger>
+                          <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
+                            Chemicals
+                          </TabsTrigger>
+                        </>
+                      )}
+                      {isAdmin() && (
+                        <TabsTrigger value="users" className="text-xs md:text-sm py-2">
+                          Users
                         </TabsTrigger>
-                      </>
-                    )}
-                    <PermissionGuard module="expiry_dashboard" action="read">
-                      <TabsTrigger
-                        value="expiration"
-                        className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                      >
-                        Expiration
-                      </TabsTrigger>
-                    </PermissionGuard>
-                    {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
-                      <>
-                        <TabsTrigger
-                          value="suppliers"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Suppliers
-                        </TabsTrigger>
-                        <TabsTrigger
-                          value="chemicals"
-                          className="data-[state=active]:bg-background data-[state=active]:text-foreground text-sm py-2"
-                        >
-                          Chemicals
-                        </TabsTrigger>
+                      )}
+                    </>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowModuleGrid(!showModuleGrid)}
+                    className="text-xs md:text-sm gap-1"
+                    title="Show all modules"
+                  >
+                    <Grid3x3 className="h-4 w-4" />
+                    <span className="hidden sm:inline">All</span>
+                  </Button>
+                </TabsList>
+              </div>
+
+              <div className="p-3 md:p-6">
                       </>
                     )}
                     {isAdmin() && (
@@ -592,12 +573,17 @@ export function ChemicalDashboard() {
               )}
             </div>
           </Tabs>
-        </Card>
+        ) : (
+          /* Modern Module Grid View */
+          <ModernModuleDashboard
+            modules={modulesCatalog}
+            onModuleSelect={(moduleId) => {
+              setSelectedModule(moduleId)
+              setShowModuleGrid(false)
+            }}
+          />
+        )}
       </main>
-
-      <PermissionGuard module="chemicals" action="create">
-        <AddChemicalDialog open={showAddDialog} onOpenChange={setShowAddDialog} onSuccess={loadDashboardStats} />
-      </PermissionGuard>
     </div>
   )
 }
