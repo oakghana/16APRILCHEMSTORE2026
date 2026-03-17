@@ -52,7 +52,6 @@ export function MessageCenter() {
   const { toast } = useToast()
   const [currentUser, setCurrentUser] = useState<User | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<string>("")
-  const [currentUserLocationType, setCurrentUserLocationType] = useState<string>("")
   const [messages, setMessages] = useState<Message[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [allowedRecipients, setAllowedRecipients] = useState<User[]>([])
@@ -103,10 +102,8 @@ export function MessageCenter() {
         
         if (!error && userDetails) {
           const roleName = userDetails.user_roles?.name?.toLowerCase() || ""
-          const locationType = userDetails.qcc_locations?.type?.toLowerCase() || ""
           
           setCurrentUserRole(roleName)
-          setCurrentUserLocationType(locationType)
           
           // Only Admin, District Store Head, and Regional Store Head can send messages
           const canSend =

@@ -3,11 +3,9 @@
 import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2 } from "lucide-react"
-import { formatCurrency } from "@/lib/utils/currency"
 
 const BACKUP_TABLES = [
   { name: "chemicals", label: "Chemicals" },

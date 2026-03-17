@@ -37,76 +37,45 @@ export function LoginForm() {
     return () => clearTimeout(timer)
   }, [otpCountdown])
 
-  const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString()
-  }
-
   const sendOTP = async () => {
+    if (!formData.email) {
+      setError("Please enter your email address first.")
+      return
+    }
     setLoading(true)
     setError("")
 
     try {
-      const supabase = createClient()
-
-      const { data: user, error: userError } = await supabase
-        .from("qcc_users")
-        .select("id, email, full_name, status")
-        .eq("email", formData.email)
-        .single()
-
-      if (userError) {
-        if (userError.code === "PGRST116") {
-          setError("Email not found in our system")
-        } else {
-          setError("Error looking up user. Please try again.")
-        }
-        return
-      }
-
-      if (!user) {
-        setError("Email not found in our system")
-        return
-      }
-
-      if (user.status !== "active") {
-        setError("Your account is not active. Please contact administrator.")
-        return
-      }
-
-      const otp = generateOTP()
-      setGeneratedOtp(otp)
-
-      const expiryTime = new Date(Date.now() + 10 * 60 * 1000).toISOString()
-
-      await supabase.from("user_otps").delete().eq("user_id", user.id)
-
-      const { error: otpError } = await supabase.from("user_otps").insert({
-        user_id: user.id,
-        otp_code: otp,
-        expires_at: expiryTime,
-        used: false,
-        created_at: new Date().toISOString(),
+      const res = await fetch("/api/send-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: formData.email }),
       })
 
-      if (otpError) {
-        setError("Failed to generate OTP. Please try again.")
+      const data = await res.json()
+
+      if (!res.ok) {
+        setError(data.error || "Failed to send OTP. Please try again.")
         return
+      }
+
+      // If no email service is configured, the API returns the OTP directly
+      // so the user can still log in (fallback display)
+      if (data.otp || data.devOtp) {
+        setGeneratedOtp(data.otp || data.devOtp)
+        setShowOtp(true)
+        setTimeout(() => setShowOtp(false), 30000)
       }
 
       setOtpSent(true)
-      setShowOtp(true)
       setOtpCountdown(60)
 
       toast({
-        title: "OTP Sent!",
-        description: `OTP has been generated. Valid for 10 minutes.`,
+        title: data.emailSent ? "OTP Sent to your email!" : "OTP Generated",
+        description: data.message,
       })
-
-      setTimeout(() => {
-        setShowOtp(false)
-      }, 15000)
-    } catch (error) {
-      setError("Failed to send OTP. Please try again.")
+    } catch {
+      setError("Failed to send OTP. Check your connection and try again.")
     } finally {
       setLoading(false)
     }
@@ -126,12 +95,33 @@ export function LoginForm() {
           return
         }
 
+        if (!formData.email) {
+          setError("Please enter your email address.")
+          return
+        }
+
+        // First find the user by email to get user_id for secure OTP lookup
+        const { data: userLookup, error: userLookupError } = await supabase
+          .from("qcc_users")
+          .select("id")
+          .eq("email", formData.email.toLowerCase().trim())
+          .eq("status", "active")
+          .single()
+
+        if (userLookupError || !userLookup) {
+          setError("Email not found or account is inactive.")
+          return
+        }
+
+        // Now look up OTP by BOTH user_id AND otp_code for security
         const { data: otpRecords, error: otpError } = await supabase
           .from("user_otps")
           .select("*")
+          .eq("user_id", userLookup.id)
           .eq("otp_code", formData.otp)
           .eq("used", false)
           .order("created_at", { ascending: false })
+          .limit(1)
 
         if (otpError) {
           setError("Error validating OTP. Please try again.")
@@ -139,7 +129,7 @@ export function LoginForm() {
         }
 
         if (!otpRecords || otpRecords.length === 0) {
-          setError("Invalid OTP. Please check and try again.")
+          setError("Invalid OTP. Please check your code and try again.")
           return
         }
 
