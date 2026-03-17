@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { createClient } from "@/lib/supabase/client"
 import { AlertCircle, Package } from "lucide-react"
 import { toast } from "sonner"
+import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
 
 interface AddChemicalDialogProps {
   open: boolean
@@ -69,9 +70,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     e.preventDefault()
 
     if (!formData.name || !formData.measurement_unit) {
-      toast.error("Please fill in all required fields", {
-        position: "bottom-left",
-      })
+      showErrorToast.validationError()
       return
     }
 
@@ -94,17 +93,11 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
 
       if (chemicalError) {
         console.error("Error adding chemical:", chemicalError)
-        toast.error("Error adding chemical", {
-          description: chemicalError.message || JSON.stringify(chemicalError) || "Please try again.",
-          position: "bottom-left",
-        })
+        showErrorToast.chemicalCreationFailed(chemicalError.message)
         return
       }
 
-      toast.success("Chemical added successfully!", {
-        description: `${formData.name} has been added to the catalog`,
-        position: "bottom-left",
-      })
+      showSuccessToast.chemicalCreated(formData.name)
 
       // Reset form
       setFormData({
@@ -118,10 +111,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
       onOpenChange(false)
     } catch (error) {
       console.error("Error adding chemical:", error)
-      toast.error("Error adding chemical", {
-        description: "Please try again.",
-        position: "bottom-left",
-      })
+      showErrorToast.chemicalCreationFailed()
     } finally {
       setLoading(false)
     }

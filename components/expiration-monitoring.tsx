@@ -10,6 +10,8 @@ import { Badge } from "@/components/ui/badge"
 import { AlertTriangle, Calendar, Clock, Search, Filter, Download, Package } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { formatCurrency } from "@/lib/utils/currency"
+import { usePermissions } from "@/lib/permissions"
+import { showErrorToast } from "@/lib/toast-notifications"
 
 interface ExpiringChemical {
   id: number
@@ -41,6 +43,7 @@ interface ExpirationStats {
 }
 
 export function ExpirationMonitoring() {
+  const { dataFilter } = usePermissions()
   const [expiringChemicals, setExpiringChemicals] = useState<ExpiringChemical[]>([])
   const [filteredChemicals, setFilteredChemicals] = useState<ExpiringChemical[]>([])
   const [stats, setStats] = useState<ExpirationStats>({
@@ -69,14 +72,20 @@ export function ExpirationMonitoring() {
       const supabaseClient = createClient()
 
       // Fetch chemical receipts without foreign key joins
-      const { data: receiptsData, error: receiptsError } = await supabaseClient
+      let query = supabaseClient
         .from("chemical_receipts")
         .select("*")
         .not("expiry_date", "is", null)
         .order("expiry_date", { ascending: true })
+      
+      // Apply location filtering based on user permissions
+      query = dataFilter.applyLocationFilter(query, "location_id")
+      
+      const { data: receiptsData, error: receiptsError } = await query
 
       if (receiptsError) {
         console.error("Error loading chemical receipts:", receiptsError)
+        showErrorToast.operationFailed("Failed to load expiring chemicals. Please try again.")
         return
       }
 

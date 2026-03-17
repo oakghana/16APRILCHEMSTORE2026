@@ -279,7 +279,7 @@ export class DataFilter {
 
     const roleName = user.user_roles.name
 
-    // Admin and Central Stores Keeper see all data
+    // Admin and Central Stores Keeper see all data (global access)
     if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
       return query
     }
@@ -302,6 +302,24 @@ export class DataFilter {
     }
 
     return query
+  }
+
+  /**
+   * Check if user has global access (Admin or Head Office Central Stores Keeper)
+   */
+  hasGlobalAccess(): boolean {
+    const user = this.permissionChecker["user"]
+    if (!user) return false
+    return ["Admin", "Head Office Central Stores Keeper"].includes(user.user_roles.name)
+  }
+
+  /**
+   * Check if user should see only their location's stock
+   */
+  isLocationRestricted(): boolean {
+    const user = this.permissionChecker["user"]
+    if (!user) return true
+    return !["Admin", "Head Office Central Stores Keeper"].includes(user.user_roles.name)
   }
 
   applyOwnershipFilter(query: any, ownerField = "created_by"): any {

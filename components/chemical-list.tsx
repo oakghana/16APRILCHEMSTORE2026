@@ -22,6 +22,7 @@ import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { toast } from "sonner"
+import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
 
 interface Chemical {
   id: number
@@ -144,9 +145,7 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
   const handleEdit = (chemical: Chemical) => {
     if (!canEdit(chemical.created_by || 0, "chemicals")) {
-      toast.error("You don't have permission to edit this chemical.", {
-        position: "bottom-left",
-      })
+      showErrorToast.operationFailed("You don't have permission to edit this chemical.")
       return
     }
 
@@ -178,15 +177,11 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
       if (error) {
         console.error("Error updating chemical:", error)
-        toast.error("Failed to update chemical. Please try again.", {
-          position: "bottom-left",
-        })
+        showErrorToast.chemicalUpdateFailed(error.message)
         return
       }
 
-      toast.success("Chemical updated successfully.", {
-        position: "bottom-left",
-      })
+      showSuccessToast.chemicalUpdated(editForm.name)
 
       setEditDialog(false)
       setEditingChemical(null)
@@ -194,17 +189,13 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       onStatsUpdate()
     } catch (error) {
       console.error("Error updating chemical:", error)
-      toast.error("Failed to update chemical. Please try again.", {
-        position: "bottom-left",
-      })
+      showErrorToast.chemicalUpdateFailed()
     }
   }
 
   const handleDelete = async (chemical: Chemical) => {
     if (!canDelete(chemical.created_by || 0, "chemicals")) {
-      toast.error("You don't have permission to delete this chemical.", {
-        position: "bottom-left",
-      })
+      showErrorToast.operationFailed("You don't have permission to delete this chemical.")
       return
     }
 
@@ -218,23 +209,17 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
       if (error) {
         console.error("Error deleting chemical:", error)
-        toast.error("Failed to delete chemical. Please try again.", {
-          position: "bottom-left",
-        })
+        showErrorToast.chemicalDeleteFailed(error.message)
         return
       }
 
-      toast.success("Chemical deleted successfully.", {
-        position: "bottom-left",
-      })
+      showSuccessToast.chemicalDeleted(chemical.name)
 
       loadChemicals()
       onStatsUpdate()
     } catch (error) {
       console.error("Error deleting chemical:", error)
-      toast.error("Failed to delete chemical. Please try again.", {
-        position: "bottom-left",
-      })
+      showErrorToast.chemicalDeleteFailed()
     }
   }
 

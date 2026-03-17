@@ -95,15 +95,17 @@ export function ChemicalDashboard() {
   const loadDashboardStats = async () => {
     try {
       const supabase = createClient()
+      const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+      const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
       let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         chemicalQuery = supabase
           .from("chemical_stock")
           .select("chemical_id", { count: "exact", head: true })
           .eq("location_id", user.location_id)
           .gt("current_stock", 0)
-      } else {
+      } else if (!isCentralKeeper) {
         chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
       }
 
@@ -114,9 +116,9 @@ export function ChemicalDashboard() {
         .from("chemical_stock")
         .select("*", { count: "exact", head: true })
         .lt("current_stock", "minimum_stock")
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         stockQuery = stockQuery.eq("location_id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
       }
 
@@ -130,9 +132,9 @@ export function ChemicalDashboard() {
         .from("chemical_receipts")
         .select("*", { count: "exact", head: true })
         .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         expiringQuery = expiringQuery.eq("location_id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
       }
 
@@ -140,9 +142,9 @@ export function ChemicalDashboard() {
       const { count: expiringCount } = expiringResult
 
       let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
-      if (isKeeperRole() && user?.location_id) {
+      if (isLocationRestricted && user?.location_id) {
         locationQuery = locationQuery.eq("id", user.location_id)
-      } else {
+      } else if (!isCentralKeeper) {
         locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
       }
 
