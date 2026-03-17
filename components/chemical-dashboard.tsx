@@ -30,6 +30,7 @@ import { CustomReports } from "@/components/custom-reports"
 import KeeperUsageDashboard from "@/components/keeper-usage-dashboard"
 import { TransactionsTable } from "@/components/transactions-table"
 import { UserManagement } from "@/components/user-management"
+import { DatabaseBackup } from "@/components/database-backup"
 
 interface DashboardStats {
   totalChemicals: number
@@ -304,7 +305,7 @@ export function ChemicalDashboard() {
         <Card className="shadow-sm border-border bg-card">
           <Tabs defaultValue="stock" className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
-              <TabsList className="grid w-full grid-cols-3 md:grid-cols-4 lg:grid-cols-7 bg-muted/50 p-1 h-auto">
+              <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
                   <>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
@@ -355,9 +356,14 @@ export function ChemicalDashboard() {
                       </>
                     )}
                     {isAdmin() && (
-                      <TabsTrigger value="users" className="text-xs md:text-sm py-2">
-                        Users
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="users" className="text-xs md:text-sm py-2">
+                          Users
+                        </TabsTrigger>
+                        <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
+                          Backup
+                        </TabsTrigger>
+                      </>
                     )}
                   </>
                 )}
@@ -547,6 +553,10 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="locations" className="mt-0 space-y-4">
                         <LocationManagement />
+                      </TabsContent>
+
+                      <TabsContent value="backup" className="mt-0 space-y-4">
+                        <DatabaseBackup />
                       </TabsContent>
                     </>
                   )}

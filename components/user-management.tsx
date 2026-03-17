@@ -15,7 +15,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -688,7 +687,6 @@ export function UserManagement() {
               </form>
             </DialogContent>
           </Dialog>
-        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -728,8 +726,7 @@ export function UserManagement() {
           </div>
         </div>
 
-        <CardContent className="pt-4">
-          <div className="rounded-md border border-border/50 overflow-hidden">
+        <div className="rounded-md border border-border/50 overflow-hidden">
           <Table>
             <TableHeader>
               <TableRow>
@@ -801,8 +798,8 @@ export function UserManagement() {
               )}
             </TableBody>
           </Table>
-          </div>
-        </CardContent>
+        </div>
+      </CardContent>
 
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
         <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">

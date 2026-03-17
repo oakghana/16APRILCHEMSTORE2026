@@ -108,16 +108,12 @@ export function MessageCenter() {
           setCurrentUserRole(roleName)
           setCurrentUserLocationType(locationType)
           
-          // Check if user can send messages
-          // Admin, District Store Head, Regional Store Head can send messages
-          const canSend = roleName === "admin" || 
-                         roleName === "district_store_head" || 
-                         roleName === "district store head" ||
-                         roleName === "regional_store_head" ||
-                         roleName === "regional store head" ||
-                         locationType === "head_office" ||
-                         locationType === "regional" ||
-                         locationType === "district"
+          // Only Admin, District Store Head, and Regional Store Head can send messages
+          const canSend =
+            roleName === "admin" ||
+            roleName.includes("admin") ||
+            (roleName.includes("district") && roleName.includes("head")) ||
+            (roleName.includes("regional") && roleName.includes("head"))
           
           setCanSendMessages(canSend)
         }
@@ -194,11 +190,7 @@ export function MessageCenter() {
         return u.location_id === currentLocationId
       })
     }
-    // Head Office staff can send to all
-    else if (currentLocationType === "head_office") {
-      filtered = users.filter(u => u.id !== currentUser.id)
-    }
-    // Others cannot send messages (empty list)
+    // All other roles cannot send messages
     else {
       filtered = []
     }
@@ -355,6 +347,12 @@ export function MessageCenter() {
             Communicate with your team members
           </p>
         </div>
+        {!canSendMessages && currentUser && (
+          <div className="text-xs text-muted-foreground border border-border rounded-md px-3 py-2 bg-muted/40">
+            Only Admin, Regional Store Heads, and District Store Heads can send messages.
+          </div>
+        )}
+        {canSendMessages && (
         <Dialog open={composing} onOpenChange={setComposing}>
           <DialogTrigger asChild>
             <Button className="gap-2">
@@ -431,6 +429,7 @@ export function MessageCenter() {
             </div>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
