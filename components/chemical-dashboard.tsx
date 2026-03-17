@@ -30,6 +30,8 @@ const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashb
 const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
 const DatabaseBackup = dynamic(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })), { loading: LoadingFallback, ssr: false })
 const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
+const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
+
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { usePermissions } from "@/lib/permissions"
