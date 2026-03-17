@@ -5,8 +5,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail } from "lucide-react"
 import Image from "next/image"
+import { useRouter } from "next/navigation"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -38,6 +39,7 @@ interface DashboardStats {
 }
 
 export function ChemicalDashboard() {
+  const router = useRouter()
   const { user, logout } = useAuth()
   const { hasPermission, dataFilter, isAdmin, isKeeper, isStaff, canAccessAssignedChemicals, canAccessStockLevels } =
     usePermissions()
@@ -170,10 +172,24 @@ export function ChemicalDashboard() {
 
           {/* Right actions */}
           <div className="flex items-center gap-1 md:gap-2 flex-shrink-0">
-            <Button size="icon" variant="ghost" className="h-7 w-7 md:h-8 md:w-8">
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              onClick={() => router.push("/messages")}
+              title="Messages"
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
+              <Mail className="h-4 w-4" />
+            </Button>
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              title="Notifications"
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
               <Bell className="h-4 w-4" />
             </Button>
-            <Button size="icon" variant="ghost" onClick={logout} className="h-7 w-7 md:h-8 md:w-8">
+            <Button size="icon" variant="ghost" onClick={logout} title="Logout" className="h-7 w-7 md:h-8 md:w-8">
               <LogOut className="h-4 w-4" />
             </Button>
             {user && (

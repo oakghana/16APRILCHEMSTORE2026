@@ -1,8 +1,8 @@
 -- Create messages table for user-to-user communication
 CREATE TABLE IF NOT EXISTS messages (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  sender_id UUID NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
-  recipient_id UUID NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
+  sender_id INT NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
+  recipient_id INT NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
   subject TEXT,
   content TEXT NOT NULL,
   is_read BOOLEAN DEFAULT FALSE,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS message_attachments (
 CREATE TABLE IF NOT EXISTS message_recipients (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   message_id UUID NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  recipient_id UUID NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
+  recipient_id INT NOT NULL REFERENCES qcc_users(id) ON DELETE CASCADE,
   is_read BOOLEAN DEFAULT FALSE,
   read_at TIMESTAMP WITH TIME ZONE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT now()
