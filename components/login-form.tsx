@@ -311,7 +311,7 @@ export function LoginForm() {
                     type="email"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="admin@qcc.gov.gh"
+                    placeholder="Enter your email address"
                     disabled={loading || (loginMethod === "otp" && otpSent)}
                     inputMode="email"
                     className="pl-9 h-10 bg-white border-green-200 text-green-900 placeholder-green-400 focus:border-green-500 focus:ring-green-500"
@@ -462,9 +462,6 @@ export function LoginForm() {
 
             {/* Footer Info */}
             <div className="pt-4 space-y-2 border-t border-green-200">
-              <p className="text-xs text-green-600 text-center">
-                Demo Credentials: admin@qcc.gov.gh / admin123
-              </p>
               <p className="text-xs text-green-500 text-center">
                 For support, contact your administrator
               </p>
