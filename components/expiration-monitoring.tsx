@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge"
 import { AlertTriangle, Calendar, Clock, Search, Filter, Download, Package } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { formatCurrency } from "@/lib/utils/currency"
 
 interface ExpiringChemical {
   id: number
@@ -209,7 +210,7 @@ export function ExpirationMonitoring() {
       item.qcc_locations?.name || "",
       `${item.number_of_units} units`,
       `${item.total_weight}kg`,
-      `GH₵ ${item.total_cost?.toFixed(2)}`,
+      formatCurrency(item.total_cost),
       item.expiry_date,
       item.days_until_expiry,
       item.is_expired
@@ -323,7 +324,7 @@ export function ExpirationMonitoring() {
             </div>
           </CardHeader>
           <CardContent className="pt-0">
-            <div className="text-2xl font-bold text-primary mb-1">GH₵ {stats.totalValue.toFixed(2)}</div>
+            <div className="text-2xl font-bold text-primary mb-1">{formatCurrency(stats.totalValue)}</div>
             <p className="text-xs text-muted-foreground">Total value at risk</p>
           </CardContent>
         </Card>
@@ -446,7 +447,7 @@ export function ExpirationMonitoring() {
                           <div className="text-muted-foreground">{item.total_weight}kg</div>
                         </div>
                       </TableCell>
-                      <TableCell className="font-medium">GH₵ {item.total_cost?.toFixed(2)}</TableCell>
+                      <TableCell className="font-medium">{formatCurrency(item.total_cost)}</TableCell>
                       <TableCell>
                         <div className="text-sm">
                           <div className="font-medium">{new Date(item.expiry_date).toLocaleDateString()}</div>

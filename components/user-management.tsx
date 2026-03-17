@@ -543,10 +543,9 @@ export function UserManagement() {
                     />
                   </label>
                 </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        </div>
+      </CardHeader>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
               <DialogHeader className="space-y-3">
                 <div className="flex items-center gap-3">

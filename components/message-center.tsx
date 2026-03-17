@@ -42,18 +42,26 @@ interface User {
   id: number
   full_name: string
   email: string
+  role_id?: number
+  location_id?: number
+  user_roles?: { name: string }
+  qcc_locations?: { name: string; type: string; region_id?: number }
 }
 
 export function MessageCenter() {
   const { toast } = useToast()
   const [currentUser, setCurrentUser] = useState<User | null>(null)
+  const [currentUserRole, setCurrentUserRole] = useState<string>("")
+  const [currentUserLocationType, setCurrentUserLocationType] = useState<string>("")
   const [messages, setMessages] = useState<Message[]>([])
   const [users, setUsers] = useState<User[]>([])
+  const [allowedRecipients, setAllowedRecipients] = useState<User[]>([])
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null)
   const [composing, setComposing] = useState(false)
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterRead, setFilterRead] = useState<"all" | "unread" | "read">("all")
+  const [canSendMessages, setCanSendMessages] = useState(false)
 
   const [composeData, setComposeData] = useState({
     recipient_id: "",
@@ -78,7 +86,41 @@ export function MessageCenter() {
     try {
       const userData = localStorage.getItem("qcc_user")
       if (userData) {
-        setCurrentUser(JSON.parse(userData))
+        const user = JSON.parse(userData)
+        setCurrentUser(user)
+        
+        // Fetch full user details including role and location
+        const supabase = createClient()
+        const { data: userDetails, error } = await supabase
+          .from("qcc_users")
+          .select(`
+            *,
+            user_roles(name),
+            qcc_locations(name, type, region_id)
+          `)
+          .eq("id", user.id)
+          .single()
+        
+        if (!error && userDetails) {
+          const roleName = userDetails.user_roles?.name?.toLowerCase() || ""
+          const locationType = userDetails.qcc_locations?.type?.toLowerCase() || ""
+          
+          setCurrentUserRole(roleName)
+          setCurrentUserLocationType(locationType)
+          
+          // Check if user can send messages
+          // Admin, District Store Head, Regional Store Head can send messages
+          const canSend = roleName === "admin" || 
+                         roleName === "district_store_head" || 
+                         roleName === "district store head" ||
+                         roleName === "regional_store_head" ||
+                         roleName === "regional store head" ||
+                         locationType === "head_office" ||
+                         locationType === "regional" ||
+                         locationType === "district"
+          
+          setCanSendMessages(canSend)
+        }
       }
     } catch (error) {
       console.error("Failed to load current user:", error)
@@ -90,7 +132,11 @@ export function MessageCenter() {
       const supabase = createClient()
       const { data, error } = await supabase
         .from("qcc_users")
-        .select("id, full_name, email")
+        .select(`
+          id, full_name, email, role_id, location_id,
+          user_roles(name),
+          qcc_locations(name, type, region_id)
+        `)
         .eq("status", "active")
         .order("full_name")
 
@@ -100,6 +146,71 @@ export function MessageCenter() {
       console.error("Failed to load users:", error)
     }
   }
+  
+  // Filter allowed recipients based on user role and location
+  const filterAllowedRecipients = () => {
+    if (!currentUser || !users.length) {
+      setAllowedRecipients([])
+      return
+    }
+    
+    const roleName = currentUserRole.toLowerCase()
+    
+    // Admin can send to all users
+    if (roleName === "admin") {
+      setAllowedRecipients(users.filter(u => u.id !== currentUser.id))
+      return
+    }
+    
+    // Get current user's details
+    const currentUserData = users.find(u => u.id === currentUser.id)
+    if (!currentUserData) {
+      setAllowedRecipients([])
+      return
+    }
+    
+    const currentLocation = currentUserData.qcc_locations
+    const currentLocationType = currentLocation?.type?.toLowerCase() || ""
+    const currentRegionId = currentLocation?.region_id
+    const currentLocationId = currentUserData.location_id
+    
+    let filtered: User[] = []
+    
+    // Regional Store Head - can send to staff in their region
+    if (roleName.includes("regional") && roleName.includes("head")) {
+      filtered = users.filter(u => {
+        if (u.id === currentUser.id) return false
+        const userLocation = u.qcc_locations
+        // Same region or reporting to this regional office
+        return userLocation?.region_id === currentRegionId || 
+               u.location_id === currentLocationId
+      })
+    }
+    // District Store Head - can send to staff in their district
+    else if (roleName.includes("district") && roleName.includes("head")) {
+      filtered = users.filter(u => {
+        if (u.id === currentUser.id) return false
+        // Same location (district)
+        return u.location_id === currentLocationId
+      })
+    }
+    // Head Office staff can send to all
+    else if (currentLocationType === "head_office") {
+      filtered = users.filter(u => u.id !== currentUser.id)
+    }
+    // Others cannot send messages (empty list)
+    else {
+      filtered = []
+    }
+    
+    setAllowedRecipients(filtered)
+  }
+  
+  useEffect(() => {
+    if (currentUser && users.length > 0) {
+      filterAllowedRecipients()
+    }
+  }, [currentUser, users, currentUserRole])
 
   const loadMessages = async () => {
     if (!currentUser) return
@@ -271,13 +382,15 @@ export function MessageCenter() {
                     <SelectValue placeholder="Select a recipient" />
                   </SelectTrigger>
                   <SelectContent>
-                    {users
-                      .filter((u) => u.id !== currentUser?.id)
-                      .map((user) => (
+                    {allowedRecipients.length > 0 ? (
+                      allowedRecipients.map((user) => (
                         <SelectItem key={user.id} value={user.id.toString()}>
-                          {user.full_name}
+                          {user.full_name} {user.qcc_locations?.name ? `(${user.qcc_locations.name})` : ""}
                         </SelectItem>
-                      ))}
+                      ))
+                    ) : (
+                      <SelectItem value="none" disabled>No recipients available</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
