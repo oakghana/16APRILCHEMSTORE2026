@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { ChemicalList } from "@/components/chemical-list"
@@ -51,6 +51,7 @@ export function ChemicalDashboard() {
   })
   const [searchTerm, setSearchTerm] = useState("")
   const [showAddDialog, setShowAddDialog] = useState(false)
+  const [theme, setTheme] = useState<"light" | "dark">("light")
 
   const isKeeperRole = () => {
     return (
@@ -71,7 +72,24 @@ export function ChemicalDashboard() {
 
   useEffect(() => {
     loadDashboardStats()
+    // Load theme from localStorage
+    const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
+    if (savedTheme) {
+      setTheme(savedTheme)
+    }
   }, [])
+
+  const toggleTheme = () => {
+    const newTheme = theme === "light" ? "dark" : "light"
+    setTheme(newTheme)
+    localStorage.setItem("theme", newTheme)
+    const html = document.documentElement
+    if (newTheme === "dark") {
+      html.classList.add("dark")
+    } else {
+      html.classList.remove("dark")
+    }
+  }
 
   const loadDashboardStats = async () => {
     try {
@@ -188,6 +206,19 @@ export function ChemicalDashboard() {
               className="h-7 w-7 md:h-8 md:w-8"
             >
               <Bell className="h-4 w-4" />
+            </Button>
+            <Button 
+              size="icon" 
+              variant="ghost" 
+              onClick={toggleTheme}
+              title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
+              className="h-7 w-7 md:h-8 md:w-8"
+            >
+              {theme === "light" ? (
+                <Moon className="h-4 w-4" />
+              ) : (
+                <Sun className="h-4 w-4" />
+              )}
             </Button>
             <Button size="icon" variant="ghost" onClick={logout} title="Logout" className="h-7 w-7 md:h-8 md:w-8">
               <LogOut className="h-4 w-4" />
