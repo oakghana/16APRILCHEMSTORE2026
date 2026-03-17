@@ -22,7 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Mail, Send, Trash2, Archive, Search, Plus, MessageSquare, Clock } from "lucide-react"
+import { Mail, Send, Trash2, Archive, Search, Plus, MessageSquare, Clock, ArrowLeft } from "lucide-react"
+import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import { useToast } from "@/hooks/use-toast"
 import { formatDistanceToNow } from "date-fns"
@@ -105,12 +106,13 @@ export function MessageCenter() {
           
           setCurrentUserRole(roleName)
           
-          // Only Admin, District Store Head, and Regional Store Head can send messages
+          // Admin, District Store Head, Regional Store Head, and Head Office Store Keeper can send messages
           const canSend =
             roleName === "admin" ||
             roleName.includes("admin") ||
             (roleName.includes("district") && roleName.includes("head")) ||
-            (roleName.includes("regional") && roleName.includes("head"))
+            (roleName.includes("regional") && roleName.includes("head")) ||
+            (roleName.includes("head office") && roleName.includes("keeper"))
           
           setCanSendMessages(canSend)
         }
@@ -169,8 +171,17 @@ export function MessageCenter() {
     
     let filtered: User[] = []
     
+    // Head Office Store Keeper - can send to all store heads across the nation
+    if (roleName.includes("head office") && roleName.includes("keeper")) {
+      filtered = users.filter(u => {
+        if (u.id === currentUser.id) return false
+        const userRole = u.user_roles?.name?.toLowerCase() || ""
+        // Can send to District Store Heads, Regional Store Heads, and Admin
+        return userRole.includes("head") || userRole === "admin" || userRole.includes("admin")
+      })
+    }
     // Regional Store Head - can send to staff in their region
-    if (roleName.includes("regional") && roleName.includes("head")) {
+    else if (roleName.includes("regional") && roleName.includes("head")) {
       filtered = users.filter(u => {
         if (u.id === currentUser.id) return false
         const userLocation = u.qcc_locations
@@ -335,18 +346,26 @@ export function MessageCenter() {
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-bold flex items-center gap-2">
-            <MessageSquare className="h-6 w-6 text-primary" />
-            Message Center
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Communicate with your team members
-          </p>
+        <div className="flex items-center gap-4">
+          <Link href="/">
+            <Button variant="outline" size="sm" className="gap-2">
+              <ArrowLeft className="h-4 w-4" />
+              Dashboard
+            </Button>
+          </Link>
+          <div className="space-y-1">
+            <h2 className="text-2xl font-bold flex items-center gap-2">
+              <MessageSquare className="h-6 w-6 text-primary" />
+              Message Center
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Communicate with your team members
+            </p>
+          </div>
         </div>
         {!canSendMessages && currentUser && (
           <div className="text-xs text-muted-foreground border border-border rounded-md px-3 py-2 bg-muted/40">
-            Only Admin, Regional Store Heads, and District Store Heads can send messages.
+            Only Admin, Regional Store Heads, District Store Heads, and Head Office Store Keepers can send messages.
           </div>
         )}
         {canSendMessages && (
