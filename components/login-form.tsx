@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Loader2, Package, Mail, Eye, EyeOff } from "lucide-react"
+import { Loader2, Mail, Eye, EyeOff } from "lucide-react"
+import Image from "next/image"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
@@ -252,13 +253,18 @@ export function LoginForm() {
       <Card className="border-border shadow-lg">
         <CardHeader className="text-center space-y-3 md:space-y-4 pb-4 md:pb-6">
           <div className="flex items-center justify-center mb-2 md:mb-4">
-            <div className="bg-primary rounded-full p-2.5 md:p-3">
-              <Package className="h-5 md:h-6 w-5 md:w-6 text-primary-foreground" />
-            </div>
+            <Image 
+              src="/logo.png" 
+              alt="Quality Control Company Ltd. Logo" 
+              width={80} 
+              height={80} 
+              className="w-16 h-16 md:w-20 md:h-20 rounded-full object-contain"
+              priority
+            />
           </div>
           <div>
             <CardTitle className="text-xl md:text-2xl font-bold text-primary font-serif">QCC CHEMSTORE</CardTitle>
-            <CardDescription className="text-xs md:text-sm mt-1.5">Chemical store management system</CardDescription>
+            <CardDescription className="text-xs md:text-sm mt-1.5">Quality Control Company Ltd. - Chemical Store Management</CardDescription>
           </div>
         </CardHeader>
 

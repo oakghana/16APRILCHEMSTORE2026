@@ -5,7 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, Package, AlertTriangle, TrendingUp, Users, LogOut, Bell } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package } from "lucide-react"
+import Image from "next/image"
 import { ChemicalList } from "@/components/chemical-list"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
 import { IssuanceTracking } from "@/components/issuance-tracking"
@@ -144,10 +145,14 @@ export function ChemicalDashboard() {
         <div className="flex items-center justify-between gap-2 md:gap-4">
           {/* Logo */}
           <div className="flex items-center gap-2 min-w-0 flex-shrink-0">
-            <div className="w-8 h-8 md:w-9 md:h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Package className="h-4 w-4 text-primary" />
-            </div>
-            <h1 className="text-sm md:text-base font-bold text-foreground font-serif truncate">CHEMSTORE</h1>
+            <Image 
+              src="/logo.png" 
+              alt="QCC Logo" 
+              width={36} 
+              height={36} 
+              className="w-8 h-8 md:w-9 md:h-9 rounded-full object-contain"
+            />
+            <h1 className="text-sm md:text-base font-bold text-foreground font-serif truncate">QCC CHEMSTORE</h1>
           </div>
 
           {/* Search bar - responsive */}
@@ -194,9 +199,13 @@ export function ChemicalDashboard() {
           <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Total Chemicals</CardTitle>
-              <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <Package className="h-3.5 md:h-4 w-3.5 md:w-4 text-primary" />
-              </div>
+              <Image 
+                src="/logo.png" 
+                alt="QCC" 
+                width={32} 
+                height={32} 
+                className="w-7 h-7 md:w-8 md:h-8 rounded-full object-contain flex-shrink-0"
+              />
             </CardHeader>
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-foreground mb-0.5 md:mb-1">{stats.totalChemicals}</div>

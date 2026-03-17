@@ -4,7 +4,8 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
 import { useAuth } from "@/lib/auth"
-import { Loader2, Package, AlertTriangle } from 'lucide-react'
+import { Loader2, AlertTriangle } from 'lucide-react'
+import Image from "next/image"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 
@@ -45,14 +46,19 @@ export default function HomePage() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center">
-            <Package className="h-8 w-8 text-primary animate-pulse" />
-          </div>
+          <Image 
+            src="/logo.png" 
+            alt="QCC Logo" 
+            width={80} 
+            height={80} 
+            className="w-16 h-16 md:w-20 md:h-20 rounded-full object-contain animate-pulse"
+            priority
+          />
           <div className="flex items-center gap-2">
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
             <span className="text-foreground font-medium">Loading QCC CHEMSTORE...</span>
           </div>
-          <p className="text-sm text-muted-foreground">Initializing chemical management system</p>
+          <p className="text-sm text-muted-foreground">Quality Control Company Ltd.</p>
         </div>
       </div>
     )
