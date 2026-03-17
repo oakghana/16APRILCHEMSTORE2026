@@ -1,5 +1,5 @@
 import type React from "react"
-import type { Metadata } from "next"
+import type { Metadata, Viewport } from "next"
 import { Inter, Poppins } from "next/font/google"
 import { Toaster } from "sonner"
 import "./globals.css"
@@ -21,6 +21,21 @@ export const metadata: Metadata = {
   title: "QCC CHEMSTORE APP",
   description: "Chemical Store Management System for QCC Ghana",
   generator: "v0.app",
+  applicationName: "QCC CHEMSTORE",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "QCC CHEMSTORE",
+  },
+}
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  userScalable: true,
+  viewportFit: "cover",
+  themeColor: "#d97706",
 }
 
 export default function RootLayout({
@@ -29,8 +44,13 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${poppins.variable} antialiased`}>
-      <body className="font-sans bg-background text-foreground min-h-screen">
+    <html lang="en" className={`${inter.variable} ${poppins.variable} antialiased`} suppressHydrationWarning>
+      <head>
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <meta name="apple-mobile-web-app-title" content="QCC CHEMSTORE" />
+      </head>
+      <body className="font-sans bg-background text-foreground min-h-screen overflow-x-hidden">
         {children}
         <Toaster position="bottom-left" richColors />
       </body>
