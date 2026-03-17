@@ -98,7 +98,6 @@ export async function POST(request: Request) {
     // 3. Try sending via Resend first (if API key configured)
     const resendKey = process.env.RESEND_API_KEY
     let emailSent = false
-    let emailMethod = "none"
 
     if (resendKey) {
       try {
@@ -117,7 +116,6 @@ export async function POST(request: Request) {
         })
         if (resendRes.ok) {
           emailSent = true
-          emailMethod = "resend"
         } else {
           console.error("[send-otp] Resend failed:", await resendRes.text())
         }
@@ -126,94 +124,15 @@ export async function POST(request: Request) {
       }
     }
 
-    // 4. Fallback: use Supabase Auth signInWithOtp so Supabase sends its own email
-    // This uses Supabase's built-in SMTP to deliver a magic link / token to the user.
-    // We wrap it in a try so it never blocks the OTP being stored.
-    if (!emailSent) {
-      try {
-        // Use the anon-key client for signInWithOtp (this is a client-side auth operation)
-        const supabaseAnon = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          { auth: { autoRefreshToken: false, persistSession: false } }
-        )
-
-        // Call Supabase's email OTP — this sends a 6-digit code via Supabase's SMTP
-        const { error: otpError } = await supabaseAnon.auth.signInWithOtp({
-          email: user.email,
-          options: {
-            shouldCreateUser: false, // Only send to existing Supabase Auth users
-            data: { otp_hint: otp, app: "CHEMSTORE" },
-          },
-        })
-
-        if (!otpError) {
-          emailSent = true
-          emailMethod = "supabase-auth"
-        } else {
-          // User may not exist in Supabase Auth — that's fine, fall through
-          console.error("[send-otp] Supabase Auth OTP error:", otpError.message)
-        }
-      } catch (e) {
-        console.error("[send-otp] Supabase Auth OTP exception:", e)
-      }
-    }
-
-    // 5. Second fallback: call Supabase's own email API directly with service role
-    // This bypasses the auth system and sends via Supabase's configured SMTP
-    if (!emailSent) {
-      try {
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
-
-        const emailRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${serviceKey}`,
-            apikey: serviceKey,
-          },
-        })
-
-        // Use Supabase's invite endpoint which sends an actual email
-        const inviteRes = await fetch(`${supabaseUrl}/auth/v1/invite`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${serviceKey}`,
-            apikey: serviceKey,
-          },
-          body: JSON.stringify({
-            email: user.email,
-            data: {
-              otp_code: otp,
-              full_name: user.full_name,
-              message: `Your CHEMSTORE login code is: ${otp}. Valid for 10 minutes.`,
-            },
-          }),
-        })
-
-        if (inviteRes.ok || inviteRes.status === 422) {
-          // 422 = user already exists — email may still have been sent
-          emailSent = true
-          emailMethod = "supabase-invite"
-        } else {
-          console.error("[send-otp] Supabase invite error:", inviteRes.status, await inviteRes.text())
-        }
-      } catch (e) {
-        console.error("[send-otp] Supabase invite exception:", e)
-      }
-    }
-
-    // 6. Always return success — OTP is stored in DB regardless of email delivery.
-    // When no email service works, return the OTP in the response so user can log in.
-    // In production with Resend configured, the OTP is NOT returned in the response.
-    const isDev = process.env.NODE_ENV === "development"
-    const shouldExposeOtp = !emailSent || isDev
+    // 4. Always return success — OTP is stored in DB.
+    // When Resend is not configured, the OTP is returned in the response
+    // so the user can log in via the on-screen code display.
+    // Once RESEND_API_KEY is added to Vercel env vars, emails are sent instead.
+    const shouldExposeOtp = !emailSent
 
     return NextResponse.json({
       success: true,
       emailSent,
-      emailMethod,
       message: emailSent
         ? `A 6-digit login code has been sent to ${maskEmail(user.email)}. Valid for 10 minutes.`
         : `Login code generated. Please copy your code below — valid for 10 minutes.`,
