@@ -25,7 +25,7 @@ import {
 import { Mail, Send, Trash2, Archive, Search, Plus, MessageSquare, Clock, ArrowLeft } from "lucide-react"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
-import { useToast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 import { formatDistanceToNow } from "date-fns"
 
 interface Message {
@@ -50,7 +50,6 @@ interface User {
 }
 
 export function MessageCenter() {
-  const { toast } = useToast()
   const [currentUser, setCurrentUser] = useState<User | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<string>("")
   const [messages, setMessages] = useState<Message[]>([])
@@ -233,17 +232,14 @@ export function MessageCenter() {
 
   const handleSendMessage = async () => {
     if (!currentUser || !composeData.recipient_id || !composeData.content) {
-      toast({
-        title: "Error",
-        description: "Please fill in all fields",
-        variant: "destructive",
-      })
+      toast.error("Please fill in all required fields (recipient and message)")
       return
     }
 
     setLoading(true)
     try {
       const supabase = createClient()
+      
       const { error } = await supabase.from("messages").insert({
         sender_id: currentUser.id,
         recipient_id: parseInt(composeData.recipient_id),
@@ -254,20 +250,14 @@ export function MessageCenter() {
 
       if (error) throw error
 
-      toast({
-        title: "Success",
-        description: "Message sent successfully",
-      })
+      toast.success("Message sent successfully!")
 
       setComposeData({ recipient_id: "", subject: "", content: "" })
       setComposing(false)
       loadMessages()
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to send message",
-        variant: "destructive",
-      })
+    } catch (error: any) {
+      console.error("Send message error:", error)
+      toast.error(error?.message || "Could not send message. Please try again.")
     } finally {
       setLoading(false)
     }
@@ -299,16 +289,9 @@ export function MessageCenter() {
       if (error) throw error
       loadMessages()
       setSelectedMessage(null)
-      toast({
-        title: "Success",
-        description: "Message deleted",
-      })
+      toast.success("Message deleted")
     } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to delete message",
-        variant: "destructive",
-      })
+      toast.error("Failed to delete message")
     }
   }
 
@@ -436,11 +419,20 @@ export function MessageCenter() {
 
               <Button
                 onClick={handleSendMessage}
-                disabled={loading}
+                disabled={loading || !composeData.recipient_id || !composeData.content}
                 className="w-full gap-2"
               >
-                <Send className="h-4 w-4" />
-                Send Message
+                {loading ? (
+                  <>
+                    <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    Sending...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" />
+                    Send Message
+                  </>
+                )}
               </Button>
             </div>
           </DialogContent>
