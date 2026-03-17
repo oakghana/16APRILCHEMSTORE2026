@@ -73,14 +73,12 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
     try {
       setLoading(true)
       const supabase = createClient()
-      console.log("[DEBUG] user:", user)
       let query = supabase
         .from("chemical_assignments")
         .select("*")
         .eq("user_id", user.id)
         .eq("active", true)
       const { data: assignmentsRaw, error } = await query
-      console.log("[DEBUG] assignmentsRaw:", assignmentsRaw)
       if (error) {
         console.error("Error loading assignments:", error)
         toast.error("Failed to load assigned chemicals.", { position: "bottom-left" })
@@ -88,7 +86,6 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
       }
       // Fetch chemical details for each assignment
       const chemicalIds = (assignmentsRaw || []).map(a => a.chemical_id)
-      console.log("[DEBUG] chemicalIds:", chemicalIds)
       let chemicalsMap: Record<number, any> = {}
       if (chemicalIds.length > 0) {
         const { data: chemicalsData } = await supabase
@@ -243,10 +240,20 @@ export function ChemicalList({ searchTerm, onStatsUpdate, showAddDialog, setShow
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center justify-center">
-            <div className="text-muted-foreground">Loading chemicals...</div>
+      <Card className="border-0 shadow-sm bg-white">
+        <CardHeader className="pb-4">
+          <div className="h-6 w-48 bg-gray-100 rounded animate-pulse" />
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="flex items-center gap-4 py-2">
+                <div className="h-4 w-32 bg-gray-100 rounded animate-pulse" />
+                <div className="h-4 w-48 bg-gray-100 rounded animate-pulse" />
+                <div className="h-4 w-16 bg-gray-100 rounded animate-pulse" />
+                <div className="ml-auto h-4 w-20 bg-gray-100 rounded animate-pulse" />
+              </div>
+            ))}
           </div>
         </CardContent>
       </Card>
