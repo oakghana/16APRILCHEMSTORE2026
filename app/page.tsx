@@ -44,21 +44,21 @@ export default function HomePage() {
 
   if (!mounted || loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-950 via-green-900 to-amber-900 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <Image 
             src="/logo.png" 
             alt="QCC Logo" 
             width={80} 
             height={80} 
-            className="w-16 h-16 md:w-20 md:h-20 rounded-full object-contain animate-pulse"
+            className="w-16 h-16 md:w-20 md:h-20 rounded-full object-contain animate-pulse shadow-lg"
             priority
           />
           <div className="flex items-center gap-2">
-            <Loader2 className="h-5 w-5 animate-spin text-green-400" />
-            <span className="text-white font-medium">Loading QCC CHEMSTORE...</span>
+            <Loader2 className="h-5 w-5 animate-spin text-green-600" />
+            <span className="text-green-800 font-medium">Loading QCC CHEMSTORE...</span>
           </div>
-          <p className="text-sm text-green-200">Quality Control Company Ltd.</p>
+          <p className="text-sm text-green-600">Quality Control Company Ltd.</p>
         </div>
       </div>
     )
@@ -67,14 +67,14 @@ export default function HomePage() {
   // <CHANGE> Show error state for authentication/authorization issues
   if (authError) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-950 via-green-900 to-amber-900 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md bg-green-900/80 border-green-700">
+      <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center p-4">
+        <Card className="w-full max-w-md bg-white/90 border-green-200 shadow-xl">
           <CardHeader className="text-center">
             <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mx-auto mb-4">
               <AlertTriangle className="h-8 w-8 text-destructive" />
             </div>
             <CardTitle className="text-destructive">Access Error</CardTitle>
-            <CardDescription className="text-green-200">{authError}</CardDescription>
+            <CardDescription className="text-green-600">{authError}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <Button 
@@ -86,7 +86,7 @@ export default function HomePage() {
             <Button 
               variant="outline" 
               onClick={() => window.location.reload()} 
-              className="w-full border-green-700 text-green-200 hover:bg-green-900/50"
+              className="w-full border-green-300 text-green-700 hover:bg-green-50"
             >
               Retry
             </Button>

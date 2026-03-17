@@ -218,11 +218,11 @@ export function LoginForm() {
   }
 
   return (
-    <div className="w-full min-h-screen bg-gradient-to-br from-green-950 via-green-900 to-amber-900 flex flex-col items-center justify-center p-4 relative overflow-hidden">
+    <div className="w-full min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex flex-col items-center justify-center p-4 relative overflow-hidden">
       {/* Animated background elements */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
-        <div className="absolute -top-40 -right-40 w-80 h-80 bg-green-500/5 rounded-full blur-3xl animate-pulse" />
-        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-amber-600/5 rounded-full blur-3xl animate-pulse delay-1000" />
+        <div className="absolute -top-40 -right-40 w-80 h-80 bg-green-200/30 rounded-full blur-3xl animate-pulse" />
+        <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-amber-200/30 rounded-full blur-3xl animate-pulse delay-1000" />
       </div>
 
       <div className="w-full max-w-md space-y-6 z-10">
@@ -235,30 +235,29 @@ export function LoginForm() {
                 alt="QCC Logo"
                 width={100}
                 height={100}
-                className="w-20 h-20 rounded-full object-contain"
+                className="w-20 h-20 rounded-full object-contain shadow-lg"
                 priority
               />
-              <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-green-400/20 to-transparent" />
             </div>
           </div>
           <div>
-            <h1 className="text-3xl md:text-4xl font-bold bg-gradient-to-r from-white to-green-200 bg-clip-text text-transparent">
+            <h1 className="text-3xl md:text-4xl font-bold text-green-800">
               CHEMSTORE
             </h1>
-            <p className="text-green-200 text-sm md:text-base mt-2">
+            <p className="text-green-600 text-sm md:text-base mt-2">
               Quality Control Company Ltd.
             </p>
           </div>
         </div>
 
         {/* Main Card */}
-        <Card className="border border-green-700/50 bg-green-950/80 backdrop-blur-xl shadow-2xl">
+        <Card className="border border-green-200 bg-white/90 backdrop-blur-xl shadow-xl">
           <CardHeader className="space-y-4 pb-6">
-            <CardTitle className="text-xl md:text-2xl text-white">Welcome Back</CardTitle>
-            <CardDescription className="text-green-200">Sign in to access your chemical inventory</CardDescription>
+            <CardTitle className="text-xl md:text-2xl text-green-800">Welcome Back</CardTitle>
+            <CardDescription className="text-green-600">Sign in to access your chemical inventory</CardDescription>
 
             {/* Login Method Selector */}
-            <div className="flex gap-2 p-1 bg-green-900/50 rounded-lg border border-green-700/50 mt-4">
+            <div className="flex gap-2 p-1 bg-green-50 rounded-lg border border-green-200 mt-4">
               <Button
                 type="button"
                 variant={loginMethod === "password" ? "default" : "ghost"}
@@ -302,11 +301,11 @@ export function LoginForm() {
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Email Field */}
               <div className="space-y-2">
-                <Label htmlFor="email" className="text-sm font-medium text-white">
+                <Label htmlFor="email" className="text-sm font-medium text-green-800">
                   Email Address
                 </Label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-400" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-500" />
                   <Input
                     id="email"
                     type="email"
@@ -315,7 +314,7 @@ export function LoginForm() {
                     placeholder="admin@qcc.gov.gh"
                     disabled={loading || (loginMethod === "otp" && otpSent)}
                     inputMode="email"
-                    className="pl-9 h-10 bg-green-900/50 border-green-700 text-white placeholder-green-400 focus:border-green-500/50 focus:bg-green-900"
+                    className="pl-9 h-10 bg-white border-green-200 text-green-900 placeholder-green-400 focus:border-green-500 focus:ring-green-500"
                   />
                 </div>
               </div>
@@ -323,11 +322,11 @@ export function LoginForm() {
               {/* Password or OTP Fields */}
               {loginMethod === "password" ? (
                 <div className="space-y-2">
-                  <Label htmlFor="password" className="text-sm font-medium text-white">
+                  <Label htmlFor="password" className="text-sm font-medium text-green-800">
                     Password
                   </Label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-400" />
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-green-500" />
                     <Input
                       id="password"
                       type={showPassword ? "text" : "password"}
@@ -335,12 +334,12 @@ export function LoginForm() {
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                       placeholder="Enter your password"
                       disabled={loading}
-                      className="pl-9 pr-9 h-10 bg-green-900/50 border-green-700 text-white placeholder-green-400 focus:border-green-500/50 focus:bg-green-900"
+                      className="pl-9 pr-9 h-10 bg-white border-green-200 text-green-900 placeholder-green-400 focus:border-green-500 focus:ring-green-500"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-green-400 hover:text-green-300"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-green-500 hover:text-green-700"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" />
@@ -356,7 +355,7 @@ export function LoginForm() {
                     <Button
                       type="button"
                       onClick={sendOTP}
-                      className="w-full h-10 bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white font-medium"
+                      className="w-full h-10 bg-green-600 hover:bg-green-700 text-white font-medium"
                       disabled={loading || !formData.email}
                     >
                       {loading ? (
@@ -375,11 +374,11 @@ export function LoginForm() {
                     <>
                       {/* OTP Display */}
                       {showOtp && generatedOtp && (
-                        <div className="bg-gradient-to-br from-emerald-950/60 to-emerald-900/40 border border-emerald-700/50 rounded-lg p-4 space-y-2 animate-in fade-in slide-in-from-top-2">
+                        <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-300 rounded-lg p-4 space-y-2 animate-in fade-in slide-in-from-top-2">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-2">
-                              <CheckCircle2 className="h-5 w-5 text-emerald-400" />
-                              <span className="text-sm font-medium text-emerald-200">OTP Sent</span>
+                              <CheckCircle2 className="h-5 w-5 text-green-600" />
+                              <span className="text-sm font-medium text-green-700">OTP Sent</span>
                             </div>
                             <Button
                               type="button"
@@ -389,27 +388,27 @@ export function LoginForm() {
                               className="h-8 w-8 p-0"
                             >
                               {showOtp ? (
-                                <EyeOff className="h-4 w-4 text-emerald-300" />
+                                <EyeOff className="h-4 w-4 text-green-600" />
                               ) : (
-                                <Eye className="h-4 w-4 text-emerald-300" />
+                                <Eye className="h-4 w-4 text-green-600" />
                               )}
                             </Button>
                           </div>
-                          <div className="bg-green-900/50 rounded-md p-3">
-                            <p className="text-xs text-green-200 mb-2">Verification Code</p>
-                            <p className="text-2xl font-mono font-bold text-emerald-300 tracking-widest">
+                          <div className="bg-white rounded-md p-3 border border-green-200">
+                            <p className="text-xs text-green-600 mb-2">Verification Code</p>
+                            <p className="text-2xl font-mono font-bold text-green-700 tracking-widest">
                               {generatedOtp}
                             </p>
                           </div>
-                          <p className="text-xs text-green-200">
-                            Expires in: <span className="text-emerald-300 font-semibold">{otpCountdown}s</span>
+                          <p className="text-xs text-green-600">
+                            Expires in: <span className="text-green-700 font-semibold">{otpCountdown}s</span>
                           </p>
                         </div>
                       )}
 
                       {/* OTP Input */}
                       <div className="space-y-2">
-                        <Label htmlFor="otp" className="text-sm font-medium text-white">
+                        <Label htmlFor="otp" className="text-sm font-medium text-green-800">
                           Enter Verification Code
                         </Label>
                         <Input
@@ -421,7 +420,7 @@ export function LoginForm() {
                           placeholder="000000"
                           maxLength={6}
                           disabled={loading}
-                          className="h-10 text-center text-2xl tracking-widest font-mono bg-green-900/50 border-green-700 text-white placeholder-green-600 focus:border-green-500/50 focus:bg-green-900"
+                          className="h-10 text-center text-2xl tracking-widest font-mono bg-white border-green-200 text-green-800 placeholder-green-300 focus:border-green-500 focus:ring-green-500"
                         />
                       </div>
                     </>
@@ -433,7 +432,7 @@ export function LoginForm() {
               {(loginMethod === "password" || otpSent) && (
                 <Button
                   type="submit"
-                  className="w-full h-10 bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white font-medium rounded-lg transition-all duration-200"
+                  className="w-full h-10 bg-green-600 hover:bg-green-700 text-white font-medium rounded-lg transition-all duration-200"
                   disabled={loading}
                 >
                   {loading ? (
@@ -454,7 +453,7 @@ export function LoginForm() {
                   variant="outline"
                   onClick={sendOTP}
                   disabled={loading || otpCountdown > 0}
-                  className="w-full h-10 border-green-700 text-green-200 hover:bg-green-900/50"
+                  className="w-full h-10 border-green-300 text-green-700 hover:bg-green-50"
                 >
                   {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : "Resend OTP"}
                 </Button>
@@ -462,11 +461,11 @@ export function LoginForm() {
             </form>
 
             {/* Footer Info */}
-            <div className="pt-4 space-y-2 border-t border-green-700/50">
-              <p className="text-xs text-green-300 text-center">
+            <div className="pt-4 space-y-2 border-t border-green-200">
+              <p className="text-xs text-green-600 text-center">
                 Demo Credentials: admin@qcc.gov.gh / admin123
               </p>
-              <p className="text-xs text-green-400 text-center">
+              <p className="text-xs text-green-500 text-center">
                 For support, contact your administrator
               </p>
             </div>
@@ -474,7 +473,7 @@ export function LoginForm() {
         </Card>
 
         {/* Security Badge */}
-        <div className="flex items-center justify-center gap-2 text-xs text-green-300">
+        <div className="flex items-center justify-center gap-2 text-xs text-green-600">
           <Lock className="h-3.5 w-3.5" />
           <span>Enterprise Security • End-to-End Encrypted</span>
         </div>
