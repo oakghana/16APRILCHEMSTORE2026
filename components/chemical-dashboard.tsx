@@ -86,7 +86,6 @@ export function ChemicalDashboard() {
       }
 
       const chemicalResult = await chemicalQuery
-      console.log("[DEBUG] chemicalQuery result:", chemicalResult)
       const { count: chemicalCount } = chemicalResult
 
       let stockQuery = supabase
@@ -100,7 +99,6 @@ export function ChemicalDashboard() {
       }
 
       const stockResult = await stockQuery
-      console.log("[DEBUG] stockQuery result:", stockResult)
       const { count: lowStockCount } = stockResult
 
       const thirtyDaysFromNow = new Date()
@@ -117,7 +115,6 @@ export function ChemicalDashboard() {
       }
 
       const expiringResult = await expiringQuery
-      console.log("[DEBUG] expiringQuery result:", expiringResult)
       const { count: expiringCount } = expiringResult
 
       let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
@@ -128,7 +125,6 @@ export function ChemicalDashboard() {
       }
 
       const locationResult = await locationQuery
-      console.log("[DEBUG] locationQuery result:", locationResult)
       const { count: locationCount } = locationResult
 
       setStats({
@@ -506,9 +502,6 @@ export function ChemicalDashboard() {
                   </PermissionGuard>
                 </>
               )}
-            </div>
-          </Tabs>
-        ) : (
             </div>
           </Tabs>
         </Card>
