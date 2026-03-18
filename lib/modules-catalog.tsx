@@ -130,6 +130,15 @@ export const modulesCatalog: Module[] = [
     category: 'management',
   },
   {
+    id: 'regions',
+    name: 'Region Management',
+    description: 'Manage operational regions and territories for the system',
+    icon: <Zap className="h-6 w-6" />,
+    color: 'text-indigo-500',
+    bgGradient: 'bg-gradient-to-br from-indigo-500/20 to-indigo-600/20',
+    category: 'admin',
+  },
+  {
     id: 'users',
     name: 'User Management',
     description: 'Create, manage, and configure user accounts and access permissions',
