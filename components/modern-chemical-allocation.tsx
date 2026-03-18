@@ -139,11 +139,6 @@ export function ModernChemicalAllocation() {
       })
 
       setAllocations(formattedData)
-        allocation_date: item.allocation_date,
-        status: getStatus(item.current_quantity, item.allocated_quantity),
-      }))
-
-      setAllocations(formattedData || [])
     } catch (error) {
       console.error('Error loading allocations:', error)
       toast({

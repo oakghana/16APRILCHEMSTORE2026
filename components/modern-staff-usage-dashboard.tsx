@@ -154,42 +154,17 @@ export function ModernStaffUsageDashboard() {
       })
 
       setAllocations(formattedAllocations)
-      const stats = allocData?.map((item: any) => ({
-        staff_name: item.qcc_users?.full_name || 'Unknown',
-        chemical_name: item.qcc_chemicals?.name || 'Unknown',
-        allocated: item.allocated_quantity,
-        used: item.allocated_quantity - item.current_quantity,
-        remaining: item.current_quantity,
-        unit: item.qcc_chemicals?.unit || 'units',
-        usage_trend: generateTrend(
-          item.allocated_quantity - item.current_quantity,
-          item.allocated_quantity
-        ),
-      })) || []
-
-      setAllocations(stats)
-
-      // Load recent usage records
-      const { data: usageData, error: usageError } = await supabase
-        .from('chemical_usage_log')
-        .select('*')
-        .order('date', { ascending: false })
-        .limit(20)
-
-      if (!usageError && usageData) {
-        const formatted = usageData.map((item: any) => ({
-          id: item.id,
-          staff_name: item.staff_name,
-          chemical_name: item.chemical_name,
-          quantity_used: item.quantity_used,
-          unit: item.unit,
-          date: item.date,
-          reason: item.reason,
-        }))
-        setUsageRecords(formatted)
-      }
     } catch (error) {
-      console.error('Error loading data:', error)
+      console.error('[v0] Error loading data:', error)
+      toast({
+        title: 'Error',
+        description: 'Failed to load data',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
       toast({
         title: 'Error',
         description: 'Failed to load usage data',
