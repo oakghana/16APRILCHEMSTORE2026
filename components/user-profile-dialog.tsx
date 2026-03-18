@@ -57,33 +57,46 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
       return
     }
 
+    if (passwordForm.currentPassword === passwordForm.newPassword) {
+      showErrorToast.operationFailed("New password must be different from current password")
+      return
+    }
+
     setLoading(true)
 
     try {
       const supabase = createClient()
 
-      // Change password
-      const { error } = await supabase.auth.updateUser({
+      // Update password directly - Supabase will validate session
+      const { error: updateError } = await supabase.auth.updateUser({
         password: passwordForm.newPassword,
       })
 
-      if (error) {
-        console.error("Error changing password:", error)
-        showErrorToast.operationFailed(error.message || "Failed to change password")
+      if (updateError) {
+        // Handle specific auth errors
+        if (updateError.message?.includes("session") || updateError.message?.includes("not authenticated")) {
+          showErrorToast.operationFailed("Your session has expired. Please log in again and try again.")
+        } else if (updateError.message?.includes("same as your current password")) {
+          showErrorToast.operationFailed("New password must be different from your current password")
+        } else {
+          showErrorToast.operationFailed(updateError.message || "Failed to change password. Please try again.")
+        }
         setLoading(false)
         return
       }
 
-      showSuccessToast.operationCompleted("Password changed successfully")
+      showSuccessToast.operationCompleted("Password changed successfully! Please log in with your new password.")
       setPasswordForm({
         currentPassword: "",
         newPassword: "",
         confirmPassword: "",
       })
-      setActiveTab("profile")
-    } catch (error) {
-      console.error("Error changing password:", error)
-      showErrorToast.operationFailed("Failed to change password")
+      setTimeout(() => {
+        setActiveTab("profile")
+      }, 2000)
+    } catch (error: any) {
+      const errorMessage = error?.message || "Failed to change password"
+      showErrorToast.operationFailed(errorMessage)
     } finally {
       setLoading(false)
     }
