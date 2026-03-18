@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -32,6 +32,7 @@ const UserManagement = dynamic(() => import("@/components/user-management").then
 const DatabaseBackup = dynamic(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })), { loading: LoadingFallback, ssr: false })
 const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
+const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -378,6 +379,12 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
                         </TabsTrigger>
+                        <TabsTrigger value="regions" className="text-xs md:text-sm py-2">
+                          Regions
+                        </TabsTrigger>
+                        <TabsTrigger value="locations" className="text-xs md:text-sm py-2">
+                          Locations
+                        </TabsTrigger>
                         <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
                           Backup
                         </TabsTrigger>
@@ -566,6 +573,10 @@ export function ChemicalDashboard() {
   <UserManagement />
 </CardContent>
                         </Card>
+                      </TabsContent>
+
+                      <TabsContent value="regions" className="mt-0 space-y-4">
+                        <RegionManagement />
                       </TabsContent>
 
                       <TabsContent value="locations" className="mt-0 space-y-4">
