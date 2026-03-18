@@ -68,205 +68,135 @@ export function CustomReports() {
       if (location !== "all") filters.push({ column: "location_id", value: location, operator: "eq" })
       if (chemical !== "all") filters.push({ column: "chemical_id", value: chemical, operator: "eq" })
 
-      switch (reportType) {
-        case "stock_levels":
-          // Fetch all chemical stock records
-          allRecords = await fetchAllRecords(supabase, "chemical_stock", "*", 1000, [
-            ...(location !== "all" ? [{ column: "location_id", value: location }] : []),
-            ...(chemical !== "all" ? [{ column: "chemical_id", value: chemical }] : []),
-          ])
+      if (reportType === "stock_levels") {
+        // Fetch all chemical stock records
+        allRecords = await fetchAllRecords(supabase, "chemical_stock", "*", 1000, [
+          ...(location !== "all" ? [{ column: "location_id", value: location }] : []),
+          ...(chemical !== "all" ? [{ column: "chemical_id", value: chemical }] : []),
+        ])
 
-          const data = allRecords
-            .map((item) => ({
-              chemical: item.chemicals?.name || "Unknown",
-              location: item.qcc_locations?.name || "Unknown",
-              current_stock: item.current_stock,
-              minimum_stock: item.minimum_stock,
-              maximum_stock: item.maximum_stock,
-              unit_price: item.unit_price,
-              status:
-                item.current_stock <= item.minimum_stock
-                  ? "Low Stock"
-                  : item.current_stock >= item.maximum_stock
-                    ? "Overstocked"
-                    : "Normal",
-            }))
-            .sort((a, b) => a.chemical.localeCompare(b.chemical))
+        const data = allRecords
+          .map((item) => ({
+            chemical: item.chemicals?.name || "Unknown",
+            location: item.qcc_locations?.name || "Unknown",
+            current_stock: item.current_stock,
+            minimum_stock: item.minimum_stock,
+            maximum_stock: item.maximum_stock,
+            unit_price: item.unit_price,
+            status:
+              item.current_stock <= item.minimum_stock
+                ? "Low Stock"
+                : item.current_stock >= item.maximum_stock
+                  ? "Overstocked"
+                  : "Normal",
+          }))
+          .sort((a, b) => a.chemical.localeCompare(b.chemical))
 
-          setReportData(data)
-          toast.success(`Report generated successfully - ${data.length} records loaded`)
-          break
+        setReportData(data)
+        toast.success(`Report generated successfully - ${data.length} records loaded`)
+      } else if (reportType === "issuance_summary") {
+        // Fetch all issuance records
+        allRecords = await fetchAllRecords(supabase, "chemical_issuances", "*", 1000, filters)
 
-        case "issuance_summary":
-          // Fetch all issuance records
-          allRecords = await fetchAllRecords(supabase, "chemical_issuances", "*", 1000, filters)
+        // Get related data for issuances
+        const [chemicalsData, locationsData, usersData] = await Promise.all([
+          supabase.from("chemicals").select("id, name"),
+          supabase.from("qcc_locations").select("id, name"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
 
-          // Get related data for issuances
-          const [chemicalsData, locationsData, usersData] = await Promise.all([
-            supabase.from("chemicals").select("id, name"),
-            supabase.from("qcc_locations").select("id, name"),
-            supabase.from("qcc_users").select("id, full_name"),
-          ])
+        const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
+        const locationsMap = new Map(locationsData.data?.map((l) => [l.id, l]) || [])
+        const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
 
-          const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
-          const locationsMap = new Map(locationsData.data?.map((l) => [l.id, l]) || [])
-          const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+        const issuanceData = allRecords
+          .map((item) => ({
+            date: item.issuance_date,
+            chemical: chemicalsMap.get(item.chemical_id)?.name || "Unknown",
+            from_location: locationsMap.get(item.from_location_id)?.name || "Unknown",
+            to_location: locationsMap.get(item.to_location_id)?.name || "Unknown",
+            issued_to: usersMap.get(item.issued_to)?.full_name || "Unknown",
+            quantity: item.number_of_units,
+            total_cost: item.total_cost,
+            requisition_number: item.requisition_number,
+          }))
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-          const issuanceData = allRecords
-            .map((item) => ({
-              date: item.issuance_date,
-              chemical: chemicalsMap.get(item.chemical_id)?.name || "Unknown",
-              from_location: locationsMap.get(item.from_location_id)?.name || "Unknown",
-              to_location: locationsMap.get(item.to_location_id)?.name || "Unknown",
-              issued_to: usersMap.get(item.issued_to)?.full_name || "Unknown",
-              quantity: item.number_of_units,
-              total_cost: item.total_cost,
-              requisition_number: item.requisition_number,
-            }))
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        setReportData(issuanceData)
+        toast.success(`Report generated successfully - ${issuanceData.length} records loaded`)
+      } else if (reportType === "receipt_summary") {
+        // Fetch all receipt records
+        allRecords = await fetchAllRecords(supabase, "chemical_receipts", "*", 1000, filters)
 
-          setReportData(issuanceData)
-          toast.success(`Report generated successfully - ${issuanceData.length} records loaded`)
-          break
+        // Get related data for receipts
+        const [chemicalsData2, locationsData2, suppliersData, usersData2] = await Promise.all([
+          supabase.from("chemicals").select("id, name"),
+          supabase.from("qcc_locations").select("id, name"),
+          supabase.from("suppliers").select("id, name"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
 
-        case "receipt_summary":
-          // Fetch all receipt records
-          allRecords = await fetchAllRecords(supabase, "chemical_receipts", "*", 1000, filters)
+        const chemicalsMap2 = new Map(chemicalsData2.data?.map((c) => [c.id, c]) || [])
+        const locationsMap2 = new Map(locationsData2.data?.map((l) => [l.id, l]) || [])
+        const suppliersMap = new Map(suppliersData.data?.map((s) => [s.id, s]) || [])
+        const usersMap2 = new Map(usersData2.data?.map((u) => [u.id, u]) || [])
 
-          // Get related data for receipts
-          const [chemicalsData2, locationsData2, suppliersData, usersData2] = await Promise.all([
-            supabase.from("chemicals").select("id, name"),
-            supabase.from("qcc_locations").select("id, name"),
-            supabase.from("suppliers").select("id, name"),
-            supabase.from("qcc_users").select("id, full_name"),
-          ])
+        const receiptData = allRecords
+          .map((item) => ({
+            siv_number: item.siv_number,
+            date: item.receipt_date,
+            chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
+            supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
+            location: locationsMap2.get(item.location_id)?.name || "Unknown",
+            batch_number: item.batch_number,
+            quantity: item.number_of_units,
+            unit_price: item.unit_price,
+            total_cost: item.total_cost,
+            received_by: usersMap2.get(item.received_by)?.full_name || "Unknown",
+            expiry_date: item.expiry_date,
+          }))
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-          const chemicalsMap2 = new Map(chemicalsData2.data?.map((c) => [c.id, c]) || [])
-          const locationsMap2 = new Map(locationsData2.data?.map((l) => [l.id, l]) || [])
-          const suppliersMap = new Map(suppliersData.data?.map((s) => [s.id, s]) || [])
-          const usersMap2 = new Map(usersData2.data?.map((u) => [u.id, u]) || [])
+        setReportData(receiptData)
+        toast.success(`Report generated successfully - ${receiptData.length} records loaded`)
+      } else if (reportType === "usage_summary" || reportType === "usage_analytics") {
+        // Fetch all usage records
+        allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
 
-          const receiptData = allRecords
-            .map((item) => ({
-              siv_number: item.siv_number,
-              date: item.receipt_date,
-              chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
-              supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
-              location: locationsMap2.get(item.location_id)?.name || "Unknown",
-              batch_number: item.batch_number,
-              quantity: item.number_of_units,
-              unit_price: item.unit_price,
-              total_cost: item.total_cost,
-              received_by: usersMap2.get(item.received_by)?.full_name || "Unknown",
-              expiry_date: item.expiry_date,
-            }))
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        // Get related data
+        const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
+          supabase.from("chemical_issuances").select("id, chemical_id"),
+          supabase.from("chemicals").select("id, name"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
 
-          setReportData(receiptData)
-          toast.success(`Report generated successfully - ${receiptData.length} records loaded`)
-          break
+        const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+        const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
+        const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
 
-        case "usage_summary":
-          // Fetch all usage records
-          allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
+        const usageData = allRecords
+          .map((item) => {
+            const issuance = issuancesMap.get(item.issuance_id)
+            const chemical = chemicalsMap3.get(issuance?.chemical_id)
+            return {
+              date: item.usage_date,
+              chemical: chemical?.name || "Unknown",
+              staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
+              area_treated: item.area_treated,
+              volume_used: item.volume_used,
+              effectiveness_rating: item.effectiveness_rating,
+              notes: item.notes,
+            }
+          })
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-          // Get related data
-          const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
-            supabase.from("chemical_issuances").select("id, chemical_id"),
-            supabase.from("chemicals").select("id, name"),
-            supabase.from("qcc_users").select("id, full_name"),
-          ])
-
-          const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
-          const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
-          const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
-
-          const usageData = allRecords
-            .map((item) => {
-              const issuance = issuancesMap.get(item.issuance_id)
-              const chemical = chemicalsMap3.get(issuance?.chemical_id)
-              return {
-                date: item.usage_date,
-                chemical: chemical?.name || "Unknown",
-                staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
-                area_treated: item.area_treated,
-                volume_used: item.volume_used,
-                effectiveness_rating: item.effectiveness_rating,
-                notes: item.notes,
-              }
-            })
-            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-
-          setReportData(usageData)
-          toast.success(`Report generated successfully - ${usageData.length} records loaded`)
-          break
-
-        default:
-          setReportData([])
+        setReportData(usageData)
+        toast.success(`Report generated successfully - ${usageData.length} records loaded`)
+      } else {
+        setReportData([])
       }
 
       console.log(`[v0] Report generated with ${allRecords.length} records`)
-    } catch (error) {
-      console.error("Error generating report:", error)
-      toast.error("Failed to generate report")
-    } finally {
-      setLoading(false)
-    }
-  }
-            receiptData?.map((item) => ({
-              date: item.receipt_date,
-              chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
-              location: locationsMap2.get(item.location_id)?.name || "Unknown",
-              supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
-              received_by: usersMap2.get(item.received_by)?.full_name || "Unknown",
-              quantity: item.number_of_units,
-              total_cost: item.total_cost,
-              batch_number: item.batch_number,
-              expiry_date: item.expiry_date,
-            })) || []
-          break
-
-        case "usage_analytics":
-          query = supabase.from("chemical_usage").select("*")
-
-          if (dateFrom) query = query.gte("usage_date", dateFrom)
-          if (dateTo) query = query.lte("usage_date", dateTo)
-
-          const { data: usageData } = await query
-
-          // Get related data for usage
-          const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
-            supabase.from("chemical_issuances").select("id, chemical_id"),
-            supabase.from("chemicals").select("id, name"),
-            supabase.from("qcc_users").select("id, full_name"),
-          ])
-
-          const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
-          const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
-          const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
-
-          data =
-            usageData?.map((item) => {
-              const issuance = issuancesMap.get(item.issuance_id)
-              const chemical = chemicalsMap3.get(issuance?.chemical_id)
-              return {
-                date: item.usage_date,
-                chemical: chemical?.name || "Unknown",
-                staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
-                area_treated: item.area_treated,
-                volume_used: item.volume_used,
-                effectiveness_rating: item.effectiveness_rating,
-                notes: item.notes,
-              }
-            }) || []
-          break
-
-        default:
-          data = []
-      }
-
-      setReportData(data)
-      toast.success("Report generated successfully")
     } catch (error) {
       console.error("Error generating report:", error)
       toast.error("Failed to generate report")
@@ -298,11 +228,6 @@ export function CustomReports() {
       console.error("Error exporting report:", error)
       toast.error("Failed to export report")
     }
-  }
-    a.click()
-    window.URL.revokeObjectURL(url)
-
-    toast.success("Report exported successfully")
   }
 
   const getReportColumns = () => {
