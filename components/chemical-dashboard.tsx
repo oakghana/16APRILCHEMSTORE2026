@@ -11,6 +11,7 @@ import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, 
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
+import { UserProfileDialog } from "@/components/user-profile-dialog"
 import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 
 // Lazy loaded modules using dynamic imports with loading fallback
@@ -60,6 +61,7 @@ export function ChemicalDashboard() {
   const [searchTerm, setSearchTerm] = useState("")
   const debouncedSearchTerm = useDebounce(searchTerm, 300)
   const [showAddDialog, setShowAddDialog] = useState(false)
+  const [showProfileDialog, setShowProfileDialog] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">("light")
 
   const isKeeperRole = useCallback(() => {
@@ -237,7 +239,11 @@ export function ChemicalDashboard() {
               <LogOut className="h-4 w-4" />
             </Button>
             {user && (
-              <div className="flex items-center gap-2 pl-1.5 border-l border-border">
+              <button
+                onClick={() => setShowProfileDialog(true)}
+                className="flex items-center gap-2 pl-1.5 border-l border-border hover:opacity-80 transition-opacity cursor-pointer"
+                title="View profile"
+              >
                 <Avatar className="h-6 w-6 md:h-7 md:w-7">
                   <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium text-[10px]">
                     {user.full_name
@@ -247,7 +253,7 @@ export function ChemicalDashboard() {
                       .toUpperCase() || "U"}
                   </AvatarFallback>
                 </Avatar>
-              </div>
+              </button>
             )}
           </div>
         </div>
@@ -583,6 +589,17 @@ export function ChemicalDashboard() {
           </Tabs>
         </Card>
       </main>
+
+      {/* Dialogs */}
+      <AddChemicalDialog
+        open={showAddDialog}
+        onOpenChange={setShowAddDialog}
+        onSuccess={() => {
+          setShowAddDialog(false)
+          loadDashboardStats()
+        }}
+      />
+      <UserProfileDialog open={showProfileDialog} onOpenChange={setShowProfileDialog} user={user} />
     </div>
   )
 }
