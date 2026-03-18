@@ -268,14 +268,19 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
             </CardHeader>
             <CardContent>
               {assignments.length === 0 ? (
-                <div className="text-center py-8">
-                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium mb-2">No assigned chemicals found</h3>
-                  <p className="text-muted-foreground mb-4">
+                <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
+                  <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
+                  <h3 className="text-xl font-semibold mb-2">No Chemicals Assigned</h3>
+                  <p className="text-muted-foreground mb-6 max-w-md mx-auto">
                     {searchTerm
                       ? "No assigned chemicals match your search criteria."
-                      : "No chemicals have been assigned to you yet."}
+                      : "No chemicals have been assigned to you for management yet."}
                   </p>
+                  <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-lg p-4 max-w-md mx-auto">
+                    <p className="text-sm text-amber-900 dark:text-amber-100">
+                      Please contact your <span className="font-semibold">Store Keeper</span> to request chemical assignments for your role.
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
@@ -395,14 +400,19 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
             </CardHeader>
             <CardContent>
               {chemicals.length === 0 ? (
-                <div className="text-center py-8">
-                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                  <h3 className="text-lg font-medium mb-2">No chemicals found</h3>
-                  <p className="text-muted-foreground mb-4">
+                <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
+                  <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
+                  <h3 className="text-xl font-semibold mb-2">No Stock Assigned</h3>
+                  <p className="text-muted-foreground mb-6 max-w-md mx-auto">
                     {searchTerm
-                      ? "No chemicals match your search criteria."
-                      : "No chemicals available for your access level."}
+                      ? "No chemicals match your search criteria for your location."
+                      : "No chemical stock has been assigned to your location yet."}
                   </p>
+                  <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 max-w-md mx-auto">
+                    <p className="text-sm text-blue-900 dark:text-blue-100">
+                      Please contact your <span className="font-semibold">Store Keeper</span> or <span className="font-semibold">Location Manager</span> to request chemical stock allocation for your location.
+                    </p>
+                  </div>
                 </div>
               ) : (
                 <div className="overflow-x-auto">

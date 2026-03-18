@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { createClient } from "@/lib/supabase/client"
 import { Eye, EyeOff, User, Mail, Briefcase, MapPin, Building2 } from "lucide-react"
 import { toast } from "sonner"
 import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
@@ -57,33 +56,55 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
       return
     }
 
+    if (passwordForm.currentPassword === passwordForm.newPassword) {
+      showErrorToast.operationFailed("New password must be different from current password")
+      return
+    }
+
     setLoading(true)
 
     try {
-      const supabase = createClient()
-
-      // Change password
-      const { error } = await supabase.auth.updateUser({
-        password: passwordForm.newPassword,
+      // Call server-side API to change password
+      const response = await fetch("/api/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: user?.email,
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+        }),
       })
 
-      if (error) {
-        console.error("Error changing password:", error)
-        showErrorToast.operationFailed(error.message || "Failed to change password")
+      const data = await response.json()
+
+      if (!response.ok) {
+        // Handle specific status codes
+        if (response.status === 503) {
+          showErrorToast.operationFailed("Password change service is currently unavailable. Please contact your administrator.")
+        } else if (response.status === 401) {
+          showErrorToast.operationFailed("Current password is incorrect")
+        } else if (response.status === 404) {
+          showErrorToast.operationFailed("User account not found")
+        } else {
+          showErrorToast.operationFailed(data.error || "Failed to change password. Please try again.")
+        }
         setLoading(false)
         return
       }
 
-      showSuccessToast.operationCompleted("Password changed successfully")
+      showSuccessToast.operationSuccess("Password changed successfully! Please log in with your new password on next login.")
       setPasswordForm({
         currentPassword: "",
         newPassword: "",
         confirmPassword: "",
       })
-      setActiveTab("profile")
-    } catch (error) {
-      console.error("Error changing password:", error)
-      showErrorToast.operationFailed("Failed to change password")
+      setTimeout(() => {
+        setActiveTab("profile")
+      }, 2000)
+    } catch (error: any) {
+      console.error("Password change network error:", error)
+      const errorMessage = error?.message || "Failed to change password. Please check your connection."
+      showErrorToast.operationFailed(errorMessage)
     } finally {
       setLoading(false)
     }

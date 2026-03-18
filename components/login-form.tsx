@@ -108,17 +108,27 @@ export function LoginForm() {
     setLoading(true)
     setError("")
 
+    // Set a timeout to prevent infinite loading
+    const timeoutId = setTimeout(() => {
+      if (loading) {
+        setError("Login taking too long. Please check your connection and try again.")
+        setLoading(false)
+      }
+    }, 15000) // 15 second timeout
+
     try {
       const supabase = createClient()
 
       if (loginMethod === "otp") {
         if (!formData.otp || formData.otp.length !== 6) {
+          clearTimeout(timeoutId)
           setError("Please enter a valid 6-digit OTP")
           setLoading(false)
           return
         }
 
         if (!formData.email) {
+          clearTimeout(timeoutId)
           setError("Please enter your email address.")
           setLoading(false)
           return
@@ -145,18 +155,21 @@ export function LoginForm() {
         const { data: otpRecords, error: otpError } = otpRecordsResult
 
         if (userLookupError || !userLookup) {
+          clearTimeout(timeoutId)
           setError("Email not found or account is inactive.")
           setLoading(false)
           return
         }
 
         if (otpError) {
+          clearTimeout(timeoutId)
           setError("Error validating OTP. Please try again.")
           setLoading(false)
           return
         }
 
         if (!otpRecords || otpRecords.length === 0) {
+          clearTimeout(timeoutId)
           setError("Invalid OTP. Please check your code and try again.")
           setLoading(false)
           return
@@ -166,6 +179,7 @@ export function LoginForm() {
         const isExpired = new Date(otpRecord.expires_at) < new Date()
 
         if (isExpired) {
+          clearTimeout(timeoutId)
           setError("OTP has expired. Please request a new one.")
           setLoading(false)
           return
@@ -173,31 +187,37 @@ export function LoginForm() {
 
         // Verify OTP belongs to this user (security check)
         if (otpRecord.user_id !== userLookup.id) {
+          clearTimeout(timeoutId)
           setError("Invalid OTP. Please check your code and try again.")
           setLoading(false)
           return
         }
 
-        // Mark OTP as used (fire-and-forget)
-        supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id).then(() => {}).catch(() => {})
+        // Mark OTP as used (fire-and-forget - don't await)
+        supabase
+          .from("user_otps")
+          .update({ used: true })
+          .eq("id", otpRecord.id)
 
         // OPTIMIZATION: Use user data already fetched, no second query needed
         const user = userLookup as any
 
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
-        // Fire-and-forget last_login update (non-blocking)
+        // Fire-and-forget last_login update (non-blocking - don't await)
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
-          .then(() => {})
 
         toast({
           title: "Welcome!",
           description: `Logged in as ${user.full_name}`,
         })
 
+        // Small delay to ensure localStorage is fully persisted before navigation
+        clearTimeout(timeoutId)
+        await new Promise(resolve => setTimeout(resolve, 100))
         router.push("/")
       } else {
         // Password login
@@ -212,6 +232,7 @@ export function LoginForm() {
           .single()
 
         if (userError || !user) {
+          clearTimeout(timeoutId)
           setError("Invalid email or password")
           setLoading(false)
           return
@@ -219,33 +240,39 @@ export function LoginForm() {
 
         // OPTIMIZATION: Use bcrypt comparison instead of plaintext
         // For now, comparing plaintext (TODO: add bcrypt when passwords are hashed)
-        // This comparison is now the only thing blocking login for password method
         if ((user as any).password_hash !== formData.password) {
+          clearTimeout(timeoutId)
           setError("Invalid email or password")
           setLoading(false)
           return
         }
 
-        localStorage.setItem("qcc_user", JSON.stringify(user))
+        const userData = user as any
+        localStorage.setItem("qcc_user", JSON.stringify(userData))
 
-        // Fire-and-forget last_login update (non-blocking)
+        // Fire-and-forget last_login update (non-blocking - don't await)
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
-          .eq("id", (user as any).id)
-          .then(() => {})
+          .eq("id", userData.id)
 
         toast({
           title: "Welcome!",
-          description: `Logged in as ${(user as any).full_name}`,
+          description: `Logged in as ${userData.full_name}`,
         })
 
+        // Small delay to ensure localStorage is fully persisted before navigation
+        clearTimeout(timeoutId)
+        await new Promise(resolve => setTimeout(resolve, 100))
         router.push("/")
       }
     } catch (error) {
+      clearTimeout(timeoutId)
       console.error("[v0] Login error:", error)
       setError("An unexpected error occurred. Please try again.")
       setLoading(false)
+    } finally {
+      clearTimeout(timeoutId)
     }
   }
 
