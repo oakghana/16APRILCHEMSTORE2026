@@ -129,7 +129,7 @@ export function CustomReports() {
           toast.success(`Report generated successfully - ${issuanceData.length} records loaded`)
           break
 
-        case "receipt_summary":
+        case "receipt_summary": {
           // Fetch all receipt records
           allRecords = await fetchAllRecords(supabase, "chemical_receipts", "*", 1000, filters)
 
@@ -165,8 +165,9 @@ export function CustomReports() {
           setReportData(receiptData)
           toast.success(`Report generated successfully - ${receiptData.length} records loaded`)
           break
+        }
 
-        case "usage_summary":
+        case "usage_summary": {
           // Fetch all usage records
           allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
 
@@ -200,8 +201,9 @@ export function CustomReports() {
           setReportData(usageData)
           toast.success(`Report generated successfully - ${usageData.length} records loaded`)
           break
+        }
 
-        case "usage_analytics":
+        case "usage_analytics": {
           // Fetch all usage records
           allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
 
@@ -235,6 +237,7 @@ export function CustomReports() {
           setReportData(analyticsData)
           toast.success(`Report generated successfully - ${analyticsData.length} records loaded`)
           break
+        }
 
         default:
           setReportData([])
