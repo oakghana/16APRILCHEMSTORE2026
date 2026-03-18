@@ -523,6 +523,91 @@ export function IssuanceTracking() {
     }
   }
 
+  // Cascade updates for when issuance quantities change
+  const handleCascadeIssuanceUpdate = async (
+    supabase: any,
+    issuanceId: number,
+    chemicalId: number,
+    toLocationId: number,
+    newQuantity: number,
+    oldQuantity: number,
+  ) => {
+    try {
+      const quantityDifference = newQuantity - oldQuantity
+
+      // Update stock at the "to" location
+      const { data: existingStock } = await supabase
+        .from("chemical_stock")
+        .select("*")
+        .eq("chemical_id", chemicalId)
+        .eq("location_id", toLocationId)
+        .single()
+
+      if (existingStock) {
+        const newStock = Math.max(0, (existingStock.current_stock || 0) + quantityDifference)
+        await supabase
+          .from("chemical_stock")
+          .update({ current_stock: newStock })
+          .eq("id", existingStock.id)
+      } else if (quantityDifference > 0) {
+        // Create new stock record if it doesn't exist
+        await supabase.from("chemical_stock").insert([
+          {
+            chemical_id: chemicalId,
+            location_id: toLocationId,
+            current_stock: quantityDifference,
+            minimum_stock: 0,
+            maximum_stock: 1000,
+          },
+        ])
+      }
+    } catch (error) {
+      console.error("[v0] Error in cascade update:", error)
+    }
+  }
+
+  // Cascade updates for when receipt quantities change
+  const handleCascadeReceiptUpdate = async (
+    supabase: any,
+    chemicalId: number,
+    locationId: number,
+    newQuantity: number,
+    oldQuantity: number,
+  ) => {
+    try {
+      const quantityDifference = newQuantity - oldQuantity
+
+      // Update stock at the receipt location
+      const { data: existingStock } = await supabase
+        .from("chemical_stock")
+        .select("*")
+        .eq("chemical_id", chemicalId)
+        .eq("location_id", locationId)
+        .single()
+
+      if (existingStock) {
+        const newStock = Math.max(0, (existingStock.current_stock || 0) + quantityDifference)
+        await supabase
+          .from("chemical_stock")
+          .update({ current_stock: newStock })
+          .eq("id", existingStock.id)
+      } else if (quantityDifference > 0) {
+        // Create new stock record if it doesn't exist
+        await supabase.from("chemical_stock").insert([
+          {
+            chemical_id: chemicalId,
+            location_id: locationId,
+            current_stock: quantityDifference,
+            minimum_stock: 0,
+            maximum_stock: 1000,
+          },
+        ])
+      }
+    } catch (error) {
+      console.error("[v0] Error in cascade update:", error)
+    }
+  }
+
   const handleIssuanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
@@ -572,6 +657,20 @@ export function IssuanceTracking() {
           .eq("id", editingIssuance.id)
 
         if (error) throw error
+
+        // Cascade update: adjust stock if quantity changed
+        const quantityDifference =
+          Number.parseInt(issuanceForm.number_of_units) - editingIssuance.number_of_units
+        if (quantityDifference !== 0) {
+          await handleCascadeIssuanceUpdate(
+            supabase,
+            editingIssuance.id,
+            Number.parseInt(issuanceForm.chemical_id),
+            Number.parseInt(issuanceForm.to_location_id),
+            Number.parseInt(issuanceForm.number_of_units),
+            editingIssuance.number_of_units,
+          )
+        }
 
         toast.success("Issuance updated successfully!", {
           description: `REQ No: ${issuanceForm.requisition_number}`,
@@ -694,6 +793,19 @@ export function IssuanceTracking() {
           .eq("id", editingReceipt.id)
 
         if (error) throw error
+
+        // Cascade update: adjust stock if quantity changed
+        const quantityDifference =
+          Number.parseInt(receiptForm.number_of_units) - editingReceipt.number_of_units
+        if (quantityDifference !== 0) {
+          await handleCascadeReceiptUpdate(
+            supabase,
+            Number.parseInt(receiptForm.chemical_id),
+            Number.parseInt(receiptForm.location_id),
+            Number.parseInt(receiptForm.number_of_units),
+            editingReceipt.number_of_units,
+          )
+        }
 
         toast.success("Receipt updated successfully!", {
           description: `SIV No: ${receiptForm.siv_number}`,
@@ -1415,6 +1527,163 @@ export function IssuanceTracking() {
           </Dialog>
         </div>
       </div>
+
+      {/* Issuances Table */}
+      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
+        <div className="mb-4">
+          <h3 className="text-lg font-semibold text-foreground">Chemical Issuances</h3>
+          <p className="text-sm text-muted-foreground">View and manage all chemical issuance records</p>
+        </div>
+
+        {issuances.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground">No issuances found. Click "New Issuance" to create one.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 border-b">
+                <tr>
+                  <th className="text-left p-3 font-semibold">Requisition</th>
+                  <th className="text-left p-3 font-semibold">Chemical</th>
+                  <th className="text-left p-3 font-semibold">From Location</th>
+                  <th className="text-left p-3 font-semibold">To Location</th>
+                  <th className="text-left p-3 font-semibold">Units</th>
+                  <th className="text-left p-3 font-semibold">Total Cost</th>
+                  <th className="text-left p-3 font-semibold">Date</th>
+                  <th className="text-center p-3 font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issuances.map((issuance) => (
+                  <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
+                    <td className="p-3">{issuance.requisition_number}</td>
+                    <td className="p-3">{issuance.chemicals?.name || "N/A"}</td>
+                    <td className="p-3">{issuance.qcc_locations_from?.name || "N/A"}</td>
+                    <td className="p-3">{issuance.qcc_locations_to?.name || "N/A"}</td>
+                    <td className="p-3">{issuance.number_of_units}</td>
+                    <td className="p-3">{formatCurrency(issuance.total_cost || 0)}</td>
+                    <td className="p-3">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
+                    <td className="p-3 text-center">
+                      <div className="flex justify-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingIssuance(issuance)
+                            setIssuanceForm({
+                              requisition_number: issuance.requisition_number,
+                              chemical_id: issuance.chemical_id.toString(),
+                              issued_to: issuance.issued_to.toString(),
+                              from_location_id: issuance.from_location_id.toString(),
+                              to_location_id: issuance.to_location_id.toString(),
+                              number_of_units: issuance.number_of_units.toString(),
+                              unit_weight: issuance.unit_weight.toString(),
+                              unit_price: issuance.unit_price.toString(),
+                              purpose: issuance.purpose || "",
+                              issuance_date: issuance.issuance_date,
+                              notes: issuance.notes || "",
+                              unit_type: "L",
+                            })
+                            setShowIssuanceDialog(true)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => handleDeleteIssuance(issuance.id)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Receipts Table */}
+      <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
+        <div className="mb-4">
+          <h3 className="text-lg font-semibold text-foreground">Chemical Receipts</h3>
+          <p className="text-sm text-muted-foreground">View and manage all chemical receipt records</p>
+        </div>
+
+        {receipts.length === 0 ? (
+          <div className="text-center py-8 text-muted-foreground">No receipts found. Click "New Receipt" to create one.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 border-b">
+                <tr>
+                  <th className="text-left p-3 font-semibold">SIV Number</th>
+                  <th className="text-left p-3 font-semibold">Chemical</th>
+                  <th className="text-left p-3 font-semibold">Supplier</th>
+                  <th className="text-left p-3 font-semibold">Location</th>
+                  <th className="text-left p-3 font-semibold">Units</th>
+                  <th className="text-left p-3 font-semibold">Total Cost</th>
+                  <th className="text-left p-3 font-semibold">Expiry Date</th>
+                  <th className="text-center p-3 font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {receipts.map((receipt) => (
+                  <tr key={receipt.id} className="border-b hover:bg-muted/30 transition-colors">
+                    <td className="p-3">{receipt.siv_number}</td>
+                    <td className="p-3">{receipt.chemicals?.name || "N/A"}</td>
+                    <td className="p-3">{receipt.suppliers?.name || "N/A"}</td>
+                    <td className="p-3">{receipt.qcc_locations?.name || "N/A"}</td>
+                    <td className="p-3">{receipt.number_of_units}</td>
+                    <td className="p-3">{formatCurrency(receipt.total_cost || 0)}</td>
+                    <td className="p-3">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
+                    <td className="p-3 text-center">
+                      <div className="flex justify-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingReceipt(receipt)
+                            setReceiptForm({
+                              chemical_id: receipt.chemical_id.toString(),
+                              supplier_id: receipt.supplier_id.toString(),
+                              location_id: receipt.location_id.toString(),
+                              siv_number: receipt.siv_number,
+                              batch_number: receipt.batch_number || "",
+                              number_of_units: receipt.number_of_units.toString(),
+                              unit_weight: receipt.unit_weight.toString(),
+                              unit_price: receipt.unit_price.toString(),
+                              expiry_date: receipt.expiry_date,
+                              receipt_date: receipt.receipt_date,
+                              received_by: receipt.received_by.toString(),
+                              notes: receipt.notes || "",
+                              unit_type: "L",
+                            })
+                            setShowReceiptDialog(true)
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => handleDeleteReceipt(receipt.id)}
+                        >
+                          Delete
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* New Issuance & Receipt Dialogs (existing code) */}
     </div>
   )
 }
