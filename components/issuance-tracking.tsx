@@ -1555,13 +1555,13 @@ export function IssuanceTracking() {
               <tbody>
                 {issuances.map((issuance) => (
                   <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="p-3">{issuance.requisition_number}</td>
-                    <td className="p-3">{issuance.chemicals?.name || "N/A"}</td>
-                    <td className="p-3">{issuance.qcc_locations_from?.name || "N/A"}</td>
-                    <td className="p-3">{issuance.qcc_locations_to?.name || "N/A"}</td>
-                    <td className="p-3">{issuance.number_of_units}</td>
-                    <td className="p-3">{formatCurrency(issuance.total_cost || 0)}</td>
-                    <td className="p-3">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
+                    <td className="p-3 text-foreground">{issuance.requisition_number}</td>
+                    <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{issuance.number_of_units}</td>
+                    <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
+                    <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
                     <td className="p-3 text-center">
                       <div className="flex justify-center gap-2">
                         <Button
@@ -1632,13 +1632,13 @@ export function IssuanceTracking() {
               <tbody>
                 {receipts.map((receipt) => (
                   <tr key={receipt.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="p-3">{receipt.siv_number}</td>
-                    <td className="p-3">{receipt.chemicals?.name || "N/A"}</td>
-                    <td className="p-3">{receipt.suppliers?.name || "N/A"}</td>
-                    <td className="p-3">{receipt.qcc_locations?.name || "N/A"}</td>
-                    <td className="p-3">{receipt.number_of_units}</td>
-                    <td className="p-3">{formatCurrency(receipt.total_cost || 0)}</td>
-                    <td className="p-3">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
+                    <td className="p-3 text-foreground">{receipt.siv_number}</td>
+                    <td className="p-3 text-foreground">{receipt.chemicals?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{receipt.suppliers?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{receipt.qcc_locations?.name || "N/A"}</td>
+                    <td className="p-3 text-foreground">{receipt.number_of_units}</td>
+                    <td className="p-3 text-foreground">{formatCurrency(receipt.total_cost || 0)}</td>
+                    <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
                     <td className="p-3 text-center">
                       <div className="flex justify-center gap-2">
                         <Button

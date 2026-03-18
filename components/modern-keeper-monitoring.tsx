@@ -606,12 +606,12 @@ function AllocationHistoryTable({
             <tbody>
               {allocations.map((alloc) => (
                 <tr key={alloc.id} className="border-b hover:bg-muted/50">
-                  <td className="py-2 px-2">{alloc.staff_name}</td>
-                  <td className="py-2 px-2">{alloc.chemical_name}</td>
-                  <td className="py-2 px-2">
+                  <td className="py-2 px-2 text-foreground">{alloc.staff_name}</td>
+                  <td className="py-2 px-2 text-foreground">{alloc.chemical_name}</td>
+                  <td className="py-2 px-2 text-foreground">
                     {alloc.allocated_quantity} {alloc.unit}
                   </td>
-                  <td className="py-2 px-2">
+                  <td className="py-2 px-2 text-foreground">
                     {alloc.current_quantity} {alloc.unit}
                   </td>
                   <td className="py-2 px-2">
