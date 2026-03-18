@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { Label } from '@/components/ui/label'
 import {
   Dialog,
   DialogContent,
@@ -266,10 +267,12 @@ export function ModernChemicalAllocation() {
                 Allocate chemicals to staff members
               </DialogDescription>
             </DialogHeader>
-            {/* Form would go here */}
-            <p className="text-sm text-muted-foreground">
-              Allocation form coming soon
-            </p>
+            <AllocationForm 
+              onSuccess={() => {
+                setIsDialogOpen(false)
+                loadAllocations()
+              }} 
+            />
           </DialogContent>
         </Dialog>
       </div>
@@ -474,6 +477,138 @@ function SummaryStats({
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+interface AllocationFormProps {
+  onSuccess?: () => void
+}
+
+function AllocationForm({ onSuccess }: AllocationFormProps) {
+  const { user } = useAuth()
+  const supabase = createClient()
+  const { toast } = useToast()
+  const [loading, setLoading] = useState(false)
+  const [staff, setStaff] = useState<any[]>([])
+  const [chemicals, setChemicals] = useState<any[]>([])
+  const [selectedStaff, setSelectedStaff] = useState('')
+  const [selectedChemical, setSelectedChemical] = useState('')
+  const [quantity, setQuantity] = useState('1')
+
+  useEffect(() => {
+    loadFormData()
+  }, [])
+
+  const loadFormData = async () => {
+    try {
+      const [staffData, chemicalData] = await Promise.all([
+        supabase
+          .from('qcc_users')
+          .select('id, full_name, email, department')
+          .eq('status', 'active'),
+        supabase
+          .from('chemicals')
+          .select('id, name, measurement_unit')
+          .eq('active', true),
+      ])
+
+      setStaff(staffData.data || [])
+      setChemicals(chemicalData.data || [])
+    } catch (error) {
+      console.error('Error loading form data:', error)
+      toast({
+        title: 'Error',
+        description: 'Failed to load form data',
+        variant: 'destructive',
+      })
+    }
+  }
+
+  const handleSubmit = async () => {
+    if (!selectedStaff || !selectedChemical) {
+      toast({
+        title: 'Validation Error',
+        description: 'Please select both staff member and chemical',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setLoading(true)
+    try {
+      const { error } = await supabase
+        .from('chemical_assignments')
+        .insert({
+          user_id: parseInt(selectedStaff),
+          chemical_id: parseInt(selectedChemical),
+          assigned_date: new Date().toISOString().split('T')[0],
+          assigned_by: user?.id,
+          active: true,
+          used: false,
+        })
+
+      if (error) throw error
+
+      toast({
+        title: 'Success',
+        description: 'Chemical allocation created successfully',
+      })
+
+      onSuccess?.()
+    } catch (error: any) {
+      console.error('Error creating allocation:', error)
+      toast({
+        title: 'Error',
+        description: error.message || 'Failed to create allocation',
+        variant: 'destructive',
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="staff">Staff Member</Label>
+        <Select value={selectedStaff} onValueChange={setSelectedStaff}>
+          <SelectTrigger id="staff">
+            <SelectValue placeholder="Select staff member" />
+          </SelectTrigger>
+          <SelectContent>
+            {staff.map((s) => (
+              <SelectItem key={s.id} value={s.id.toString()}>
+                {s.full_name} ({s.department})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="chemical">Chemical</Label>
+        <Select value={selectedChemical} onValueChange={setSelectedChemical}>
+          <SelectTrigger id="chemical">
+            <SelectValue placeholder="Select chemical" />
+          </SelectTrigger>
+          <SelectContent>
+            {chemicals.map((c) => (
+              <SelectItem key={c.id} value={c.id.toString()}>
+                {c.name} ({c.measurement_unit})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Button 
+        onClick={handleSubmit} 
+        disabled={loading} 
+        className="w-full"
+      >
+        {loading ? 'Creating...' : 'Create Allocation'}
+      </Button>
     </div>
   )
 }
