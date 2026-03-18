@@ -83,7 +83,7 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
         return
       }
 
-      showSuccessToast.operationCompleted("Password changed successfully! Please log in with your new password on next login.")
+      showSuccessToast.operationSuccess("Password changed successfully! Please log in with your new password on next login.")
       setPasswordForm({
         currentPassword: "",
         newPassword: "",

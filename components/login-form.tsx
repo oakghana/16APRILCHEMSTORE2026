@@ -202,13 +202,12 @@ export function LoginForm() {
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
         // Fire-and-forget last_login update (non-blocking)
-        // Don't await this - just fire it off in background
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
           .then(() => {})
-          .catch(() => {}) // Silently fail if update doesn't complete
+          .catch(() => {})
 
         toast({
           title: "Welcome!",
@@ -251,13 +250,12 @@ export function LoginForm() {
         localStorage.setItem("qcc_user", JSON.stringify(userData))
 
         // Fire-and-forget last_login update (non-blocking)
-        // Don't await this - just fire it off in background
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", userData.id)
           .then(() => {})
-          .catch(() => {}) // Silently fail if update doesn't complete
+          .catch(() => {})
 
         toast({
           title: "Welcome!",
