@@ -201,72 +201,46 @@ export function CustomReports() {
           toast.success(`Report generated successfully - ${usageData.length} records loaded`)
           break
 
-        default:
-          setReportData([])
-      }
-
-      console.log(`[v0] Report generated with ${allRecords.length} records`)
-    } catch (error) {
-      console.error("Error generating report:", error)
-      toast.error("Failed to generate report")
-    } finally {
-      setLoading(false)
-    }
-  }
-            receiptData?.map((item) => ({
-              date: item.receipt_date,
-              chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
-              location: locationsMap2.get(item.location_id)?.name || "Unknown",
-              supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
-              received_by: usersMap2.get(item.received_by)?.full_name || "Unknown",
-              quantity: item.number_of_units,
-              total_cost: item.total_cost,
-              batch_number: item.batch_number,
-              expiry_date: item.expiry_date,
-            })) || []
-          break
-
         case "usage_analytics":
-          query = supabase.from("chemical_usage").select("*")
+          // Fetch all usage records
+          allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
 
-          if (dateFrom) query = query.gte("usage_date", dateFrom)
-          if (dateTo) query = query.lte("usage_date", dateTo)
-
-          const { data: usageData } = await query
-
-          // Get related data for usage
-          const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
+          // Get related data
+          const [issuancesData2, chemicalsData4, usersData4] = await Promise.all([
             supabase.from("chemical_issuances").select("id, chemical_id"),
             supabase.from("chemicals").select("id, name"),
             supabase.from("qcc_users").select("id, full_name"),
           ])
 
-          const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
-          const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
-          const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
+          const issuancesMap2 = new Map(issuancesData2.data?.map((i) => [i.id, i]) || [])
+          const chemicalsMap4 = new Map(chemicalsData4.data?.map((c) => [c.id, c]) || [])
+          const usersMap4 = new Map(usersData4.data?.map((u) => [u.id, u]) || [])
 
-          data =
-            usageData?.map((item) => {
-              const issuance = issuancesMap.get(item.issuance_id)
-              const chemical = chemicalsMap3.get(issuance?.chemical_id)
+          const analyticsData = allRecords
+            .map((item) => {
+              const issuance = issuancesMap2.get(item.issuance_id)
+              const chemical = chemicalsMap4.get(issuance?.chemical_id)
               return {
                 date: item.usage_date,
                 chemical: chemical?.name || "Unknown",
-                staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
+                staff: usersMap4.get(item.staff_id)?.full_name || "Unknown",
                 area_treated: item.area_treated,
                 volume_used: item.volume_used,
                 effectiveness_rating: item.effectiveness_rating,
                 notes: item.notes,
               }
-            }) || []
+            })
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+          setReportData(analyticsData)
+          toast.success(`Report generated successfully - ${analyticsData.length} records loaded`)
           break
 
         default:
-          data = []
+          setReportData([])
       }
 
-      setReportData(data)
-      toast.success("Report generated successfully")
+      console.log(`[v0] Report generated with ${allRecords.length} records`)
     } catch (error) {
       console.error("Error generating report:", error)
       toast.error("Failed to generate report")
@@ -298,11 +272,6 @@ export function CustomReports() {
       console.error("Error exporting report:", error)
       toast.error("Failed to export report")
     }
-  }
-    a.click()
-    window.URL.revokeObjectURL(url)
-
-    toast.success("Report exported successfully")
   }
 
   const getReportColumns = () => {
