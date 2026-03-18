@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { createClient } from "@/lib/supabase/client"
 import { Eye, EyeOff, User, Mail, Briefcase, MapPin, Building2 } from "lucide-react"
 import { toast } from "sonner"
 import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
@@ -65,27 +64,26 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
     setLoading(true)
 
     try {
-      const supabase = createClient()
-
-      // Update password directly - Supabase will validate session
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: passwordForm.newPassword,
+      // Call server-side API to change password
+      const response = await fetch("/api/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: user?.email,
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword,
+        }),
       })
 
-      if (updateError) {
-        // Handle specific auth errors
-        if (updateError.message?.includes("session") || updateError.message?.includes("not authenticated")) {
-          showErrorToast.operationFailed("Your session has expired. Please log in again and try again.")
-        } else if (updateError.message?.includes("same as your current password")) {
-          showErrorToast.operationFailed("New password must be different from your current password")
-        } else {
-          showErrorToast.operationFailed(updateError.message || "Failed to change password. Please try again.")
-        }
+      const data = await response.json()
+
+      if (!response.ok) {
+        showErrorToast.operationFailed(data.error || "Failed to change password. Please try again.")
         setLoading(false)
         return
       }
 
-      showSuccessToast.operationCompleted("Password changed successfully! Please log in with your new password.")
+      showSuccessToast.operationCompleted("Password changed successfully! Please log in with your new password on next login.")
       setPasswordForm({
         currentPassword: "",
         newPassword: "",
