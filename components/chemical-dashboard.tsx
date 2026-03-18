@@ -33,6 +33,9 @@ const DatabaseBackup = dynamic(() => import("@/components/database-backup").then
 const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
+const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
+const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
+const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -357,6 +360,15 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
                           Reports
                         </TabsTrigger>
+                        <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
+                          Allocations
+                        </TabsTrigger>
+                        <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
+                          Usage
+                        </TabsTrigger>
+                        <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
+                          Monitoring
+                        </TabsTrigger>
                       </>
                     )}
                     <PermissionGuard module="expiry_dashboard" action="read">
@@ -443,6 +455,15 @@ export function ChemicalDashboard() {
                       </TabsContent>
                       <TabsContent value="keeper-usage" className="mt-0 space-y-4">
                         <KeeperUsageDashboard />
+                      </TabsContent>
+                      <TabsContent value="modern-allocation" className="mt-0 space-y-4">
+                        <ModernChemicalAllocation />
+                      </TabsContent>
+                      <TabsContent value="modern-usage" className="mt-0 space-y-4">
+                        <ModernStaffUsageDashboard />
+                      </TabsContent>
+                      <TabsContent value="modern-monitoring" className="mt-0 space-y-4">
+                        <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
                       </TabsContent>
                     </>
                   )}
