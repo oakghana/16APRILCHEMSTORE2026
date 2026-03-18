@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { toast } from "sonner"
 import { formatCurrency } from "@/lib/utils/currency"
+import { exportToCSV, exportToExcel, fetchAllRecords } from "@/lib/export-utils"
 
 interface ReportData {
   [key: string]: any
@@ -58,23 +59,25 @@ export function CustomReports() {
     setLoading(true)
     try {
       const supabase = createClient()
-      let query
-      let data
+      let allRecords: any[] = []
+
+      // Build filters array for fetchAllRecords
+      const filters: any[] = []
+      if (dateFrom) filters.push({ column: "issuance_date", value: dateFrom, operator: "gte" })
+      if (dateTo) filters.push({ column: "issuance_date", value: dateTo, operator: "lte" })
+      if (location !== "all") filters.push({ column: "location_id", value: location, operator: "eq" })
+      if (chemical !== "all") filters.push({ column: "chemical_id", value: chemical, operator: "eq" })
 
       switch (reportType) {
         case "stock_levels":
-          query = supabase.from("chemical_stock").select(`
-              *,
-              chemicals(name, measurement_unit),
-              qcc_locations(name)
-            `)
+          // Fetch all chemical stock records
+          allRecords = await fetchAllRecords(supabase, "chemical_stock", "*", 1000, [
+            ...(location !== "all" ? [{ column: "location_id", value: location }] : []),
+            ...(chemical !== "all" ? [{ column: "chemical_id", value: chemical }] : []),
+          ])
 
-          if (location !== "all") query = query.eq("location_id", location)
-          if (chemical !== "all") query = query.eq("chemical_id", chemical)
-
-          const { data: stockData } = await query
-          data =
-            stockData?.map((item) => ({
+          const data = allRecords
+            .map((item) => ({
               chemical: item.chemicals?.name || "Unknown",
               location: item.qcc_locations?.name || "Unknown",
               current_stock: item.current_stock,
@@ -87,20 +90,18 @@ export function CustomReports() {
                   : item.current_stock >= item.maximum_stock
                     ? "Overstocked"
                     : "Normal",
-            })) || []
+            }))
+            .sort((a, b) => a.chemical.localeCompare(b.chemical))
+
+          setReportData(data)
+          toast.success(`Report generated successfully - ${data.length} records loaded`)
           break
 
         case "issuance_summary":
-          query = supabase.from("chemical_issuances").select("*")
+          // Fetch all issuance records
+          allRecords = await fetchAllRecords(supabase, "chemical_issuances", "*", 1000, filters)
 
-          if (dateFrom) query = query.gte("issuance_date", dateFrom)
-          if (dateTo) query = query.lte("issuance_date", dateTo)
-          if (location !== "all") query = query.eq("from_location_id", location)
-          if (chemical !== "all") query = query.eq("chemical_id", chemical)
-
-          const { data: issuanceData } = await query
-
-          // Get related data
+          // Get related data for issuances
           const [chemicalsData, locationsData, usersData] = await Promise.all([
             supabase.from("chemicals").select("id, name"),
             supabase.from("qcc_locations").select("id, name"),
@@ -111,8 +112,8 @@ export function CustomReports() {
           const locationsMap = new Map(locationsData.data?.map((l) => [l.id, l]) || [])
           const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
 
-          data =
-            issuanceData?.map((item) => ({
+          const issuanceData = allRecords
+            .map((item) => ({
               date: item.issuance_date,
               chemical: chemicalsMap.get(item.chemical_id)?.name || "Unknown",
               from_location: locationsMap.get(item.from_location_id)?.name || "Unknown",
@@ -121,18 +122,16 @@ export function CustomReports() {
               quantity: item.number_of_units,
               total_cost: item.total_cost,
               requisition_number: item.requisition_number,
-            })) || []
+            }))
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+          setReportData(issuanceData)
+          toast.success(`Report generated successfully - ${issuanceData.length} records loaded`)
           break
 
         case "receipt_summary":
-          query = supabase.from("chemical_receipts").select("*")
-
-          if (dateFrom) query = query.gte("receipt_date", dateFrom)
-          if (dateTo) query = query.lte("receipt_date", dateTo)
-          if (location !== "all") query = query.eq("location_id", location)
-          if (chemical !== "all") query = query.eq("chemical_id", chemical)
-
-          const { data: receiptData } = await query
+          // Fetch all receipt records
+          allRecords = await fetchAllRecords(supabase, "chemical_receipts", "*", 1000, filters)
 
           // Get related data for receipts
           const [chemicalsData2, locationsData2, suppliersData, usersData2] = await Promise.all([
@@ -147,7 +146,73 @@ export function CustomReports() {
           const suppliersMap = new Map(suppliersData.data?.map((s) => [s.id, s]) || [])
           const usersMap2 = new Map(usersData2.data?.map((u) => [u.id, u]) || [])
 
-          data =
+          const receiptData = allRecords
+            .map((item) => ({
+              siv_number: item.siv_number,
+              date: item.receipt_date,
+              chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
+              supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
+              location: locationsMap2.get(item.location_id)?.name || "Unknown",
+              batch_number: item.batch_number,
+              quantity: item.number_of_units,
+              unit_price: item.unit_price,
+              total_cost: item.total_cost,
+              received_by: usersMap2.get(item.received_by)?.full_name || "Unknown",
+              expiry_date: item.expiry_date,
+            }))
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+          setReportData(receiptData)
+          toast.success(`Report generated successfully - ${receiptData.length} records loaded`)
+          break
+
+        case "usage_summary":
+          // Fetch all usage records
+          allRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
+
+          // Get related data
+          const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
+            supabase.from("chemical_issuances").select("id, chemical_id"),
+            supabase.from("chemicals").select("id, name"),
+            supabase.from("qcc_users").select("id, full_name"),
+          ])
+
+          const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+          const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
+          const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
+
+          const usageData = allRecords
+            .map((item) => {
+              const issuance = issuancesMap.get(item.issuance_id)
+              const chemical = chemicalsMap3.get(issuance?.chemical_id)
+              return {
+                date: item.usage_date,
+                chemical: chemical?.name || "Unknown",
+                staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
+                area_treated: item.area_treated,
+                volume_used: item.volume_used,
+                effectiveness_rating: item.effectiveness_rating,
+                notes: item.notes,
+              }
+            })
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+          setReportData(usageData)
+          toast.success(`Report generated successfully - ${usageData.length} records loaded`)
+          break
+
+        default:
+          setReportData([])
+      }
+
+      console.log(`[v0] Report generated with ${allRecords.length} records`)
+    } catch (error) {
+      console.error("Error generating report:", error)
+      toast.error("Failed to generate report")
+    } finally {
+      setLoading(false)
+    }
+  }
             receiptData?.map((item) => ({
               date: item.receipt_date,
               chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
@@ -210,23 +275,30 @@ export function CustomReports() {
     }
   }
 
-  const exportReport = () => {
+  const exportReport = (format: 'csv' | 'excel') => {
     if (reportData.length === 0) {
-      toast.error("No data to export")
+      toast.error("No data to export. Generate a report first.")
       return
     }
 
-    const headers = Object.keys(reportData[0])
-    const csvContent = [
-      headers.join(","),
-      ...reportData.map((row) => headers.map((header) => `"${row[header] || ""}"`).join(",")),
-    ].join("\n")
+    try {
+      const headers = Object.keys(reportData[0])
+      const timestamp = new Date().toISOString().split('T')[0]
+      const filename = `${reportType}_report_${timestamp}`
 
-    const blob = new Blob([csvContent], { type: "text/csv" })
-    const url = window.URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = `${reportType}_report_${new Date().toISOString().split("T")[0]}.csv`
+      if (format === 'csv') {
+        exportToCSV(reportData, headers, `${filename}.csv`)
+      } else {
+        exportToExcel(reportData, headers, `${filename}.xlsx`)
+      }
+
+      toast.success(`Exported ${reportData.length} records to ${format.toUpperCase()}`)
+      console.log(`[v0] Exported ${reportData.length} records to ${format}`)
+    } catch (error) {
+      console.error("Error exporting report:", error)
+      toast.error("Failed to export report")
+    }
+  }
     a.click()
     window.URL.revokeObjectURL(url)
 
@@ -317,10 +389,16 @@ export function CustomReports() {
             </Button>
 
             {reportData.length > 0 && (
-              <Button onClick={exportReport} variant="outline">
-                <Download className="h-4 w-4 mr-2" />
-                Export CSV
-              </Button>
+              <>
+                <Button onClick={() => exportReport('csv')} variant="outline">
+                  <Download className="h-4 w-4 mr-2" />
+                  Export CSV ({reportData.length} records)
+                </Button>
+                <Button onClick={() => exportReport('excel')} variant="outline">
+                  <Download className="h-4 w-4 mr-2" />
+                  Export Excel ({reportData.length} records)
+                </Button>
+              </>
             )}
           </div>
         </CardContent>
