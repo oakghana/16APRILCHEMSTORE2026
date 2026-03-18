@@ -165,15 +165,6 @@ export function ModernStaffUsageDashboard() {
       setLoading(false)
     }
   }
-      toast({
-        title: 'Error',
-        description: 'Failed to load usage data',
-        variant: 'destructive',
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const generateTrend = (used: number, allocated: number) => {
     const dates = []
