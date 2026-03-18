@@ -440,11 +440,9 @@ export function LocationManagement() {
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      <SelectItem value="office">Office</SelectItem>
-                      <SelectItem value="store">Store</SelectItem>
-                      <SelectItem value="warehouse">Warehouse</SelectItem>
-                      <SelectItem value="laboratory">Laboratory</SelectItem>
-                      <SelectItem value="facility">Facility</SelectItem>
+                      <SelectItem value="Central">Central</SelectItem>
+                      <SelectItem value="Regional">Regional</SelectItem>
+                      <SelectItem value="District">District</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -555,11 +553,9 @@ export function LocationManagement() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Types</SelectItem>
-                <SelectItem value="office">Office</SelectItem>
-                <SelectItem value="store">Store</SelectItem>
-                <SelectItem value="warehouse">Warehouse</SelectItem>
-                <SelectItem value="laboratory">Laboratory</SelectItem>
-                <SelectItem value="facility">Facility</SelectItem>
+                <SelectItem value="Central">Central</SelectItem>
+                <SelectItem value="Regional">Regional</SelectItem>
+                <SelectItem value="District">District</SelectItem>
               </SelectContent>
             </Select>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
