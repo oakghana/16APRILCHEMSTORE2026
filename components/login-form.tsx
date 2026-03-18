@@ -193,21 +193,22 @@ export function LoginForm() {
           return
         }
 
-        // Mark OTP as used (fire-and-forget)
-        supabase.from("user_otps").update({ used: true }).eq("id", otpRecord.id).then(() => {}).catch(() => {})
+        // Mark OTP as used (fire-and-forget - don't await)
+        supabase
+          .from("user_otps")
+          .update({ used: true })
+          .eq("id", otpRecord.id)
 
         // OPTIMIZATION: Use user data already fetched, no second query needed
         const user = userLookup as any
 
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
-        // Fire-and-forget last_login update (non-blocking)
+        // Fire-and-forget last_login update (non-blocking - don't await)
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
-          .then(() => {})
-          .catch(() => {})
 
         toast({
           title: "Welcome!",
@@ -249,13 +250,11 @@ export function LoginForm() {
         const userData = user as any
         localStorage.setItem("qcc_user", JSON.stringify(userData))
 
-        // Fire-and-forget last_login update (non-blocking)
+        // Fire-and-forget last_login update (non-blocking - don't await)
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", userData.id)
-          .then(() => {})
-          .catch(() => {})
 
         toast({
           title: "Welcome!",
