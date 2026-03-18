@@ -202,10 +202,12 @@ export function LoginForm() {
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
         // Fire-and-forget last_login update (non-blocking)
+        // Don't await this - just fire it off in background
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
+          .then(() => {})
           .catch(() => {}) // Silently fail if update doesn't complete
 
         toast({
@@ -238,7 +240,6 @@ export function LoginForm() {
 
         // OPTIMIZATION: Use bcrypt comparison instead of plaintext
         // For now, comparing plaintext (TODO: add bcrypt when passwords are hashed)
-        // This comparison is now the only thing blocking login for password method
         if ((user as any).password_hash !== formData.password) {
           clearTimeout(timeoutId)
           setError("Invalid email or password")
@@ -250,10 +251,12 @@ export function LoginForm() {
         localStorage.setItem("qcc_user", JSON.stringify(userData))
 
         // Fire-and-forget last_login update (non-blocking)
+        // Don't await this - just fire it off in background
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", userData.id)
+          .then(() => {})
           .catch(() => {}) // Silently fail if update doesn't complete
 
         toast({
