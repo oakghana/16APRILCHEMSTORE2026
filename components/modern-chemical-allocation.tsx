@@ -35,6 +35,8 @@ import {
   Zap,
 } from 'lucide-react'
 
+import { useAuth } from '@/lib/auth'
+
 interface ChemicalAllocation {
   id: string
   staff_id: string
@@ -52,6 +54,7 @@ interface ChemicalAllocation {
 }
 
 export function ModernChemicalAllocation() {
+  const { user } = useAuth()
   const [allocations, setAllocations] = useState<ChemicalAllocation[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -61,8 +64,49 @@ export function ModernChemicalAllocation() {
   const supabase = createClient()
 
   useEffect(() => {
-    loadAllocations()
-  }, [])
+    if (user) {
+      loadAllocations()
+    }
+  }, [user])
+
+  // Apply role-based filtering
+  const applyRoleBasedFiltering = (
+    data: ChemicalAllocation[],
+    currentUser: any,
+    userMap: any,
+    locationMap: any
+  ): ChemicalAllocation[] => {
+    if (!currentUser) return []
+
+    const userRole = currentUser.user_roles?.name
+
+    // Central store keepers see all allocations
+    if (
+      userRole === 'admin' ||
+      userRole === 'Head Office Central Stores Keeper'
+    ) {
+      return data
+    }
+
+    // Regional store heads see their region's allocations
+    if (userRole === 'Regional Store Keeper') {
+      return data.filter((allocation) => {
+        const staff = userMap[allocation.staff_id]
+        return staff?.region_id === currentUser.region_id
+      })
+    }
+
+    // District store heads see their district/location allocations
+    if (userRole === 'District Store Keeper') {
+      return data.filter((allocation) => {
+        const staff = userMap[allocation.staff_id]
+        return staff?.location_id === currentUser.location_id
+      })
+    }
+
+    // Staff see only their own allocations
+    return data.filter((allocation) => allocation.staff_id === currentUser.id)
+  }
 
   const loadAllocations = async () => {
     try {
@@ -85,14 +129,14 @@ export function ModernChemicalAllocation() {
       // Fetch users
       const { data: users, error: userError } = await supabase
         .from('qcc_users')
-        .select('id, full_name, location_id')
+        .select('id, full_name, location_id, region_id')
 
       if (userError) throw userError
 
       // Fetch locations
       const { data: locations, error: locError } = await supabase
         .from('qcc_locations')
-        .select('id, name')
+        .select('id, name, region_id')
 
       if (locError) throw locError
 
@@ -111,10 +155,10 @@ export function ModernChemicalAllocation() {
       ) || {}
 
       // Format data
-      const formattedData: ChemicalAllocation[] = (assignments || []).map((item: any) => {
-        const user = userMap[item.user_id]
+      let formattedData: ChemicalAllocation[] = (assignments || []).map((item: any) => {
+        const staff = userMap[item.user_id]
         const chemical = chemicalMap[item.chemical_id]
-        const location = locationMap[user?.location_id]
+        const location = locationMap[staff?.location_id]
 
         const isUsed = item.used
         let status: 'active' | 'depleted' | 'expired' = 'active'
@@ -124,19 +168,22 @@ export function ModernChemicalAllocation() {
         return {
           id: item.id,
           staff_id: item.user_id,
-          staff_name: user?.full_name || 'Unknown',
+          staff_name: staff?.full_name || 'Unknown',
           chemical_id: item.chemical_id,
           chemical_name: chemical?.name || 'Unknown',
           allocated_quantity: 1,
           current_quantity: isUsed ? 0 : 1,
           unit: chemical?.measurement_unit || 'units',
-          location_id: user?.location_id,
+          location_id: staff?.location_id,
           location_name: location?.name || 'Unknown',
           last_usage: null,
           allocation_date: item.assigned_date,
           status,
         }
       })
+
+      // Apply role-based filtering
+      formattedData = applyRoleBasedFiltering(formattedData, user, userMap, locationMap)
 
       setAllocations(formattedData)
     } catch (error) {
