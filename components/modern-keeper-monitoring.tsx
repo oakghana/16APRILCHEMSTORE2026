@@ -97,47 +97,75 @@ export function ModernKeeperMonitoringDashboard({
 
   const loadAllocations = async () => {
     try {
-      const { data, error } = await supabase
-        .from('chemical_allocations')
-        .select(
-          `
-          id,
-          staff_id,
-          allocated_quantity,
-          current_quantity,
-          last_usage,
-          qcc_users!staff_id(full_name, location_id),
-          qcc_chemicals(name, unit),
-          qcc_locations(name)
-        `
-        )
-        .order('current_quantity', { ascending: true })
+      // Fetch chemical assignments
+      const { data: assignments, error: assignmentError } = await supabase
+        .from('chemical_assignments')
+        .select('id, user_id, chemical_id, assigned_date, used, used_at, active')
+        .eq('active', true)
+        .order('assigned_date', { ascending: false })
 
-      if (error) throw error
+      if (assignmentError) throw assignmentError
 
-      const formattedData = data?.map((item: any) => {
-        const remaining = item.current_quantity
-        const allocated = item.allocated_quantity
-        let status: 'normal' | 'low' | 'critical' | 'depleted' =
-          'normal'
+      // Fetch chemicals
+      const { data: chemicals, error: chemicalError } = await supabase
+        .from('chemicals')
+        .select('id, name, measurement_unit')
 
-        if (remaining === 0) status = 'depleted'
-        else if (remaining <= allocated * 0.05) status = 'critical'
-        else if (remaining <= allocated * 0.2) status = 'low'
+      if (chemicalError) throw chemicalError
+
+      // Fetch users
+      const { data: users, error: userError } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, location_id')
+
+      if (userError) throw userError
+
+      // Fetch locations
+      const { data: locations, error: locationError } = await supabase
+        .from('qcc_locations')
+        .select('id, name')
+
+      if (locationError) throw locationError
+
+      // Build lookup maps
+      const chemicalMap = chemicals?.reduce(
+        (acc: any, c: any) => ({ ...acc, [c.id]: c }),
+        {}
+      ) || {}
+      const userMap = users?.reduce(
+        (acc: any, u: any) => ({ ...acc, [u.id]: u }),
+        {}
+      ) || {}
+      const locationMap = locations?.reduce(
+        (acc: any, l: any) => ({ ...acc, [l.id]: l }),
+        {}
+      ) || {}
+
+      // Format data
+      const formattedData = (assignments || []).map((item: any) => {
+        const user = userMap[item.user_id]
+        const chemical = chemicalMap[item.chemical_id]
+        const location = locationMap[user?.location_id]
+
+        const isUsed = item.used
+        let status: 'normal' | 'low' | 'critical' | 'depleted' = 'normal'
+
+        if (isUsed) status = 'depleted'
+        else status = 'normal'
 
         return {
           id: item.id,
-          staff_id: item.staff_id,
-          staff_name: item.qcc_users?.full_name || 'Unknown',
-          staff_location: item.qcc_locations?.name || 'Unknown',
-          chemical_name: item.qcc_chemicals?.name || 'Unknown',
-          allocated_quantity: allocated,
-          current_quantity: remaining,
-          unit: item.qcc_chemicals?.unit || 'units',
+          staff_id: item.user_id,
+          staff_name: user?.full_name || 'Unknown',
+          staff_location: location?.name || 'Unknown',
+          chemical_name: chemical?.name || 'Unknown',
+          allocated_quantity: 1,
+          current_quantity: isUsed ? 0 : 1,
+          unit: chemical?.measurement_unit || 'units',
           status,
-          last_usage: item.last_usage,
+          last_usage: item.used_at || null,
         }
-      }) || []
+      })
 
       setAllocations(formattedData)
 
@@ -155,7 +183,7 @@ export function ModernKeeperMonitoringDashboard({
 
       setAlertLogs(alerts)
     } catch (error) {
-      console.error('Error loading allocations:', error)
+      console.error('[v0] Error loading allocations:', error)
       toast({
         title: 'Error',
         description: 'Failed to load allocations',

@@ -44,7 +44,7 @@ export const subscribeToAllocationChanges = (
 ) => {
   const supabase = createClient()
 
-  // Subscribe to chemical_allocations table changes
+  // Subscribe to chemical_assignments table changes
   const subscription = supabase
     .channel(`allocations-${userId}`)
     .on(
@@ -52,54 +52,47 @@ export const subscribeToAllocationChanges = (
       {
         event: 'UPDATE',
         schema: 'public',
-        table: 'chemical_allocations',
+        table: 'chemical_assignments',
       },
       async (payload: RealtimePostgresChangesPayload<any>) => {
         const newData = payload.new
         const oldData = payload.old
 
-        // Only process if current_quantity changed
-        if (newData.current_quantity !== oldData.current_quantity) {
-          // Get staff, chemical, and location details
-          const [staffRes, chemicalRes, locationRes] = await Promise.all([
-            supabase.from('qcc_users').select('*').eq('id', newData.staff_id).single(),
-            supabase.from('qcc_chemicals').select('*').eq('id', newData.chemical_id).single(),
-            supabase.from('qcc_locations').select('*').eq('id', newData.location_id).single(),
+        // Only process if used status changed
+        if (newData.used !== oldData.used) {
+          // Get staff, chemical details
+          const [staffRes, chemicalRes] = await Promise.all([
+            supabase.from('qcc_users').select('*').eq('id', newData.user_id).single(),
+            supabase.from('chemicals').select('*').eq('id', newData.chemical_id).single(),
           ])
 
-          const notificationType = determineNotificationType(
-            newData.current_quantity,
-            newData.allocated_quantity
-          )
+          const notificationType = newData.used ? 'depleted' : 'restored'
 
           if (notificationType) {
             // Check if user should receive this notification
             const shouldNotify = await checkNotificationPermission(
               userId,
               userRole,
-              newData.staff_id,
-              locationRes.data
+              newData.user_id,
+              staffRes.data
             )
 
             if (shouldNotify) {
               const notification: AllocationNotification = {
                 id: `${Date.now()}-${Math.random()}`,
-                staff_id: newData.staff_id,
+                staff_id: newData.user_id,
                 staff_name: staffRes.data?.full_name || 'Unknown Staff',
                 chemical_id: newData.chemical_id,
                 chemical_name: chemicalRes.data?.name || 'Unknown Chemical',
-                current_quantity: newData.current_quantity,
-                allocated_quantity: newData.allocated_quantity,
+                current_quantity: newData.used ? 0 : 1,
+                allocated_quantity: 1,
                 notification_type: notificationType,
-                location_id: newData.location_id,
+                location_id: staffRes.data?.location_id,
                 created_at: new Date().toISOString(),
                 read: false,
               }
 
               callback(notification)
-
-              // Store in notifications table
-              await supabase.from('allocation_notifications').insert([notification])
             }
           }
         }
@@ -117,7 +110,7 @@ async function checkNotificationPermission(
   userId: string,
   userRole: string,
   staffId: string,
-  location: any
+  staff: any
 ): Promise<boolean> {
   const supabase = createClient()
   const userRes = await supabase.from('qcc_users').select('*').eq('id', userId).single()
@@ -131,12 +124,12 @@ async function checkNotificationPermission(
 
   // Regional store head sees notifications for their region
   if (userRole === 'regional_store_head') {
-    return location?.region_id === user.region_id
+    return staff?.region_id === user.region_id
   }
 
   // District store head sees notifications for their district
   if (userRole === 'district_store_head') {
-    return location?.district_id === user.district_id
+    return staff?.location_id === user.location_id
   }
 
   return false

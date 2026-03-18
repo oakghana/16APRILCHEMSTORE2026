@@ -81,23 +81,79 @@ export function ModernStaffUsageDashboard() {
 
   const loadData = async () => {
     try {
-      const { data: allocData, error: allocError } = await supabase
-        .from('chemical_allocations')
-        .select(
-          `
-          id,
-          staff_id,
-          chemical_id,
-          allocated_quantity,
-          current_quantity,
-          qcc_users!staff_id(full_name),
-          qcc_chemicals(name, unit)
-        `
-        )
+      // Fetch chemical assignments
+      const { data: assignments, error: assignError } = await supabase
+        .from('chemical_assignments')
+        .select('id, user_id, chemical_id, assigned_date, used, created_at')
+        .eq('active', true)
 
-      if (allocError) throw allocError
+      if (assignError) throw assignError
+
+      // Fetch chemicals
+      const { data: chemicals, error: chemError } = await supabase
+        .from('chemicals')
+        .select('id, name, measurement_unit')
+
+      if (chemError) throw chemError
+
+      // Fetch users
+      const { data: users, error: userError } = await supabase
+        .from('qcc_users')
+        .select('id, full_name')
+
+      if (userError) throw userError
+
+      // Fetch chemical usage records
+      const { data: usageData, error: usageError } = await supabase
+        .from('chemical_usage')
+        .select('id, staff_id, issuance_id, quantity_used, usage_date, notes')
+        .order('usage_date', { ascending: false })
+        .limit(100)
+
+      if (usageError) throw usageError
+
+      // Build lookup maps
+      const chemicalMap = chemicals?.reduce(
+        (acc: any, c: any) => ({ ...acc, [c.id]: c }),
+        {}
+      ) || {}
+      const userMap = users?.reduce(
+        (acc: any, u: any) => ({ ...acc, [u.id]: u }),
+        {}
+      ) || {}
+
+      // Format usage records
+      const formattedUsage: UsageRecord[] = (usageData || []).map((item: any) => ({
+        id: item.id,
+        staff_name: userMap[item.staff_id]?.full_name || 'Unknown',
+        chemical_name: 'Chemical',
+        quantity_used: item.quantity_used,
+        unit: 'units',
+        date: item.usage_date,
+        reason: item.notes || 'General usage',
+      }))
+
+      setUsageRecords(formattedUsage)
 
       // Format allocation stats
+      const formattedAllocations: AllocationStats[] = (assignments || []).map((item: any) => {
+        const chemical = chemicalMap[item.chemical_id]
+        const user = userMap[item.user_id]
+
+        return {
+          staff_name: user?.full_name || 'Unknown',
+          chemical_name: chemical?.name || 'Unknown',
+          allocated: 1,
+          used: item.used ? 1 : 0,
+          remaining: item.used ? 0 : 1,
+          unit: chemical?.measurement_unit || 'units',
+          usage_trend: [
+            { date: new Date().toLocaleDateString(), used: item.used ? 1 : 0 },
+          ],
+        }
+      })
+
+      setAllocations(formattedAllocations)
       const stats = allocData?.map((item: any) => ({
         staff_name: item.qcc_users?.full_name || 'Unknown',
         chemical_name: item.qcc_chemicals?.name || 'Unknown',
@@ -168,18 +224,30 @@ export function ModernStaffUsageDashboard() {
     }
 
     try {
-      // Update the allocation
-      const { error } = await supabase
-        .from('chemical_allocations')
-        .update({
-          current_quantity:
-            selectedAllocation.remaining -
-            parseFloat(usageQuantity),
-          last_usage: new Date().toISOString(),
-        })
-        .eq('id', selectedAllocation.chemical_name)
+      // Record usage in chemical_usage table
+      const { error: usageError } = await supabase
+        .from('chemical_usage')
+        .insert([
+          {
+            staff_id: user?.id,
+            quantity_used: parseFloat(usageQuantity),
+            usage_date: new Date().toISOString().split('T')[0],
+            notes: usageReason,
+          },
+        ])
 
-      if (error) throw error
+      if (usageError) throw usageError
+
+      // Mark assignment as used
+      const { error: updateError } = await supabase
+        .from('chemical_assignments')
+        .update({
+          used: true,
+          used_at: new Date().toISOString(),
+        })
+        .eq('id', selectedAllocation?.id)
+
+      if (updateError) throw updateError
 
       toast({
         title: 'Success',
@@ -191,7 +259,7 @@ export function ModernStaffUsageDashboard() {
       setSelectedAllocation(null)
       loadData()
     } catch (error) {
-      console.error('Error recording usage:', error)
+      console.error('[v0] Error recording usage:', error)
       toast({
         title: 'Error',
         description: 'Failed to record usage',

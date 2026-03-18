@@ -66,38 +66,79 @@ export function ModernChemicalAllocation() {
 
   const loadAllocations = async () => {
     try {
-      const { data, error } = await supabase
-        .from('chemical_allocations')
-        .select(
-          `
-          id,
-          staff_id,
-          chemical_id,
-          allocated_quantity,
-          current_quantity,
-          allocation_date,
-          qcc_users!staff_id(full_name),
-          qcc_chemicals(name, unit),
-          qcc_locations(name),
-          last_usage
-        `
-        )
-        .order('allocation_date', { ascending: false })
+      // Fetch chemical assignments
+      const { data: assignments, error: assignError } = await supabase
+        .from('chemical_assignments')
+        .select('id, user_id, chemical_id, assigned_date, used, active')
+        .eq('active', true)
+        .order('assigned_date', { ascending: false })
 
-      if (error) throw error
+      if (assignError) throw assignError
 
-      const formattedData = data?.map((item: any) => ({
-        id: item.id,
-        staff_id: item.staff_id,
-        staff_name: item.qcc_users?.full_name || 'Unknown',
-        chemical_id: item.chemical_id,
-        chemical_name: item.qcc_chemicals?.name || 'Unknown',
-        allocated_quantity: item.allocated_quantity,
-        current_quantity: item.current_quantity,
-        unit: item.qcc_chemicals?.unit || 'units',
-        location_id: item.location_id,
-        location_name: item.qcc_locations?.name || 'Unknown',
-        last_usage: item.last_usage,
+      // Fetch chemicals
+      const { data: chemicals, error: chemError } = await supabase
+        .from('chemicals')
+        .select('id, name, measurement_unit')
+
+      if (chemError) throw chemError
+
+      // Fetch users
+      const { data: users, error: userError } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, location_id')
+
+      if (userError) throw userError
+
+      // Fetch locations
+      const { data: locations, error: locError } = await supabase
+        .from('qcc_locations')
+        .select('id, name')
+
+      if (locError) throw locError
+
+      // Build lookup maps
+      const chemicalMap = chemicals?.reduce(
+        (acc: any, c: any) => ({ ...acc, [c.id]: c }),
+        {}
+      ) || {}
+      const userMap = users?.reduce(
+        (acc: any, u: any) => ({ ...acc, [u.id]: u }),
+        {}
+      ) || {}
+      const locationMap = locations?.reduce(
+        (acc: any, l: any) => ({ ...acc, [l.id]: l }),
+        {}
+      ) || {}
+
+      // Format data
+      const formattedData: ChemicalAllocation[] = (assignments || []).map((item: any) => {
+        const user = userMap[item.user_id]
+        const chemical = chemicalMap[item.chemical_id]
+        const location = locationMap[user?.location_id]
+
+        const isUsed = item.used
+        let status: 'active' | 'depleted' | 'expired' = 'active'
+
+        if (isUsed) status = 'depleted'
+
+        return {
+          id: item.id,
+          staff_id: item.user_id,
+          staff_name: user?.full_name || 'Unknown',
+          chemical_id: item.chemical_id,
+          chemical_name: chemical?.name || 'Unknown',
+          allocated_quantity: 1,
+          current_quantity: isUsed ? 0 : 1,
+          unit: chemical?.measurement_unit || 'units',
+          location_id: user?.location_id,
+          location_name: location?.name || 'Unknown',
+          last_usage: null,
+          allocation_date: item.assigned_date,
+          status,
+        }
+      })
+
+      setAllocations(formattedData)
         allocation_date: item.allocation_date,
         status: getStatus(item.current_quantity, item.allocated_quantity),
       }))
