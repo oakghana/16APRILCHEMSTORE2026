@@ -239,6 +239,27 @@
     }
   }
 
+  /* Table styling for improved readability in dark mode */
+  table {
+    @apply w-full text-foreground;
+  }
+
+  thead {
+    @apply bg-muted/50 text-foreground font-semibold;
+  }
+
+  tbody tr {
+    @apply text-foreground;
+  }
+
+  tbody tr:hover {
+    @apply bg-muted/30;
+  }
+
+  td, th {
+    @apply text-foreground;
+  }
+
   /* Reduced motion mode support */
   @media (prefers-reduced-motion: reduce) {
     * {
