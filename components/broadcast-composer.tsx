@@ -7,22 +7,21 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Badge } from "@/components/ui/badge"
-import { AlertCircle, Send, Loader2, AlertTriangle } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  AlertCircle,
+  Send,
+  Radio,
+  MapPin,
+  Users,
+} from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import type { QCCUser } from "@/lib/auth"
@@ -34,496 +33,360 @@ interface BroadcastComposerProps {
   onSuccess?: () => void
 }
 
-interface RecipientGroup {
-  role: string
-  count: number
-  selected: boolean
-}
-
-const PRIORITY_LEVELS = [
-  { value: "low", label: "Low", color: "bg-blue-100 text-blue-800" },
-  { value: "medium", label: "Medium", color: "bg-yellow-100 text-yellow-800" },
-  { value: "high", label: "High", color: "bg-orange-100 text-orange-800" },
-  { value: "urgent", label: "Urgent", color: "bg-red-100 text-red-800" },
-]
-
-const CATEGORIES = [
-  "General Update",
-  "Stock Alert",
-  "Safety Notice",
-  "Schedule Change",
-  "Training",
-  "Maintenance",
-  "Emergency",
-  "Other",
-]
-
 export function BroadcastComposer({
   open,
   onOpenChange,
   currentUser,
   onSuccess,
 }: BroadcastComposerProps) {
-  const [step, setStep] = useState<"type" | "recipients" | "compose" | "preview">("type")
-  const [messageType, setMessageType] = useState<"individual" | "broadcast">("broadcast")
-  const [priority, setPriority] = useState("high")
-  const [category, setCategory] = useState("")
-  const [title, setTitle] = useState("")
-  const [content, setContent] = useState("")
   const [loading, setLoading] = useState(false)
-  const [selectedRecipients, setSelectedRecipients] = useState<number[]>([])
-  const [recipients, setRecipients] = useState<RecipientGroup[]>([])
-  const [recipientUsers, setRecipientUsers] = useState<QCCUser[]>([])
-  const [broadcastScope, setBroadcastScope] = useState<{
-    targetRoles?: string[]
-    locationIds?: number[]
-    regionIds?: number[]
-  }>({})
+  const [broadcastType, setBroadcastType] = useState<"role" | "location" | "hierarchy">("role")
+  const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium")
+  const [locations, setLocations] = useState<any[]>([])
+  const [regions, setRegions] = useState<any[]>([])
+  const [selectedLocations, setSelectedLocations] = useState<number[]>([])
+  const [selectedRegions, setSelectedRegions] = useState<number[]>([])
+  const [recipientCount, setRecipientCount] = useState(0)
+
+  const [formData, setFormData] = useState({
+    title: "",
+    content: "",
+  })
 
   useEffect(() => {
-    if (open && currentUser) {
-      loadRecipients()
+    if (open) {
+      loadLocationsAndRegions()
     }
-  }, [open, currentUser])
+  }, [open])
 
-  const loadRecipients = async () => {
+  useEffect(() => {
+    calculateRecipientCount()
+  }, [broadcastType, selectedLocations, selectedRegions])
+
+  const loadLocationsAndRegions = async () => {
     try {
       const supabase = createClient()
+      const [locationsRes, regionsRes] = await Promise.all([
+        supabase
+          .from("qcc_locations")
+          .select("id, name, type")
+          .eq("active", true),
+        supabase
+          .from("qcc_regions")
+          .select("id, name"),
+      ])
 
-      // Get users based on current user's role hierarchy
-      const recipientRoles = getAccessibleRoles()
-
-      const { data: users, error } = await supabase
-        .from("qcc_users")
-        .select(
-          `
-          id,
-          full_name,
-          email,
-          role_id,
-          location_id,
-          user_roles(name),
-          qcc_locations(name, type, region_id)
-        `
-        )
-        .in("user_roles.name", recipientRoles)
-        .eq("status", "active")
-
-      if (error) throw error
-
-      setRecipientUsers(users || [])
-
-      // Group by role for broadcast
-      const roleGroups: Record<string, number> = {}
-      users?.forEach((user) => {
-        const roleName = user.user_roles?.name || "Unknown"
-        roleGroups[roleName] = (roleGroups[roleName] || 0) + 1
-      })
-
-      const groupedRecipients = Object.entries(roleGroups).map(([role, count]) => ({
-        role,
-        count,
-        selected: false,
-      }))
-
-      setRecipients(groupedRecipients)
+      if (locationsRes.data) setLocations(locationsRes.data)
+      if (regionsRes.data) setRegions(regionsRes.data)
     } catch (error) {
-      console.error("Error loading recipients:", error)
-      toast.error("Failed to load recipients")
+      console.error("Failed to load locations/regions:", error)
     }
   }
 
-  const getAccessibleRoles = (): string[] => {
-    if (!currentUser) return []
+  const calculateRecipientCount = async () => {
+    if (!currentUser) return
 
-    const roleName = currentUser.user_roles?.name || ""
+    try {
+      const supabase = createClient()
+      let query = supabase.from("qcc_users").select("id", { count: "exact", head: true })
 
-    const roleHierarchy: Record<string, string[]> = {
-      Admin: [
-        "Admin",
-        "Head Office Central Stores Keeper",
-        "Regional Store Keeper",
-        "District Store Keeper",
-        "Head Office Staff",
-        "Regional Staff",
-        "District Staff",
-      ],
-      "Head Office Central Stores Keeper": [
-        "Head Office Central Stores Keeper",
-        "Regional Store Keeper",
-        "District Store Keeper",
-        "Head Office Staff",
-        "Regional Staff",
-        "District Staff",
-      ],
-      "Regional Store Keeper": [
-        "District Store Keeper",
-        "Regional Staff",
-        "District Staff",
-      ],
-      "District Store Keeper": ["District Staff"],
+      if (broadcastType === "role") {
+        // All staff - simplified for now
+        query = query.neq("id", currentUser.id)
+      } else if (broadcastType === "location" && selectedLocations.length > 0) {
+        query = query.in("location_id", selectedLocations)
+      } else if (broadcastType === "hierarchy" && selectedRegions.length > 0) {
+        query = query.in("region_id", selectedRegions)
+      } else {
+        setRecipientCount(0)
+        return
+      }
+
+      const { count } = await query.eq("status", "active")
+      setRecipientCount(count || 0)
+    } catch (error) {
+      console.error("Failed to calculate recipients:", error)
     }
-
-    return roleHierarchy[roleName] || []
-  }
-
-  const handleRecipientToggle = (role: string) => {
-    setRecipients(
-      recipients.map((r) =>
-        r.role === role ? { ...r, selected: !r.selected } : r
-      )
-    )
-  }
-
-  const getSelectedRecipientsCount = () => {
-    return recipientUsers.filter((user) => {
-      const roleName = user.user_roles?.name || ""
-      const isRoleSelected = recipients.find(
-        (r) => r.role === roleName && r.selected
-      )
-      return !!isRoleSelected
-    }).length
   }
 
   const handleSendBroadcast = async () => {
-    if (!currentUser || !title.trim() || !content.trim()) {
-      toast.error("Please fill in all required fields")
+    if (!formData.title || !formData.content) {
+      toast.error("Please fill in title and message")
       return
     }
 
-    if (messageType === "broadcast" && recipients.filter((r) => r.selected).length === 0) {
-      toast.error("Please select at least one recipient group")
+    if (broadcastType === "location" && selectedLocations.length === 0) {
+      toast.error("Please select at least one location")
+      return
+    }
+
+    if (broadcastType === "hierarchy" && selectedRegions.length === 0) {
+      toast.error("Please select at least one region")
       return
     }
 
     setLoading(true)
     try {
-      const supabase = createClient()
-
-      // Get recipient IDs based on selected roles
-      const selectedRoles = recipients.filter((r) => r.selected).map((r) => r.role)
-      const recipientIds = recipientUsers
-        .filter((user) => selectedRoles.includes(user.user_roles?.name || ""))
-        .map((user) => user.id)
-
-      // Create broadcast message
-      const { data: broadcast, error: broadcastError } = await supabase
-        .from("broadcast_messages")
-        .insert({
-          sender_id: currentUser.id,
-          sender_role: currentUser.user_roles?.name || "Unknown",
-          message_type: "broadcast_role",
-          title,
-          content,
+      const response = await fetch("/api/broadcasts/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: formData.title,
+          content: formData.content,
           priority,
-          broadcast_scope: {
-            targetRoles: selectedRoles,
-          },
-          status: "sent",
-        })
-        .select()
-        .single()
+          broadcast_type: broadcastType,
+          target_location_ids: selectedLocations,
+          target_region_ids: selectedRegions,
+        }),
+      })
 
-      if (broadcastError) throw broadcastError
+      const data = await response.json()
 
-      // Create recipient records
-      if (recipientIds.length > 0) {
-        const recipientRecords = recipientIds.map((id) => ({
-          broadcast_message_id: broadcast.id,
-          recipient_id: id,
-          is_read: false,
-        }))
-
-        const { error: recipientError } = await supabase
-          .from("broadcast_recipients")
-          .insert(recipientRecords)
-
-        if (recipientError) throw recipientError
+      if (!response.ok) {
+        throw new Error(data.error || "Failed to send broadcast")
       }
 
-      toast.success(
-        `Broadcast sent to ${recipientIds.length} recipient${recipientIds.length !== 1 ? "s" : ""}`
-      )
-      
-      // Reset form
-      setTitle("")
-      setContent("")
-      setCategory("")
-      setPriority("high")
-      setRecipients(recipients.map((r) => ({ ...r, selected: false })))
-      setStep("type")
+      toast.success(`Broadcast sent to ${data.recipient_count} recipients`)
+      setFormData({ title: "", content: "" })
+      setSelectedLocations([])
+      setSelectedRegions([])
       onOpenChange(false)
-      
-      if (onSuccess) {
-        onSuccess()
-      }
-    } catch (error) {
-      console.error("Error sending broadcast:", error)
-      toast.error("Failed to send broadcast message")
+      onSuccess?.()
+    } catch (error: any) {
+      console.error("Broadcast error:", error)
+      toast.error(error.message || "Failed to send broadcast")
     } finally {
       setLoading(false)
     }
   }
 
+  const toggleLocation = (locationId: number) => {
+    setSelectedLocations((prev) =>
+      prev.includes(locationId)
+        ? prev.filter((id) => id !== locationId)
+        : [...prev, locationId]
+    )
+  }
+
+  const toggleRegion = (regionId: number) => {
+    setSelectedRegions((prev) =>
+      prev.includes(regionId)
+        ? prev.filter((id) => id !== regionId)
+        : [...prev, regionId]
+    )
+  }
+
+  const getPriorityColor = (level: string) => {
+    switch (level) {
+      case "urgent":
+        return "bg-red-100 text-red-900 border-red-300 dark:bg-red-950/30 dark:text-red-300 dark:border-red-800"
+      case "high":
+        return "bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-950/30 dark:text-orange-300 dark:border-orange-800"
+      case "medium":
+        return "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-950/30 dark:text-blue-300 dark:border-blue-800"
+      case "low":
+        return "bg-green-100 text-green-900 border-green-300 dark:bg-green-950/30 dark:text-green-300 dark:border-green-800"
+      default:
+        return "bg-gray-100 text-gray-900 border-gray-300"
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogTrigger asChild>
+        <Button className="gap-2">
+          <Send className="h-4 w-4" />
+          Send Broadcast
+        </Button>
+      </DialogTrigger>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Send Message</DialogTitle>
+          <DialogTitle>Send Broadcast Message</DialogTitle>
           <DialogDescription>
-            {step === "type" && "Choose message type"}
-            {step === "recipients" && "Select recipients"}
-            {step === "compose" && "Compose your message"}
-            {step === "preview" && "Review before sending"}
+            Send a message to multiple staff members across your hierarchy
           </DialogDescription>
         </DialogHeader>
 
-        {/* Step 1: Message Type */}
-        {step === "type" && (
-          <div className="space-y-4">
-            <div className="grid gap-4">
-              <Button
-                variant="outline"
-                className="h-24 justify-start p-4 text-left"
-                onClick={() => {
-                  setMessageType("individual")
-                  setStep("recipients")
-                }}
-              >
-                <div>
-                  <div className="font-semibold">Individual Message</div>
-                  <div className="text-sm text-muted-foreground">
-                    Send to one specific person
-                  </div>
-                </div>
-              </Button>
-
-              <Button
-                variant="outline"
-                className="h-24 justify-start p-4 text-left"
-                onClick={() => {
-                  setMessageType("broadcast")
-                  setStep("recipients")
-                }}
-              >
-                <div>
-                  <div className="font-semibold">Broadcast Message</div>
-                  <div className="text-sm text-muted-foreground">
-                    Send to multiple recipients by role or location
-                  </div>
-                </div>
-              </Button>
+        <div className="space-y-6">
+          {/* Priority Selection */}
+          <div className="space-y-3">
+            <Label>Message Priority</Label>
+            <div className="flex gap-2 flex-wrap">
+              {(["low", "medium", "high", "urgent"] as const).map((level) => (
+                <button
+                  key={level}
+                  onClick={() => setPriority(level)}
+                  className={`px-4 py-2 rounded-lg border-2 transition-all ${
+                    priority === level
+                      ? getPriorityColor(level)
+                      : "border-border bg-background hover:border-primary"
+                  }`}
+                >
+                  <span className="capitalize font-medium">{level}</span>
+                </button>
+              ))}
             </div>
           </div>
-        )}
 
-        {/* Step 2: Recipients */}
-        {step === "recipients" && (
-          <div className="space-y-4">
-            {messageType === "broadcast" && recipients.length > 0 && (
-              <div className="space-y-3">
-                <Label>Select Recipient Groups</Label>
-                {recipients.map((group) => (
-                  <div
-                    key={group.role}
-                    className="flex items-center space-x-2 p-3 border rounded-lg hover:bg-slate-50"
-                  >
-                    <Checkbox
-                      id={group.role}
-                      checked={group.selected}
-                      onCheckedChange={() => handleRecipientToggle(group.role)}
-                    />
-                    <label
-                      htmlFor={group.role}
-                      className="flex-1 cursor-pointer"
-                    >
-                      <div className="font-medium">{group.role}</div>
-                      <div className="text-sm text-muted-foreground">
-                        {group.count} user{group.count !== 1 ? "s" : ""}
-                      </div>
-                    </label>
-                  </div>
-                ))}
-                <div className="pt-2">
-                  <Badge variant="secondary">
-                    {getSelectedRecipientsCount()} recipients selected
-                  </Badge>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setStep("type")}
-              >
-                Back
-              </Button>
-              <Button
-                onClick={() => setStep("compose")}
-                disabled={
-                  messageType === "broadcast" &&
-                  recipients.filter((r) => r.selected).length === 0
-                }
-              >
-                Continue
-              </Button>
-            </div>
+          {/* Title */}
+          <div className="space-y-2">
+            <Label htmlFor="title">Message Title</Label>
+            <Input
+              id="title"
+              placeholder="e.g., System Maintenance Notice"
+              value={formData.title}
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+            />
           </div>
-        )}
 
-        {/* Step 3: Compose */}
-        {step === "compose" && (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="category">Category (Optional)</Label>
-              <Select value={category} onValueChange={setCategory}>
-                <SelectTrigger id="category">
-                  <SelectValue placeholder="Select a category" />
-                </SelectTrigger>
-                <SelectContent>
-                  {CATEGORIES.map((cat) => (
-                    <SelectItem key={cat} value={cat}>
-                      {cat}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="priority">Priority</Label>
-              <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger id="priority">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRIORITY_LEVELS.map((level) => (
-                    <SelectItem key={level.value} value={level.value}>
-                      {level.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="title">Title *</Label>
-              <Input
-                id="title"
-                placeholder="Message title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="content">Message *</Label>
-              <Textarea
-                id="content"
-                placeholder="Type your message here..."
-                className="min-h-32"
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-              />
-            </div>
-
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setStep("recipients")}
-              >
-                Back
-              </Button>
-              <Button
-                onClick={() => setStep("preview")}
-                disabled={!title.trim() || !content.trim()}
-              >
-                Review
-              </Button>
-            </div>
+          {/* Content */}
+          <div className="space-y-2">
+            <Label htmlFor="content">Message Content</Label>
+            <Textarea
+              id="content"
+              placeholder="Type your message here..."
+              rows={5}
+              value={formData.content}
+              onChange={(e) => setFormData({ ...formData, content: e.target.value })}
+              className="resize-none"
+            />
           </div>
-        )}
 
-        {/* Step 4: Preview */}
-        {step === "preview" && (
-          <div className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">{title}</CardTitle>
-                <CardDescription className="space-y-2">
-                  <div className="flex gap-2 flex-wrap">
-                    {priority && (
-                      <Badge className={
-                        priority === "urgent" ? "bg-red-100 text-red-800" :
-                        priority === "high" ? "bg-orange-100 text-orange-800" :
-                        priority === "medium" ? "bg-yellow-100 text-yellow-800" :
-                        "bg-blue-100 text-blue-800"
-                      }>
-                        {priority.charAt(0).toUpperCase() + priority.slice(1)}
-                      </Badge>
-                    )}
-                    {category && <Badge variant="outline">{category}</Badge>}
-                  </div>
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="whitespace-pre-wrap text-sm">{content}</div>
-              </CardContent>
-            </Card>
+          {/* Broadcast Type Selection */}
+          <div className="space-y-3">
+            <Label>Broadcast Target</Label>
+            <Tabs value={broadcastType} onValueChange={(v: any) => setBroadcastType(v)}>
+              <TabsList className="grid w-full grid-cols-3">
+                <TabsTrigger value="role" className="gap-2">
+                  <Users className="h-4 w-4" />
+                  By Role
+                </TabsTrigger>
+                <TabsTrigger value="location" className="gap-2">
+                  <MapPin className="h-4 w-4" />
+                  By Location
+                </TabsTrigger>
+                <TabsTrigger value="hierarchy" className="gap-2">
+                  <Radio className="h-4 w-4" />
+                  By Region
+                </TabsTrigger>
+              </TabsList>
 
-            {messageType === "broadcast" && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">Recipients</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {recipients
-                      .filter((r) => r.selected)
-                      .map((group) => (
-                        <div key={group.role} className="text-sm">
-                          <span className="font-medium">{group.role}:</span> {group.count}{" "}
-                          recipient{group.count !== 1 ? "s" : ""}
-                        </div>
+              <TabsContent value="role" className="space-y-4">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Message will be sent to all active staff</CardTitle>
+                    <CardDescription>Recipients: All staff members</CardDescription>
+                  </CardHeader>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="location" className="space-y-4">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Select Locations</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-3 max-h-48 overflow-y-auto">
+                      {locations.map((location) => (
+                        <button
+                          key={location.id}
+                          onClick={() => toggleLocation(location.id)}
+                          className={`p-3 rounded-lg border-2 text-left transition-all ${
+                            selectedLocations.includes(location.id)
+                              ? "border-primary bg-primary/10"
+                              : "border-border hover:border-primary"
+                          }`}
+                        >
+                          <p className="font-medium text-sm">{location.name}</p>
+                          <p className="text-xs text-muted-foreground">{location.type}</p>
+                        </button>
                       ))}
-                    <div className="pt-2 border-t">
-                      <span className="font-medium text-sm">
-                        Total: {getSelectedRecipientsCount()} recipients
-                      </span>
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
+                    <p className="text-sm text-muted-foreground mt-3">
+                      Selected: {selectedLocations.length} location{selectedLocations.length !== 1 ? "s" : ""}
+                    </p>
+                  </CardContent>
+                </Card>
+              </TabsContent>
 
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                onClick={() => setStep("compose")}
-              >
-                Back
-              </Button>
-              <Button
-                onClick={handleSendBroadcast}
-                disabled={loading}
-                className="gap-2"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Sending...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    Send Message
-                  </>
-                )}
-              </Button>
-            </div>
+              <TabsContent value="hierarchy" className="space-y-4">
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base">Select Regions</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-3 max-h-48 overflow-y-auto">
+                      {regions.map((region) => (
+                        <button
+                          key={region.id}
+                          onClick={() => toggleRegion(region.id)}
+                          className={`p-3 rounded-lg border-2 text-left transition-all ${
+                            selectedRegions.includes(region.id)
+                              ? "border-primary bg-primary/10"
+                              : "border-border hover:border-primary"
+                          }`}
+                        >
+                          <p className="font-medium text-sm">{region.name}</p>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-sm text-muted-foreground mt-3">
+                      Selected: {selectedRegions.length} region{selectedRegions.length !== 1 ? "s" : ""}
+                    </p>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
           </div>
-        )}
+
+          {/* Recipient Count */}
+          <Card className="bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800">
+            <CardContent className="pt-6">
+              <p className="text-sm">
+                <span className="font-medium">Recipients: </span>
+                <span className="text-blue-900 dark:text-blue-300">{recipientCount} staff member{recipientCount !== 1 ? "s" : ""}</span>
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Urgency Warning */}
+          {priority === "urgent" && (
+            <div className="flex gap-3 p-3 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 rounded-lg">
+              <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-red-900 dark:text-red-300">
+                This message will be marked as urgent and highlighted for all recipients.
+              </p>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex gap-3 justify-end pt-4">
+            <Button
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={loading}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSendBroadcast}
+              disabled={loading || !formData.title || !formData.content || recipientCount === 0}
+              className="gap-2"
+            >
+              {loading ? (
+                <>
+                  <div className="h-4 w-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  Sending...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4" />
+                  Send Broadcast
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )
