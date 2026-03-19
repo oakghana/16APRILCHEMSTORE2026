@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
   DialogContent,
@@ -22,11 +23,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Mail, Send, Trash2, Archive, Search, Plus, MessageSquare, Clock, ArrowLeft } from "lucide-react"
+import { Mail, Send, Trash2, Archive, Search, Plus, MessageSquare, Clock, ArrowLeft, Megaphone, BarChart3 } from "lucide-react"
 import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { formatDistanceToNow } from "date-fns"
+import { BroadcastComposer } from "./broadcast-composer"
+import { MessageTemplatesModal } from "./message-templates-modal"
+import type { QCCUser } from "@/lib/auth"
 
 interface Message {
   id: string
@@ -49,18 +53,36 @@ interface User {
   qcc_locations?: { name: string; type: string; region_id?: number }
 }
 
+interface BroadcastMessage {
+  id: string
+  title: string
+  content: string
+  sender_id: number
+  sender_role: string
+  priority: string
+  status: string
+  created_at: string
+  is_read?: boolean
+}
+
 export function MessageCenter() {
   const [currentUser, setCurrentUser] = useState<User | null>(null)
+  const [qccUser, setQccUser] = useState<QCCUser | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<string>("")
   const [messages, setMessages] = useState<Message[]>([])
+  const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [allowedRecipients, setAllowedRecipients] = useState<User[]>([])
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null)
+  const [selectedBroadcast, setSelectedBroadcast] = useState<BroadcastMessage | null>(null)
   const [composing, setComposing] = useState(false)
+  const [broadcastDialogOpen, setBroadcastDialogOpen] = useState(false)
+  const [templatesDialogOpen, setTemplatesDialogOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterRead, setFilterRead] = useState<"all" | "unread" | "read">("all")
   const [canSendMessages, setCanSendMessages] = useState(false)
+  const [activeTab, setActiveTab] = useState<"individual" | "broadcasts">("individual")
 
   const [composeData, setComposeData] = useState({
     recipient_id: "",
@@ -76,7 +98,11 @@ export function MessageCenter() {
   useEffect(() => {
     if (currentUser) {
       loadMessages()
-      const interval = setInterval(loadMessages, 30000) // Refresh every 30 seconds
+      loadBroadcasts()
+      const interval = setInterval(() => {
+        loadMessages()
+        loadBroadcasts()
+      }, 30000) // Refresh every 30 seconds
       return () => clearInterval(interval)
     }
   }, [currentUser])
@@ -104,6 +130,7 @@ export function MessageCenter() {
           const roleName = userDetails.user_roles?.name?.toLowerCase() || ""
           
           setCurrentUserRole(roleName)
+          setQccUser(userDetails as QCCUser)
           
           // Admin, District Store Head, Regional Store Head, and Head Office Store Keeper can send messages
           const canSend =
@@ -230,6 +257,20 @@ export function MessageCenter() {
     }
   }
 
+  const loadBroadcasts = async () => {
+    if (!currentUser) return
+
+    try {
+      const response = await fetch("/api/messages/broadcasts")
+      if (!response.ok) throw new Error("Failed to fetch broadcasts")
+      
+      const { broadcasts: broadcastData } = await response.json()
+      setBroadcasts(broadcastData || [])
+    } catch (error) {
+      console.error("Failed to load broadcasts:", error)
+    }
+  }
+
   const handleSendMessage = async () => {
     if (!currentUser || !composeData.recipient_id || !composeData.content) {
       toast.error("Please fill in all required fields (recipient and message)")
@@ -351,14 +392,34 @@ export function MessageCenter() {
             Only Admin, Regional Store Heads, District Store Heads, and Head Office Store Keepers can send messages.
           </div>
         )}
-        {canSendMessages && (
-        <Dialog open={composing} onOpenChange={setComposing}>
-          <DialogTrigger asChild>
-            <Button className="gap-2">
-              <Plus className="h-4 w-4" />
-              New Message
-            </Button>
-          </DialogTrigger>
+        <div className="flex gap-2">
+          {canSendMessages && (
+            <>
+              <Button
+                onClick={() => setBroadcastDialogOpen(true)}
+                className="gap-2"
+                variant="outline"
+              >
+                <Megaphone className="h-4 w-4" />
+                Send Broadcast
+              </Button>
+              <Button
+                onClick={() => setTemplatesDialogOpen(true)}
+                className="gap-2"
+                variant="outline"
+              >
+                Manage Templates
+              </Button>
+            </>
+          )}
+          {canSendMessages && (
+            <Dialog open={composing} onOpenChange={setComposing}>
+              <DialogTrigger asChild>
+                <Button className="gap-2">
+                  <Plus className="h-4 w-4" />
+                  New Message
+                </Button>
+              </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Send a Message</DialogTitle>
@@ -436,10 +497,40 @@ export function MessageCenter() {
               </Button>
             </div>
           </DialogContent>
-        </Dialog>
-        )}
+            </Dialog>
+          )}
+        </div>
       </div>
 
+      {/* Tab Switcher */}
+      <div className="flex gap-2 border-b">
+        <Button
+          variant={activeTab === "individual" ? "default" : "ghost"}
+          size="sm"
+          onClick={() => setActiveTab("individual")}
+          className="gap-2"
+        >
+          <Mail className="h-4 w-4" />
+          Individual Messages
+        </Button>
+        <Button
+          variant={activeTab === "broadcasts" ? "default" : "ghost"}
+          size="sm"
+          onClick={() => setActiveTab("broadcasts")}
+          className="gap-2"
+        >
+          <Megaphone className="h-4 w-4" />
+          Broadcasts
+          {broadcasts.filter(b => !b.is_read).length > 0 && (
+            <Badge variant="secondary" className="ml-1">
+              {broadcasts.filter(b => !b.is_read).length}
+            </Badge>
+          )}
+        </Button>
+      </div>
+
+      {/* Individual Messages Tab */}
+      {activeTab === "individual" && (
       <div className="grid gap-4 md:grid-cols-3">
         {/* Messages List */}
         <Card className="md:col-span-2">
@@ -595,11 +686,131 @@ export function MessageCenter() {
                 <p className="text-sm text-center">
                   Select a message to view details
                 </p>
+            </div>
+          )}
+        </Card>
+      </div>
+      )}
+
+      {/* Broadcasts Tab */}
+      {activeTab === "broadcasts" && (
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card className="md:col-span-2">
+          <CardHeader>
+            <CardTitle className="text-lg">Broadcast Messages</CardTitle>
+            {broadcasts.filter(b => !b.is_read).length > 0 && (
+              <div className="text-sm text-amber-600">
+                {broadcasts.filter(b => !b.is_read).length} unread broadcast{broadcasts.filter(b => !b.is_read).length !== 1 ? "s" : ""}
+              </div>
+            )}
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <ScrollArea className="h-96 border rounded-lg p-4">
+              {broadcasts.length > 0 ? (
+                <div className="space-y-2">
+                  {broadcasts.map((broadcast) => (
+                    <button
+                      key={broadcast.id}
+                      onClick={() => setSelectedBroadcast(broadcast)}
+                      className={`w-full text-left p-3 rounded-lg border transition-colors ${
+                        selectedBroadcast?.id === broadcast.id
+                          ? "bg-primary/10 border-primary"
+                          : "border-border hover:bg-muted"
+                      } ${!broadcast.is_read ? "bg-blue-50 dark:bg-blue-950/30" : ""}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-sm line-clamp-1">{broadcast.title}</p>
+                          <p className="text-xs text-muted-foreground line-clamp-1">
+                            {broadcast.sender_role}
+                          </p>
+                        </div>
+                        {!broadcast.is_read && (
+                          <div className="h-2 w-2 rounded-full bg-blue-600 flex-shrink-0 mt-1.5" />
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
+                  <Megaphone className="h-8 w-8 mb-2 opacity-50" />
+                  <p className="text-sm">No broadcasts received</p>
+                </div>
+              )}
+            </ScrollArea>
+          </CardContent>
+        </Card>
+
+        {/* Broadcast Details */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Broadcast Details</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {selectedBroadcast ? (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">Title</p>
+                  <p className="font-medium">{selectedBroadcast.title}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">Priority</p>
+                  <Badge className={
+                    selectedBroadcast.priority === "urgent" ? "bg-red-100 text-red-800" :
+                    selectedBroadcast.priority === "high" ? "bg-orange-100 text-orange-800" :
+                    selectedBroadcast.priority === "medium" ? "bg-yellow-100 text-yellow-800" :
+                    "bg-blue-100 text-blue-800"
+                  }>
+                    {selectedBroadcast.priority.charAt(0).toUpperCase() + selectedBroadcast.priority.slice(1)}
+                  </Badge>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    Sent
+                  </p>
+                  <p className="text-sm">
+                    {formatDistanceToNow(new Date(selectedBroadcast.created_at), {
+                      addSuffix: true,
+                    })}
+                  </p>
+                </div>
+
+                <div className="pt-4 border-t">
+                  <p className="text-xs text-muted-foreground mb-2">Message</p>
+                  <p className="text-sm whitespace-pre-wrap">{selectedBroadcast.content}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center h-40 text-muted-foreground">
+                <MessageSquare className="h-8 w-8 mb-2 opacity-50" />
+                <p className="text-sm">Select a broadcast to view details</p>
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+      )}
+
+      {/* Broadcast Composer Modal */}
+      <BroadcastComposer
+        open={broadcastDialogOpen}
+        onOpenChange={setBroadcastDialogOpen}
+        currentUser={qccUser}
+        onSuccess={() => {
+          loadBroadcasts()
+        }}
+      />
+
+      {/* Message Templates Modal */}
+      <MessageTemplatesModal
+        open={templatesDialogOpen}
+        onOpenChange={setTemplatesDialogOpen}
+        currentUser={qccUser}
+      />
     </div>
   )
 }
