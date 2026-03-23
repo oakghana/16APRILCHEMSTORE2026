@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
 import { useAuth } from "@/lib/auth"
+import { useMessageDelivery } from "@/lib/hooks/use-message-delivery"
 import { Loader2, AlertTriangle } from 'lucide-react'
 import Image from "next/image"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -14,6 +15,9 @@ export default function HomePage() {
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  
+  // Load messages when user is authenticated
+  useMessageDelivery(user)
 
   useEffect(() => {
     // Initialize theme from localStorage
