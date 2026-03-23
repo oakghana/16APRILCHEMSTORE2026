@@ -15,7 +15,11 @@ interface BroadcastMessage {
   content: string
   priority: string
   sender_id: number
+  sender_name?: string
+  sender_role?: string
   created_at: string
+  is_read?: boolean
+  read_at?: string | null
   broadcast_recipients?: Array<{
     id: string
     is_read: boolean
@@ -24,6 +28,9 @@ interface BroadcastMessage {
   qcc_users?: {
     full_name: string
   }
+  read_count?: number
+  total_recipients?: number
+  read_percentage?: number
 }
 
 interface BroadcastMessagesProps {
@@ -31,27 +38,40 @@ interface BroadcastMessagesProps {
 }
 
 export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
-  const [messages, setMessages] = useState<BroadcastMessage[]>([])
+  const [receivedMessages, setReceivedMessages] = useState<BroadcastMessage[]>([])
+  const [sentMessages, setSentMessages] = useState<BroadcastMessage[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedMessage, setSelectedMessage] = useState<BroadcastMessage | null>(null)
   const [tab, setTab] = useState("inbox")
 
   useEffect(() => {
     loadBroadcasts()
-  }, [])
+  }, [currentUser])
 
   const loadBroadcasts = async () => {
-    if (!currentUser) return
+    if (!currentUser || !currentUser.id) {
+      console.log("[v0] No current user to load broadcasts for")
+      return
+    }
+    
     setLoading(true)
     try {
-      const response = await fetch("/api/broadcasts/get")
+      console.log("[v0] Loading broadcasts for user:", currentUser.id)
+      
+      const response = await fetch(`/api/broadcasts/get?userId=${currentUser.id}`)
       const data = await response.json()
 
-      if (data.messages) {
-        setMessages(data.messages)
+      console.log("[v0] Broadcast API response:", data)
+
+      if (data.received_broadcasts) {
+        setReceivedMessages(data.received_broadcasts)
+      }
+      
+      if (data.sent_broadcasts) {
+        setSentMessages(data.sent_broadcasts)
       }
     } catch (error) {
-      console.error("Failed to load broadcasts:", error)
+      console.error("[v0] Failed to load broadcasts:", error)
     } finally {
       setLoading(false)
     }
@@ -73,14 +93,14 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
   }
 
   const getReadStats = (msg: BroadcastMessage) => {
+    if (msg.read_count !== undefined && msg.total_recipients !== undefined) {
+      return { read: msg.read_count, total: msg.total_recipients }
+    }
     if (!msg.broadcast_recipients) return { read: 0, total: 0 }
     const total = msg.broadcast_recipients.length
     const read = msg.broadcast_recipients.filter((r) => r.is_read).length
     return { read, total }
   }
-
-  const senderMessages = messages.filter((m) => m.sender_id === currentUser?.id)
-  const receivedMessages = messages.filter((m) => m.sender_id !== currentUser?.id)
 
   return (
     <div className="space-y-4">
@@ -92,7 +112,7 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
           </TabsTrigger>
           <TabsTrigger value="sent" className="gap-2">
             <Users className="h-4 w-4" />
-            Sent ({senderMessages.length})
+            Sent ({sentMessages.length})
           </TabsTrigger>
         </TabsList>
 
@@ -139,11 +159,11 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
 
         {/* Sent Messages */}
         <TabsContent value="sent" className="space-y-4">
-          {senderMessages.length > 0 ? (
+          {sentMessages.length > 0 ? (
             <div className="space-y-3">
-              {senderMessages.map((msg) => {
+              {sentMessages.map((msg) => {
                 const stats = getReadStats(msg)
-                const readPercentage = stats.total > 0 ? (stats.read / stats.total) * 100 : 0
+                const readPercentage = msg.read_percentage || (stats.total > 0 ? (stats.read / stats.total) * 100 : 0)
                 return (
                   <Card
                     key={msg.id}
@@ -171,7 +191,7 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
                         <div className="flex items-center justify-between text-xs">
                           <span className="text-muted-foreground">Read Status</span>
                           <span className="font-medium">
-                            {stats.read} of {stats.total} read
+                            {msg.read_count || stats.read} of {msg.total_recipients || stats.total} read
                           </span>
                         </div>
                         <Progress value={readPercentage} className="h-2" />
