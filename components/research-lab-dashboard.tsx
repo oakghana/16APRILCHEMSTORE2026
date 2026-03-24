@@ -66,7 +66,7 @@ interface UsageEntry {
 }
 
 export function ResearchLabDashboard() {
-  const { user, isResearchLabStaff } = usePermissions()
+  const { user, canAccessResearchLabDashboard } = usePermissions()
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedAllocation, setSelectedAllocation] = useState<number | null>(null)
   const [activeTab, setActiveTab] = useState("allocated")
@@ -167,7 +167,7 @@ export function ResearchLabDashboard() {
   }
 
   // Guard: show access-denied if no user or wrong role
-  if (!user || !isResearchLabStaff()) {
+  if (!user || !canAccessResearchLabDashboard()) {
     return (
       <div className="flex items-center justify-center p-8 text-muted-foreground">
         <p>You don&apos;t have permission to access the Research Lab Dashboard.</p>
