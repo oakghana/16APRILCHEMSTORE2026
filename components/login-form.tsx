@@ -218,7 +218,16 @@ export function LoginForm() {
         // Small delay to ensure localStorage is fully persisted before navigation
         clearTimeout(timeoutId)
         await new Promise(resolve => setTimeout(resolve, 100))
-        router.push("/")
+        
+        // Role-based redirect
+        const userRole = user.user_roles?.name
+        if (userRole === "Research Lab Staff") {
+          router.push("/research-lab")
+        } else if (userRole === "Research Supervisor") {
+          router.push("/supervisor/dashboard")
+        } else {
+          router.push("/")
+        }
       } else {
         // Password login
         const { data: user, error: userError } = await supabase
@@ -264,7 +273,16 @@ export function LoginForm() {
         // Small delay to ensure localStorage is fully persisted before navigation
         clearTimeout(timeoutId)
         await new Promise(resolve => setTimeout(resolve, 100))
-        router.push("/")
+        
+        // Role-based redirect
+        const userRole = userData.user_roles?.name
+        if (userRole === "Research Lab Staff") {
+          router.push("/research-lab")
+        } else if (userRole === "Research Supervisor") {
+          router.push("/supervisor/dashboard")
+        } else {
+          router.push("/")
+        }
       }
     } catch (error) {
       clearTimeout(timeoutId)
@@ -310,7 +328,7 @@ export function LoginForm() {
             className="w-16 h-16 mx-auto rounded-full object-contain mb-4"
             priority
           />
-          <h1 className="text-xl font-semibold text-gray-900">Sign in to CHEMSTORE</h1>
+            <h1 className="text-xl font-semibold text-gray-900 uppercase">SIGN IN TO CHEMSTORE</h1>
         </div>
 
         {/* Login Method Toggle */}
@@ -458,7 +476,7 @@ export function LoginForm() {
               className="w-full h-11 bg-green-600 hover:bg-green-700 text-white font-medium"
               disabled={loading}
             >
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Sign in"}
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : "SIGN IN"}
             </Button>
           )}
 
