@@ -1,7 +1,7 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState } from "react"
+import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -18,7 +18,6 @@ import {
   Plus,
   Search,
   Filter,
-  MoreVertical,
   TrendingUp,
   Edit,
 } from "lucide-react"
@@ -74,13 +73,38 @@ export function ResearchLabDashboard() {
   const [logUsageDialog, setLogUsageDialog] = useState(false)
   const [editUsageDialog, setEditUsageDialog] = useState(false)
   const [editingUsageEntry, setEditingUsageEntry] = useState<UsageEntry | null>(null)
-  const [logForm, setLogForm] = useState({ quantity_used: "", purpose: "", experiment_name: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+  const [logForm, setLogForm] = useState({
+    quantity_used: "",
+    purpose: "",
+    experiment_name: "",
+    date_used: new Date().toISOString().split("T")[0],
+    notes: "",
+  })
   const [savingLog, setSavingLog] = useState(false)
 
-  if (!user || !isResearchLabStaff()) {
+  const { data: allocations = [] } = useSWR(
+    user ? ["research-allocations", user.id] : null,
+    async () => {
+      if (!user) return []
+      const result = await getResearchLabAllocations(user.id)
+      return result.success ? result.data : []
+    },
+    { revalidateOnFocus: false, dedupingInterval: 60000 }
+  )
+
+  const { data: usageHistory = [], mutate: revalidateUsage } = useSWR(
+    selectedAllocation ? ["usage-history", selectedAllocation] : null,
+    async () => {
+      if (!selectedAllocation) return []
+      const result = await getChemicalUsageHistory(selectedAllocation)
+      return result.success ? result.data : []
+    },
+    { revalidateOnFocus: false, dedupingInterval: 30000 }
+  )
+
   const handleLogUsage = async () => {
     if (!selectedAllocation || !logForm.quantity_used || !logForm.purpose) {
-      toast.error("Please select a chemical and fill in all required fields.")
+      toast.error("Please select a chemical allocation and fill in all required fields.")
       return
     }
     setSavingLog(true)
@@ -100,7 +124,14 @@ export function ResearchLabDashboard() {
       if (error) throw error
       toast.success("Usage logged successfully.")
       setLogUsageDialog(false)
-      setLogForm({ quantity_used: "", purpose: "", experiment_name: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+      setLogForm({
+        quantity_used: "",
+        purpose: "",
+        experiment_name: "",
+        date_used: new Date().toISOString().split("T")[0],
+        notes: "",
+      })
+      revalidateUsage()
     } catch (err: any) {
       toast.error(err.message || "Failed to log usage.")
     } finally {
@@ -113,17 +144,21 @@ export function ResearchLabDashboard() {
     setSavingLog(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("chemical_usage_log").update({
-        quantity_used: parseFloat(logForm.quantity_used),
-        purpose: logForm.purpose,
-        experiment_name: logForm.experiment_name,
-        date_used: logForm.date_used,
-        notes: logForm.notes,
-      }).eq("id", editingUsageEntry.id)
+      const { error } = await supabase
+        .from("chemical_usage_log")
+        .update({
+          quantity_used: parseFloat(logForm.quantity_used),
+          purpose: logForm.purpose,
+          experiment_name: logForm.experiment_name,
+          date_used: logForm.date_used,
+          notes: logForm.notes,
+        })
+        .eq("id", editingUsageEntry.id)
       if (error) throw error
       toast.success("Usage record updated successfully.")
       setEditUsageDialog(false)
       setEditingUsageEntry(null)
+      revalidateUsage()
     } catch (err: any) {
       toast.error(err.message || "Failed to update usage record.")
     } finally {
@@ -131,44 +166,24 @@ export function ResearchLabDashboard() {
     }
   }
 
-  return (
+  // Guard: show access-denied if no user or wrong role
+  if (!user || !isResearchLabStaff()) {
+    return (
       <div className="flex items-center justify-center p-8 text-muted-foreground">
-        <p>You don't have permission to access the Research Lab Dashboard.</p>
+        <p>You don&apos;t have permission to access the Research Lab Dashboard.</p>
       </div>
     )
   }
 
-  const { data: allocations = [] } = useSWR(
-    user ? ["research-allocations", user.id] : null,
-    async () => {
-      if (!user) return []
-      const result = await getResearchLabAllocations(user.id)
-      return result.success ? result.data : []
-    },
-    { revalidateOnFocus: false, dedupingInterval: 60000 }
+  const filteredAllocations = (allocations as Allocation[]).filter((alloc) =>
+    alloc.chemicals?.name?.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
-  const { data: usageHistory = [] } = useSWR(
-    selectedAllocation ? ["usage-history", selectedAllocation] : null,
-    async () => {
-      if (!selectedAllocation) return []
-      const result = await getChemicalUsageHistory(selectedAllocation)
-      return result.success ? result.data : []
-    },
-    { revalidateOnFocus: false, dedupingInterval: 30000 }
-  )
+  const pendingAllocations = filteredAllocations.filter((a) => a.status === "pending_approval")
+  const approvedAllocations = filteredAllocations.filter((a) => a.status === "approved")
 
-  const filteredAllocations = allocations.filter(
-    (alloc: Allocation) =>
-      alloc.chemicals.name.toLowerCase().includes(searchTerm.toLowerCase())
-  )
-
-  const pendingAllocations = filteredAllocations.filter((a: Allocation) => a.status === "pending_approval")
-  const approvedAllocations = filteredAllocations.filter((a: Allocation) => a.status === "approved")
-  const usedAllocations = filteredAllocations.filter((a: Allocation) => a.status === "in_use")
-
-  const totalAllocated = allocations.reduce((sum: number, a: Allocation) => sum + a.quantity, 0)
-  const totalUsed = usageHistory.reduce((sum: number, u: UsageEntry) => sum + u.quantity_used, 0)
+  const totalAllocated = (allocations as Allocation[]).reduce((sum, a) => sum + (a.quantity ?? 0), 0)
+  const totalUsed = (usageHistory as UsageEntry[]).reduce((sum, u) => sum + (u.quantity_used ?? 0), 0)
 
   return (
     <div className="space-y-6 pb-8">
@@ -181,10 +196,15 @@ export function ResearchLabDashboard() {
             </div>
             <div>
               <h1 className="text-3xl font-bold text-gray-900">Chemical Tracking</h1>
-              <p className="text-sm text-gray-500 mt-1">Manage and track your allocated chemicals</p>
+              <p className="text-sm text-gray-500 mt-1">
+                Manage and track your allocated chemicals
+              </p>
             </div>
           </div>
-          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setLogUsageDialog(true)}>
+          <Button
+            className="bg-blue-600 hover:bg-blue-700"
+            onClick={() => setLogUsageDialog(true)}
+          >
             <Plus className="h-4 w-4 mr-2" />
             Log Usage
           </Button>
@@ -278,7 +298,7 @@ export function ResearchLabDashboard() {
               </CardContent>
             </Card>
           ) : (
-            approvedAllocations.map((allocation: Allocation) => (
+            approvedAllocations.map((allocation) => (
               <Card
                 key={allocation.id}
                 className={`border cursor-pointer transition-all ${
@@ -297,10 +317,10 @@ export function ResearchLabDashboard() {
                         </div>
                         <div>
                           <h3 className="font-semibold text-gray-900">
-                            {allocation.chemicals.name}
+                            {allocation.chemicals?.name}
                           </h3>
                           <p className="text-sm text-gray-500">
-                            {allocation.chemicals.measurement_unit}
+                            {allocation.chemicals?.measurement_unit}
                           </p>
                         </div>
                       </div>
@@ -326,7 +346,7 @@ export function ResearchLabDashboard() {
                         </div>
                       </div>
 
-                      {allocation.chemicals.safety_notes && (
+                      {allocation.chemicals?.safety_notes && (
                         <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                           <p className="text-xs font-medium text-amber-900 flex items-center gap-2">
                             <AlertCircle className="h-3.5 w-3.5" />
@@ -356,13 +376,11 @@ export function ResearchLabDashboard() {
               <CardContent className="p-12 text-center">
                 <CheckCircle2 className="h-12 w-12 text-gray-300 mx-auto mb-3" />
                 <p className="text-gray-600 font-medium">All allocations approved!</p>
-                <p className="text-sm text-gray-500 mt-1">
-                  No pending approvals at this time
-                </p>
+                <p className="text-sm text-gray-500 mt-1">No pending approvals at this time</p>
               </CardContent>
             </Card>
           ) : (
-            pendingAllocations.map((allocation: Allocation) => (
+            pendingAllocations.map((allocation) => (
               <Card key={allocation.id} className="border border-amber-200 bg-amber-50">
                 <CardContent className="p-6">
                   <div className="flex items-start justify-between">
@@ -370,16 +388,14 @@ export function ResearchLabDashboard() {
                       <div className="flex items-center gap-2">
                         <Clock className="h-5 w-5 text-amber-600" />
                         <h3 className="font-semibold text-gray-900">
-                          {allocation.chemicals.name}
+                          {allocation.chemicals?.name}
                         </h3>
                       </div>
                       <p className="text-sm text-gray-600 mt-2">
                         Awaiting supervisor approval
                       </p>
                     </div>
-                    <Badge className="bg-amber-100 text-amber-800 border-amber-300">
-                      Pending
-                    </Badge>
+                    <Badge className="bg-amber-100 text-amber-800 border-amber-300">Pending</Badge>
                   </div>
                 </CardContent>
               </Card>
@@ -393,18 +409,23 @@ export function ResearchLabDashboard() {
             <Card className="border border-gray-200">
               <CardContent className="p-12 text-center">
                 <FileText className="h-12 w-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-600 font-medium">Select a chemical to view usage history</p>
+                <p className="text-gray-600 font-medium">
+                  Select a chemical from the Allocated tab to view its usage history
+                </p>
               </CardContent>
             </Card>
-          ) : usageHistory.length === 0 ? (
+          ) : (usageHistory as UsageEntry[]).length === 0 ? (
             <Card className="border border-gray-200">
               <CardContent className="p-12 text-center">
                 <FileText className="h-12 w-12 text-gray-300 mx-auto mb-3" />
                 <p className="text-gray-600 font-medium">No usage records yet</p>
+                <p className="text-sm text-gray-500 mt-1">
+                  Click &quot;Log Usage&quot; to record chemical usage
+                </p>
               </CardContent>
             </Card>
           ) : (
-            usageHistory.map((entry: UsageEntry) => (
+            (usageHistory as UsageEntry[]).map((entry) => (
               <Card key={entry.id} className="border border-gray-200">
                 <CardContent className="p-6">
                   <div className="flex items-start justify-between">
@@ -414,14 +435,16 @@ export function ResearchLabDashboard() {
                           <Beaker className="h-5 w-5 text-blue-600" />
                         </div>
                         <div>
-                          <h3 className="font-semibold text-gray-900">{entry.experiment_name}</h3>
+                          <h3 className="font-semibold text-gray-900">
+                            {entry.experiment_name || "—"}
+                          </h3>
                           <p className="text-sm text-gray-600">{entry.purpose}</p>
                         </div>
                       </div>
 
                       <div className="grid grid-cols-4 gap-4 mt-4">
                         <div>
-                          <p className="text-xs text-gray-500 font-medium">Quantity Used</p>
+                          <p className="text-xs text-gray-500 font-medium">Qty Used</p>
                           <p className="text-lg font-semibold text-gray-900 mt-1">
                             {entry.quantity_used}
                           </p>
@@ -435,7 +458,7 @@ export function ResearchLabDashboard() {
                         <div>
                           <p className="text-xs text-gray-500 font-medium">Logged By</p>
                           <p className="text-sm text-gray-600 mt-1">
-                            {entry.qcc_users.full_name}
+                            {entry.qcc_users?.full_name ?? "—"}
                           </p>
                         </div>
                         <div>
@@ -453,15 +476,26 @@ export function ResearchLabDashboard() {
                       </div>
                     </div>
 
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="sm" title="Edit usage record" onClick={() => {
-                        setEditingUsageEntry(entry)
-                        setLogForm({ quantity_used: String(entry.quantity_used), purpose: entry.purpose, experiment_name: entry.experiment_name, date_used: entry.date_used, notes: "" })
-                        setEditUsageDialog(true)
-                      }}>
+                    <div className="flex gap-1 ml-4">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title="Edit usage record"
+                        onClick={() => {
+                          setEditingUsageEntry(entry)
+                          setLogForm({
+                            quantity_used: String(entry.quantity_used),
+                            purpose: entry.purpose,
+                            experiment_name: entry.experiment_name,
+                            date_used: entry.date_used,
+                            notes: "",
+                          })
+                          setEditUsageDialog(true)
+                        }}
+                      >
                         <Edit className="h-4 w-4" />
                       </Button>
-                      <Button variant="ghost" size="sm">
+                      <Button variant="ghost" size="sm" title="Download">
                         <Download className="h-4 w-4" />
                       </Button>
                     </div>
@@ -478,35 +512,71 @@ export function ResearchLabDashboard() {
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Log Chemical Usage</DialogTitle>
-            <DialogDescription>Record how this chemical was used in the lab.</DialogDescription>
+            <DialogDescription>
+              Record how this chemical was used in the lab.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
               <Label>Experiment / Task Name</Label>
-              <Input value={logForm.experiment_name} onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })} placeholder="e.g. Water pH analysis" />
+              <Input
+                value={logForm.experiment_name}
+                onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })}
+                placeholder="e.g. Water pH analysis"
+              />
             </div>
             <div className="grid gap-2">
-              <Label>Purpose *</Label>
-              <Input value={logForm.purpose} onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })} placeholder="e.g. pH calibration" />
+              <Label>
+                Purpose <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                value={logForm.purpose}
+                onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })}
+                placeholder="e.g. pH calibration"
+              />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
-                <Label>Quantity Used *</Label>
-                <Input type="number" value={logForm.quantity_used} onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })} placeholder="0.00" />
+                <Label>
+                  Quantity Used <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  type="number"
+                  value={logForm.quantity_used}
+                  onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
+                  placeholder="0.00"
+                />
               </div>
               <div className="grid gap-2">
-                <Label>Date Used *</Label>
-                <Input type="date" value={logForm.date_used} onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })} />
+                <Label>
+                  Date Used <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  type="date"
+                  value={logForm.date_used}
+                  onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                />
               </div>
             </div>
             <div className="grid gap-2">
               <Label>Notes</Label>
-              <Textarea value={logForm.notes} onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })} placeholder="Any additional observations or notes" rows={3} />
+              <Textarea
+                value={logForm.notes}
+                onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
+                placeholder="Any additional observations or notes"
+                rows={3}
+              />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setLogUsageDialog(false)}>Cancel</Button>
-            <Button onClick={handleLogUsage} disabled={savingLog} className="bg-blue-600 hover:bg-blue-700">
+            <Button variant="outline" onClick={() => setLogUsageDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleLogUsage}
+              disabled={savingLog}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
               {savingLog ? "Saving..." : "Log Usage"}
             </Button>
           </DialogFooter>
@@ -514,7 +584,13 @@ export function ResearchLabDashboard() {
       </Dialog>
 
       {/* Edit Usage Dialog */}
-      <Dialog open={editUsageDialog} onOpenChange={(open) => { setEditUsageDialog(open); if (!open) setEditingUsageEntry(null) }}>
+      <Dialog
+        open={editUsageDialog}
+        onOpenChange={(open) => {
+          setEditUsageDialog(open)
+          if (!open) setEditingUsageEntry(null)
+        }}
+      >
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Edit Usage Record</DialogTitle>
@@ -523,30 +599,66 @@ export function ResearchLabDashboard() {
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
               <Label>Experiment / Task Name</Label>
-              <Input value={logForm.experiment_name} onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })} />
+              <Input
+                value={logForm.experiment_name}
+                onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })}
+              />
             </div>
             <div className="grid gap-2">
-              <Label>Purpose *</Label>
-              <Input value={logForm.purpose} onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })} />
+              <Label>
+                Purpose <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                value={logForm.purpose}
+                onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })}
+              />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
-                <Label>Quantity Used *</Label>
-                <Input type="number" value={logForm.quantity_used} onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })} />
+                <Label>
+                  Quantity Used <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  type="number"
+                  value={logForm.quantity_used}
+                  onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
+                />
               </div>
               <div className="grid gap-2">
-                <Label>Date Used *</Label>
-                <Input type="date" value={logForm.date_used} onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })} />
+                <Label>
+                  Date Used <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  type="date"
+                  value={logForm.date_used}
+                  onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                />
               </div>
             </div>
             <div className="grid gap-2">
               <Label>Notes</Label>
-              <Textarea value={logForm.notes} onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })} rows={3} />
+              <Textarea
+                value={logForm.notes}
+                onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
+                rows={3}
+              />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setEditUsageDialog(false); setEditingUsageEntry(null) }}>Cancel</Button>
-            <Button onClick={handleSaveEditUsage} disabled={savingLog} className="bg-blue-600 hover:bg-blue-700">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditUsageDialog(false)
+                setEditingUsageEntry(null)
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSaveEditUsage}
+              disabled={savingLog}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
               {savingLog ? "Saving..." : "Save Changes"}
             </Button>
           </DialogFooter>
