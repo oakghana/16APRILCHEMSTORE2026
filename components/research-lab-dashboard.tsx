@@ -20,7 +20,20 @@ import {
   Filter,
   MoreVertical,
   TrendingUp,
+  Edit,
 } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { createClient } from "@/lib/supabase/client"
+import { toast } from "sonner"
 import { getResearchLabAllocations, getChemicalUsageHistory } from "@/lib/crud-operations"
 import { usePermissions } from "@/lib/permissions"
 import useSWR from "swr"
@@ -58,9 +71,67 @@ export function ResearchLabDashboard() {
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedAllocation, setSelectedAllocation] = useState<number | null>(null)
   const [activeTab, setActiveTab] = useState("allocated")
+  const [logUsageDialog, setLogUsageDialog] = useState(false)
+  const [editUsageDialog, setEditUsageDialog] = useState(false)
+  const [editingUsageEntry, setEditingUsageEntry] = useState<UsageEntry | null>(null)
+  const [logForm, setLogForm] = useState({ quantity_used: "", purpose: "", experiment_name: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+  const [savingLog, setSavingLog] = useState(false)
 
   if (!user || !isResearchLabStaff()) {
-    return (
+  const handleLogUsage = async () => {
+    if (!selectedAllocation || !logForm.quantity_used || !logForm.purpose) {
+      toast.error("Please select a chemical and fill in all required fields.")
+      return
+    }
+    setSavingLog(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("chemical_usage_log").insert([{
+        allocation_id: selectedAllocation,
+        staff_id: user?.id,
+        quantity_used: parseFloat(logForm.quantity_used),
+        purpose: logForm.purpose,
+        experiment_name: logForm.experiment_name,
+        date_used: logForm.date_used,
+        notes: logForm.notes,
+        logged_at: new Date().toISOString(),
+        status: "pending_approval",
+      }])
+      if (error) throw error
+      toast.success("Usage logged successfully.")
+      setLogUsageDialog(false)
+      setLogForm({ quantity_used: "", purpose: "", experiment_name: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+    } catch (err: any) {
+      toast.error(err.message || "Failed to log usage.")
+    } finally {
+      setSavingLog(false)
+    }
+  }
+
+  const handleSaveEditUsage = async () => {
+    if (!editingUsageEntry) return
+    setSavingLog(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("chemical_usage_log").update({
+        quantity_used: parseFloat(logForm.quantity_used),
+        purpose: logForm.purpose,
+        experiment_name: logForm.experiment_name,
+        date_used: logForm.date_used,
+        notes: logForm.notes,
+      }).eq("id", editingUsageEntry.id)
+      if (error) throw error
+      toast.success("Usage record updated successfully.")
+      setEditUsageDialog(false)
+      setEditingUsageEntry(null)
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update usage record.")
+    } finally {
+      setSavingLog(false)
+    }
+  }
+
+  return (
       <div className="flex items-center justify-center p-8 text-muted-foreground">
         <p>You don't have permission to access the Research Lab Dashboard.</p>
       </div>
@@ -113,7 +184,7 @@ export function ResearchLabDashboard() {
               <p className="text-sm text-gray-500 mt-1">Manage and track your allocated chemicals</p>
             </div>
           </div>
-          <Button className="bg-blue-600 hover:bg-blue-700">
+          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setLogUsageDialog(true)}>
             <Plus className="h-4 w-4 mr-2" />
             Log Usage
           </Button>
@@ -382,9 +453,18 @@ export function ResearchLabDashboard() {
                       </div>
                     </div>
 
-                    <Button variant="ghost" size="sm">
-                      <Download className="h-4 w-4" />
-                    </Button>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="sm" title="Edit usage record" onClick={() => {
+                        setEditingUsageEntry(entry)
+                        setLogForm({ quantity_used: String(entry.quantity_used), purpose: entry.purpose, experiment_name: entry.experiment_name, date_used: entry.date_used, notes: "" })
+                        setEditUsageDialog(true)
+                      }}>
+                        <Edit className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="sm">
+                        <Download className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -392,6 +472,86 @@ export function ResearchLabDashboard() {
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Log Usage Dialog */}
+      <Dialog open={logUsageDialog} onOpenChange={setLogUsageDialog}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>Log Chemical Usage</DialogTitle>
+            <DialogDescription>Record how this chemical was used in the lab.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label>Experiment / Task Name</Label>
+              <Input value={logForm.experiment_name} onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })} placeholder="e.g. Water pH analysis" />
+            </div>
+            <div className="grid gap-2">
+              <Label>Purpose *</Label>
+              <Input value={logForm.purpose} onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })} placeholder="e.g. pH calibration" />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <Label>Quantity Used *</Label>
+                <Input type="number" value={logForm.quantity_used} onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })} placeholder="0.00" />
+              </div>
+              <div className="grid gap-2">
+                <Label>Date Used *</Label>
+                <Input type="date" value={logForm.date_used} onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })} />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label>Notes</Label>
+              <Textarea value={logForm.notes} onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })} placeholder="Any additional observations or notes" rows={3} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLogUsageDialog(false)}>Cancel</Button>
+            <Button onClick={handleLogUsage} disabled={savingLog} className="bg-blue-600 hover:bg-blue-700">
+              {savingLog ? "Saving..." : "Log Usage"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Usage Dialog */}
+      <Dialog open={editUsageDialog} onOpenChange={(open) => { setEditUsageDialog(open); if (!open) setEditingUsageEntry(null) }}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>Edit Usage Record</DialogTitle>
+            <DialogDescription>Correct the details of this usage entry.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-4">
+            <div className="grid gap-2">
+              <Label>Experiment / Task Name</Label>
+              <Input value={logForm.experiment_name} onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })} />
+            </div>
+            <div className="grid gap-2">
+              <Label>Purpose *</Label>
+              <Input value={logForm.purpose} onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })} />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <Label>Quantity Used *</Label>
+                <Input type="number" value={logForm.quantity_used} onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })} />
+              </div>
+              <div className="grid gap-2">
+                <Label>Date Used *</Label>
+                <Input type="date" value={logForm.date_used} onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })} />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label>Notes</Label>
+              <Textarea value={logForm.notes} onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })} rows={3} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setEditUsageDialog(false); setEditingUsageEntry(null) }}>Cancel</Button>
+            <Button onClick={handleSaveEditUsage} disabled={savingLog} className="bg-blue-600 hover:bg-blue-700">
+              {savingLog ? "Saving..." : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
