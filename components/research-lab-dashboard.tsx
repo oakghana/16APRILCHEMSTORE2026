@@ -61,10 +61,9 @@ interface Allocation {
 interface UsageEntry {
   id: number
   quantity_used: number
-  purpose: string
-  experiment_name: string
-  date_used: string
-  status: string
+  usage_purpose: string
+  usage_date: string
+  approval_status: string
   qcc_users: {
     full_name: string
   }
@@ -509,9 +508,11 @@ export function ResearchLabDashboard() {
                         </div>
                         <div>
                           <h3 className="font-semibold text-gray-900">
-                            {entry.experiment_name || "—"}
+                            {entry.usage_purpose || "—"}
                           </h3>
-                          <p className="text-sm text-gray-600">{entry.purpose}</p>
+                          <p className="text-sm text-gray-600">
+                            {new Date(entry.usage_date).toLocaleDateString()}
+                          </p>
                         </div>
                       </div>
 
@@ -525,7 +526,7 @@ export function ResearchLabDashboard() {
                         <div>
                           <p className="text-xs text-gray-500 font-medium">Date</p>
                           <p className="text-sm text-gray-600 mt-1">
-                            {new Date(entry.date_used).toLocaleDateString()}
+                            {new Date(entry.usage_date).toLocaleDateString()}
                           </p>
                         </div>
                         <div>
@@ -538,12 +539,12 @@ export function ResearchLabDashboard() {
                           <p className="text-xs text-gray-500 font-medium">Status</p>
                           <Badge
                             className={`mt-1 ${
-                              entry.status === "approved"
+                              entry.approval_status === "approved"
                                 ? "bg-green-100 text-green-800 border-green-200"
                                 : "bg-amber-100 text-amber-800 border-amber-200"
                             }`}
                           >
-                            {entry.status}
+                            {entry.approval_status}
                           </Badge>
                         </div>
                       </div>
@@ -557,10 +558,10 @@ export function ResearchLabDashboard() {
                         onClick={() => {
                           setEditingUsageEntry(entry)
                           setLogForm({
+                            allocation_id: null,
                             quantity_used: String(entry.quantity_used),
-                            purpose: entry.purpose,
-                            experiment_name: entry.experiment_name,
-                            date_used: entry.date_used,
+                            purpose: entry.usage_purpose,
+                            date_used: entry.usage_date?.split("T")[0] ?? new Date().toISOString().split("T")[0],
                             notes: "",
                           })
                           setEditUsageDialog(true)
