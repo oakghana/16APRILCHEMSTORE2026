@@ -204,6 +204,10 @@ export function ResearchLabDashboard() {
 
   const handleSaveEditUsage = async () => {
     if (!editingUsageEntry) return
+    if (!logForm.quantity_used || !logForm.purpose) {
+      toast.error("Please fill in all required fields.")
+      return
+    }
     setSavingLog(true)
     try {
       const supabase = createClient()
@@ -211,16 +215,22 @@ export function ResearchLabDashboard() {
         .from("chemical_usage_log")
         .update({
           quantity_used: parseFloat(logForm.quantity_used),
-          purpose: logForm.purpose,
-          experiment_name: logForm.experiment_name,
-          date_used: logForm.date_used,
-          notes: logForm.notes,
+          usage_purpose: logForm.purpose,
+          usage_date: new Date(logForm.date_used).toISOString(),
+          approval_notes: logForm.notes,
         })
         .eq("id", editingUsageEntry.id)
       if (error) throw error
       toast.success("Usage record updated successfully.")
       setEditUsageDialog(false)
       setEditingUsageEntry(null)
+      setLogForm({
+        allocation_id: null,
+        quantity_used: "",
+        purpose: "",
+        date_used: new Date().toISOString().split("T")[0],
+        notes: "",
+      })
       revalidateUsage()
     } catch (err: any) {
       toast.error(err.message || "Failed to update usage record.")
@@ -696,72 +706,86 @@ export function ResearchLabDashboard() {
           if (!open) setEditingUsageEntry(null)
         }}
       >
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>Edit Usage Record</DialogTitle>
-            <DialogDescription>Correct the details of this usage entry.</DialogDescription>
+        <DialogContent className="sm:max-w-[600px] bg-gradient-to-br from-slate-50 to-white">
+          <DialogHeader className="border-b pb-4">
+            <DialogTitle className="text-2xl font-bold text-gray-900">Edit Usage Record</DialogTitle>
+            <DialogDescription className="text-gray-600 mt-2">
+              Correct the details of this usage entry
+            </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label>Experiment / Task Name</Label>
+          <div className="grid gap-5 py-6">
+            {/* Purpose */}
+            <div className="space-y-2">
+              <Label htmlFor="edit-purpose" className="font-semibold text-gray-700">Purpose of Use *</Label>
               <Input
-                value={logForm.experiment_name}
-                onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label>
-                Purpose <span className="text-destructive">*</span>
-              </Label>
-              <Input
+                id="edit-purpose"
                 value={logForm.purpose}
                 onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })}
+                placeholder="e.g. Calibration, Testing, Analysis"
+                className="border-gray-300"
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label>
-                  Quantity Used <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  type="number"
-                  value={logForm.quantity_used}
-                  onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label>
-                  Date Used <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  type="date"
-                  value={logForm.date_used}
-                  onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
-                />
-              </div>
+
+            {/* Quantity Used */}
+            <div className="space-y-2">
+              <Label htmlFor="edit-quantity" className="font-semibold text-gray-700">Quantity Used *</Label>
+              <Input
+                id="edit-quantity"
+                type="number"
+                step="0.01"
+                min="0"
+                value={logForm.quantity_used}
+                onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
+                placeholder="0.00"
+                className="border-gray-300"
+              />
             </div>
-            <div className="grid gap-2">
-              <Label>Notes</Label>
+
+            {/* Date Used */}
+            <div className="space-y-2">
+              <Label htmlFor="edit-date" className="font-semibold text-gray-700">Date Used *</Label>
+              <Input
+                id="edit-date"
+                type="date"
+                value={logForm.date_used}
+                onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                className="border-gray-300"
+              />
+            </div>
+
+            {/* Notes */}
+            <div className="space-y-2">
+              <Label htmlFor="edit-notes" className="font-semibold text-gray-700">Additional Notes</Label>
               <Textarea
+                id="edit-notes"
                 value={logForm.notes}
                 onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
+                placeholder="Observations or corrections..."
                 rows={3}
+                className="border-gray-300 resize-none"
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="border-t pt-4">
             <Button
               variant="outline"
               onClick={() => {
                 setEditUsageDialog(false)
                 setEditingUsageEntry(null)
+                setLogForm({
+                  allocation_id: null,
+                  quantity_used: "",
+                  purpose: "",
+                  date_used: new Date().toISOString().split("T")[0],
+                  notes: "",
+                })
               }}
             >
               Cancel
             </Button>
             <Button
               onClick={handleSaveEditUsage}
-              disabled={savingLog}
+              disabled={savingLog || !logForm.quantity_used || !logForm.purpose}
               className="bg-blue-600 hover:bg-blue-700"
             >
               {savingLog ? "Saving..." : "Save Changes"}
