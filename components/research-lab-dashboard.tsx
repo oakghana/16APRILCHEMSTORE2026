@@ -29,8 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { getResearchLabAllocations, getChemicalUsageHistory } from "@/lib/crud-operations"
@@ -74,13 +79,14 @@ export function ResearchLabDashboard() {
   const [editUsageDialog, setEditUsageDialog] = useState(false)
   const [editingUsageEntry, setEditingUsageEntry] = useState<UsageEntry | null>(null)
   const [logForm, setLogForm] = useState({
+    allocation_id: null as number | null,
     quantity_used: "",
     purpose: "",
-    experiment_name: "",
     date_used: new Date().toISOString().split("T")[0],
     notes: "",
   })
   const [savingLog, setSavingLog] = useState(false)
+  const [availableStock, setAvailableStock] = useState(0)
 
   const { data: allocations = [] } = useSWR(
     user ? ["research-allocations", user.id] : null,
@@ -103,39 +109,96 @@ export function ResearchLabDashboard() {
   )
 
   const handleLogUsage = async () => {
-    if (!selectedAllocation || !logForm.quantity_used || !logForm.purpose) {
-      toast.error("Please select a chemical allocation and fill in all required fields.")
+    if (!logForm.allocation_id || !logForm.quantity_used || !logForm.purpose) {
+      toast.error("Please select a chemical, enter quantity used, and specify purpose.")
       return
     }
+
+    const quantityUsed = parseFloat(logForm.quantity_used)
+    if (quantityUsed <= 0 || quantityUsed > availableStock) {
+      toast.error(`Quantity must be between 0 and ${availableStock}.`)
+      return
+    }
+
     setSavingLog(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("chemical_usage_log").insert([{
-        allocation_id: selectedAllocation,
-        staff_id: user?.id,
-        quantity_used: parseFloat(logForm.quantity_used),
-        purpose: logForm.purpose,
-        experiment_name: logForm.experiment_name,
-        date_used: logForm.date_used,
-        notes: logForm.notes,
-        logged_at: new Date().toISOString(),
-        status: "pending_approval",
+      
+      // 1. Log the usage
+      const { error: logError } = await supabase.from("chemical_usage_log").insert([{
+        chemical_allocation_id: logForm.allocation_id,
+        used_by_user_id: user?.id,
+        quantity_used: quantityUsed,
+        usage_purpose: logForm.purpose,
+        usage_date: new Date(logForm.date_used).toISOString(),
+        approval_notes: logForm.notes,
+        approval_status: "pending_approval",
       }])
-      if (error) throw error
-      toast.success("Usage logged successfully.")
+      if (logError) throw logError
+
+      // 2. Get the allocation to find the chemical_id and location_id
+      const allocation = allocations.find((a: Allocation) => a.id === logForm.allocation_id)
+      if (!allocation) throw new Error("Allocation not found")
+
+      // 3. Get current stock for this chemical at this location
+      const { data: stockData, error: stockError } = await supabase
+        .from("chemical_stock")
+        .select("id, current_stock")
+        .eq("chemical_id", allocation.chemical_id)
+        .eq("location_id", user?.location_id)
+        .single()
+
+      if (stockError) throw new Error("Stock record not found for this location")
+
+      // 4. Deduct the quantity from stock
+      const newStock = Math.max(0, (stockData.current_stock || 0) - quantityUsed)
+      const { error: updateError } = await supabase
+        .from("chemical_stock")
+        .update({ current_stock: newStock, last_updated: new Date().toISOString() })
+        .eq("id", stockData.id)
+
+      if (updateError) throw updateError
+
+      toast.success(`Usage logged successfully. Stock updated: ${stockData.current_stock} → ${newStock}`)
       setLogUsageDialog(false)
       setLogForm({
+        allocation_id: null,
         quantity_used: "",
         purpose: "",
-        experiment_name: "",
         date_used: new Date().toISOString().split("T")[0],
         notes: "",
       })
+      setAvailableStock(0)
       revalidateUsage()
     } catch (err: any) {
+      console.error("[v0] Error logging usage:", err)
       toast.error(err.message || "Failed to log usage.")
     } finally {
       setSavingLog(false)
+    }
+  }
+
+  const handleAllocationSelect = async (allocationId: number) => {
+    setLogForm({ ...logForm, allocation_id: parseInt(allocationId as any) })
+    const allocation = allocations.find((a: Allocation) => a.id === parseInt(allocationId as any))
+    if (!allocation) return
+
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemical_stock")
+        .select("current_stock")
+        .eq("chemical_id", allocation.chemical_id)
+        .eq("location_id", user?.location_id)
+        .single()
+
+      if (!error && data) {
+        setAvailableStock(data.current_stock || 0)
+      } else {
+        setAvailableStock(0)
+      }
+    } catch (err) {
+      setAvailableStock(0)
     }
   }
 
@@ -507,77 +570,119 @@ export function ResearchLabDashboard() {
         </TabsContent>
       </Tabs>
 
-      {/* Log Usage Dialog */}
-      <Dialog open={logUsageDialog} onOpenChange={setLogUsageDialog}>
-        <DialogContent className="sm:max-w-[500px]">
-          <DialogHeader>
-            <DialogTitle>Log Chemical Usage</DialogTitle>
-            <DialogDescription>
-              Record how this chemical was used in the lab.
+      {/* Log Usage Dialog - Professional */}
+      <Dialog open={logUsageDialog} onOpenChange={(open) => {
+        setLogUsageDialog(open)
+        if (!open) {
+          setLogForm({ allocation_id: null, quantity_used: "", purpose: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+          setAvailableStock(0)
+        }
+      }}>
+        <DialogContent className="sm:max-w-[600px] bg-gradient-to-br from-slate-50 to-white">
+          <DialogHeader className="border-b pb-4">
+            <DialogTitle className="text-2xl font-bold text-gray-900">Log Chemical Usage</DialogTitle>
+            <DialogDescription className="text-gray-600 mt-2">
+              Record how chemicals from your allocation were used in laboratory tasks
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label>Experiment / Task Name</Label>
-              <Input
-                value={logForm.experiment_name}
-                onChange={(e) => setLogForm({ ...logForm, experiment_name: e.target.value })}
-                placeholder="e.g. Water pH analysis"
-              />
+          <div className="grid gap-5 py-6">
+            {/* Chemical Allocation Dropdown */}
+            <div className="space-y-2">
+              <Label htmlFor="allocation" className="font-semibold text-gray-700">Select Chemical *</Label>
+              <Select value={logForm.allocation_id?.toString() || ""} onValueChange={handleAllocationSelect}>
+                <SelectTrigger id="allocation" className="border-gray-300 bg-white">
+                  <SelectValue placeholder="Choose an allocated chemical..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {(allocations as Allocation[]).map((alloc) => (
+                    <SelectItem key={alloc.id} value={alloc.id.toString()}>
+                      {alloc.chemicals?.name} ({alloc.chemicals?.measurement_unit})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {availableStock > 0 && (
+                <p className="text-sm text-blue-600 font-medium">Available stock: {availableStock} {allocations.find((a: Allocation) => a.id === logForm.allocation_id)?.chemicals?.measurement_unit}</p>
+              )}
             </div>
-            <div className="grid gap-2">
-              <Label>
-                Purpose <span className="text-destructive">*</span>
-              </Label>
+
+            {/* Quantity Used */}
+            <div className="space-y-2">
+              <Label htmlFor="quantity" className="font-semibold text-gray-700">Quantity Used * <span className="text-red-500">({availableStock > 0 ? `max ${availableStock}` : "N/A"})</span></Label>
               <Input
+                id="quantity"
+                type="number"
+                min="0"
+                max={availableStock}
+                step="0.01"
+                value={logForm.quantity_used}
+                onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
+                placeholder="Enter quantity used"
+                className="border-gray-300"
+              />
+              {logForm.quantity_used && parseFloat(logForm.quantity_used) > availableStock && (
+                <p className="text-sm text-red-600">Exceeds available stock</p>
+              )}
+            </div>
+
+            {/* Purpose */}
+            <div className="space-y-2">
+              <Label htmlFor="purpose" className="font-semibold text-gray-700">Purpose of Use *</Label>
+              <Input
+                id="purpose"
                 value={logForm.purpose}
                 onChange={(e) => setLogForm({ ...logForm, purpose: e.target.value })}
-                placeholder="e.g. pH calibration"
+                placeholder="e.g. Calibration, Testing, Analysis"
+                className="border-gray-300"
               />
             </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <Label>
-                  Quantity Used <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  type="number"
-                  value={logForm.quantity_used}
-                  onChange={(e) => setLogForm({ ...logForm, quantity_used: e.target.value })}
-                  placeholder="0.00"
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label>
-                  Date Used <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  type="date"
-                  value={logForm.date_used}
-                  onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
-                />
-              </div>
+
+            {/* Date Used */}
+            <div className="space-y-2">
+              <Label htmlFor="date" className="font-semibold text-gray-700">Date Used *</Label>
+              <Input
+                id="date"
+                type="date"
+                value={logForm.date_used}
+                onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                className="border-gray-300"
+              />
             </div>
-            <div className="grid gap-2">
-              <Label>Notes</Label>
+
+            {/* Notes */}
+            <div className="space-y-2">
+              <Label htmlFor="notes" className="font-semibold text-gray-700">Additional Notes</Label>
               <Textarea
+                id="notes"
                 value={logForm.notes}
                 onChange={(e) => setLogForm({ ...logForm, notes: e.target.value })}
-                placeholder="Any additional observations or notes"
+                placeholder="Observations, results, or additional context..."
                 rows={3}
+                className="border-gray-300 resize-none"
               />
             </div>
+
+            {/* Info Box */}
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
+              <p className="font-semibold mb-1">How this works:</p>
+              <ul className="list-disc list-inside space-y-1">
+                <li>Select the chemical from your allocation</li>
+                <li>Enter the quantity used (limited to available stock)</li>
+                <li>The stock will be automatically updated</li>
+                <li>Your supervisor will review and approve the usage</li>
+              </ul>
+            </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setLogUsageDialog(false)}>
+          <DialogFooter className="border-t pt-4">
+            <Button variant="outline" onClick={() => { setLogUsageDialog(false); setAvailableStock(0) }}>
               Cancel
             </Button>
             <Button
               onClick={handleLogUsage}
-              disabled={savingLog}
+              disabled={savingLog || !logForm.allocation_id || !logForm.quantity_used || !logForm.purpose || parseFloat(logForm.quantity_used) > availableStock}
               className="bg-blue-600 hover:bg-blue-700"
             >
-              {savingLog ? "Saving..." : "Log Usage"}
+              {savingLog ? "Logging..." : "Log Usage & Update Stock"}
             </Button>
           </DialogFooter>
         </DialogContent>
