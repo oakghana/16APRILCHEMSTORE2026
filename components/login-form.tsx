@@ -218,7 +218,16 @@ export function LoginForm() {
         // Small delay to ensure localStorage is fully persisted before navigation
         clearTimeout(timeoutId)
         await new Promise(resolve => setTimeout(resolve, 100))
-        router.push("/")
+        
+        // Role-based redirect
+        const userRole = user.user_roles?.name
+        if (userRole === "Research Lab Staff") {
+          router.push("/research-lab")
+        } else if (userRole === "Research Supervisor") {
+          router.push("/supervisor/dashboard")
+        } else {
+          router.push("/")
+        }
       } else {
         // Password login
         const { data: user, error: userError } = await supabase
@@ -264,7 +273,16 @@ export function LoginForm() {
         // Small delay to ensure localStorage is fully persisted before navigation
         clearTimeout(timeoutId)
         await new Promise(resolve => setTimeout(resolve, 100))
-        router.push("/")
+        
+        // Role-based redirect
+        const userRole = userData.user_roles?.name
+        if (userRole === "Research Lab Staff") {
+          router.push("/research-lab")
+        } else if (userRole === "Research Supervisor") {
+          router.push("/supervisor/dashboard")
+        } else {
+          router.push("/")
+        }
       }
     } catch (error) {
       clearTimeout(timeoutId)

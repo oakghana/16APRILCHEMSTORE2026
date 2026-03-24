@@ -89,8 +89,7 @@ export function ResearchLabDashboard() {
 
   const filteredAllocations = allocations.filter(
     (alloc: Allocation) =>
-      alloc.chemicals.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      alloc.chemicals.description?.toLowerCase().includes(searchTerm.toLowerCase())
+      alloc.chemicals.name.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   const pendingAllocations = filteredAllocations.filter((a: Allocation) => a.status === "pending_approval")
