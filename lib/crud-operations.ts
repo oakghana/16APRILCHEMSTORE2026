@@ -65,6 +65,7 @@ export async function getChemicals(filters?: {
   searchTerm?: string
   locationId?: number
   includeInactive?: boolean
+  includeDeactivated?: boolean
 }): Promise<CRUDResponse<any[]>> {
   try {
     const supabase = await getSupabaseClient()
@@ -73,6 +74,11 @@ export async function getChemicals(filters?: {
 
     if (!filters?.includeInactive) {
       query = query.eq("active", true)
+    }
+
+    // By default, exclude deactivated chemicals
+    if (!filters?.includeDeactivated) {
+      query = query.eq("is_deactivated", false)
     }
 
     if (filters?.searchTerm) {
@@ -143,26 +149,68 @@ export async function updateChemical(
 }
 
 /**
- * DELETE: Remove a chemical
+ * DEACTIVATE: Mark a chemical as deactivated (soft delete)
  */
-export async function deleteChemical(id: number): Promise<CRUDResponse> {
+export async function deactivateChemical(id: number, reason?: string): Promise<CRUDResponse> {
   try {
     const supabase = await getSupabaseClient()
 
-    const { error } = await supabase
+    const { data: result, error } = await supabase
       .from("chemicals")
-      .delete()
+      .update({
+        is_deactivated: true,
+        deactivated_at: new Date().toISOString(),
+        deactivation_reason: reason,
+      })
       .eq("id", id)
+      .select()
 
     if (error) {
       return {
         success: false,
-        error: error.message || "Failed to delete chemical",
+        error: error.message || "Failed to deactivate chemical",
       }
     }
 
     return {
       success: true,
+      data: result?.[0],
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
+}
+
+/**
+ * REACTIVATE: Mark a chemical as active again
+ */
+export async function reactivateChemical(id: number): Promise<CRUDResponse> {
+  try {
+    const supabase = await getSupabaseClient()
+
+    const { data: result, error } = await supabase
+      .from("chemicals")
+      .update({
+        is_deactivated: false,
+        deactivated_at: null,
+        deactivation_reason: null,
+      })
+      .eq("id", id)
+      .select()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message || "Failed to reactivate chemical",
+      }
+    }
+
+    return {
+      success: true,
+      data: result?.[0],
     }
   } catch (error) {
     return {
