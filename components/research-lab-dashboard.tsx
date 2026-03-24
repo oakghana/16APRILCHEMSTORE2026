@@ -81,7 +81,7 @@ export function ResearchLabDashboard() {
     allocation_id: null as number | null,
     quantity_used: "",
     purpose: "",
-    date_used: new Date().toISOString().split("T")[0],
+    usage_date: new Date().toISOString().split("T")[0],
     notes: "",
   })
   const [savingLog, setSavingLog] = useState(false)
@@ -129,7 +129,7 @@ export function ResearchLabDashboard() {
         used_by_user_id: user?.id,
         quantity_used: quantityUsed,
         usage_purpose: logForm.purpose,
-        usage_date: new Date(logForm.date_used).toISOString(),
+        usage_date: new Date(logForm.usage_date).toISOString(),
         approval_notes: logForm.notes,
         approval_status: "pending_approval",
       }])
@@ -164,7 +164,7 @@ export function ResearchLabDashboard() {
         allocation_id: null,
         quantity_used: "",
         purpose: "",
-        date_used: new Date().toISOString().split("T")[0],
+        usage_date: new Date().toISOString().split("T")[0],
         notes: "",
       })
       setAvailableStock(0)
@@ -215,7 +215,7 @@ export function ResearchLabDashboard() {
         .update({
           quantity_used: parseFloat(logForm.quantity_used),
           usage_purpose: logForm.purpose,
-          usage_date: new Date(logForm.date_used).toISOString(),
+          usage_date: new Date(logForm.usage_date).toISOString(),
           approval_notes: logForm.notes,
         })
         .eq("id", editingUsageEntry.id)
@@ -227,7 +227,7 @@ export function ResearchLabDashboard() {
         allocation_id: null,
         quantity_used: "",
         purpose: "",
-        date_used: new Date().toISOString().split("T")[0],
+        usage_date: new Date().toISOString().split("T")[0],
         notes: "",
       })
       revalidateUsage()
@@ -561,7 +561,7 @@ export function ResearchLabDashboard() {
                             allocation_id: null,
                             quantity_used: String(entry.quantity_used),
                             purpose: entry.usage_purpose,
-                            date_used: entry.usage_date?.split("T")[0] ?? new Date().toISOString().split("T")[0],
+                            usage_date: entry.usage_date?.split("T")[0] ?? new Date().toISOString().split("T")[0],
                             notes: "",
                           })
                           setEditUsageDialog(true)
@@ -585,7 +585,7 @@ export function ResearchLabDashboard() {
       <Dialog open={logUsageDialog} onOpenChange={(open) => {
         setLogUsageDialog(open)
         if (!open) {
-          setLogForm({ allocation_id: null, quantity_used: "", purpose: "", date_used: new Date().toISOString().split("T")[0], notes: "" })
+          setLogForm({ allocation_id: null, quantity_used: "", purpose: "", usage_date: new Date().toISOString().split("T")[0], notes: "" })
           setAvailableStock(0)
         }
       }}>
@@ -612,7 +612,7 @@ export function ResearchLabDashboard() {
                   ))}
                 </SelectContent>
               </Select>
-              {availableStock > 0 && (
+              {availableStock > 0 && logForm.allocation_id && (
                 <p className="text-sm text-blue-600 font-medium">Available stock: {availableStock} {allocations.find((a: Allocation) => a.id === logForm.allocation_id)?.chemicals?.measurement_unit}</p>
               )}
             </div>
@@ -654,8 +654,8 @@ export function ResearchLabDashboard() {
               <Input
                 id="date"
                 type="date"
-                value={logForm.date_used}
-                onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                value={logForm.usage_date}
+                onChange={(e) => setLogForm({ ...logForm, usage_date: e.target.value })}
                 className="border-gray-300"
               />
             </div>
@@ -748,8 +748,8 @@ export function ResearchLabDashboard() {
               <Input
                 id="edit-date"
                 type="date"
-                value={logForm.date_used}
-                onChange={(e) => setLogForm({ ...logForm, date_used: e.target.value })}
+                value={logForm.usage_date}
+                onChange={(e) => setLogForm({ ...logForm, usage_date: e.target.value })}
                 className="border-gray-300"
               />
             </div>
@@ -773,13 +773,13 @@ export function ResearchLabDashboard() {
               onClick={() => {
                 setEditUsageDialog(false)
                 setEditingUsageEntry(null)
-                setLogForm({
-                  allocation_id: null,
-                  quantity_used: "",
-                  purpose: "",
-                  date_used: new Date().toISOString().split("T")[0],
-                  notes: "",
-                })
+      setLogForm({
+        allocation_id: null,
+        quantity_used: "",
+        purpose: "",
+        usage_date: new Date().toISOString().split("T")[0],
+        notes: "",
+      })
               }}
             >
               Cancel

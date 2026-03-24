@@ -546,7 +546,7 @@ export async function getResearchLabAllocations(staffId: number): Promise<CRUDRe
         qcc_users(full_name, email)
       `
       )
-      .eq("staff_id", staffId)
+      .eq("allocated_to_user_id", staffId)
       .neq("is_deactivated", true)
       .order("allocated_at", { ascending: false })
 
@@ -584,8 +584,8 @@ export async function getChemicalUsageHistory(allocationId: number): Promise<CRU
         qcc_users(full_name, email)
       `
       )
-      .eq("allocation_id", allocationId)
-      .order("date_used", { ascending: false })
+      .eq("chemical_allocation_id", allocationId)
+      .order("usage_date", { ascending: false })
 
     if (error) {
       return {
