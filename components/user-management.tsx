@@ -143,50 +143,23 @@ export function UserManagement() {
 
   const loadUsers = async () => {
     try {
-      console.log("[v0] Loading users...")
-      console.log("[DEBUG] SUPABASE_URL:", process.env.NEXT_PUBLIC_SUPABASE_URL)
-      console.log("[DEBUG] SUPABASE_ANON_KEY:", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
       const supabase = createClient()
 
-      // Fetch users without foreign key joins
       const { data: usersData, error: usersError } = await supabase
         .from("qcc_users")
         .select("*")
         .order("created_at", { ascending: false })
 
-      console.log("[DEBUG] usersError:", usersError)
-      console.log("[DEBUG] usersData:", usersData)
-
       if (usersError) {
-        console.error("[v0] Error loading users:", usersError)
+        console.error("Error loading users:", usersError)
         throw usersError
       }
 
-      console.log("[v0] Raw users data:", usersData)
-
-      // Fetch roles separately
       const { data: rolesData, error: rolesError } = await supabase.from("user_roles").select("*")
+      if (rolesError) console.error("Error loading roles for users:", rolesError)
 
-      console.log("[DEBUG] rolesError:", rolesError)
-      console.log("[DEBUG] rolesData:", rolesData)
-
-      if (rolesError) {
-        console.error("[v0] Error loading roles for users:", rolesError)
-      }
-
-      console.log("[v0] Roles data:", rolesData)
-
-      // Fetch locations separately
       const { data: locationsData, error: locationsError } = await supabase.from("qcc_locations").select("*")
-
-      console.log("[DEBUG] locationsError:", locationsError)
-      console.log("[DEBUG] locationsData:", locationsData)
-
-      if (locationsError) {
-        console.error("[v0] Error loading locations for users:", locationsError)
-      }
-
-      console.log("[v0] Locations data:", locationsData)
+      if (locationsError) console.error("Error loading locations for users:", locationsError)
 
       // Create lookup maps
       const rolesMap = new Map()
@@ -211,7 +184,6 @@ export function UserManagement() {
       }))
 
       console.log("[v0] Users loaded successfully:", enrichedUsers.length)
-      console.log("[v0] Enriched users sample:", enrichedUsers.slice(0, 2))
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)

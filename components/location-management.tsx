@@ -105,7 +105,6 @@ export function LocationManagement() {
 
   const loadLocations = async () => {
     try {
-      console.log("[v0] Loading locations...")
       const supabase = createClient()
 
       const { data: locationsData, error: locationsError } = await supabase
@@ -114,16 +113,12 @@ export function LocationManagement() {
         .order("created_at", { ascending: false })
 
       if (locationsError) {
-        console.error("[v0] Error loading locations:", locationsError)
+        console.error("Error loading locations:", locationsError)
         throw locationsError
       }
 
-      // Fetch regions separately
       const { data: regionsData, error: regionsError } = await supabase.from("qcc_regions").select("*")
-
-      if (regionsError) {
-        console.error("[v0] Error loading regions for locations:", regionsError)
-      }
+      if (regionsError) console.error("Error loading regions for locations:", regionsError)
 
       // Create regions lookup map
       const regionsMap = new Map()
@@ -139,7 +134,6 @@ export function LocationManagement() {
         qcc_regions: regionsMap.get(location.region_id) || null,
       }))
 
-      console.log("[v0] Locations loaded successfully:", enrichedLocations.length)
       setLocations(enrichedLocations)
     } catch (error) {
       console.error("Error loading locations:", error)
@@ -202,8 +196,7 @@ export function LocationManagement() {
           position: "bottom-left",
         })
       } else {
-        console.log("[DEBUG] formData for insert:", formData)
-        const { data, error } = await supabase.from("qcc_locations").insert({
+        const { error } = await supabase.from("qcc_locations").insert({
           name: formData.name,
           type: formData.type,
           address: formData.address,
@@ -214,12 +207,8 @@ export function LocationManagement() {
           active: true,
         })
 
-        console.log("[DEBUG] Supabase insert location data:", data)
-        console.log("[DEBUG] Supabase insert location error:", error)
         if (error) {
-          toast.error("Supabase error: " + JSON.stringify(error), {
-            position: "bottom-left",
-          })
+          toast.error("Failed to create location: " + error.message, { position: "bottom-left" })
           throw error
         }
 

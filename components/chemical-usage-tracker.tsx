@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { MapPin, Calendar, Star, Plus } from "lucide-react"
+import { MapPin, Calendar, Star, Plus, Edit } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
@@ -48,6 +48,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
   const [allocations, setAllocations] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [addDialog, setAddDialog] = useState(false)
+  const [editingUsage, setEditingUsage] = useState<ChemicalUsage | null>(null)
   const [availableIssuances, setAvailableIssuances] = useState<any[]>([])
   const [usageForm, setUsageForm] = useState({
     issuance_id: issuanceId || 0,
@@ -262,6 +263,50 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
   }
 
+  const handleEditUsage = (usage: ChemicalUsage) => {
+    setEditingUsage(usage)
+    setUsageForm({
+      issuance_id: usage.issuance_id,
+      usage_date: usage.usage_date,
+      volume_used: usage.volume_used?.toString() ?? "",
+      quantity_used: (usage as any).quantity_used?.toString() ?? "",
+      area_treated: usage.area_treated?.toString() ?? "",
+      notes: usage.notes ?? "",
+    })
+    setAddDialog(true)
+  }
+
+  const handleSaveEditUsage = async () => {
+    if (!editingUsage) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("chemical_usage")
+        .update({
+          usage_date: usageForm.usage_date,
+          volume_used: Number.parseFloat(usageForm.volume_used),
+          quantity_used: Number.parseFloat(usageForm.quantity_used),
+          area_treated: Number.parseFloat(usageForm.area_treated),
+          notes: usageForm.notes,
+        })
+        .eq("id", editingUsage.id)
+
+      if (error) {
+        toast.error(`Failed to update usage record: ${error.message}`)
+        return
+      }
+
+      toast.success("Usage record updated successfully.")
+      setEditingUsage(null)
+      setAddDialog(false)
+      setUsageForm({ issuance_id: issuanceId || 0, usage_date: new Date().toISOString().split("T")[0], volume_used: "", quantity_used: "", area_treated: "", notes: "" })
+      loadUsages()
+      onUsageRecorded?.()
+    } catch (error) {
+      toast.error("Failed to update usage record.")
+    }
+  }
+
   const handleSave = async () => {
     if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated || !usageForm.quantity_used) {
       toast.error("Please fill in all required fields.")
@@ -443,40 +488,45 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           ) : (
             <div className="overflow-x-auto">
               <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Chemical</TableHead>
-                    <TableHead>Volume Treated (M3)</TableHead>
-                    <TableHead>Area Treated</TableHead>
-                    <TableHead>Notes</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {usages.map((usage) => (
-                    <TableRow key={usage.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Calendar className="h-4 w-4 text-muted-foreground" />
-                          {new Date(usage.usage_date).toLocaleDateString()}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-medium">{usage.chemical_name}</TableCell>
-                      <TableCell>
-                        <Badge variant="secondary">
-                          {usage.volume_used} m³
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-1">
-                          <MapPin className="h-3 w-3 text-muted-foreground" />
-                          {usage.area_treated} m²
-                        </div>
-                      </TableCell>
-                      
-                      <TableCell className="max-w-xs truncate">{usage.notes || "No notes"}</TableCell>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Volume Treated (M3)</TableHead>
+                      <TableHead>Area Treated</TableHead>
+                      <TableHead>Notes</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
-                  ))}
+                  </TableHeader>
+                  <TableBody>
+                    {usages.map((usage) => (
+                      <TableRow key={usage.id}>
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-muted-foreground" />
+                            {new Date(usage.usage_date).toLocaleDateString()}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-medium">{usage.chemical_name}</TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">
+                            {usage.volume_used} m³
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <MapPin className="h-3 w-3 text-muted-foreground" />
+                            {usage.area_treated} m²
+                          </div>
+                        </TableCell>
+                        <TableCell className="max-w-xs truncate">{usage.notes || "No notes"}</TableCell>
+                        <TableCell className="text-right">
+                          <Button variant="ghost" size="sm" onClick={() => handleEditUsage(usage)} title="Edit usage record">
+                            <Edit className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
                 </TableBody>
               </Table>
             </div>
@@ -484,13 +534,13 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
         </CardContent>
       </Card>
 
-      {/* Add Usage Dialog */}
-      <Dialog open={addDialog} onOpenChange={setAddDialog}>
+      {/* Add / Edit Usage Dialog */}
+      <Dialog open={addDialog} onOpenChange={(open) => { setAddDialog(open); if (!open) setEditingUsage(null) }}>
         <DialogContent className="sm:max-w-[800px]">
           <DialogHeader>
-            <DialogTitle>Record Chemical Usage</DialogTitle>
+            <DialogTitle>{editingUsage ? "Edit Usage Record" : "Record Chemical Usage"}</DialogTitle>
             <DialogDescription>
-              Record the area treated and volume used for this chemical application.
+              {editingUsage ? "Correct the details for this usage record." : "Record the area treated and volume used for this chemical application."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -570,10 +620,12 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAddDialog(false)}>
+            <Button variant="outline" onClick={() => { setAddDialog(false); setEditingUsage(null) }}>
               Cancel
             </Button>
-            <Button onClick={handleSave}>Record Usage</Button>
+            <Button onClick={editingUsage ? handleSaveEditUsage : handleSave}>
+              {editingUsage ? "Save Changes" : "Record Usage"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

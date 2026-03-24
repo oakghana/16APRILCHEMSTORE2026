@@ -18,7 +18,7 @@ import {
   DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { Plus, Edit, Trash2, Globe, Search } from "lucide-react"
+import { Plus, Edit, PowerOff, Globe, Search } from "lucide-react"
 import { toast } from "sonner"
 
 interface Region {
@@ -160,23 +160,26 @@ export function RegionManagement() {
     setDialogOpen(true)
   }
 
-  const handleDelete = async (regionId: number) => {
-    if (!confirm("Are you sure you want to delete this region? This action cannot be undone.")) return
+  const handleDeactivate = async (regionId: number) => {
+    if (!confirm("Are you sure you want to deactivate this region?")) return
 
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("qcc_regions").delete().eq("id", regionId)
+      const { error } = await supabase
+        .from("qcc_regions")
+        .update({ active: false, updated_at: new Date().toISOString() })
+        .eq("id", regionId)
 
       if (error) throw error
 
-      toast.success("Region deleted successfully.", {
+      toast.success("Region deactivated successfully.", {
         position: "bottom-left",
       })
 
       loadRegions()
     } catch (error) {
-      console.error("Error deleting region:", error)
-      toast.error("Failed to delete region. Please try again.", {
+      console.error("Error deactivating region:", error)
+      toast.error("Failed to deactivate region. Please try again.", {
         position: "bottom-left",
       })
     }
@@ -340,10 +343,11 @@ export function RegionManagement() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => handleDelete(region.id)}
+                        onClick={() => handleDeactivate(region.id)}
                         className="h-8 w-8 p-0 hover:bg-destructive/10"
+                        title="Deactivate region"
                       >
-                        <Trash2 className="h-4 w-4 text-destructive" />
+                        <PowerOff className="h-4 w-4 text-destructive" />
                       </Button>
                     </TableCell>
                   </TableRow>

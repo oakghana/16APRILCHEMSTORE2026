@@ -34,6 +34,7 @@ import {
   Filter,
   Clock,
   Zap,
+  Edit,
 } from 'lucide-react'
 
 import { useAuth } from '@/lib/auth'
@@ -61,6 +62,8 @@ export function ModernChemicalAllocation() {
   const [searchTerm, setSearchTerm] = useState('')
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [editingAllocation, setEditingAllocation] = useState<ChemicalAllocation | null>(null)
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const { toast } = useToast()
   const supabase = createClient()
 
@@ -318,10 +321,32 @@ export function ModernChemicalAllocation() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredAllocations.map((alloc) => (
-            <AllocationCard key={alloc.id} allocation={alloc} getStatusColor={getStatusColor} getUsagePercentage={getUsagePercentage} />
+            <AllocationCard
+              key={alloc.id}
+              allocation={alloc}
+              getStatusColor={getStatusColor}
+              getUsagePercentage={getUsagePercentage}
+              onEdit={(a) => { setEditingAllocation(a); setIsEditDialogOpen(true) }}
+            />
           ))}
         </div>
       )}
+
+      {/* Edit Allocation Dialog */}
+      <Dialog open={isEditDialogOpen} onOpenChange={(open) => { setIsEditDialogOpen(open); if (!open) setEditingAllocation(null) }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Edit Allocation</DialogTitle>
+            <DialogDescription>Update the details of this chemical allocation.</DialogDescription>
+          </DialogHeader>
+          {editingAllocation && (
+            <EditAllocationForm
+              allocation={editingAllocation}
+              onSuccess={() => { setIsEditDialogOpen(false); setEditingAllocation(null); loadAllocations() }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Summary Stats */}
       <SummaryStats allocations={filteredAllocations} />
@@ -333,10 +358,12 @@ function AllocationCard({
   allocation,
   getStatusColor,
   getUsagePercentage,
+  onEdit,
 }: {
   allocation: ChemicalAllocation
   getStatusColor: (status: string) => string
   getUsagePercentage: (current: number, allocated: number) => number
+  onEdit: (allocation: ChemicalAllocation) => void
 }) {
   const usagePercentage = getUsagePercentage(
     allocation.current_quantity,
@@ -428,15 +455,16 @@ function AllocationCard({
           </div>
         )}
 
-        {/* Action Button */}
-        <Button
-          variant="outline"
-          className="w-full gap-2 mt-2"
-          size="sm"
-        >
-          View Details
-          <ChevronRight className="w-3 h-3" />
-        </Button>
+        {/* Action Buttons */}
+        <div className="flex gap-2 mt-2">
+          <Button variant="outline" className="flex-1 gap-2" size="sm">
+            View Details
+            <ChevronRight className="w-3 h-3" />
+          </Button>
+          <Button variant="ghost" size="sm" className="gap-1" onClick={() => onEdit(allocation)} title="Edit allocation">
+            <Edit className="w-4 h-4" />
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -477,6 +505,80 @@ function SummaryStats({
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+interface EditAllocationFormProps {
+  allocation: ChemicalAllocation
+  onSuccess?: () => void
+}
+
+function EditAllocationForm({ allocation, onSuccess }: EditAllocationFormProps) {
+  const supabase = createClient()
+  const { toast } = useToast()
+  const [loading, setLoading] = useState(false)
+  const [chemicals, setChemicals] = useState<any[]>([])
+  const [staff, setStaff] = useState<any[]>([])
+  const [selectedStaff, setSelectedStaff] = useState(allocation.staff_id.toString())
+  const [selectedChemical, setSelectedChemical] = useState(allocation.chemical_id.toString())
+
+  useEffect(() => {
+    const load = async () => {
+      const [staffData, chemData] = await Promise.all([
+        supabase.from('qcc_users').select('id, full_name, department').eq('status', 'active'),
+        supabase.from('chemicals').select('id, name, measurement_unit').eq('active', true),
+      ])
+      setStaff(staffData.data || [])
+      setChemicals(chemData.data || [])
+    }
+    load()
+  }, [])
+
+  const handleSave = async () => {
+    if (!selectedStaff || !selectedChemical) {
+      toast({ title: 'Validation Error', description: 'Please select staff and chemical.', variant: 'destructive' })
+      return
+    }
+    setLoading(true)
+    try {
+      const { error } = await supabase
+        .from('chemical_assignments')
+        .update({ user_id: parseInt(selectedStaff), chemical_id: parseInt(selectedChemical) })
+        .eq('id', allocation.id)
+      if (error) throw error
+      toast({ title: 'Success', description: 'Allocation updated successfully.' })
+      onSuccess?.()
+    } catch (err: any) {
+      toast({ title: 'Error', description: err.message || 'Failed to update allocation.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-2">
+        <Label>Staff Member</Label>
+        <Select value={selectedStaff} onValueChange={setSelectedStaff}>
+          <SelectTrigger><SelectValue placeholder="Select staff" /></SelectTrigger>
+          <SelectContent>
+            {staff.map((s) => <SelectItem key={s.id} value={s.id.toString()}>{s.full_name} ({s.department})</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label>Chemical</Label>
+        <Select value={selectedChemical} onValueChange={setSelectedChemical}>
+          <SelectTrigger><SelectValue placeholder="Select chemical" /></SelectTrigger>
+          <SelectContent>
+            {chemicals.map((c) => <SelectItem key={c.id} value={c.id.toString()}>{c.name} ({c.measurement_unit})</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      <Button onClick={handleSave} disabled={loading} className="w-full">
+        {loading ? 'Saving...' : 'Save Changes'}
+      </Button>
     </div>
   )
 }
