@@ -233,6 +233,42 @@ export class PermissionChecker {
     return this.user?.user_roles?.name === "Admin"
   }
 
+  // Check if user is Research Lab Staff
+  isResearchLabStaff(): boolean {
+    return this.user?.user_roles?.name === "Research Lab Staff"
+  }
+
+  // Check if user is Research Supervisor
+  isResearchSupervisor(): boolean {
+    return this.user?.user_roles?.name === "Research Supervisor"
+  }
+
+  // Check if user can access research lab dashboard
+  canAccessResearchLabDashboard(): boolean {
+    if (!this.user) return false
+    return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  // Check if user can allocate chemicals to research lab staff
+  canAllocateChemicals(): boolean {
+    if (!this.user) return false
+    return ["Admin", "Head Office Central Stores Keeper", "Research Supervisor"].includes(
+      this.user.user_roles.name,
+    )
+  }
+
+  // Check if user can approve chemical usage
+  canApproveUsage(): boolean {
+    if (!this.user) return false
+    return ["Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  // Check if user can track their own chemical usage
+  canTrackChemicalUsage(): boolean {
+    if (!this.user) return false
+    return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
@@ -474,8 +510,14 @@ export function usePermissions() {
     isKeeper: () => permissionChecker.isKeeper(),
     isStaff: () => permissionChecker.isStaff(),
     isAdmin: () => permissionChecker.isAdmin(),
+    isResearchLabStaff: () => permissionChecker.isResearchLabStaff(),
+    isResearchSupervisor: () => permissionChecker.isResearchSupervisor(),
     canAccessAssignedChemicals: () => permissionChecker.canAccessAssignedChemicals(),
     canAccessStockLevels: () => permissionChecker.canAccessStockLevels(),
+    canAccessResearchLabDashboard: () => permissionChecker.canAccessResearchLabDashboard(),
+    canAllocateChemicals: () => permissionChecker.canAllocateChemicals(),
+    canApproveUsage: () => permissionChecker.canApproveUsage(),
+    canTrackChemicalUsage: () => permissionChecker.canTrackChemicalUsage(),
     canManageLookupData: () => permissionChecker.canManageLookupData(),
     canAccessAuditTrail: () => permissionChecker.canAccessAuditTrail(),
     canAccessExpiryDashboard: () => permissionChecker.canAccessExpiryDashboard(),

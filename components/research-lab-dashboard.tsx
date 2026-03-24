@@ -1,0 +1,398 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Beaker,
+  Calendar,
+  Clock,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
+  Eye,
+  Download,
+  Plus,
+  Search,
+  Filter,
+  MoreVertical,
+  TrendingUp,
+} from "lucide-react"
+import { getResearchLabAllocations, getChemicalUsageHistory } from "@/lib/crud-operations"
+import { usePermissions } from "@/lib/permissions"
+import useSWR from "swr"
+
+interface Allocation {
+  id: number
+  chemical_id: number
+  quantity: number
+  status: string
+  allocated_at: string
+  chemicals: {
+    name: string
+    measurement_unit: string
+    safety_notes: string
+  }
+  qcc_users: {
+    full_name: string
+  }
+}
+
+interface UsageEntry {
+  id: number
+  quantity_used: number
+  purpose: string
+  experiment_name: string
+  date_used: string
+  status: string
+  qcc_users: {
+    full_name: string
+  }
+}
+
+export function ResearchLabDashboard() {
+  const { user, isResearchLabStaff } = usePermissions()
+  const [searchTerm, setSearchTerm] = useState("")
+  const [selectedAllocation, setSelectedAllocation] = useState<number | null>(null)
+  const [activeTab, setActiveTab] = useState("allocated")
+
+  if (!user || !isResearchLabStaff()) {
+    return (
+      <div className="flex items-center justify-center p-8 text-muted-foreground">
+        <p>You don't have permission to access the Research Lab Dashboard.</p>
+      </div>
+    )
+  }
+
+  const { data: allocations = [] } = useSWR(
+    user ? ["research-allocations", user.id] : null,
+    async () => {
+      if (!user) return []
+      const result = await getResearchLabAllocations(user.id)
+      return result.success ? result.data : []
+    },
+    { revalidateOnFocus: false, dedupingInterval: 60000 }
+  )
+
+  const { data: usageHistory = [] } = useSWR(
+    selectedAllocation ? ["usage-history", selectedAllocation] : null,
+    async () => {
+      if (!selectedAllocation) return []
+      const result = await getChemicalUsageHistory(selectedAllocation)
+      return result.success ? result.data : []
+    },
+    { revalidateOnFocus: false, dedupingInterval: 30000 }
+  )
+
+  const filteredAllocations = allocations.filter(
+    (alloc: Allocation) =>
+      alloc.chemicals.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      alloc.chemicals.description?.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const pendingAllocations = filteredAllocations.filter((a: Allocation) => a.status === "pending_approval")
+  const approvedAllocations = filteredAllocations.filter((a: Allocation) => a.status === "approved")
+  const usedAllocations = filteredAllocations.filter((a: Allocation) => a.status === "in_use")
+
+  const totalAllocated = allocations.reduce((sum: number, a: Allocation) => sum + a.quantity, 0)
+  const totalUsed = usageHistory.reduce((sum: number, u: UsageEntry) => sum + u.quantity_used, 0)
+
+  return (
+    <div className="space-y-6 pb-8">
+      {/* Header */}
+      <div className="border-b pb-6">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-blue-50 rounded-lg">
+              <Beaker className="h-6 w-6 text-blue-600" />
+            </div>
+            <div>
+              <h1 className="text-3xl font-bold text-gray-900">Chemical Tracking</h1>
+              <p className="text-sm text-gray-500 mt-1">Manage and track your allocated chemicals</p>
+            </div>
+          </div>
+          <Button className="bg-blue-600 hover:bg-blue-700">
+            <Plus className="h-4 w-4 mr-2" />
+            Log Usage
+          </Button>
+        </div>
+      </div>
+
+      {/* Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Card className="border border-gray-200">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 font-medium">Total Allocated</p>
+                <p className="text-3xl font-bold text-gray-900 mt-2">{totalAllocated}</p>
+              </div>
+              <div className="p-3 bg-blue-50 rounded-lg">
+                <TrendingUp className="h-6 w-6 text-blue-600" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border border-gray-200">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 font-medium">Pending Approval</p>
+                <p className="text-3xl font-bold text-gray-900 mt-2">{pendingAllocations.length}</p>
+              </div>
+              <div className="p-3 bg-amber-50 rounded-lg">
+                <Clock className="h-6 w-6 text-amber-600" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border border-gray-200">
+          <CardContent className="p-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-600 font-medium">Total Used</p>
+                <p className="text-3xl font-bold text-gray-900 mt-2">{totalUsed}</p>
+              </div>
+              <div className="p-3 bg-green-50 rounded-lg">
+                <CheckCircle2 className="h-6 w-6 text-green-600" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Search and Filter */}
+      <div className="flex items-center gap-3">
+        <div className="flex-1 relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <Input
+            placeholder="Search chemicals..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10 border-gray-200"
+          />
+        </div>
+        <Button variant="outline" className="border-gray-200">
+          <Filter className="h-4 w-4 mr-2" />
+          Filter
+        </Button>
+      </div>
+
+      {/* Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="allocated">
+            Allocated ({approvedAllocations.length})
+          </TabsTrigger>
+          <TabsTrigger value="pending">
+            Pending ({pendingAllocations.length})
+          </TabsTrigger>
+          <TabsTrigger value="usage">Usage History</TabsTrigger>
+        </TabsList>
+
+        {/* Allocated Chemicals */}
+        <TabsContent value="allocated" className="space-y-4 mt-6">
+          {approvedAllocations.length === 0 ? (
+            <Card className="border border-gray-200">
+              <CardContent className="p-12 text-center">
+                <Beaker className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+                <p className="text-gray-600 font-medium">No allocated chemicals yet</p>
+                <p className="text-sm text-gray-500 mt-1">
+                  Your supervisor will allocate chemicals here
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            approvedAllocations.map((allocation: Allocation) => (
+              <Card
+                key={allocation.id}
+                className={`border cursor-pointer transition-all ${
+                  selectedAllocation === allocation.id
+                    ? "border-blue-200 bg-blue-50"
+                    : "border-gray-200 hover:border-gray-300"
+                }`}
+                onClick={() => setSelectedAllocation(allocation.id)}
+              >
+                <CardContent className="p-6">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="p-2 bg-blue-100 rounded-lg">
+                          <Beaker className="h-5 w-5 text-blue-600" />
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-gray-900">
+                            {allocation.chemicals.name}
+                          </h3>
+                          <p className="text-sm text-gray-500">
+                            {allocation.chemicals.measurement_unit}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-4 mt-4">
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Quantity</p>
+                          <p className="text-lg font-semibold text-gray-900 mt-1">
+                            {allocation.quantity}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Allocated</p>
+                          <p className="text-sm text-gray-600 mt-1">
+                            {new Date(allocation.allocated_at).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Status</p>
+                          <Badge className="mt-1 bg-green-100 text-green-800 border-green-200">
+                            {allocation.status}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      {allocation.chemicals.safety_notes && (
+                        <div className="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                          <p className="text-xs font-medium text-amber-900 flex items-center gap-2">
+                            <AlertCircle className="h-3.5 w-3.5" />
+                            Safety Notes
+                          </p>
+                          <p className="text-sm text-amber-800 mt-1">
+                            {allocation.chemicals.safety_notes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <Button variant="ghost" size="sm">
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+
+        {/* Pending Approvals */}
+        <TabsContent value="pending" className="space-y-4 mt-6">
+          {pendingAllocations.length === 0 ? (
+            <Card className="border border-gray-200">
+              <CardContent className="p-12 text-center">
+                <CheckCircle2 className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+                <p className="text-gray-600 font-medium">All allocations approved!</p>
+                <p className="text-sm text-gray-500 mt-1">
+                  No pending approvals at this time
+                </p>
+              </CardContent>
+            </Card>
+          ) : (
+            pendingAllocations.map((allocation: Allocation) => (
+              <Card key={allocation.id} className="border border-amber-200 bg-amber-50">
+                <CardContent className="p-6">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-5 w-5 text-amber-600" />
+                        <h3 className="font-semibold text-gray-900">
+                          {allocation.chemicals.name}
+                        </h3>
+                      </div>
+                      <p className="text-sm text-gray-600 mt-2">
+                        Awaiting supervisor approval
+                      </p>
+                    </div>
+                    <Badge className="bg-amber-100 text-amber-800 border-amber-300">
+                      Pending
+                    </Badge>
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+
+        {/* Usage History */}
+        <TabsContent value="usage" className="space-y-4 mt-6">
+          {!selectedAllocation ? (
+            <Card className="border border-gray-200">
+              <CardContent className="p-12 text-center">
+                <FileText className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+                <p className="text-gray-600 font-medium">Select a chemical to view usage history</p>
+              </CardContent>
+            </Card>
+          ) : usageHistory.length === 0 ? (
+            <Card className="border border-gray-200">
+              <CardContent className="p-12 text-center">
+                <FileText className="h-12 w-12 text-gray-300 mx-auto mb-3" />
+                <p className="text-gray-600 font-medium">No usage records yet</p>
+              </CardContent>
+            </Card>
+          ) : (
+            usageHistory.map((entry: UsageEntry) => (
+              <Card key={entry.id} className="border border-gray-200">
+                <CardContent className="p-6">
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1">
+                      <div className="flex items-center gap-3 mb-3">
+                        <div className="p-2 bg-blue-100 rounded-lg">
+                          <Beaker className="h-5 w-5 text-blue-600" />
+                        </div>
+                        <div>
+                          <h3 className="font-semibold text-gray-900">{entry.experiment_name}</h3>
+                          <p className="text-sm text-gray-600">{entry.purpose}</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-4 mt-4">
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Quantity Used</p>
+                          <p className="text-lg font-semibold text-gray-900 mt-1">
+                            {entry.quantity_used}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Date</p>
+                          <p className="text-sm text-gray-600 mt-1">
+                            {new Date(entry.date_used).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Logged By</p>
+                          <p className="text-sm text-gray-600 mt-1">
+                            {entry.qcc_users.full_name}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500 font-medium">Status</p>
+                          <Badge
+                            className={`mt-1 ${
+                              entry.status === "approved"
+                                ? "bg-green-100 text-green-800 border-green-200"
+                                : "bg-amber-100 text-amber-800 border-amber-200"
+                            }`}
+                          >
+                            {entry.status}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+
+                    <Button variant="ghost" size="sm">
+                      <Download className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
