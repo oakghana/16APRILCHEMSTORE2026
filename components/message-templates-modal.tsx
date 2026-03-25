@@ -143,7 +143,7 @@ export function MessageTemplatesModal({
   }
 
   const handleDeleteTemplate = async (templateId: string) => {
-    if (!confirm("Are you sure you want to delete this template?")) return
+    if (!confirm("Are you sure you want to deactivate this template?")) return
 
     try {
       const supabase = createClient()
@@ -155,11 +155,11 @@ export function MessageTemplatesModal({
 
       if (error) throw error
 
-      toast.success("Template deleted")
+      toast.success("Template deactivated successfully")
       await loadTemplates()
     } catch (error) {
-      console.error("Error deleting template:", error)
-      toast.error("Failed to delete template")
+      console.error("Error deactivating template:", error)
+      toast.error("Failed to deactivate template")
     }
   }
 

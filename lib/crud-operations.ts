@@ -585,6 +585,7 @@ export async function getChemicalUsageHistory(allocationId: number): Promise<CRU
       `
       )
       .eq("chemical_allocation_id", allocationId)
+      .or("is_deactivated.is.null,is_deactivated.eq.false")
       .order("usage_date", { ascending: false })
 
     if (error) {

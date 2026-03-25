@@ -167,7 +167,7 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
   }
 
   const handleDelete = async (supplier: Supplier) => {
-    if (!confirm("Are you sure you want to delete this supplier?")) {
+    if (!confirm("Are you sure you want to deactivate this supplier?")) {
       return
     }
 
@@ -176,16 +176,16 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
       const { error } = await supabase.from("suppliers").update({ active: false }).eq("id", supplier.id)
 
       if (error) {
-        console.error("[v0] Error deleting supplier:", error)
-        toast.error("Failed to delete supplier. Please try again.")
+        console.error("[v0] Error deactivating supplier:", error)
+        toast.error("Failed to deactivate supplier. Please try again.")
         return
       }
 
-      toast.success("Supplier deleted successfully.")
+      toast.success("Supplier deactivated successfully.")
       loadSuppliers()
     } catch (error) {
-      console.error("[v0] Error deleting supplier:", error)
-      toast.error("Failed to delete supplier. Please try again.")
+      console.error("[v0] Error deactivating supplier:", error)
+      toast.error("Failed to deactivate supplier. Please try again.")
     }
   }
 
