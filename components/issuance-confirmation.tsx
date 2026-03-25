@@ -322,6 +322,8 @@ export function IssuanceConfirmation() {
       setLoading(true)
       const supabase = createClient()
 
+      console.log("[v0] Confirming issuance:", selectedIssuance.id)
+
       // Update issuance confirmation status
       const { error: updateError } = await supabase
         .from("chemical_issuances")
@@ -330,15 +332,24 @@ export function IssuanceConfirmation() {
         })
         .eq("id", selectedIssuance.id)
 
-      if (updateError) throw updateError
+      if (updateError) {
+        console.error("[v0] Update error:", updateError)
+        throw updateError
+      }
+
+      console.log("[v0] Issuance updated to confirmed")
 
       // Now deduct from sender's stock and add to receiver's stock
       // Get chemical and location info
-      const { data: issuanceData } = await supabase
+      const { data: issuanceData, error: fetchError } = await supabase
         .from("chemical_issuances")
         .select("chemical_id, from_location_id, to_location_id, number_of_units")
         .eq("id", selectedIssuance.id)
         .single()
+
+      if (fetchError) {
+        console.error("[v0] Fetch error:", fetchError)
+      }
 
       if (issuanceData) {
         // Deduct from sender's stock
@@ -350,13 +361,97 @@ export function IssuanceConfirmation() {
           .single()
 
         if (senderStock) {
-          await supabase
+          const newStock = Math.max(0, senderStock.current_stock - issuanceData.number_of_units)
+          console.log("[v0] Updating sender stock from", senderStock.current_stock, "to", newStock)
+          
+          const { error: deductError } = await supabase
             .from("chemical_stock")
             .update({
-              current_stock: Math.max(0, senderStock.current_stock - issuanceData.number_of_units),
+              current_stock: newStock,
             })
             .eq("id", senderStock.id)
+          
+          if (deductError) console.error("[v0] Deduct error:", deductError)
         }
+
+        // Add to receiver's stock
+        const { data: receiverStock } = await supabase
+          .from("chemical_stock")
+          .select("id, current_stock")
+          .eq("chemical_id", issuanceData.chemical_id)
+          .eq("location_id", issuanceData.to_location_id)
+          .single()
+
+        if (receiverStock) {
+          const newStock = receiverStock.current_stock + issuanceData.number_of_units
+          console.log("[v0] Updating receiver stock from", receiverStock.current_stock, "to", newStock)
+          
+          const { error: addError } = await supabase
+            .from("chemical_stock")
+            .update({
+              current_stock: newStock,
+            })
+            .eq("id", receiverStock.id)
+          
+          if (addError) console.error("[v0] Add error:", addError)
+        } else {
+          // Create new stock record for receiver
+          console.log("[v0] Creating new stock record for receiver")
+          
+          const { error: insertError } = await supabase.from("chemical_stock").insert({
+            chemical_id: issuanceData.chemical_id,
+            location_id: issuanceData.to_location_id,
+            current_stock: issuanceData.number_of_units,
+            minimum_stock: 0,
+            maximum_stock: 10000,
+          })
+          
+          if (insertError) console.error("[v0] Insert stock error:", insertError)
+        }
+      }
+
+      // Create notification for the issuer
+      const { data: issuance } = await supabase
+        .from("chemical_issuances")
+        .select("issued_by")
+        .eq("id", selectedIssuance.id)
+        .single()
+
+      if (issuance?.issued_by) {
+        console.log("[v0] Sending confirmation notification to issuer:", issuance.issued_by)
+        
+        const { error: notifError } = await supabase.from("notifications").insert({
+          recipient_id: issuance.issued_by,
+          notification_type_id: "issuance_confirmed",
+          title: "Issuance Confirmed",
+          message: `${user.full_name} confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}`,
+          severity: "INFO",
+          data: { issuance_id: selectedIssuance.id },
+        })
+        
+        if (notifError) console.error("[v0] Notification error:", notifError)
+      }
+
+      console.log("[v0] Issuance confirmation complete")
+
+      toast.success("Issuance confirmed successfully!", {
+        description: `Stock has been updated for ${selectedIssuance.chemical_name}`,
+      })
+
+      setConfirmDialogOpen(false)
+      setSelectedIssuance(null)
+      loadPendingConfirmations()
+      loadConfirmedIssuances()
+      loadSentIssuances()
+    } catch (error: any) {
+      console.error("[v0] Confirmation error:", error)
+      toast.error("Failed to confirm issuance", {
+        description: error.message || "An unexpected error occurred",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
 
         // Add to receiver's stock
         const { data: receiverStock } = await supabase
