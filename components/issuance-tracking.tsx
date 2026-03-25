@@ -794,7 +794,42 @@ export function IssuanceTracking() {
         return;
       }
 
+      // Check for pending confirmations - block issuance if recipient has unconfirmed chemicals
+      if (!editingIssuance) {
+        const { data: pendingIssuances, error: pendingError } = await supabase
+          .from("chemical_issuances")
+          .select("id")
+          .eq("issued_to", Number.parseInt(issuanceForm.issued_to))
+          .eq("confirmation_status", "pending")
+          .or("is_deactivated.is.null,is_deactivated.eq.false")
+          .limit(1)
+
+        if (pendingError) {
+          console.error("Error checking pending issuances:", pendingError)
+        } else if (pendingIssuances && pendingIssuances.length > 0) {
+          toast.error("Cannot issue chemicals to this recipient", {
+            description: "They have pending issuances that need to be confirmed first.",
+            position: "bottom-left",
+          });
+          setLoading(false);
+          return;
+        }
+      }
+
       if (editingIssuance) {
+        // Check edit restriction - only allow edits within 1 week unless admin
+        const issuanceDate = new Date(editingIssuance.created_at)
+        const oneWeekAgo = new Date()
+        oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
+        
+        if (issuanceDate < oneWeekAgo && user?.user_roles?.name !== "Admin") {
+          toast.error("Cannot edit this issuance", {
+            description: "Issuances can only be edited within 7 days of creation. Contact admin for changes.",
+            position: "bottom-left",
+          });
+          setLoading(false);
+          return;
+        }
         const { data, error } = await supabase
           .from("chemical_issuances")
           .update({
@@ -846,49 +881,32 @@ export function IssuanceTracking() {
             unit_price: unitPrice,
             total_weight: totalWeight,
             total_cost: totalCost,
+            confirmation_status: "pending", // New issuances require confirmation
           },
-        ])
-
-        console.log("[DEBUG] Supabase insert response:", { data, error })
+        ]).select().single()
 
         if (error) throw error
 
-        // Deduct stock if issued to staff (not a store keeper)
-        const issuedToUser = filteredUsers.find(
-          (u) => u.id === Number.parseInt(issuanceForm.issued_to)
-        );
-        const staffRoles = [
-          "Head Office Staff",
-          "Regional Staff",
-          "District Staff",
-          "Research Staff"
-        ];
-        if (
-          issuedToUser &&
-          staffRoles.includes(issuedToUser.user_roles?.name)
-        ) {
-          // Decrement current_stock for the chemical at the issuing location
-          const { error: stockError } = await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock:
-                (selectedChemical?.stock?.current_stock || 0) -
-                Number.parseInt(issuanceForm.number_of_units),
-            })
-            .eq("chemical_id", Number.parseInt(issuanceForm.chemical_id))
-            .eq("location_id", user?.location_id);
+        // Send notification to recipient about pending confirmation
+        const issuedToUserId = Number.parseInt(issuanceForm.issued_to)
+        const chemicalName = selectedChemical?.chemicals?.name || "Chemical"
+        
+        await supabase.from("notifications").insert({
+          recipient_id: issuedToUserId,
+          notification_type_id: "issuance_pending",
+          title: "Chemical Issuance - Confirmation Required",
+          message: `${user?.full_name} has issued ${issuanceForm.number_of_units} units of ${chemicalName} to you. Please confirm receipt in the Confirmations tab.`,
+          severity: "WARNING",
+          data: { issuance_id: data?.id },
+        }).then(res => {
+          if (res.error) console.error("Failed to send notification:", res.error)
+        })
 
-          if (stockError) {
-            toast.error("Failed to update stock after staff issuance", {
-              description: stockError.message,
-              position: "bottom-left",
-            });
-            // Optionally: throw stockError;
-          }
-        }
+        // Note: Stock is NOT deducted here anymore - it will be deducted when the recipient confirms
+        // This ensures stock only moves when confirmation is received
 
         toast.success("Issuance created successfully!", {
-          description: `REQ No: ${issuanceForm.requisition_number}`,
+          description: `REQ No: ${issuanceForm.requisition_number}. Recipient must confirm to complete the transfer.`,
           position: "bottom-left",
         })
       }
@@ -932,6 +950,20 @@ export function IssuanceTracking() {
       const totalCost = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
 
       if (editingReceipt) {
+        // Check edit restriction - only allow edits within 1 week unless admin
+        const receiptDate = new Date(editingReceipt.created_at)
+        const oneWeekAgo = new Date()
+        oneWeekAgo.setDate(oneWeekAgo.getDate() - 7)
+        
+        if (receiptDate < oneWeekAgo && user?.user_roles?.name !== "Admin") {
+          toast.error("Cannot edit this receipt", {
+            description: "Receipts can only be edited within 7 days of creation. Contact admin for changes.",
+            position: "bottom-left",
+          });
+          setLoading(false);
+          return;
+        }
+
         const { data, error } = await supabase
           .from("chemical_receipts")
           .update({

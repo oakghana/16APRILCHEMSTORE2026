@@ -1,0 +1,1097 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import {
+  ArrowRightLeft,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Package,
+  AlertTriangle,
+  RefreshCw,
+  Send,
+  Inbox,
+  Building2,
+} from "lucide-react"
+import { createClient } from "@/lib/supabase/client"
+import { toast } from "sonner"
+import { useAuth } from "@/lib/auth"
+
+interface TransferRequest {
+  id: number
+  chemical_id: number
+  chemical_name: string
+  from_district_id: number
+  from_district_name: string
+  to_district_id: number
+  to_district_name: string
+  quantity: number
+  unit: string
+  reason: string
+  status: "pending" | "approved" | "rejected"
+  requested_by: number
+  requested_by_name: string
+  approved_by: number | null
+  approved_by_name: string | null
+  rejection_reason: string | null
+  created_at: string
+  approved_at: string | null
+}
+
+interface DistrictStock {
+  location_id: number
+  location_name: string
+  chemical_id: number
+  chemical_name: string
+  current_stock: number
+  unit: string
+}
+
+export function StockTransfer() {
+  const { user } = useAuth()
+  const [activeTab, setActiveTab] = useState("create")
+  const [loading, setLoading] = useState(false)
+  const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
+  const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
+  const [districtStocks, setDistrictStocks] = useState<DistrictStock[]>([])
+  const [districts, setDistricts] = useState<{ id: number; name: string }[]>([])
+  const [chemicals, setChemicals] = useState<{ id: number; name: string; measurement_unit: string }[]>([])
+  
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false)
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
+  const [selectedRequest, setSelectedRequest] = useState<TransferRequest | null>(null)
+  const [rejectionReason, setRejectionReason] = useState("")
+
+  const [transferForm, setTransferForm] = useState({
+    from_district_id: "",
+    to_district_id: "",
+    chemical_id: "",
+    quantity: "",
+    reason: "",
+  })
+
+  const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
+  const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
+  const isAdmin = user?.user_roles?.name === "Admin"
+
+  const loadDistricts = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      // Get districts in the user's region
+      let query = supabase
+        .from("qcc_locations")
+        .select("id, name, region_id")
+        .eq("type", "District")
+        .eq("active", true)
+
+      // Regional SK can only see districts in their region
+      if (isRegionalStoreKeeper && user.region_id) {
+        query = query.eq("region_id", user.region_id)
+      }
+
+      const { data, error } = await query
+
+      if (error) throw error
+      setDistricts(data || [])
+    } catch (error: any) {
+      console.error("Error loading districts:", error)
+    }
+  }
+
+  const loadChemicals = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemicals")
+        .select("id, name, measurement_unit")
+        .eq("active", true)
+
+      if (error) throw error
+      setChemicals(data || [])
+    } catch (error: any) {
+      console.error("Error loading chemicals:", error)
+    }
+  }
+
+  const loadDistrictStocks = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      // Get stock levels for districts in the region
+      let stockQuery = supabase
+        .from("chemical_stock")
+        .select(`
+          id,
+          chemical_id,
+          location_id,
+          current_stock,
+          chemicals(name, measurement_unit),
+          qcc_locations(name, region_id, type)
+        `)
+        .gt("current_stock", 0)
+
+      const { data: stockData, error } = await stockQuery
+
+      if (error) throw error
+
+      // Filter to only district locations in user's region
+      const filteredStocks = (stockData || [])
+        .filter((stock: any) => {
+          if (!stock.qcc_locations) return false
+          if (stock.qcc_locations.type !== "District") return false
+          if (isRegionalStoreKeeper && user.region_id) {
+            return stock.qcc_locations.region_id === user.region_id
+          }
+          return true
+        })
+        .map((stock: any) => ({
+          location_id: stock.location_id,
+          location_name: stock.qcc_locations?.name || "Unknown",
+          chemical_id: stock.chemical_id,
+          chemical_name: stock.chemicals?.name || "Unknown",
+          current_stock: stock.current_stock,
+          unit: stock.chemicals?.measurement_unit || "units",
+        }))
+
+      setDistrictStocks(filteredStocks)
+    } catch (error: any) {
+      console.error("Error loading district stocks:", error)
+    }
+  }
+
+  const loadTransferRequests = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      // Load transfer requests created by current user or in their region
+      let query = supabase
+        .from("stock_transfer_requests")
+        .select("*")
+        .order("created_at", { ascending: false })
+
+      if (isRegionalStoreKeeper) {
+        query = query.eq("requested_by", user.id)
+      } else if (isDistrictStoreKeeper) {
+        query = query.eq("to_district_id", user.location_id)
+      }
+
+      const { data, error } = await query
+
+      if (error) throw error
+
+      // Enrich with related data
+      const [chemicalsRes, locationsRes, usersRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_locations").select("id, name"),
+        supabase.from("qcc_users").select("id, full_name"),
+      ])
+
+      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
+      const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
+      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
+
+      const enrichedRequests: TransferRequest[] = (data || []).map(req => ({
+        id: req.id,
+        chemical_id: req.chemical_id,
+        chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
+        from_district_id: req.from_district_id,
+        from_district_name: locationsMap.get(req.from_district_id)?.name || "Unknown",
+        to_district_id: req.to_district_id,
+        to_district_name: locationsMap.get(req.to_district_id)?.name || "Unknown",
+        quantity: req.quantity,
+        unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
+        reason: req.reason,
+        status: req.status,
+        requested_by: req.requested_by,
+        requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
+        approved_by: req.approved_by,
+        approved_by_name: req.approved_by ? usersMap.get(req.approved_by)?.full_name || "Unknown" : null,
+        rejection_reason: req.rejection_reason,
+        created_at: req.created_at,
+        approved_at: req.approved_at,
+      }))
+
+      setTransferRequests(enrichedRequests)
+    } catch (error: any) {
+      console.error("Error loading transfer requests:", error)
+    }
+  }
+
+  const loadPendingApprovals = async () => {
+    if (!user || !isDistrictStoreKeeper) return
+
+    try {
+      const supabase = createClient()
+
+      // Load pending transfers that need this district SK's approval
+      const { data, error } = await supabase
+        .from("stock_transfer_requests")
+        .select("*")
+        .eq("from_district_id", user.location_id)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+
+      // Enrich with related data
+      const [chemicalsRes, locationsRes, usersRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_locations").select("id, name"),
+        supabase.from("qcc_users").select("id, full_name"),
+      ])
+
+      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
+      const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
+      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
+
+      const enrichedRequests: TransferRequest[] = (data || []).map(req => ({
+        id: req.id,
+        chemical_id: req.chemical_id,
+        chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
+        from_district_id: req.from_district_id,
+        from_district_name: locationsMap.get(req.from_district_id)?.name || "Unknown",
+        to_district_id: req.to_district_id,
+        to_district_name: locationsMap.get(req.to_district_id)?.name || "Unknown",
+        quantity: req.quantity,
+        unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
+        reason: req.reason,
+        status: req.status,
+        requested_by: req.requested_by,
+        requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
+        approved_by: null,
+        approved_by_name: null,
+        rejection_reason: null,
+        created_at: req.created_at,
+        approved_at: null,
+      }))
+
+      setPendingApprovals(enrichedRequests)
+    } catch (error: any) {
+      console.error("Error loading pending approvals:", error)
+    }
+  }
+
+  const handleCreateTransfer = async () => {
+    if (!user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Validate stock availability
+      const fromStock = districtStocks.find(
+        s => s.location_id === parseInt(transferForm.from_district_id) &&
+             s.chemical_id === parseInt(transferForm.chemical_id)
+      )
+
+      if (!fromStock || fromStock.current_stock < parseInt(transferForm.quantity)) {
+        toast.error("Insufficient stock at source district")
+        return
+      }
+
+      // Create transfer request
+      const { data, error } = await supabase
+        .from("stock_transfer_requests")
+        .insert({
+          chemical_id: parseInt(transferForm.chemical_id),
+          from_district_id: parseInt(transferForm.from_district_id),
+          to_district_id: parseInt(transferForm.to_district_id),
+          quantity: parseInt(transferForm.quantity),
+          reason: transferForm.reason,
+          requested_by: user.id,
+          status: "pending",
+        })
+        .select()
+        .single()
+
+      if (error) throw error
+
+      // Get the district store keeper for notification
+      const { data: districtSK } = await supabase
+        .from("qcc_users")
+        .select("id")
+        .eq("location_id", parseInt(transferForm.from_district_id))
+        .eq("user_roles.name", "District Store Keeper")
+        .single()
+
+      if (districtSK) {
+        // Create notification for District SK
+        await supabase.from("notifications").insert({
+          recipient_id: districtSK.id,
+          notification_type_id: "transfer_request",
+          title: "Stock Transfer Request",
+          message: `${user.full_name} (Regional SK) has requested to transfer ${transferForm.quantity} units of chemical from your district to another district. Your approval is required.`,
+          severity: "WARNING",
+          data: { transfer_id: data.id },
+        })
+      }
+
+      toast.success("Transfer request created", {
+        description: "The district store keeper has been notified for approval",
+      })
+
+      setCreateDialogOpen(false)
+      setTransferForm({
+        from_district_id: "",
+        to_district_id: "",
+        chemical_id: "",
+        quantity: "",
+        reason: "",
+      })
+      loadTransferRequests()
+    } catch (error: any) {
+      console.error("Error creating transfer:", error)
+      toast.error("Failed to create transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleApproveTransfer = async () => {
+    if (!selectedRequest || !user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Update transfer request status
+      const { error: updateError } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          status: "approved",
+          approved_by: user.id,
+          approved_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (updateError) throw updateError
+
+      // Deduct from source district
+      const { data: fromStock } = await supabase
+        .from("chemical_stock")
+        .select("id, current_stock")
+        .eq("chemical_id", selectedRequest.chemical_id)
+        .eq("location_id", selectedRequest.from_district_id)
+        .single()
+
+      if (fromStock) {
+        await supabase
+          .from("chemical_stock")
+          .update({
+            current_stock: Math.max(0, fromStock.current_stock - selectedRequest.quantity),
+          })
+          .eq("id", fromStock.id)
+      }
+
+      // Add to destination district
+      const { data: toStock } = await supabase
+        .from("chemical_stock")
+        .select("id, current_stock")
+        .eq("chemical_id", selectedRequest.chemical_id)
+        .eq("location_id", selectedRequest.to_district_id)
+        .single()
+
+      if (toStock) {
+        await supabase
+          .from("chemical_stock")
+          .update({
+            current_stock: toStock.current_stock + selectedRequest.quantity,
+          })
+          .eq("id", toStock.id)
+      } else {
+        await supabase.from("chemical_stock").insert({
+          chemical_id: selectedRequest.chemical_id,
+          location_id: selectedRequest.to_district_id,
+          current_stock: selectedRequest.quantity,
+          minimum_stock: 0,
+          maximum_stock: 10000,
+        })
+      }
+
+      // Notify Regional SK
+      await supabase.from("notifications").insert({
+        recipient_id: selectedRequest.requested_by,
+        notification_type_id: "transfer_approved",
+        title: "Transfer Request Approved",
+        message: `Your transfer request for ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been approved and stock has been moved.`,
+        severity: "INFO",
+        data: { transfer_id: selectedRequest.id },
+      })
+
+      toast.success("Transfer approved", {
+        description: "Stock has been moved between districts",
+      })
+
+      setApproveDialogOpen(false)
+      setSelectedRequest(null)
+      loadPendingApprovals()
+      loadTransferRequests()
+      loadDistrictStocks()
+    } catch (error: any) {
+      console.error("Error approving transfer:", error)
+      toast.error("Failed to approve transfer", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRejectTransfer = async () => {
+    if (!selectedRequest || !user || !rejectionReason.trim()) {
+      toast.error("Please provide a reason for rejection")
+      return
+    }
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error: updateError } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          status: "rejected",
+          rejection_reason: rejectionReason,
+          approved_by: user.id,
+          approved_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (updateError) throw updateError
+
+      // Notify Regional SK
+      await supabase.from("notifications").insert({
+        recipient_id: selectedRequest.requested_by,
+        notification_type_id: "transfer_rejected",
+        title: "Transfer Request Rejected",
+        message: `Your transfer request for ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been rejected. Reason: ${rejectionReason}`,
+        severity: "WARNING",
+        data: { transfer_id: selectedRequest.id, reason: rejectionReason },
+      })
+
+      toast.success("Transfer rejected", {
+        description: "The Regional SK has been notified",
+      })
+
+      setRejectDialogOpen(false)
+      setSelectedRequest(null)
+      setRejectionReason("")
+      loadPendingApprovals()
+      loadTransferRequests()
+    } catch (error: any) {
+      console.error("Error rejecting transfer:", error)
+      toast.error("Failed to reject transfer", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (user) {
+      loadDistricts()
+      loadChemicals()
+      loadDistrictStocks()
+      loadTransferRequests()
+      if (isDistrictStoreKeeper) {
+        loadPendingApprovals()
+      }
+    }
+  }, [user])
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case "pending":
+        return (
+          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200">
+            <Clock className="h-3 w-3 mr-1" />
+            Pending Approval
+          </Badge>
+        )
+      case "approved":
+        return (
+          <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+            <CheckCircle2 className="h-3 w-3 mr-1" />
+            Approved
+          </Badge>
+        )
+      case "rejected":
+        return (
+          <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
+            <XCircle className="h-3 w-3 mr-1" />
+            Rejected
+          </Badge>
+        )
+      default:
+        return <Badge variant="outline">{status}</Badge>
+    }
+  }
+
+  const availableStockForTransfer = districtStocks.filter(
+    s => s.location_id === parseInt(transferForm.from_district_id) &&
+         s.chemical_id === parseInt(transferForm.chemical_id)
+  )[0]?.current_stock || 0
+
+  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isAdmin) {
+    return (
+      <Card>
+        <CardContent className="p-8 text-center">
+          <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
+          <p className="text-muted-foreground">
+            Stock transfers are only available to Regional and District Store Keepers
+          </p>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold">Stock Transfers</h2>
+          <p className="text-muted-foreground">
+            {isRegionalStoreKeeper
+              ? "Transfer chemicals between districts in your region"
+              : "Approve or reject transfer requests for your district"}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              loadTransferRequests()
+              loadPendingApprovals()
+              loadDistrictStocks()
+            }}
+            disabled={loading}
+          >
+            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+          {isRegionalStoreKeeper && (
+            <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+              <DialogTrigger asChild>
+                <Button>
+                  <ArrowRightLeft className="h-4 w-4 mr-2" />
+                  New Transfer
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Create Stock Transfer</DialogTitle>
+                  <DialogDescription>
+                    Request to move chemicals between districts. The source district
+                    store keeper must approve before the transfer is completed.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-4 py-4">
+                  <div className="space-y-2">
+                    <Label>From District *</Label>
+                    <Select
+                      value={transferForm.from_district_id}
+                      onValueChange={(value) =>
+                        setTransferForm({ ...transferForm, from_district_id: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select source district" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {districts.map((district) => (
+                          <SelectItem key={district.id} value={district.id.toString()}>
+                            {district.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>To District *</Label>
+                    <Select
+                      value={transferForm.to_district_id}
+                      onValueChange={(value) =>
+                        setTransferForm({ ...transferForm, to_district_id: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select destination district" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {districts
+                          .filter((d) => d.id.toString() !== transferForm.from_district_id)
+                          .map((district) => (
+                            <SelectItem key={district.id} value={district.id.toString()}>
+                              {district.name}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Chemical *</Label>
+                    <Select
+                      value={transferForm.chemical_id}
+                      onValueChange={(value) =>
+                        setTransferForm({ ...transferForm, chemical_id: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select chemical" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {chemicals.map((chemical) => {
+                          const stock = districtStocks.find(
+                            (s) =>
+                              s.location_id === parseInt(transferForm.from_district_id) &&
+                              s.chemical_id === chemical.id
+                          )
+                          return (
+                            <SelectItem
+                              key={chemical.id}
+                              value={chemical.id.toString()}
+                              disabled={!stock || stock.current_stock <= 0}
+                            >
+                              <div className="flex flex-col">
+                                <span>{chemical.name}</span>
+                                <span className="text-xs text-muted-foreground">
+                                  Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                                </span>
+                              </div>
+                            </SelectItem>
+                          )
+                        })}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Quantity *</Label>
+                    <Input
+                      type="number"
+                      value={transferForm.quantity}
+                      onChange={(e) =>
+                        setTransferForm({ ...transferForm, quantity: e.target.value })
+                      }
+                      placeholder="Enter quantity"
+                      max={availableStockForTransfer}
+                    />
+                    {transferForm.from_district_id && transferForm.chemical_id && (
+                      <p className="text-xs text-muted-foreground">
+                        Available: {availableStockForTransfer}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Reason *</Label>
+                    <Textarea
+                      value={transferForm.reason}
+                      onChange={(e) =>
+                        setTransferForm({ ...transferForm, reason: e.target.value })
+                      }
+                      placeholder="Explain why this transfer is needed"
+                      rows={3}
+                    />
+                  </div>
+
+                  <div className="p-3 bg-amber-50 rounded-lg text-sm text-amber-800">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4" />
+                      <span>
+                        The district store keeper must approve this transfer before
+                        stock is moved.
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleCreateTransfer}
+                    disabled={
+                      loading ||
+                      !transferForm.from_district_id ||
+                      !transferForm.to_district_id ||
+                      !transferForm.chemical_id ||
+                      !transferForm.quantity ||
+                      !transferForm.reason
+                    }
+                  >
+                    {loading ? "Creating..." : "Create Transfer Request"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
+      </div>
+
+      {isDistrictStoreKeeper && pendingApprovals.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <span className="font-medium text-amber-800">
+                You have {pendingApprovals.length} pending transfer
+                {pendingApprovals.length > 1 ? "s" : ""} to review
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          {isRegionalStoreKeeper && (
+            <TabsTrigger value="create">
+              <Send className="h-4 w-4 mr-2" />
+              My Requests
+            </TabsTrigger>
+          )}
+          {isDistrictStoreKeeper && (
+            <TabsTrigger value="approve" className="relative">
+              <Inbox className="h-4 w-4 mr-2" />
+              Pending Approval
+              {pendingApprovals.length > 0 && (
+                <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
+                  {pendingApprovals.length}
+                </span>
+              )}
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="stocks">
+            <Building2 className="h-4 w-4 mr-2" />
+            District Stocks
+          </TabsTrigger>
+        </TabsList>
+
+        {isRegionalStoreKeeper && (
+          <TabsContent value="create" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {transferRequests.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No transfer requests yet</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                transferRequests.map((request) => (
+                  <Card key={request.id} className="mb-3">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <Package className="h-4 w-4 text-primary" />
+                            <span className="font-semibold">{request.chemical_name}</span>
+                            {getStatusBadge(request.status)}
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                            <div>
+                              <span className="font-medium">Quantity:</span>{" "}
+                              {request.quantity} {request.unit}
+                            </div>
+                            <div>
+                              <span className="font-medium">From:</span>{" "}
+                              {request.from_district_name}
+                            </div>
+                            <div>
+                              <span className="font-medium">To:</span>{" "}
+                              {request.to_district_name}
+                            </div>
+                            <div>
+                              <span className="font-medium">Date:</span>{" "}
+                              {new Date(request.created_at).toLocaleDateString()}
+                            </div>
+                          </div>
+                          {request.reason && (
+                            <div className="mt-2 text-sm">
+                              <span className="font-medium text-muted-foreground">Reason:</span>{" "}
+                              {request.reason}
+                            </div>
+                          )}
+                          {request.rejection_reason && (
+                            <div className="mt-2 p-2 bg-red-50 rounded text-sm">
+                              <span className="font-medium text-red-700">Rejection:</span>{" "}
+                              <span className="text-red-600">{request.rejection_reason}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        {isDistrictStoreKeeper && (
+          <TabsContent value="approve" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {pendingApprovals.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-green-500 mb-4" />
+                    <p className="text-muted-foreground">No pending approvals</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                pendingApprovals.map((request) => (
+                  <Card key={request.id} className="mb-3 border-amber-200">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <Package className="h-4 w-4 text-primary" />
+                            <span className="font-semibold">{request.chemical_name}</span>
+                            {getStatusBadge(request.status)}
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                            <div>
+                              <span className="font-medium">Quantity:</span>{" "}
+                              {request.quantity} {request.unit}
+                            </div>
+                            <div>
+                              <span className="font-medium">To:</span>{" "}
+                              {request.to_district_name}
+                            </div>
+                            <div>
+                              <span className="font-medium">Requested By:</span>{" "}
+                              {request.requested_by_name}
+                            </div>
+                            <div>
+                              <span className="font-medium">Date:</span>{" "}
+                              {new Date(request.created_at).toLocaleDateString()}
+                            </div>
+                          </div>
+                          {request.reason && (
+                            <div className="mt-2 text-sm">
+                              <span className="font-medium text-muted-foreground">Reason:</span>{" "}
+                              {request.reason}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex gap-2 ml-4">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setSelectedRequest(request)
+                              setApproveDialogOpen(true)
+                            }}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            <CheckCircle2 className="h-4 w-4 mr-1" />
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedRequest(request)
+                              setRejectDialogOpen(true)
+                            }}
+                            className="text-red-600 border-red-200 hover:bg-red-50"
+                          >
+                            <XCircle className="h-4 w-4 mr-1" />
+                            Reject
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        <TabsContent value="stocks" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>District Stock Levels</CardTitle>
+              <CardDescription>
+                Current stock levels across districts in your region
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ScrollArea className="h-[400px]">
+                <div className="space-y-4">
+                  {districts.map((district) => {
+                    const stocks = districtStocks.filter(
+                      (s) => s.location_id === district.id
+                    )
+                    return (
+                      <div key={district.id} className="border rounded-lg p-4">
+                        <div className="flex items-center gap-2 mb-3">
+                          <Building2 className="h-4 w-4 text-primary" />
+                          <h4 className="font-semibold">{district.name}</h4>
+                        </div>
+                        {stocks.length === 0 ? (
+                          <p className="text-sm text-muted-foreground">No stock</p>
+                        ) : (
+                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                            {stocks.map((stock, idx) => (
+                              <div
+                                key={idx}
+                                className="p-2 bg-muted rounded text-sm"
+                              >
+                                <div className="font-medium">{stock.chemical_name}</div>
+                                <div className="text-muted-foreground">
+                                  {stock.current_stock} {stock.unit}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </ScrollArea>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Approve Dialog */}
+      <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approve Transfer</DialogTitle>
+            <DialogDescription>
+              By approving, stock will be moved from your district to the destination.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-3 py-4">
+              <div className="p-4 bg-muted rounded-lg">
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <span className="font-medium">Chemical:</span>{" "}
+                    {selectedRequest.chemical_name}
+                  </div>
+                  <div>
+                    <span className="font-medium">Quantity:</span>{" "}
+                    {selectedRequest.quantity} {selectedRequest.unit}
+                  </div>
+                  <div>
+                    <span className="font-medium">To:</span>{" "}
+                    {selectedRequest.to_district_name}
+                  </div>
+                  <div>
+                    <span className="font-medium">Requested By:</span>{" "}
+                    {selectedRequest.requested_by_name}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-sm text-amber-600 bg-amber-50 p-3 rounded">
+                <AlertTriangle className="h-4 w-4" />
+                <span>
+                  Stock will be deducted from your district immediately upon approval
+                </span>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setApproveDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleApproveTransfer}
+              disabled={loading}
+              className="bg-green-600 hover:bg-green-700"
+            >
+              {loading ? "Approving..." : "Approve Transfer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Dialog */}
+      <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject Transfer</DialogTitle>
+            <DialogDescription>
+              Please provide a reason for rejecting this transfer request.
+            </DialogDescription>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-4 py-4">
+              <div className="p-4 bg-muted rounded-lg">
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <span className="font-medium">Chemical:</span>{" "}
+                    {selectedRequest.chemical_name}
+                  </div>
+                  <div>
+                    <span className="font-medium">Quantity:</span>{" "}
+                    {selectedRequest.quantity} {selectedRequest.unit}
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="transfer-rejection-reason">Reason for Rejection *</Label>
+                <Textarea
+                  id="transfer-rejection-reason"
+                  placeholder="Enter the reason for rejection..."
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  rows={3}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleRejectTransfer}
+              disabled={loading || !rejectionReason.trim()}
+              variant="destructive"
+            >
+              {loading ? "Rejecting..." : "Reject Transfer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
