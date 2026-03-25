@@ -17,7 +17,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Edit, Trash2, Package, AlertTriangle, Eye } from "lucide-react"
+import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
@@ -48,6 +49,9 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
   const { user, dataFilter, hasPermission, canEdit, canDelete } = usePermissions()
   const [assignments, setAssignments] = useState<any[]>([])
   const [chemicals, setChemicals] = useState<Chemical[]>([])
+  const [deactivatedChemicals, setDeactivatedChemicals] = useState<Chemical[]>([])
+  const [deactivatedLoading, setDeactivatedLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState("active")
   const [loading, setLoading] = useState(true)
   const [editDialog, setEditDialog] = useState(false)
   const [viewDialog, setViewDialog] = useState(false)
@@ -67,6 +71,12 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       loadChemicals()
     }
   }, [searchTerm, user])
+
+  useEffect(() => {
+    if (activeTab === "deactivated" && !user?.user_roles.name.includes("Staff")) {
+      loadDeactivatedChemicals()
+    }
+  }, [activeTab, searchTerm, user])
 
   // For staff: fetch assignments with chemical details
   const loadAssignments = async () => {
@@ -138,6 +148,28 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
     }
   }, [user, dataFilter, searchTerm])
 
+  const loadDeactivatedChemicals = useCallback(async () => {
+    if (!user) return
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      let query = supabase.from("chemicals").select("*").eq("active", false).order("name")
+      if (searchTerm) {
+        query = query.ilike("name", `%${searchTerm}%`)
+      }
+      const { data, error } = await query
+      if (error) {
+        toast.error("Failed to load deactivated chemicals.", { position: "bottom-left" })
+        return
+      }
+      setDeactivatedChemicals(data || [])
+    } catch (error) {
+      toast.error("Failed to load deactivated chemicals.", { position: "bottom-left" })
+    } finally {
+      setDeactivatedLoading(false)
+    }
+  }, [user, searchTerm])
+
   const handleView = useCallback((chemical: Chemical) => {
     setViewingChemical(chemical)
     setViewDialog(true)
@@ -199,7 +231,7 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       return
     }
 
-    if (!confirm("Are you sure you want to delete this chemical?")) {
+    if (!confirm("Are you sure you want to deactivate this chemical?")) {
       return
     }
 
@@ -208,7 +240,7 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       const { error } = await supabase.from("chemicals").update({ active: false }).eq("id", chemical.id)
 
       if (error) {
-        console.error("Error deleting chemical:", error)
+        console.error("Error deactivating chemical:", error)
         showErrorToast.chemicalDeleteFailed(error.message)
         return
       }
@@ -218,10 +250,31 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       loadChemicals()
       onStatsUpdate()
     } catch (error) {
-      console.error("Error deleting chemical:", error)
+      console.error("Error deactivating chemical:", error)
       showErrorToast.chemicalDeleteFailed()
     }
   }, [canDelete, loadChemicals, onStatsUpdate])
+
+  const handleRestore = useCallback(async (chemical: Chemical) => {
+    if (!confirm(`Restore "${chemical.name}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("chemicals")
+        .update({ active: true, updated_at: new Date().toISOString() })
+        .eq("id", chemical.id)
+      if (error) {
+        toast.error("Failed to restore chemical.", { position: "bottom-left" })
+        return
+      }
+      toast.success(`"${chemical.name}" has been restored successfully.`, { position: "bottom-left" })
+      loadDeactivatedChemicals()
+      loadChemicals()
+      onStatsUpdate()
+    } catch (error) {
+      toast.error("Failed to restore chemical.", { position: "bottom-left" })
+    }
+  }, [loadChemicals, loadDeactivatedChemicals, onStatsUpdate])
 
   if (loading) {
     return (
@@ -399,78 +452,156 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
               </div>
             </CardHeader>
             <CardContent>
-              {chemicals.length === 0 ? (
-                <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
-                  <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
-                  <h3 className="text-xl font-semibold mb-2">No Stock Assigned</h3>
-                  <p className="text-muted-foreground mb-6 max-w-md mx-auto">
-                    {searchTerm
-                      ? "No chemicals match your search criteria for your location."
-                      : "No chemical stock has been assigned to your location yet."}
-                  </p>
-                  <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 max-w-md mx-auto">
-                    <p className="text-sm text-blue-900 dark:text-blue-100">
-                      Please contact your <span className="font-semibold">Store Keeper</span> or <span className="font-semibold">Location Manager</span> to request chemical stock allocation for your location.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Name</TableHead>
-                        <TableHead>Description</TableHead>
-                        <TableHead>Unit</TableHead>
-                        <TableHead>Safety Notes</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead className="text-right">Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {chemicals.map((chemical) => (
-                        <TableRow key={chemical.id}>
-                          <TableCell className="font-medium">{chemical.name}</TableCell>
-                          <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
-                          <TableCell>
-                            <Badge variant="secondary">{chemical.measurement_unit}</Badge>
-                          </TableCell>
-                          <TableCell className="max-w-xs truncate">
-                            {chemical.safety_notes && (
-                              <div className="flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-warning" />
-                                <span className="truncate">{chemical.safety_notes}</span>
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant={chemical.active ? "default" : "secondary"}>
-                              {chemical.active ? "Active" : "Inactive"}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              <Button variant="ghost" size="sm" onClick={() => handleView(chemical)}>
-                                <Eye className="h-4 w-4" />
-                              </Button>
-                              <PermissionGuard module="chemicals" action="update" ownerId={chemical.created_by}>
-                                <Button variant="ghost" size="sm" onClick={() => handleEdit(chemical)}>
-                                  <Edit className="h-4 w-4" />
-                                </Button>
-                              </PermissionGuard>
-                              <PermissionGuard module="chemicals" action="delete" ownerId={chemical.created_by}>
-                                <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)}>
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </PermissionGuard>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
+              <Tabs value={activeTab} onValueChange={setActiveTab}>
+                <TabsList className="mb-4">
+                  <TabsTrigger value="active">
+                    Active
+                    <Badge variant="secondary" className="ml-2 text-xs">{chemicals.length}</Badge>
+                  </TabsTrigger>
+                  <TabsTrigger value="deactivated">
+                    Deactivated
+                    {deactivatedChemicals.length > 0 && (
+                      <Badge variant="outline" className="ml-2 text-xs">{deactivatedChemicals.length}</Badge>
+                    )}
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="active">
+                  {chemicals.length === 0 ? (
+                    <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
+                      <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
+                      <h3 className="text-xl font-semibold mb-2">No Stock Assigned</h3>
+                      <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+                        {searchTerm
+                          ? "No chemicals match your search criteria for your location."
+                          : "No chemical stock has been assigned to your location yet."}
+                      </p>
+                      <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 max-w-md mx-auto">
+                        <p className="text-sm text-blue-900 dark:text-blue-100">
+                          Please contact your <span className="font-semibold">Store Keeper</span> or <span className="font-semibold">Location Manager</span> to request chemical stock allocation for your location.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Description</TableHead>
+                            <TableHead>Unit</TableHead>
+                            <TableHead>Safety Notes</TableHead>
+                            <TableHead>Status</TableHead>
+                            <TableHead className="text-right">Actions</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {chemicals.map((chemical) => (
+                            <TableRow key={chemical.id}>
+                              <TableCell className="font-medium">{chemical.name}</TableCell>
+                              <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
+                              <TableCell>
+                                <Badge variant="secondary">{chemical.measurement_unit}</Badge>
+                              </TableCell>
+                              <TableCell className="max-w-xs truncate">
+                                {chemical.safety_notes && (
+                                  <div className="flex items-center gap-1">
+                                    <AlertTriangle className="h-3 w-3 text-warning" />
+                                    <span className="truncate">{chemical.safety_notes}</span>
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="default">Active</Badge>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-2">
+                                  <Button variant="ghost" size="sm" onClick={() => handleView(chemical)}>
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <PermissionGuard module="chemicals" action="update" ownerId={chemical.created_by}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleEdit(chemical)}>
+                                      <Edit className="h-4 w-4" />
+                                    </Button>
+                                  </PermissionGuard>
+                                  <PermissionGuard module="chemicals" action="delete" ownerId={chemical.created_by}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)}>
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </PermissionGuard>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </TabsContent>
+
+                <TabsContent value="deactivated">
+                  {deactivatedLoading ? (
+                    <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated chemicals...</div>
+                  ) : deactivatedChemicals.length === 0 ? (
+                    <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
+                      <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
+                      <h3 className="text-xl font-semibold mb-2">No Deactivated Chemicals</h3>
+                      <p className="text-muted-foreground max-w-md mx-auto">Deactivated chemicals will appear here and can be restored.</p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Name</TableHead>
+                            <TableHead>Description</TableHead>
+                            <TableHead>Unit</TableHead>
+                            <TableHead>Safety Notes</TableHead>
+                            <TableHead className="text-right">Actions</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {deactivatedChemicals.map((chemical) => (
+                            <TableRow key={chemical.id} className="opacity-75">
+                              <TableCell className="font-medium">{chemical.name}</TableCell>
+                              <TableCell className="max-w-xs truncate">{chemical.description}</TableCell>
+                              <TableCell>
+                                <Badge variant="secondary">{chemical.measurement_unit}</Badge>
+                              </TableCell>
+                              <TableCell className="max-w-xs truncate">
+                                {chemical.safety_notes && (
+                                  <div className="flex items-center gap-1">
+                                    <AlertTriangle className="h-3 w-3 text-warning" />
+                                    <span className="truncate">{chemical.safety_notes}</span>
+                                  </div>
+                                )}
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <div className="flex items-center justify-end gap-2">
+                                  <Button variant="ghost" size="sm" onClick={() => handleView(chemical)}>
+                                    <Eye className="h-4 w-4" />
+                                  </Button>
+                                  <PermissionGuard module="chemicals" action="update" ownerId={chemical.created_by}>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => handleRestore(chemical)}
+                                      className="text-primary hover:text-primary"
+                                      title="Restore chemical"
+                                    >
+                                      <RotateCcw className="h-4 w-4" />
+                                    </Button>
+                                  </PermissionGuard>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  )}
+                </TabsContent>
+              </Tabs>
             </CardContent>
           </>
         )}

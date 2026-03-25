@@ -18,7 +18,8 @@ import {
   DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { Plus, Edit, PowerOff, Globe, Search } from "lucide-react"
+import { Plus, Edit, PowerOff, Globe, Search, RotateCcw } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 
 interface Region {
@@ -27,15 +28,19 @@ interface Region {
   code: string
   created_at: string
   updated_at: string
+  active?: boolean
 }
 
 export function RegionManagement() {
   const [regions, setRegions] = useState<Region[]>([])
+  const [deactivatedRegions, setDeactivatedRegions] = useState<Region[]>([])
+  const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [filteredRegions, setFilteredRegions] = useState<Region[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingRegion, setEditingRegion] = useState<Region | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
+  const [activeTab, setActiveTab] = useState("active")
 
   const [formData, setFormData] = useState({
     name: "",
@@ -45,6 +50,10 @@ export function RegionManagement() {
   useEffect(() => {
     loadRegions()
   }, [])
+
+  useEffect(() => {
+    if (activeTab === "deactivated") loadDeactivatedRegions()
+  }, [activeTab])
 
   useEffect(() => {
     filterRegions()
@@ -66,28 +75,36 @@ export function RegionManagement() {
 
   const loadRegions = async () => {
     try {
-      console.log("[v0] Loading regions...")
       const supabase = createClient()
-
       const { data, error } = await supabase
         .from("qcc_regions")
         .select("*")
+        .or("active.is.null,active.eq.true")
         .order("created_at", { ascending: false })
-
-      if (error) {
-        console.error("[v0] Error loading regions:", error)
-        throw error
-      }
-
-      console.log("[v0] Regions loaded successfully:", data?.length)
+      if (error) throw error
       setRegions(data || [])
     } catch (error) {
-      console.error("Error loading regions:", error)
-      toast.error("Failed to load regions. Please try again.", {
-        position: "bottom-left",
-      })
+      toast.error("Failed to load regions. Please try again.", { position: "bottom-left" })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadDeactivatedRegions = async () => {
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("qcc_regions")
+        .select("*")
+        .eq("active", false)
+        .order("name")
+      if (error) throw error
+      setDeactivatedRegions(data || [])
+    } catch (error) {
+      toast.error("Failed to load deactivated regions.", { position: "bottom-left" })
+    } finally {
+      setDeactivatedLoading(false)
     }
   }
 
@@ -169,19 +186,28 @@ export function RegionManagement() {
         .from("qcc_regions")
         .update({ active: false, updated_at: new Date().toISOString() })
         .eq("id", regionId)
-
       if (error) throw error
-
-      toast.success("Region deactivated successfully.", {
-        position: "bottom-left",
-      })
-
+      toast.success("Region deactivated successfully.", { position: "bottom-left" })
       loadRegions()
     } catch (error) {
-      console.error("Error deactivating region:", error)
-      toast.error("Failed to deactivate region. Please try again.", {
-        position: "bottom-left",
-      })
+      toast.error("Failed to deactivate region. Please try again.", { position: "bottom-left" })
+    }
+  }
+
+  const handleRestore = async (regionId: number, regionName: string) => {
+    if (!confirm(`Restore "${regionName}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("qcc_regions")
+        .update({ active: true, updated_at: new Date().toISOString() })
+        .eq("id", regionId)
+      if (error) throw error
+      toast.success(`"${regionName}" has been restored successfully.`, { position: "bottom-left" })
+      loadDeactivatedRegions()
+      loadRegions()
+    } catch (error) {
+      toast.error("Failed to restore region.", { position: "bottom-left" })
     }
   }
 
@@ -292,6 +318,21 @@ export function RegionManagement() {
       </CardHeader>
 
       <CardContent className="space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="mb-2">
+            <TabsTrigger value="active">
+              Active
+              <Badge variant="secondary" className="ml-2 text-xs">{filteredRegions.length}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="deactivated">
+              Deactivated
+              {deactivatedRegions.length > 0 && (
+                <Badge variant="outline" className="ml-2 text-xs">{deactivatedRegions.length}</Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="active" className="space-y-4">
         {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -363,6 +404,57 @@ export function RegionManagement() {
             Total regions: <span className="font-semibold text-foreground">{filteredRegions.length}</span>
           </p>
         </div>
+          </TabsContent>
+
+          <TabsContent value="deactivated">
+            {deactivatedLoading ? (
+              <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated regions...</div>
+            ) : deactivatedRegions.length === 0 ? (
+              <div className="text-center py-8">
+                <Globe className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <h3 className="text-lg font-medium mb-2">No deactivated regions</h3>
+                <p className="text-muted-foreground">Deactivated regions will appear here and can be restored.</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-border/50 rounded-lg">
+                <Table>
+                  <TableHeader className="bg-muted/50">
+                    <TableRow className="border-border/50 hover:bg-transparent">
+                      <TableHead className="font-semibold text-foreground">Region Name</TableHead>
+                      <TableHead className="font-semibold text-foreground">Code</TableHead>
+                      <TableHead className="font-semibold text-foreground">Deactivated</TableHead>
+                      <TableHead className="text-right font-semibold text-foreground">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deactivatedRegions.map((region) => (
+                      <TableRow key={region.id} className="border-border/50 hover:bg-muted/50 opacity-75">
+                        <TableCell className="font-medium text-foreground">{region.name}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="font-mono">{region.code}</Badge>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">
+                          {region.updated_at ? new Date(region.updated_at).toLocaleDateString() : "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRestore(region.id, region.name)}
+                            className="h-8 w-8 p-0 hover:bg-primary/10 text-primary"
+                            title="Restore region"
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
       </CardContent>
     </Card>
   )
