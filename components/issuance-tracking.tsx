@@ -114,6 +114,8 @@ export function IssuanceTracking() {
     issuance_date: new Date().toISOString().split("T")[0],
     notes: "",
     unit_type: "L",
+    batch_number: "",
+    receipt_id: "",
   })
 
   const [receiptForm, setReceiptForm] = useState({
@@ -208,37 +210,41 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      // Don't filter by status='active' - users may have 'approved' or other status values
-      // Instead filter out deactivated users
-      // Include location's region_id for users who don't have direct region_id
-      let usersQuery = supabase
+      // Fetch users and their role IDs
+      const { data: usersData, error: usersError } = await supabase
         .from("qcc_users")
-        .select(`
-          id, 
-          full_name, 
-          location_id, 
-          region_id,
-          user_roles(name),
-          qcc_locations(region_id)
-        `)
+        .select("id, full_name, location_id, region_id, role_id, is_deactivated")
         .eq("is_deactivated", false)
 
-      // For store keepers, only show users from their location
-      if (!isAdmin() && user?.location_id) {
-        usersQuery = usersQuery.eq("location_id", user.location_id)
+      if (usersError) {
+        console.error("[v0] Error fetching users:", usersError)
+        return
       }
 
-      const { data: usersData, error } = await usersQuery
+      // Fetch all roles
+      const { data: rolesData } = await supabase.from("user_roles").select("id, name")
 
-      // Normalize region_id: use user's region_id, or fall back to location's region_id
-      const normalizedUsers = (usersData || []).map((u: any) => ({
+      // Create role map
+      const roleMap = new Map((rolesData || []).map((r: any) => [r.id, r]))
+
+      // Enrich users with role data
+      const enrichedUsers = (usersData || []).map((u: any) => ({
         ...u,
-        region_id: u.region_id || u.qcc_locations?.region_id
+        user_roles: roleMap.get(u.role_id),
       }))
-      
-      setUsers(normalizedUsers)
+
+      // For store keepers, filter to their location
+      let usersToSet = enrichedUsers
+      if (!isAdmin() && user?.location_id) {
+        console.log("[v0] Loading users for location:", user.location_id)
+        usersToSet = enrichedUsers.filter((u) => u.location_id === user.location_id)
+      }
+
+      console.log("[v0] Loaded users:", usersToSet.length, "users")
+      console.log("[v0] User data sample:", usersToSet[0])
+      setUsers(enrichedUsers) // Set all enriched users for filtering purposes
     } catch (error) {
-      console.error("Error loading users:", error)
+      console.error("[v0] Error loading users:", error)
     }
   }
 
@@ -1039,6 +1045,8 @@ export function IssuanceTracking() {
         unit_price: "",
         purpose: "",
         notes: "",
+        batch_number: "",
+        receipt_id: "",
         issuance_date: new Date().toISOString().split("T")[0],
       })
       loadIssuances()
@@ -1636,6 +1644,16 @@ export function IssuanceTracking() {
                       placeholder="Additional notes (optional)"
                     />
                   </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Batch Number</Label>
+                    <Input
+                      className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40 font-mono"
+                      value={issuanceForm.batch_number}
+                      onChange={(e) => setIssuanceForm({ ...issuanceForm, batch_number: e.target.value })}
+                      placeholder="Batch/Lot number for tracking (optional)"
+                    />
+                  </div>
                 </div>
               </form>
             </DialogContent>
@@ -1901,6 +1919,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -1913,6 +1932,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
@@ -2028,6 +2048,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -2041,6 +2062,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
