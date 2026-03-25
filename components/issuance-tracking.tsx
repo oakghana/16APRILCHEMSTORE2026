@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Send, Package } from "lucide-react"
+import { Send, Package, RotateCcw } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
@@ -134,6 +134,11 @@ export function IssuanceTracking() {
   const [assignedChemicals, setAssignedChemicals] = useState<any[]>([])
   const [editingIssuance, setEditingIssuance] = useState<any>(null)
   const [editingReceipt, setEditingReceipt] = useState<any>(null)
+  const [deactivatedIssuances, setDeactivatedIssuances] = useState<any[]>([])
+  const [deactivatedReceipts, setDeactivatedReceipts] = useState<any[]>([])
+  const [deactivatedLoading, setDeactivatedLoading] = useState(false)
+  const [issuanceTab, setIssuanceTab] = useState("active")
+  const [receiptTab, setReceiptTab] = useState("active")
 
   const loadChemicals = async () => {
     try {
@@ -540,6 +545,76 @@ export function IssuanceTracking() {
         description: "Please try again.",
         position: "bottom-left",
       })
+    }
+  }
+
+  const loadDeactivatedIssuances = async () => {
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemical_issuances")
+        .select("*, chemicals(name), qcc_locations_from:from_location_id(name), qcc_locations_to:to_location_id(name)")
+        .eq("is_deactivated", true)
+        .order("deactivated_at", { ascending: false })
+      if (error) throw error
+      setDeactivatedIssuances(data || [])
+    } catch {
+      toast.error("Failed to load deactivated issuances.", { position: "bottom-left" })
+    } finally {
+      setDeactivatedLoading(false)
+    }
+  }
+
+  const loadDeactivatedReceipts = async () => {
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemical_receipts")
+        .select("*, chemicals(name), suppliers(name), qcc_locations(name)")
+        .eq("is_deactivated", true)
+        .order("deactivated_at", { ascending: false })
+      if (error) throw error
+      setDeactivatedReceipts(data || [])
+    } catch {
+      toast.error("Failed to load deactivated receipts.", { position: "bottom-left" })
+    } finally {
+      setDeactivatedLoading(false)
+    }
+  }
+
+  const handleRestoreIssuance = async (id: number, label: string) => {
+    if (!confirm(`Restore issuance "${label}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("chemical_issuances")
+        .update({ is_deactivated: false, deactivated_at: null })
+        .eq("id", id)
+      if (error) throw error
+      toast.success("Issuance restored successfully.", { position: "bottom-left" })
+      loadDeactivatedIssuances()
+      loadIssuances()
+    } catch {
+      toast.error("Failed to restore issuance.", { position: "bottom-left" })
+    }
+  }
+
+  const handleRestoreReceipt = async (id: number, label: string) => {
+    if (!confirm(`Restore receipt "${label}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("chemical_receipts")
+        .update({ is_deactivated: false, deactivated_at: null })
+        .eq("id", id)
+      if (error) throw error
+      toast.success("Receipt restored successfully.", { position: "bottom-left" })
+      loadDeactivatedReceipts()
+      loadReceipts()
+    } catch {
+      toast.error("Failed to restore receipt.", { position: "bottom-left" })
     }
   }
 
@@ -1550,156 +1625,280 @@ export function IssuanceTracking() {
 
       {/* Issuances Table */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <div className="mb-4">
-          <h3 className="text-lg font-semibold text-foreground">Chemical Issuances</h3>
-          <p className="text-sm text-muted-foreground">View and manage all chemical issuance records</p>
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-foreground">Chemical Issuances</h3>
+            <p className="text-sm text-muted-foreground">View and manage all chemical issuance records</p>
+          </div>
         </div>
 
-        {issuances.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground">No issuances found. Click "New Issuance" to create one.</div>
+        <div className="flex gap-2 mb-4 border-b border-border">
+          <button
+            onClick={() => { setIssuanceTab("active") }}
+            className={`pb-2 px-1 text-sm font-medium border-b-2 transition-colors ${issuanceTab === "active" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            Active <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{issuances.length}</span>
+          </button>
+          <button
+            onClick={() => { setIssuanceTab("deactivated"); loadDeactivatedIssuances() }}
+            className={`pb-2 px-1 text-sm font-medium border-b-2 transition-colors ${issuanceTab === "deactivated" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            Deactivated {deactivatedIssuances.length > 0 && <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{deactivatedIssuances.length}</span>}
+          </button>
+        </div>
+
+        {issuanceTab === "active" ? (
+          issuances.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No issuances found. Click "New Issuance" to create one.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="text-left p-3 font-semibold">Requisition</th>
+                    <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">From Location</th>
+                    <th className="text-left p-3 font-semibold">To Location</th>
+                    <th className="text-left p-3 font-semibold">Units</th>
+                    <th className="text-left p-3 font-semibold">Total Cost</th>
+                    <th className="text-left p-3 font-semibold">Date</th>
+                    <th className="text-center p-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {issuances.map((issuance) => (
+                    <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
+                      <td className="p-3 text-foreground">{issuance.requisition_number}</td>
+                      <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.number_of_units}</td>
+                      <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
+                      <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
+                      <td className="p-3 text-center">
+                        <div className="flex justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditingIssuance(issuance)
+                              setIssuanceForm({
+                                requisition_number: issuance.requisition_number,
+                                chemical_id: issuance.chemical_id.toString(),
+                                issued_to: issuance.issued_to.toString(),
+                                from_location_id: issuance.from_location_id.toString(),
+                                to_location_id: issuance.to_location_id.toString(),
+                                number_of_units: issuance.number_of_units.toString(),
+                                unit_weight: issuance.unit_weight.toString(),
+                                unit_price: issuance.unit_price.toString(),
+                                purpose: issuance.purpose || "",
+                                issuance_date: issuance.issuance_date,
+                                notes: issuance.notes || "",
+                                unit_type: "L",
+                              })
+                              setShowIssuanceDialog(true)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteIssuance(issuance.id)}
+                          >
+                            Deactivate
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 border-b">
-                <tr>
-                  <th className="text-left p-3 font-semibold">Requisition</th>
-                  <th className="text-left p-3 font-semibold">Chemical</th>
-                  <th className="text-left p-3 font-semibold">From Location</th>
-                  <th className="text-left p-3 font-semibold">To Location</th>
-                  <th className="text-left p-3 font-semibold">Units</th>
-                  <th className="text-left p-3 font-semibold">Total Cost</th>
-                  <th className="text-left p-3 font-semibold">Date</th>
-                  <th className="text-center p-3 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {issuances.map((issuance) => (
-                  <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="p-3 text-foreground">{issuance.requisition_number}</td>
-                    <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{issuance.number_of_units}</td>
-                    <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
-                    <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
-                    <td className="p-3 text-center">
-                      <div className="flex justify-center gap-2">
+          deactivatedLoading ? (
+            <div className="text-center py-8 text-muted-foreground">Loading deactivated issuances...</div>
+          ) : deactivatedIssuances.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No deactivated issuances found.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="text-left p-3 font-semibold">Requisition</th>
+                    <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Units</th>
+                    <th className="text-left p-3 font-semibold">Total Cost</th>
+                    <th className="text-left p-3 font-semibold">Date</th>
+                    <th className="text-center p-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deactivatedIssuances.map((issuance) => (
+                    <tr key={issuance.id} className="border-b hover:bg-muted/30 opacity-75 transition-colors">
+                      <td className="p-3 text-foreground">{issuance.requisition_number}</td>
+                      <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.number_of_units}</td>
+                      <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
+                      <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
+                      <td className="p-3 text-center">
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            setEditingIssuance(issuance)
-                            setIssuanceForm({
-                              requisition_number: issuance.requisition_number,
-                              chemical_id: issuance.chemical_id.toString(),
-                              issued_to: issuance.issued_to.toString(),
-                              from_location_id: issuance.from_location_id.toString(),
-                              to_location_id: issuance.to_location_id.toString(),
-                              number_of_units: issuance.number_of_units.toString(),
-                              unit_weight: issuance.unit_weight.toString(),
-                              unit_price: issuance.unit_price.toString(),
-                              purpose: issuance.purpose || "",
-                              issuance_date: issuance.issuance_date,
-                              notes: issuance.notes || "",
-                              unit_type: "L",
-                            })
-                            setShowIssuanceDialog(true)
-                          }}
+                          onClick={() => handleRestoreIssuance(issuance.id, issuance.requisition_number)}
+                          className="gap-1 text-primary border-primary/30 hover:bg-primary/10"
                         >
-                          Edit
+                          <RotateCcw className="h-3 w-3" />
+                          Restore
                         </Button>
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => handleDeleteIssuance(issuance.id)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
 
       {/* Receipts Table */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-6">
-        <div className="mb-4">
-          <h3 className="text-lg font-semibold text-foreground">Chemical Receipts</h3>
-          <p className="text-sm text-muted-foreground">View and manage all chemical receipt records</p>
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h3 className="text-lg font-semibold text-foreground">Chemical Receipts</h3>
+            <p className="text-sm text-muted-foreground">View and manage all chemical receipt records</p>
+          </div>
         </div>
 
-        {receipts.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground">No receipts found. Click "New Receipt" to create one.</div>
+        <div className="flex gap-2 mb-4 border-b border-border">
+          <button
+            onClick={() => setReceiptTab("active")}
+            className={`pb-2 px-1 text-sm font-medium border-b-2 transition-colors ${receiptTab === "active" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            Active <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{receipts.length}</span>
+          </button>
+          <button
+            onClick={() => { setReceiptTab("deactivated"); loadDeactivatedReceipts() }}
+            className={`pb-2 px-1 text-sm font-medium border-b-2 transition-colors ${receiptTab === "deactivated" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+          >
+            Deactivated {deactivatedReceipts.length > 0 && <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{deactivatedReceipts.length}</span>}
+          </button>
+        </div>
+
+        {receiptTab === "active" ? (
+          receipts.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No receipts found. Click "New Receipt" to create one.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="text-left p-3 font-semibold">SIV Number</th>
+                    <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Supplier</th>
+                    <th className="text-left p-3 font-semibold">Location</th>
+                    <th className="text-left p-3 font-semibold">Units</th>
+                    <th className="text-left p-3 font-semibold">Total Cost</th>
+                    <th className="text-left p-3 font-semibold">Expiry Date</th>
+                    <th className="text-center p-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {receipts.map((receipt) => (
+                    <tr key={receipt.id} className="border-b hover:bg-muted/30 transition-colors">
+                      <td className="p-3 text-foreground">{receipt.siv_number}</td>
+                      <td className="p-3 text-foreground">{receipt.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{receipt.suppliers?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{receipt.qcc_locations?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{receipt.number_of_units}</td>
+                      <td className="p-3 text-foreground">{formatCurrency(receipt.total_cost || 0)}</td>
+                      <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
+                      <td className="p-3 text-center">
+                        <div className="flex justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditingReceipt(receipt)
+                              setReceiptForm({
+                                chemical_id: receipt.chemical_id.toString(),
+                                supplier_id: receipt.supplier_id.toString(),
+                                location_id: receipt.location_id.toString(),
+                                siv_number: receipt.siv_number,
+                                batch_number: receipt.batch_number || "",
+                                number_of_units: receipt.number_of_units.toString(),
+                                unit_weight: receipt.unit_weight.toString(),
+                                unit_price: receipt.unit_price.toString(),
+                                expiry_date: receipt.expiry_date,
+                                receipt_date: receipt.receipt_date,
+                                received_by: receipt.received_by.toString(),
+                                notes: receipt.notes || "",
+                                unit_type: "L",
+                              })
+                              setShowReceiptDialog(true)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteReceipt(receipt.id)}
+                          >
+                            Deactivate
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted/50 border-b">
-                <tr>
-                  <th className="text-left p-3 font-semibold">SIV Number</th>
-                  <th className="text-left p-3 font-semibold">Chemical</th>
-                  <th className="text-left p-3 font-semibold">Supplier</th>
-                  <th className="text-left p-3 font-semibold">Location</th>
-                  <th className="text-left p-3 font-semibold">Units</th>
-                  <th className="text-left p-3 font-semibold">Total Cost</th>
-                  <th className="text-left p-3 font-semibold">Expiry Date</th>
-                  <th className="text-center p-3 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {receipts.map((receipt) => (
-                  <tr key={receipt.id} className="border-b hover:bg-muted/30 transition-colors">
-                    <td className="p-3 text-foreground">{receipt.siv_number}</td>
-                    <td className="p-3 text-foreground">{receipt.chemicals?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{receipt.suppliers?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{receipt.qcc_locations?.name || "N/A"}</td>
-                    <td className="p-3 text-foreground">{receipt.number_of_units}</td>
-                    <td className="p-3 text-foreground">{formatCurrency(receipt.total_cost || 0)}</td>
-                    <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
-                    <td className="p-3 text-center">
-                      <div className="flex justify-center gap-2">
+          deactivatedLoading ? (
+            <div className="text-center py-8 text-muted-foreground">Loading deactivated receipts...</div>
+          ) : deactivatedReceipts.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No deactivated receipts found.</div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="text-left p-3 font-semibold">SIV Number</th>
+                    <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Supplier</th>
+                    <th className="text-left p-3 font-semibold">Units</th>
+                    <th className="text-left p-3 font-semibold">Expiry Date</th>
+                    <th className="text-center p-3 font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deactivatedReceipts.map((receipt) => (
+                    <tr key={receipt.id} className="border-b hover:bg-muted/30 opacity-75 transition-colors">
+                      <td className="p-3 text-foreground">{receipt.siv_number}</td>
+                      <td className="p-3 text-foreground">{receipt.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{receipt.suppliers?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{receipt.number_of_units}</td>
+                      <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
+                      <td className="p-3 text-center">
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            setEditingReceipt(receipt)
-                            setReceiptForm({
-                              chemical_id: receipt.chemical_id.toString(),
-                              supplier_id: receipt.supplier_id.toString(),
-                              location_id: receipt.location_id.toString(),
-                              siv_number: receipt.siv_number,
-                              batch_number: receipt.batch_number || "",
-                              number_of_units: receipt.number_of_units.toString(),
-                              unit_weight: receipt.unit_weight.toString(),
-                              unit_price: receipt.unit_price.toString(),
-                              expiry_date: receipt.expiry_date,
-                              receipt_date: receipt.receipt_date,
-                              received_by: receipt.received_by.toString(),
-                              notes: receipt.notes || "",
-                              unit_type: "L",
-                            })
-                            setShowReceiptDialog(true)
-                          }}
+                          onClick={() => handleRestoreReceipt(receipt.id, receipt.siv_number)}
+                          className="gap-1 text-primary border-primary/30 hover:bg-primary/10"
                         >
-                          Edit
+                          <RotateCcw className="h-3 w-3" />
+                          Restore
                         </Button>
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => handleDeleteReceipt(receipt.id)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </div>
 

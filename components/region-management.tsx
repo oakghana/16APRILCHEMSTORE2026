@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -47,33 +47,7 @@ export function RegionManagement() {
     code: "",
   })
 
-  useEffect(() => {
-    loadRegions()
-  }, [])
-
-  useEffect(() => {
-    if (activeTab === "deactivated") loadDeactivatedRegions()
-  }, [activeTab])
-
-  useEffect(() => {
-    filterRegions()
-  }, [regions, searchTerm])
-
-  const filterRegions = () => {
-    let filtered = regions
-
-    if (searchTerm) {
-      filtered = filtered.filter(
-        (region) =>
-          region.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          region.code.toLowerCase().includes(searchTerm.toLowerCase()),
-      )
-    }
-
-    setFilteredRegions(filtered)
-  }
-
-  const loadRegions = async () => {
+  const loadRegions = useCallback(async () => {
     try {
       const supabase = createClient()
       const { data, error } = await supabase
@@ -88,9 +62,9 @@ export function RegionManagement() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const loadDeactivatedRegions = async () => {
+  const loadDeactivatedRegions = useCallback(async () => {
     try {
       setDeactivatedLoading(true)
       const supabase = createClient()
@@ -106,7 +80,33 @@ export function RegionManagement() {
     } finally {
       setDeactivatedLoading(false)
     }
-  }
+  }, [])
+
+  const filterRegions = useCallback(() => {
+    let filtered = regions
+
+    if (searchTerm) {
+      filtered = filtered.filter(
+        (region) =>
+          region.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          region.code.toLowerCase().includes(searchTerm.toLowerCase()),
+      )
+    }
+
+    setFilteredRegions(filtered)
+  }, [regions, searchTerm])
+
+  useEffect(() => {
+    loadRegions()
+  }, [loadRegions])
+
+  useEffect(() => {
+    if (activeTab === "deactivated") loadDeactivatedRegions()
+  }, [activeTab, loadDeactivatedRegions])
+
+  useEffect(() => {
+    filterRegions()
+  }, [filterRegions])
 
   const resetForm = () => {
     setFormData({
