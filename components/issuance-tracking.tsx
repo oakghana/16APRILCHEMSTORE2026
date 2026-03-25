@@ -289,7 +289,6 @@ export function IssuanceTracking() {
 
   const loadReceipts = async () => {
     try {
-      console.log("[v0] Loading receipts...")
       const supabase = createClient()
 
       // Fetch receipts without foreign key joins (excluding deactivated)
@@ -452,23 +451,17 @@ export function IssuanceTracking() {
       } else {
         // Regional/District Store Keepers: get chemicals issued TO their location
         // Sum up quantities from issuances minus any issuances FROM their location
-        console.log("[v0] loadAssignedChemicals - Regional/District SK, location_id:", user.location_id)
-        
-        const { data: issuedToLocation, error: toError } = await supabase
+        const { data: issuedToLocation } = await supabase
           .from("chemical_issuances")
           .select("chemical_id, number_of_units, total_volume, total_weight")
           .eq("to_location_id", user.location_id)
           .or("is_deactivated.is.null,is_deactivated.eq.false")
 
-        console.log("[v0] Issuances TO location:", issuedToLocation?.length, "Error:", toError, "Data:", issuedToLocation)
-
-        const { data: issuedFromLocation, error: fromError } = await supabase
+        const { data: issuedFromLocation } = await supabase
           .from("chemical_issuances")
           .select("chemical_id, number_of_units, total_volume, total_weight")
           .eq("from_location_id", user.location_id)
           .or("is_deactivated.is.null,is_deactivated.eq.false")
-
-        console.log("[v0] Issuances FROM location:", issuedFromLocation?.length, "Error:", fromError)
 
         // Calculate net stock per chemical from issuances
         const issuedStockMap = new Map<number, number>()
@@ -484,9 +477,6 @@ export function IssuanceTracking() {
           const qty = issuance.number_of_units || issuance.total_volume || issuance.total_weight || 0
           issuedStockMap.set(issuance.chemical_id, (issuedStockMap.get(issuance.chemical_id) || 0) - qty)
         }
-
-        console.log("[v0] Calculated stock map:", Array.from(issuedStockMap.entries()))
-        console.log("[v0] DB stock map:", Array.from(stockMap.entries()))
 
         availableChemicals =
           chemicalsRes.data
@@ -517,7 +507,6 @@ export function IssuanceTracking() {
 
   const loadInitialData = async () => {
     try {
-      console.log("[v0] Loading initial data...")
       await Promise.all([
         loadChemicals(),
         loadSuppliers(),
@@ -1124,10 +1113,7 @@ export function IssuanceTracking() {
     const userRole = user.user_roles?.name;
     // Get current user's effective region_id (from user, from qcc_locations join, or by looking up location)
     const myLocationData = locations.find((l: any) => l.id === user.location_id)
-    const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id
-    
-    console.log("[v0] filterUsersForIssuance - Role:", userRole, "location_id:", user.location_id, "region_id:", user.region_id, "effective_region:", myRegionId, "from_locations:", myLocationData?.region_id)
-    console.log("[v0] Total users to filter:", users.length, users.slice(0, 5).map((u: any) => ({ name: u.full_name, role: u.user_roles?.name, loc: u.location_id, reg: u.region_id })))
+    const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id)
 
     if (userRole === "Head Office Central Stores Keeper") {
       // Can issue to Regional Store Keepers and Head Office Staff only
@@ -1156,7 +1142,6 @@ export function IssuanceTracking() {
           return false
         }
       );
-      console.log("[v0] Regional SK filtered users:", filtered.length, filtered.map((u: any) => u.full_name))
       setFilteredUsers(filtered);
       return;
     }
