@@ -375,55 +375,38 @@ export function IssuanceTracking() {
     if (!user) return
 
     try {
-      console.log("[v0] Loading assigned chemicals for user:", user.id, "location:", user.location_id)
       const supabase = createClient()
       const userRole = user.user_roles?.name
-
-      // For Central Store Keeper and Admin: show all chemicals with stock at their location
-      // For Regional/District Store Keepers: show chemicals issued TO their location
       const isCentralOrAdmin = userRole === "Admin" || userRole === "Head Office Central Stores Keeper"
 
-      // First get chemicals
       const chemicalsRes = await supabase
         .from("chemicals")
         .select("id, name, measurement_unit")
         .eq("active", true)
 
       if (chemicalsRes.error) {
-        console.error("[v0] Error loading chemicals:", chemicalsRes.error)
         toast.error("Failed to load chemicals")
         return
       }
-
-      console.log("[v0] Chemicals loaded:", chemicalsRes.data?.length)
 
       // For Central/Admin: ALWAYS get stock from Central Store location (type='Central')
       // For Regional/District: get stock from user's location
       let stockQuery = supabase.from("chemical_stock").select("*, qcc_locations(name, type)")
       
       if (isCentralOrAdmin) {
-        // Always look up the Central location for Central Store Keepers (they are all at head office)
-        const { data: centralLocation } = await supabase
-          .from("qcc_locations")
-          .select("id, name")
-          .eq("type", "Central")
-          .single()
-        
-        if (centralLocation) {
-          stockQuery = stockQuery.eq("location_id", centralLocation.id)
-          console.log("[v0] Central Store Keeper - using Central location:", centralLocation.name, "ID:", centralLocation.id)
+        // Central Store Keepers are at head office (Greater Accra Region).
+        // Use the user's own location_id first; if null, find all Central-type locations.
+        if (user.location_id) {
+          stockQuery = stockQuery.eq("location_id", user.location_id)
         } else {
-          console.log("[v0] Warning: No Central location found in qcc_locations with type='Central'")
-          // Fallback: try to find by name containing 'Central'
-          const { data: centralByName } = await supabase
+          // Fetch all Central-type location IDs and query stock across all of them
+          const { data: centralLocations } = await supabase
             .from("qcc_locations")
-            .select("id, name")
-            .ilike("name", "%Central%")
-            .single()
-          
-          if (centralByName) {
-            stockQuery = stockQuery.eq("location_id", centralByName.id)
-            console.log("[v0] Found Central location by name:", centralByName.name, "ID:", centralByName.id)
+            .select("id")
+            .eq("type", "Central")
+          const centralIds = (centralLocations || []).map((l: any) => l.id)
+          if (centralIds.length > 0) {
+            stockQuery = stockQuery.in("location_id", centralIds)
           }
         }
       } else {
@@ -431,64 +414,48 @@ export function IssuanceTracking() {
       }
 
       const stockRes = await stockQuery
-      console.log("[v0] Stock at location:", stockRes.data?.length, stockRes.data)
 
-      // Create lookup maps - now keyed just by chemical_id since we filtered by location
       const stockMap = new Map(
         (stockRes.data || []).map((s) => [s.chemical_id, s])
-      );
+      )
 
-      let availableChemicals: any[] = [];
+      let availableChemicals: any[] = []
 
       if (isCentralOrAdmin) {
-        // Admin/Central: show all chemicals with stock > 0
         availableChemicals =
           chemicalsRes.data
             ?.filter((chemical) => {
-              const stock = stockMap.get(chemical.id);
-              return stock && stock.current_stock > 0;
+              const stock = stockMap.get(chemical.id)
+              return stock && stock.current_stock > 0
             })
             .map((chemical) => ({
               chemical_id: chemical.id,
               chemicals: chemical,
               stock: stockMap.get(chemical.id),
-            })) || [];
+            })) || []
       } else {
-        // Regional/District Store Keepers: show chemicals that were issued TO their location
-        // Query chemical_issuances where to_location_id = user.location_id
-        const { data: issuedToLocation, error: issuanceError } = await supabase
+        const { data: issuedToLocation } = await supabase
           .from("chemical_issuances")
           .select("chemical_id")
           .eq("to_location_id", user.location_id)
           .eq("is_deactivated", false)
 
-        console.log("[v0] Issuances to location:", issuedToLocation?.length, "Error:", issuanceError)
-
-        if (issuanceError) {
-          console.error("[v0] Error loading issuances:", issuanceError)
-        }
-
-        // Get unique chemical IDs that were issued to this location
         const issuedChemicalIds = new Set(issuedToLocation?.map((i) => i.chemical_id) || [])
-        console.log("[v0] Unique chemicals issued to location:", issuedChemicalIds.size)
 
-        // Filter chemicals that were issued to this location AND have stock
         availableChemicals =
           chemicalsRes.data
             ?.filter((chemical) => {
               const hasBeenIssued = issuedChemicalIds.has(chemical.id)
               const stock = stockMap.get(chemical.id)
-              const hasStock = stock && stock.current_stock > 0
-              return hasBeenIssued && hasStock
+              return hasBeenIssued && stock && stock.current_stock > 0
             })
             .map((chemical) => ({
               chemical_id: chemical.id,
               chemicals: chemical,
               stock: stockMap.get(chemical.id),
-            })) || [];
+            })) || []
       }
 
-      console.log("[v0] Final available chemicals:", availableChemicals.length)
       setAssignedChemicals(availableChemicals)
     } catch (error) {
       console.error("[v0] Error in loadAssignedChemicals:", error)
@@ -1347,11 +1314,8 @@ export function IssuanceTracking() {
                                 </SelectItem>
                               ) : (
                                 assignedChemicals.map((item) => {
-                                  // Only show stock for login location
-                                  const currentStock =
-                                    item.stock?.location_id === user?.location_id
-                                      ? item.stock?.current_stock || 0
-                                      : 0;
+                                  // Stock was already filtered by location in the query
+                                  const currentStock = item.stock?.current_stock || 0;
                                   const stockStatus =
                                     currentStock > 100
                                       ? "text-green-600"
@@ -1479,7 +1443,20 @@ export function IssuanceTracking() {
 
           <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
             <DialogTrigger asChild>
-              <Button variant="outline" className="gap-2 bg-transparent">
+              <Button
+                variant="outline"
+                className="gap-2 bg-transparent"
+                disabled={
+                  user?.user_roles?.name !== "Admin" &&
+                  user?.user_roles?.name !== "Head Office Central Stores Keeper"
+                }
+                title={
+                  user?.user_roles?.name !== "Admin" &&
+                  user?.user_roles?.name !== "Head Office Central Stores Keeper"
+                    ? "Only Central Store Keepers can record receipts"
+                    : undefined
+                }
+              >
                 <Package className="h-4 w-4" />
                 New Receipt
               </Button>
