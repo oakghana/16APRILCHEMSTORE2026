@@ -1799,6 +1799,17 @@ export function IssuanceTracking() {
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = issuance.created_by === user?.id
                           const isAdmin = roleName === "Admin"
+                          
+                          // Check if transaction is less than 7 days old
+                          const issuanceDate = new Date(issuance.created_at)
+                          const sevenDaysAgo = new Date()
+                          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
+                          const isLessThanSevenDays = issuanceDate > sevenDaysAgo
+                          
+                          // Determine permissions
+                          const canEdit = isAdmin || (isLessThanSevenDays && isOwner)
+                          const canDelete = isAdmin
+                          const editTooltip = !isAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -1806,6 +1817,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => {
                                     setEditingIssuance(issuance)
                                     setIssuanceForm({
@@ -1827,20 +1840,20 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  disabled={!isAdmin}
-                                  title={!isAdmin ? "Only Admin can delete issuances" : undefined}
-                                  onClick={() => handleDeleteIssuance(issuance.id)}
-                                >
-                                  Delete
-                                </Button>
+                                {canDelete && (
+                                  <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => handleDeleteIssuance(issuance.id)}
+                                  >
+                                    Delete
+                                  </Button>
+                                )}
                               </div>
                             )
                           }
 
-                          if (isRegionalOrDistrict && isOwner) {
+                          if (isRegionalOrDistrict && isOwner && isLessThanSevenDays) {
                             return (
                               <Button
                                 variant="outline"
@@ -1979,6 +1992,17 @@ export function IssuanceTracking() {
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = receipt.created_by === user?.id
                           const isAdmin = roleName === "Admin"
+                          
+                          // Check if transaction is less than 7 days old
+                          const receiptDate = new Date(receipt.created_at)
+                          const sevenDaysAgo = new Date()
+                          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
+                          const isLessThanSevenDays = receiptDate > sevenDaysAgo
+                          
+                          // Determine permissions
+                          const canEdit = isAdmin || (isLessThanSevenDays && isOwner)
+                          const canDelete = isAdmin
+                          const editTooltip = !isAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -1986,6 +2010,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => {
                                     setEditingReceipt(receipt)
                                     setReceiptForm({
@@ -2008,20 +2034,20 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                <Button
-                                  variant="destructive"
-                                  size="sm"
-                                  disabled={!isAdmin}
-                                  title={!isAdmin ? "Only Admin can delete receipts" : undefined}
-                                  onClick={() => handleDeleteReceipt(receipt.id)}
-                                >
-                                  Delete
-                                </Button>
+                                {canDelete && (
+                                  <Button
+                                    variant="destructive"
+                                    size="sm"
+                                    onClick={() => handleDeleteReceipt(receipt.id)}
+                                  >
+                                    Delete
+                                  </Button>
+                                )}
                               </div>
                             )
                           }
 
-                          if (isRegionalOrDistrict && isOwner) {
+                          if (isRegionalOrDistrict && isOwner && isLessThanSevenDays) {
                             return (
                               <Button
                                 variant="outline"
