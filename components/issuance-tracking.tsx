@@ -972,7 +972,6 @@ export function IssuanceTracking() {
         const { data, error } = await supabase
           .from("chemical_issuances")
           .update({
-            ...issuanceForm,
             chemical_id: Number.parseInt(issuanceForm.chemical_id),
             issued_to: Number.parseInt(issuanceForm.issued_to),
             issued_by: user?.id,
@@ -983,6 +982,12 @@ export function IssuanceTracking() {
             unit_price: unitPrice,
             total_weight: totalWeight,
             total_cost: totalCost,
+            requisition_number: issuanceForm.requisition_number,
+            purpose: issuanceForm.purpose,
+            notes: issuanceForm.notes,
+            unit_type: issuanceForm.unit_type,
+            batch_number: issuanceForm.batch_number,
+            issuance_date: issuanceForm.issuance_date,
           })
           .eq("id", editingIssuance.id)
 
@@ -1008,7 +1013,6 @@ export function IssuanceTracking() {
         })
       } else {
         const newIssuance: any = {
-          ...issuanceForm,
           chemical_id: Number.parseInt(issuanceForm.chemical_id),
           issued_to: Number.parseInt(issuanceForm.issued_to),
           issued_by: user?.id,
@@ -1020,6 +1024,12 @@ export function IssuanceTracking() {
           total_weight: totalWeight,
           total_cost: totalCost,
           confirmed: false, // New issuances must be confirmed by recipient
+          requisition_number: issuanceForm.requisition_number,
+          purpose: issuanceForm.purpose,
+          notes: issuanceForm.notes,
+          unit_type: issuanceForm.unit_type,
+          batch_number: issuanceForm.batch_number,
+          issuance_date: issuanceForm.issuance_date,
         }
         
         let insertedIssuance: any = null
