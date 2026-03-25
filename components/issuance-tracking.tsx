@@ -81,7 +81,7 @@ interface Receipt {
 }
 
 export function IssuanceTracking() {
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
 
   // State for central-to-regional issuance popup
   const [pendingCentralIssuance, setPendingCentralIssuance] = useState<any[]>([])
@@ -151,7 +151,7 @@ export function IssuanceTracking() {
       const supabase = createClient()
 
       // For store keepers and staff, only load chemicals that are in stock at their location
-      if (!isAdmin() && user?.location_id) {
+      if (!isAdmin && user?.location_id) {
         const { data: chemicalStockData } = await supabase
           .from("chemical_stock")
           .select("chemical_id")
@@ -193,7 +193,7 @@ export function IssuanceTracking() {
       let locationsQuery = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
 
       // Restrict locations based on user role
-      if (!isAdmin() && user?.location_id) {
+      if (!isAdmin && user?.location_id) {
         // Store keepers and staff can only see their assigned location
         locationsQuery = locationsQuery.eq("id", user.location_id)
       }
@@ -901,7 +901,7 @@ export function IssuanceTracking() {
 
       // Ensure non-admin users can only issue from their location
       const fromLocationId = Number.parseInt(issuanceForm.from_location_id)
-      if (!isAdmin() && user?.location_id && fromLocationId !== user.location_id) {
+      if (!isAdmin && user?.location_id && fromLocationId !== user.location_id) {
         toast.error("Unauthorized", {
           description: "You can only issue chemicals from your assigned location.",
           position: "bottom-left",
@@ -972,7 +972,6 @@ export function IssuanceTracking() {
         const { data, error } = await supabase
           .from("chemical_issuances")
           .update({
-            ...issuanceForm,
             chemical_id: Number.parseInt(issuanceForm.chemical_id),
             issued_to: Number.parseInt(issuanceForm.issued_to),
             issued_by: user?.id,
@@ -983,6 +982,12 @@ export function IssuanceTracking() {
             unit_price: unitPrice,
             total_weight: totalWeight,
             total_cost: totalCost,
+            requisition_number: issuanceForm.requisition_number,
+            purpose: issuanceForm.purpose,
+            notes: issuanceForm.notes,
+            unit_type: issuanceForm.unit_type,
+            batch_number: issuanceForm.batch_number,
+            issuance_date: issuanceForm.issuance_date,
           })
           .eq("id", editingIssuance.id)
 
@@ -1008,7 +1013,6 @@ export function IssuanceTracking() {
         })
       } else {
         const newIssuance: any = {
-          ...issuanceForm,
           chemical_id: Number.parseInt(issuanceForm.chemical_id),
           issued_to: Number.parseInt(issuanceForm.issued_to),
           issued_by: user?.id,
@@ -1020,6 +1024,12 @@ export function IssuanceTracking() {
           total_weight: totalWeight,
           total_cost: totalCost,
           confirmed: false, // New issuances must be confirmed by recipient
+          requisition_number: issuanceForm.requisition_number,
+          purpose: issuanceForm.purpose,
+          notes: issuanceForm.notes,
+          unit_type: issuanceForm.unit_type,
+          batch_number: issuanceForm.batch_number,
+          issuance_date: issuanceForm.issuance_date,
         }
         
         let insertedIssuance: any = null
@@ -1097,7 +1107,7 @@ export function IssuanceTracking() {
 
       // Ensure non-admin users can only receive at their location
       const locationId = Number.parseInt(receiptForm.location_id)
-      if (!isAdmin() && user?.location_id && locationId !== user.location_id) {
+      if (!isAdmin && user?.location_id && locationId !== user.location_id) {
         toast.error("Unauthorized", {
           description: "You can only receive chemicals at your assigned location.",
           position: "bottom-left",
@@ -1370,7 +1380,7 @@ export function IssuanceTracking() {
     }
 
     // Admin sees all users
-    if (userRole === "Admin" || isAdmin()) {
+    if (userRole === "Admin" || isAdmin) {
       const filtered = users.filter((u) => u.id !== user?.id)
       console.log("[v0] Admin - showing", filtered.length, "users")
       setFilteredUsers(filtered)
