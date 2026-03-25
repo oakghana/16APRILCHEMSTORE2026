@@ -8,7 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Edit, Trash2, Building2, Eye, Plus } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Edit, Trash2, Building2, Eye, Plus, RotateCcw } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
@@ -32,6 +33,7 @@ interface Supplier {
   active: boolean
   created_at: string
   updated_at: string
+  deactivated_at?: string
 }
 
 interface SupplierManagementProps {
@@ -41,12 +43,15 @@ interface SupplierManagementProps {
 export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
   const { user, hasPermission } = usePermissions()
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [deactivatedSuppliers, setDeactivatedSuppliers] = useState<Supplier[]>([])
   const [loading, setLoading] = useState(true)
+  const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [editDialog, setEditDialog] = useState(false)
   const [viewDialog, setViewDialog] = useState(false)
   const [addDialog, setAddDialog] = useState(false)
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null)
   const [viewingSupplier, setViewingSupplier] = useState<Supplier | null>(null)
+  const [activeTab, setActiveTab] = useState("active")
   const [supplierForm, setSupplierForm] = useState({
     name: "",
     email: "",
@@ -59,35 +64,53 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
     loadSuppliers()
   }, [searchTerm, user])
 
+  useEffect(() => {
+    if (activeTab === "deactivated") {
+      loadDeactivatedSuppliers()
+    }
+  }, [activeTab, searchTerm])
+
   const loadSuppliers = async () => {
     if (!user) return
-
     try {
       setLoading(true)
-      console.log("[v0] Loading suppliers...")
       const supabase = createClient()
-
       let query = supabase.from("suppliers").select("*").eq("active", true).order("name")
-
       if (searchTerm) {
         query = query.or(`name.ilike.%${searchTerm}%,contact_person.ilike.%${searchTerm}%`)
       }
-
       const { data, error } = await query
-
       if (error) {
-        console.error("[v0] Error loading suppliers:", error)
         toast.error("Failed to load suppliers. Please try again.")
         return
       }
-
-      console.log("[v0] Suppliers loaded:", data)
       setSuppliers(data || [])
     } catch (error) {
-      console.error("[v0] Error loading suppliers:", error)
       toast.error("Failed to load suppliers. Please try again.")
     } finally {
       setLoading(false)
+    }
+  }
+
+  const loadDeactivatedSuppliers = async () => {
+    if (!user) return
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      let query = supabase.from("suppliers").select("*").eq("active", false).order("name")
+      if (searchTerm) {
+        query = query.or(`name.ilike.%${searchTerm}%,contact_person.ilike.%${searchTerm}%`)
+      }
+      const { data, error } = await query
+      if (error) {
+        toast.error("Failed to load deactivated suppliers.")
+        return
+      }
+      setDeactivatedSuppliers(data || [])
+    } catch (error) {
+      toast.error("Failed to load deactivated suppliers.")
+    } finally {
+      setDeactivatedLoading(false)
     }
   }
 
@@ -109,97 +132,134 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
   }
 
   const handleAdd = () => {
-    setSupplierForm({
-      name: "",
-      email: "",
-      phone: "",
-      contact_person: "",
-      address: "",
-    })
+    setSupplierForm({ name: "", email: "", phone: "", contact_person: "", address: "" })
     setAddDialog(true)
   }
 
   const handleSave = async (isEdit = false) => {
     try {
       const supabase = createClient()
-
       if (isEdit && editingSupplier) {
         const { error } = await supabase
           .from("suppliers")
-          .update({
-            ...supplierForm,
-            updated_at: new Date().toISOString(),
-          })
+          .update({ ...supplierForm, updated_at: new Date().toISOString() })
           .eq("id", editingSupplier.id)
-
-        if (error) {
-          console.error("[v0] Error updating supplier:", error)
-          toast.error("Failed to update supplier. Please try again.")
-          return
-        }
-
+        if (error) { toast.error("Failed to update supplier."); return }
         toast.success("Supplier updated successfully.")
         setEditDialog(false)
         setEditingSupplier(null)
       } else {
-        const { error } = await supabase.from("suppliers").insert([
-          {
-            ...supplierForm,
-            active: true,
-          },
-        ])
-
-        if (error) {
-          console.error("[v0] Error creating supplier:", error)
-          toast.error("Failed to create supplier. Please try again.")
-          return
-        }
-
+        const { error } = await supabase.from("suppliers").insert([{ ...supplierForm, active: true }])
+        if (error) { toast.error("Failed to create supplier."); return }
         toast.success("Supplier created successfully.")
         setAddDialog(false)
       }
-
       loadSuppliers()
     } catch (error) {
-      console.error("[v0] Error saving supplier:", error)
-      toast.error("Failed to save supplier. Please try again.")
+      toast.error("Failed to save supplier.")
     }
   }
 
-  const handleDelete = async (supplier: Supplier) => {
-    if (!confirm("Are you sure you want to deactivate this supplier?")) {
-      return
-    }
-
+  const handleDeactivate = async (supplier: Supplier) => {
+    if (!confirm("Are you sure you want to deactivate this supplier?")) return
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("suppliers").update({ active: false }).eq("id", supplier.id)
-
-      if (error) {
-        console.error("[v0] Error deactivating supplier:", error)
-        toast.error("Failed to deactivate supplier. Please try again.")
-        return
-      }
-
+      const { error } = await supabase
+        .from("suppliers")
+        .update({ active: false, deactivated_at: new Date().toISOString() })
+        .eq("id", supplier.id)
+      if (error) { toast.error("Failed to deactivate supplier."); return }
       toast.success("Supplier deactivated successfully.")
       loadSuppliers()
     } catch (error) {
-      console.error("[v0] Error deactivating supplier:", error)
-      toast.error("Failed to deactivate supplier. Please try again.")
+      toast.error("Failed to deactivate supplier.")
     }
   }
 
-  if (loading) {
-    return (
-      <Card>
-        <CardContent className="p-6">
-          <div className="flex items-center justify-center">
-            <div className="text-muted-foreground">Loading suppliers...</div>
-          </div>
-        </CardContent>
-      </Card>
-    )
+  const handleRestore = async (supplier: Supplier) => {
+    if (!confirm(`Restore "${supplier.name}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("suppliers")
+        .update({ active: true, deactivated_at: null, updated_at: new Date().toISOString() })
+        .eq("id", supplier.id)
+      if (error) { toast.error("Failed to restore supplier."); return }
+      toast.success(`"${supplier.name}" has been restored successfully.`)
+      loadDeactivatedSuppliers()
+      loadSuppliers()
+    } catch (error) {
+      toast.error("Failed to restore supplier.")
+    }
   }
+
+  const SupplierTable = ({ data, isDeactivated = false }: { data: Supplier[]; isDeactivated?: boolean }) => (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Contact Person</TableHead>
+            <TableHead>Email</TableHead>
+            <TableHead>Phone</TableHead>
+            <TableHead>Address</TableHead>
+            {isDeactivated && <TableHead>Deactivated On</TableHead>}
+            <TableHead className="text-right">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {data.map((supplier) => (
+            <TableRow key={supplier.id}>
+              <TableCell className="font-medium">{supplier.name}</TableCell>
+              <TableCell>{supplier.contact_person}</TableCell>
+              <TableCell>{supplier.email}</TableCell>
+              <TableCell>{supplier.phone}</TableCell>
+              <TableCell className="max-w-xs truncate">{supplier.address}</TableCell>
+              {isDeactivated && (
+                <TableCell className="text-sm text-muted-foreground">
+                  {supplier.deactivated_at ? new Date(supplier.deactivated_at).toLocaleDateString() : "—"}
+                </TableCell>
+              )}
+              <TableCell className="text-right">
+                <div className="flex items-center justify-end gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => handleView(supplier)}>
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                  {!isDeactivated && (
+                    <>
+                      <PermissionGuard module="suppliers" action="update">
+                        <Button variant="ghost" size="sm" onClick={() => handleEdit(supplier)}>
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                      </PermissionGuard>
+                      <PermissionGuard module="suppliers" action="delete">
+                        <Button variant="ghost" size="sm" onClick={() => handleDeactivate(supplier)}>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </PermissionGuard>
+                    </>
+                  )}
+                  {isDeactivated && (
+                    <PermissionGuard module="suppliers" action="update">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRestore(supplier)}
+                        className="text-primary hover:text-primary"
+                        title="Restore supplier"
+                      >
+                        <RotateCcw className="h-4 w-4" />
+                      </Button>
+                    </PermissionGuard>
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
 
   return (
     <>
@@ -210,9 +270,6 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
               <CardTitle className="flex items-center gap-2 text-foreground">
                 <Building2 className="h-5 w-5 text-primary" />
                 Supplier Management
-                <Badge variant="outline" className="ml-2 text-xs">
-                  {suppliers.length} Active
-                </Badge>
               </CardTitle>
               <CardDescription>Manage your chemical suppliers and their contact information</CardDescription>
             </div>
@@ -225,64 +282,48 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
           </div>
         </CardHeader>
         <CardContent>
-          {suppliers.length === 0 ? (
-            <div className="text-center py-8">
-              <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-medium mb-2">No suppliers found</h3>
-              <p className="text-muted-foreground mb-4">
-                {searchTerm ? "No suppliers match your search criteria." : "No suppliers available."}
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Contact Person</TableHead>
-                    <TableHead>Email</TableHead>
-                    <TableHead>Phone</TableHead>
-                    <TableHead>Address</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {suppliers.map((supplier) => (
-                    <TableRow key={supplier.id}>
-                      <TableCell className="font-medium">{supplier.name}</TableCell>
-                      <TableCell>{supplier.contact_person}</TableCell>
-                      <TableCell>{supplier.email}</TableCell>
-                      <TableCell>{supplier.phone}</TableCell>
-                      <TableCell className="max-w-xs truncate">{supplier.address}</TableCell>
-                      <TableCell>
-                        <Badge variant={supplier.active ? "default" : "secondary"}>
-                          {supplier.active ? "Active" : "Inactive"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <Button variant="ghost" size="sm" onClick={() => handleView(supplier)}>
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <PermissionGuard module="suppliers" action="update">
-                            <Button variant="ghost" size="sm" onClick={() => handleEdit(supplier)}>
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                          </PermissionGuard>
-                          <PermissionGuard module="suppliers" action="delete">
-                            <Button variant="ghost" size="sm" onClick={() => handleDelete(supplier)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </PermissionGuard>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <TabsList className="mb-4">
+              <TabsTrigger value="active">
+                Active
+                <Badge variant="secondary" className="ml-2 text-xs">{suppliers.length}</Badge>
+              </TabsTrigger>
+              <TabsTrigger value="deactivated">
+                Deactivated
+                {deactivatedSuppliers.length > 0 && (
+                  <Badge variant="outline" className="ml-2 text-xs">{deactivatedSuppliers.length}</Badge>
+                )}
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="active">
+              {loading ? (
+                <div className="flex items-center justify-center py-8 text-muted-foreground">Loading suppliers...</div>
+              ) : suppliers.length === 0 ? (
+                <div className="text-center py-8">
+                  <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No active suppliers found</h3>
+                  <p className="text-muted-foreground">{searchTerm ? "No suppliers match your search." : "No active suppliers yet."}</p>
+                </div>
+              ) : (
+                <SupplierTable data={suppliers} />
+              )}
+            </TabsContent>
+
+            <TabsContent value="deactivated">
+              {deactivatedLoading ? (
+                <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated suppliers...</div>
+              ) : deactivatedSuppliers.length === 0 ? (
+                <div className="text-center py-8">
+                  <Building2 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No deactivated suppliers</h3>
+                  <p className="text-muted-foreground">Deactivated suppliers will appear here and can be restored.</p>
+                </div>
+              ) : (
+                <SupplierTable data={deactivatedSuppliers} isDeactivated />
+              )}
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
 
@@ -317,6 +358,12 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
                 <Label className="font-medium">Address</Label>
                 <p className="text-sm text-muted-foreground">{viewingSupplier.address}</p>
               </div>
+              <div className="grid gap-2">
+                <Label className="font-medium">Status</Label>
+                <Badge variant={viewingSupplier.active ? "default" : "secondary"} className="w-fit">
+                  {viewingSupplier.active ? "Active" : "Deactivated"}
+                </Badge>
+              </div>
             </div>
           )}
           <DialogFooter>
@@ -329,11 +376,7 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
       <Dialog
         open={addDialog || editDialog}
         onOpenChange={(open) => {
-          if (!open) {
-            setAddDialog(false)
-            setEditDialog(false)
-            setEditingSupplier(null)
-          }
+          if (!open) { setAddDialog(false); setEditDialog(false); setEditingSupplier(null) }
         }}
       >
         <DialogContent className="sm:max-w-[500px]">
@@ -346,68 +389,30 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
               <Label htmlFor="supplier-name">Supplier Name</Label>
-              <Input
-                id="supplier-name"
-                value={supplierForm.name}
-                onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })}
-                placeholder="Enter supplier name"
-              />
+              <Input id="supplier-name" value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} placeholder="Enter supplier name" />
             </div>
             <div className="grid gap-2">
               <Label htmlFor="contact-person">Contact Person</Label>
-              <Input
-                id="contact-person"
-                value={supplierForm.contact_person}
-                onChange={(e) => setSupplierForm({ ...supplierForm, contact_person: e.target.value })}
-                placeholder="Enter contact person name"
-              />
+              <Input id="contact-person" value={supplierForm.contact_person} onChange={(e) => setSupplierForm({ ...supplierForm, contact_person: e.target.value })} placeholder="Enter contact person name" />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label htmlFor="supplier-email">Email</Label>
-                <Input
-                  id="supplier-email"
-                  type="email"
-                  value={supplierForm.email}
-                  onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })}
-                  placeholder="Enter email address"
-                />
+                <Input id="supplier-email" type="email" value={supplierForm.email} onChange={(e) => setSupplierForm({ ...supplierForm, email: e.target.value })} placeholder="Enter email address" />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="supplier-phone">Phone</Label>
-                <Input
-                  id="supplier-phone"
-                  value={supplierForm.phone}
-                  onChange={(e) => setSupplierForm({ ...supplierForm, phone: e.target.value })}
-                  placeholder="Enter phone number"
-                />
+                <Input id="supplier-phone" value={supplierForm.phone} onChange={(e) => setSupplierForm({ ...supplierForm, phone: e.target.value })} placeholder="Enter phone number" />
               </div>
             </div>
             <div className="grid gap-2">
               <Label htmlFor="supplier-address">Address</Label>
-              <Textarea
-                id="supplier-address"
-                value={supplierForm.address}
-                onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })}
-                placeholder="Enter supplier address"
-                rows={3}
-              />
+              <Textarea id="supplier-address" value={supplierForm.address} onChange={(e) => setSupplierForm({ ...supplierForm, address: e.target.value })} placeholder="Enter supplier address" rows={3} />
             </div>
           </div>
           <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setAddDialog(false)
-                setEditDialog(false)
-                setEditingSupplier(null)
-              }}
-            >
-              Cancel
-            </Button>
-            <Button onClick={() => handleSave(!!editingSupplier)}>
-              {editingSupplier ? "Save Changes" : "Add Supplier"}
-            </Button>
+            <Button variant="outline" onClick={() => { setAddDialog(false); setEditDialog(false); setEditingSupplier(null) }}>Cancel</Button>
+            <Button onClick={() => handleSave(!!editingSupplier)}>{editingSupplier ? "Save Changes" : "Add Supplier"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

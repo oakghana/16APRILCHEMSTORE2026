@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Plus, Edit, Trash2, MapPin, Eye, Search, Phone, Mail, User } from "lucide-react"
+import { Plus, Edit, Trash2, MapPin, Eye, Search, Phone, Mail, User, RotateCcw } from "lucide-react"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 
 interface Location {
@@ -49,6 +50,8 @@ interface Region {
 
 export function LocationManagement() {
   const [locations, setLocations] = useState<Location[]>([])
+  const [deactivatedLocations, setDeactivatedLocations] = useState<Location[]>([])
+  const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [filteredLocations, setFilteredLocations] = useState<Location[]>([])
   const [regions, setRegions] = useState<Region[]>([])
   const [loading, setLoading] = useState(true)
@@ -59,6 +62,7 @@ export function LocationManagement() {
   const [searchTerm, setSearchTerm] = useState("")
   const [typeFilter, setTypeFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
+  const [activeTab, setActiveTab] = useState("active")
 
   const [formData, setFormData] = useState({
     name: "",
@@ -74,6 +78,10 @@ export function LocationManagement() {
     loadLocations()
     loadRegions()
   }, [])
+
+  useEffect(() => {
+    if (activeTab === "deactivated") loadDeactivatedLocations()
+  }, [activeTab, searchTerm])
 
   useEffect(() => {
     filterLocations()
@@ -257,16 +265,51 @@ export function LocationManagement() {
 
       if (error) throw error
 
-      toast.success("Location deactivated successfully.", {
-        position: "bottom-left",
-      })
-
+      toast.success("Location deactivated successfully.", { position: "bottom-left" })
       loadLocations()
     } catch (error) {
       console.error("Error deactivating location:", error)
-      toast.error("Failed to deactivate location. Please try again.", {
-        position: "bottom-left",
-      })
+      toast.error("Failed to deactivate location. Please try again.", { position: "bottom-left" })
+    }
+  }
+
+  const loadDeactivatedLocations = async () => {
+    try {
+      setDeactivatedLoading(true)
+      const supabase = createClient()
+      const { data: locationsData, error } = await supabase
+        .from("qcc_locations")
+        .select("*")
+        .eq("active", false)
+        .order("name")
+
+      if (error) throw error
+
+      const { data: regionsData } = await supabase.from("qcc_regions").select("*")
+      const regionsMap = new Map((regionsData || []).map((r) => [r.id, r]))
+      const enriched = (locationsData || []).map((l) => ({ ...l, qcc_regions: regionsMap.get(l.region_id) || null }))
+      setDeactivatedLocations(enriched)
+    } catch (error) {
+      toast.error("Failed to load deactivated locations.", { position: "bottom-left" })
+    } finally {
+      setDeactivatedLoading(false)
+    }
+  }
+
+  const handleRestore = async (locationId: number, locationName: string) => {
+    if (!confirm(`Restore "${locationName}" and make it active again?`)) return
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("qcc_locations")
+        .update({ active: true, updated_at: new Date().toISOString() })
+        .eq("id", locationId)
+      if (error) throw error
+      toast.success(`"${locationName}" has been restored successfully.`, { position: "bottom-left" })
+      loadDeactivatedLocations()
+      loadLocations()
+    } catch (error) {
+      toast.error("Failed to restore location.", { position: "bottom-left" })
     }
   }
 
@@ -525,6 +568,21 @@ export function LocationManagement() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
+          <TabsList className="mb-2">
+            <TabsTrigger value="active">
+              Active
+              <Badge variant="secondary" className="ml-2 text-xs">{filteredLocations.length}</Badge>
+            </TabsTrigger>
+            <TabsTrigger value="deactivated">
+              Deactivated
+              {deactivatedLocations.length > 0 && (
+                <Badge variant="outline" className="ml-2 text-xs">{deactivatedLocations.length}</Badge>
+              )}
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="active" className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Search className="h-4 w-4 text-muted-foreground" />
@@ -625,6 +683,60 @@ export function LocationManagement() {
             </TableBody>
           </Table>
         </div>
+          </TabsContent>
+
+          <TabsContent value="deactivated">
+            {deactivatedLoading ? (
+              <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated locations...</div>
+            ) : deactivatedLocations.length === 0 ? (
+              <div className="text-center py-8">
+                <MapPin className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <h3 className="text-lg font-medium mb-2">No deactivated locations</h3>
+                <p className="text-muted-foreground">Deactivated locations will appear here and can be restored.</p>
+              </div>
+            ) : (
+              <div className="rounded-md border border-border/50 overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Type</TableHead>
+                      <TableHead>Region</TableHead>
+                      <TableHead>Contact Person</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {deactivatedLocations.map((location) => (
+                      <TableRow key={location.id} className="opacity-75">
+                        <TableCell className="font-medium">{location.name}</TableCell>
+                        <TableCell><Badge variant="outline">{location.type}</Badge></TableCell>
+                        <TableCell>{location.qcc_regions?.name || "N/A"}</TableCell>
+                        <TableCell>{location.contact_person || "N/A"}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button variant="ghost" size="sm" onClick={() => handleView(location)} className="h-8 w-8 p-0">
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRestore(location.id, location.name)}
+                              className="h-8 w-8 p-0 text-primary hover:text-primary"
+                              title="Restore location"
+                            >
+                              <RotateCcw className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
       </CardContent>
 
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
