@@ -383,13 +383,11 @@ export function IssuanceTracking() {
       // For Regional/District Store Keepers: show chemicals issued TO their location
       const isCentralOrAdmin = userRole === "Admin" || userRole === "Head Office Central Stores Keeper"
 
-      const [chemicalsRes, stockRes] = await Promise.all([
-        supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true),
-        supabase.from("chemical_stock").select("*").eq("location_id", user.location_id),
-      ])
-
-      console.log("[v0] Chemicals loaded:", chemicalsRes.data?.length)
-      console.log("[v0] Stock at location:", stockRes.data?.length)
+      // First get chemicals
+      const chemicalsRes = await supabase
+        .from("chemicals")
+        .select("id, name, measurement_unit")
+        .eq("active", true)
 
       if (chemicalsRes.error) {
         console.error("[v0] Error loading chemicals:", chemicalsRes.error)
@@ -397,26 +395,55 @@ export function IssuanceTracking() {
         return
       }
 
-      // Create lookup maps
-      const chemicalsMap = new Map(chemicalsRes.data?.map((c) => [c.id, c]) || [])
+      console.log("[v0] Chemicals loaded:", chemicalsRes.data?.length)
+
+      // For Central/Admin: get stock from Central Store location (type='Central') if user has no location_id
+      // Otherwise get stock from user's location
+      let stockQuery = supabase.from("chemical_stock").select("*, qcc_locations(name, type)")
+      
+      if (isCentralOrAdmin) {
+        // If user has a location_id, use it. Otherwise get stock from Central location
+        if (user.location_id) {
+          stockQuery = stockQuery.eq("location_id", user.location_id)
+        } else {
+          // Get Central store location first
+          const { data: centralLocation } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("type", "Central")
+            .single()
+          
+          if (centralLocation) {
+            stockQuery = stockQuery.eq("location_id", centralLocation.id)
+            console.log("[v0] Using Central location ID:", centralLocation.id)
+          }
+        }
+      } else {
+        stockQuery = stockQuery.eq("location_id", user.location_id)
+      }
+
+      const stockRes = await stockQuery
+      console.log("[v0] Stock at location:", stockRes.data?.length, stockRes.data)
+
+      // Create lookup maps - now keyed just by chemical_id since we filtered by location
       const stockMap = new Map(
-        (stockRes.data || []).map((s) => [`${s.chemical_id}_${s.location_id}`, s])
+        (stockRes.data || []).map((s) => [s.chemical_id, s])
       );
 
       let availableChemicals: any[] = [];
 
       if (isCentralOrAdmin) {
-        // Admin/Central: show all chemicals with stock > 0 at their location
+        // Admin/Central: show all chemicals with stock > 0
         availableChemicals =
           chemicalsRes.data
             ?.filter((chemical) => {
-              const stock = stockMap.get(`${chemical.id}_${user.location_id}`);
+              const stock = stockMap.get(chemical.id);
               return stock && stock.current_stock > 0;
             })
             .map((chemical) => ({
               chemical_id: chemical.id,
               chemicals: chemical,
-              stock: stockMap.get(`${chemical.id}_${user.location_id}`),
+              stock: stockMap.get(chemical.id),
             })) || [];
       } else {
         // Regional/District Store Keepers: show chemicals that were issued TO their location
@@ -442,23 +469,19 @@ export function IssuanceTracking() {
           chemicalsRes.data
             ?.filter((chemical) => {
               const hasBeenIssued = issuedChemicalIds.has(chemical.id)
-              const stock = stockMap.get(`${chemical.id}_${user.location_id}`)
+              const stock = stockMap.get(chemical.id)
               const hasStock = stock && stock.current_stock > 0
               return hasBeenIssued && hasStock
             })
             .map((chemical) => ({
               chemical_id: chemical.id,
               chemicals: chemical,
-              stock: stockMap.get(`${chemical.id}_${user.location_id}`),
+              stock: stockMap.get(chemical.id),
             })) || [];
       }
 
       console.log("[v0] Final available chemicals:", availableChemicals.length)
       setAssignedChemicals(availableChemicals)
-
-      if (availableChemicals.length === 0) {
-        console.log("[v0] No chemicals available - check stock and issuances")
-      }
     } catch (error) {
       console.error("[v0] Error in loadAssignedChemicals:", error)
       toast.error("Failed to load assigned chemicals")
