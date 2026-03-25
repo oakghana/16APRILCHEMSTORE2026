@@ -2015,7 +2015,7 @@ export function IssuanceTracking() {
                           const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = issuance.created_by === user?.id
-                          const isAdmin = roleName === "Admin"
+                          const isUserAdmin = roleName === "Admin"
                           
                           // Check if transaction is less than 7 days old
                           const issuanceDate = new Date(issuance.created_at)
@@ -2024,9 +2024,9 @@ export function IssuanceTracking() {
                           const isLessThanSevenDays = issuanceDate > sevenDaysAgo
                           
                           // Determine permissions
-                          const canEdit = isAdmin || (isLessThanSevenDays && isOwner)
-                          const canDelete = isAdmin
-                          const editTooltip = !isAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined
+                          const canEdit = isUserAdmin || (isLessThanSevenDays && isOwner)
+                          const canDelete = isUserAdmin
+                          const editTooltip = !isUserAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -2034,8 +2034,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!isAdmin && !isLessThanSevenDays}
-                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined}
+                                  disabled={!isUserAdmin && !isLessThanSevenDays}
+                                  title={!isUserAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingIssuance(issuance)
                                     setIssuanceForm({
@@ -2057,7 +2057,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {isAdmin && (
+                                {isUserAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"
@@ -2246,7 +2246,7 @@ export function IssuanceTracking() {
                           const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = receipt.created_by === user?.id
-                          const isAdmin = roleName === "Admin"
+                          const isUserAdmin = roleName === "Admin"
                           
                           // Check if transaction is less than 7 days old
                           const receiptDate = new Date(receipt.created_at)
@@ -2255,9 +2255,9 @@ export function IssuanceTracking() {
                           const isLessThanSevenDays = receiptDate > sevenDaysAgo
                           
                           // Determine permissions
-                          const canEdit = isAdmin || (isLessThanSevenDays && isOwner)
-                          const canDelete = isAdmin
-                          const editTooltip = !isAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined
+                          const canEdit = isUserAdmin || (isLessThanSevenDays && isOwner)
+                          const canDelete = isUserAdmin
+                          const editTooltip = !isUserAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -2265,8 +2265,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!isAdmin && !isLessThanSevenDays}
-                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined}
+                                  disabled={!isUserAdmin && !isLessThanSevenDays}
+                                  title={!isUserAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingReceipt(receipt)
                                     setReceiptForm({
@@ -2289,7 +2289,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {isAdmin && (
+                                {isUserAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"
