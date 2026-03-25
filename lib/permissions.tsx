@@ -225,7 +225,7 @@ export class PermissionChecker {
 
   // Check if user has full expiry dashboard access
   canAccessExpiryDashboard(): boolean {
-    return this.user?.user_roles?.name === "Admin"
+    return ["Admin", "Head Office Central Stores Keeper"].includes(this.user?.user_roles?.name || "")
   }
 
   // Check if user has full stock dashboard access

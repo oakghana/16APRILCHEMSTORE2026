@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -36,6 +36,8 @@ const RegionManagement = dynamic(() => import("@/components/region-management").
 const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
+const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
+const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -349,6 +351,18 @@ export function ChemicalDashboard() {
                         Issuance
                       </TabsTrigger>
                     )}
+                    {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                      <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        Confirmations
+                      </TabsTrigger>
+                    )}
+                    {(user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper") && (
+                      <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
+                        <ArrowRightLeft className="h-3 w-3 mr-1" />
+                        Transfers
+                      </TabsTrigger>
+                    )}
                     {isKeeperRole() && (
                       <>
                         <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
@@ -433,6 +447,18 @@ export function ChemicalDashboard() {
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
                       <IssuanceTracking />
+                    </TabsContent>
+                  )}
+
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                    <TabsContent value="confirmations" className="mt-0 space-y-4">
+                      <IssuanceConfirmation />
+                    </TabsContent>
+                  )}
+
+                  {(user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper") && (
+                    <TabsContent value="transfers" className="mt-0 space-y-4">
+                      <StockTransfer />
                     </TabsContent>
                   )}
 
