@@ -217,15 +217,27 @@ export function IssuanceTracking() {
 
   const loadIssuances = async () => {
     try {
-      console.log("[v0] Loading issuances...")
       const supabase = createClient()
+      const userRole = user?.user_roles?.name
+      const isCentralOrAdmin = userRole === "Admin" || userRole === "Head Office Central Stores Keeper"
 
-      // Fetch issuances without foreign key joins (excluding deactivated)
-      const { data: issuanceData, error: issuanceError } = await supabase
+      // Base query
+      let issuanceQuery = supabase
         .from("chemical_issuances")
         .select("*")
         .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
+
+      // Role-based filtering: Regional/District SKs see only their location's issuances
+      if (!isCentralOrAdmin && user?.location_id) {
+        if (userRole === "Regional Store Keeper" || userRole === "District Store Keeper") {
+          issuanceQuery = issuanceQuery.or(
+            `from_location_id.eq.${user.location_id},to_location_id.eq.${user.location_id}`
+          )
+        }
+      }
+
+      const { data: issuanceData, error: issuanceError } = await issuanceQuery
 
       if (issuanceError) {
         console.error("[v0] Error loading issuances:", issuanceError)
@@ -444,13 +456,13 @@ export function IssuanceTracking() {
           .from("chemical_issuances")
           .select("chemical_id, number_of_units, total_volume, total_weight")
           .eq("to_location_id", user.location_id)
-          .eq("is_deactivated", false)
+          .or("is_deactivated.is.null,is_deactivated.eq.false")
 
         const { data: issuedFromLocation } = await supabase
           .from("chemical_issuances")
           .select("chemical_id, number_of_units, total_volume, total_weight")
           .eq("from_location_id", user.location_id)
-          .eq("is_deactivated", false)
+          .or("is_deactivated.is.null,is_deactivated.eq.false")
 
         // Calculate net stock per chemical from issuances
         const issuedStockMap = new Map<number, number>()
