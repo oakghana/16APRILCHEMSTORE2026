@@ -1739,7 +1739,6 @@ export function IssuanceTracking() {
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
-                    <th className="text-left p-3 font-semibold">Total Cost</th>
                     <th className="text-left p-3 font-semibold">Date</th>
                     <th className="text-center p-3 font-semibold">Actions</th>
                   </tr>
@@ -1752,7 +1751,6 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
-                      <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
                       <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
                       <td className="p-3 text-center">
                         {(() => {
@@ -1850,7 +1848,6 @@ export function IssuanceTracking() {
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
                     <th className="text-left p-3 font-semibold">Units</th>
-                    <th className="text-left p-3 font-semibold">Total Cost</th>
                     <th className="text-left p-3 font-semibold">Date</th>
                     <th className="text-center p-3 font-semibold">Actions</th>
                   </tr>
@@ -1861,7 +1858,6 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
-                      <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
                       <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
                       <td className="p-3 text-center">
                         <Button
@@ -1920,7 +1916,6 @@ export function IssuanceTracking() {
                     <th className="text-left p-3 font-semibold">Supplier</th>
                     <th className="text-left p-3 font-semibold">Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
-                    <th className="text-left p-3 font-semibold">Total Cost</th>
                     <th className="text-left p-3 font-semibold">Expiry Date</th>
                     <th className="text-center p-3 font-semibold">Actions</th>
                   </tr>
@@ -1933,7 +1928,6 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{receipt.suppliers?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{receipt.qcc_locations?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{receipt.number_of_units}</td>
-                      <td className="p-3 text-foreground">{formatCurrency(receipt.total_cost || 0)}</td>
                       <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
                       <td className="p-3 text-center">
                         {(() => {

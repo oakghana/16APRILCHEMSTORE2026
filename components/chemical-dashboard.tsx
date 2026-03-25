@@ -363,9 +363,11 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
                           Allocations
                         </TabsTrigger>
-                        <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
-                          Usage
-                        </TabsTrigger>
+                        {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                          <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
+                            Usage
+                          </TabsTrigger>
+                        )}
                         <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
                           Monitoring
                         </TabsTrigger>
