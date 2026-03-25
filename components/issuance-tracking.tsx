@@ -148,13 +148,37 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      // Load chemicals
-      const { data: chemicalsData } = await supabase
-        .from("chemicals")
-        .select("id, name, measurement_unit")
-        .eq("active", true)
+      // For store keepers and staff, only load chemicals that are in stock at their location
+      if (!isAdmin() && user?.location_id) {
+        const { data: chemicalStockData } = await supabase
+          .from("chemical_stock")
+          .select("chemical_id")
+          .eq("location_id", user.location_id)
+          .gt("current_stock", 0)
 
-      setChemicals(chemicalsData || [])
+        const chemicalIds = chemicalStockData?.map((item) => item.chemical_id) || []
+
+        if (chemicalIds.length === 0) {
+          setChemicals([])
+          return
+        }
+
+        const { data: chemicalsData } = await supabase
+          .from("chemicals")
+          .select("id, name, measurement_unit")
+          .eq("active", true)
+          .in("id", chemicalIds)
+
+        setChemicals(chemicalsData || [])
+      } else {
+        // Admin can see all chemicals
+        const { data: chemicalsData } = await supabase
+          .from("chemicals")
+          .select("id, name, measurement_unit")
+          .eq("active", true)
+
+        setChemicals(chemicalsData || [])
+      }
     } catch (error) {
       console.error("Error loading chemicals:", error)
     }
@@ -164,8 +188,15 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      // Load locations
-      const { data: locationsData } = await supabase.from("qcc_locations").select("id, name, type").eq("active", true)
+      let locationsQuery = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
+
+      // Restrict locations based on user role
+      if (!isAdmin() && user?.location_id) {
+        // Store keepers and staff can only see their assigned location
+        locationsQuery = locationsQuery.eq("id", user.location_id)
+      }
+
+      const { data: locationsData } = await locationsQuery
 
       setLocations(locationsData || [])
     } catch (error) {
@@ -180,7 +211,7 @@ export function IssuanceTracking() {
       // Don't filter by status='active' - users may have 'approved' or other status values
       // Instead filter out deactivated users
       // Include location's region_id for users who don't have direct region_id
-      const { data: usersData, error } = await supabase
+      let usersQuery = supabase
         .from("qcc_users")
         .select(`
           id, 
@@ -191,6 +222,13 @@ export function IssuanceTracking() {
           qcc_locations(region_id)
         `)
         .eq("is_deactivated", false)
+
+      // For store keepers, only show users from their location
+      if (!isAdmin() && user?.location_id) {
+        usersQuery = usersQuery.eq("location_id", user.location_id)
+      }
+
+      const { data: usersData, error } = await usersQuery
 
       // Normalize region_id: use user's region_id, or fall back to location's region_id
       const normalizedUsers = (usersData || []).map((u: any) => ({
@@ -828,6 +866,17 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
+      // Ensure non-admin users can only issue from their location
+      const fromLocationId = Number.parseInt(issuanceForm.from_location_id)
+      if (!isAdmin() && user?.location_id && fromLocationId !== user.location_id) {
+        toast.error("Unauthorized", {
+          description: "You can only issue chemicals from your assigned location.",
+          position: "bottom-left",
+        })
+        setLoading(false)
+        return
+      }
+
       const selectedChemical = assignedChemicals.find(
         (item) => item.chemicals?.id.toString() === issuanceForm.chemical_id,
       )
@@ -1010,6 +1059,17 @@ export function IssuanceTracking() {
 
     try {
       const supabase = createClient()
+
+      // Ensure non-admin users can only receive at their location
+      const locationId = Number.parseInt(receiptForm.location_id)
+      if (!isAdmin() && user?.location_id && locationId !== user.location_id) {
+        toast.error("Unauthorized", {
+          description: "You can only receive chemicals at your assigned location.",
+          position: "bottom-left",
+        })
+        setLoading(false)
+        return
+      }
 
       const totalWeight = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_weight)
       const totalCost = Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
@@ -1882,8 +1942,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!canEdit}
-                                  title={editTooltip}
+                                  disabled={!isAdmin && !isLessThanSevenDays}
+                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingIssuance(issuance)
                                     setIssuanceForm({
@@ -1905,7 +1965,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {canDelete && (
+                                {isAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"
@@ -2111,8 +2171,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!canEdit}
-                                  title={editTooltip}
+                                  disabled={!isAdmin && !isLessThanSevenDays}
+                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingReceipt(receipt)
                                     setReceiptForm({
@@ -2135,7 +2195,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {canDelete && (
+                                {isAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"

@@ -278,6 +278,15 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
   const handleSaveEditUsage = async () => {
     if (!editingUsage) return
+    
+    // Verify staff can only edit their own usage
+    if (editingUsage.staff_id !== user?.id) {
+      toast.error("Unauthorized", {
+        description: "You can only edit your own usage entries.",
+      })
+      return
+    }
+
     try {
       const supabase = createClient()
       const { error } = await supabase
@@ -290,6 +299,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           notes: usageForm.notes,
         })
         .eq("id", editingUsage.id)
+        .eq("staff_id", user?.id)
 
       if (error) {
         toast.error(`Failed to update usage record: ${error.message}`)
