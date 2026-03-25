@@ -46,12 +46,41 @@ export function AnalyticsDashboard() {
   })
   const [loading, setLoading] = useState(true)
   const [selectedPeriod, setSelectedPeriod] = useState("6months")
+  const [selectedLocation, setSelectedLocation] = useState<string | null>(null)
+  const [availableLocations, setAvailableLocations] = useState<Array<{ id: string; name: string }>>([])
   const { toast } = useToast()
   const { user, isAdmin, isKeeper, dataFilter } = usePermissions()
 
   useEffect(() => {
+    loadLocations()
+  }, [])
+
+  useEffect(() => {
     loadAnalyticsData()
-  }, [selectedPeriod])
+  }, [selectedPeriod, selectedLocation])
+
+  const loadLocations = async () => {
+    try {
+      const supabase = createClient()
+      let locationsQuery = supabase.from("qcc_locations").select("id, name, type")
+
+      if (!isAdmin() && user?.location_id) {
+        locationsQuery = locationsQuery.eq("id", user.location_id)
+      }
+
+      const { data: locations } = await locationsQuery
+
+      if (locations) {
+        setAvailableLocations(locations as Array<{ id: string; name: string }>)
+        // Set default location for non-admins
+        if (!isAdmin() && user?.location_id) {
+          setSelectedLocation(user.location_id)
+        }
+      }
+    } catch (error) {
+      console.error("[v0] Error loading locations:", error)
+    }
+  }
 
   const loadAnalyticsData = async () => {
     try {
@@ -71,7 +100,10 @@ export function AnalyticsDashboard() {
       // Fetch chemical stock records - if not admin, filter to user's location
       let stockQuery = supabase.from("chemical_stock").select("location_id, current_stock, minimum_stock")
       
-      if (!isAdmin() && user?.location_id) {
+      if (selectedLocation) {
+        // If a location is selected, filter by that location
+        stockQuery = stockQuery.eq("location_id", selectedLocation)
+      } else if (!isAdmin() && user?.location_id) {
         stockQuery = stockQuery.eq("location_id", user.location_id)
       }
 
@@ -150,12 +182,22 @@ export function AnalyticsDashboard() {
         .select("id,name,measurement_unit")
 
       if (!isAdmin() && user) {
-        if (isKeeper() && user.location_id) {
+        if (isKeeper() && user.location_id && !selectedLocation) {
           issuancesQuery = issuancesQuery.eq("from_location_id", user.location_id)
+        } else if (selectedLocation) {
+          issuancesQuery = issuancesQuery.eq("from_location_id", selectedLocation)
         } else {
           issuancesQuery = dataFilter.applyLocationFilter(issuancesQuery, "from_location_id")
         }
-        receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
+        if (selectedLocation) {
+          receiptsQuery = receiptsQuery.eq("location_id", selectedLocation)
+        } else {
+          receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
+        }
+      } else if (selectedLocation) {
+        // Admin with location filter selected
+        issuancesQuery = issuancesQuery.eq("from_location_id", selectedLocation)
+        receiptsQuery = receiptsQuery.eq("location_id", selectedLocation)
       }
 
       const [{ data: issuances }, { data: receipts }, { data: prevIssuances }, { data: prevReceipts }] = await Promise.all([
@@ -271,12 +313,30 @@ export function AnalyticsDashboard() {
             Analytics Overview
           </h2>
           <p className="text-muted-foreground text-sm mt-1">
-            {isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
-              ? "Comprehensive insights across all locations"
-              : "Analytics for your assigned locations"}
+            {selectedLocation
+              ? "Location-specific insights"
+              : isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
+                ? "Comprehensive insights across all locations"
+                : "Analytics for your assigned locations"}
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
+          {isAdmin() && availableLocations.length > 0 && (
+            <Select value={selectedLocation || ""} onValueChange={(val) => setSelectedLocation(val || null)}>
+              <SelectTrigger className="w-[180px] h-9 text-sm">
+                <MapPin className="h-4 w-4 mr-2" />
+                <SelectValue placeholder="All Locations" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="">All Locations</SelectItem>
+                {availableLocations.map((loc) => (
+                  <SelectItem key={loc.id} value={loc.id}>
+                    {loc.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
             <SelectTrigger className="w-[140px] h-9 text-sm">
               <SelectValue />
