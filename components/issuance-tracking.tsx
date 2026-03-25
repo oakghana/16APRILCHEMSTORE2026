@@ -1113,7 +1113,7 @@ export function IssuanceTracking() {
     const userRole = user.user_roles?.name;
     // Get current user's effective region_id (from user, from qcc_locations join, or by looking up location)
     const myLocationData = locations.find((l: any) => l.id === user.location_id)
-    const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id)
+    const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id
 
     if (userRole === "Head Office Central Stores Keeper") {
       // Can issue to Regional Store Keepers and Head Office Staff only
