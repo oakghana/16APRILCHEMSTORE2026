@@ -1882,8 +1882,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!canEdit}
-                                  title={editTooltip}
+                                  disabled={!isAdmin && !isLessThanSevenDays}
+                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingIssuance(issuance)
                                     setIssuanceForm({
@@ -1905,7 +1905,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {canDelete && (
+                                {isAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"
@@ -2111,8 +2111,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={!canEdit}
-                                  title={editTooltip}
+                                  disabled={!isAdmin && !isLessThanSevenDays}
+                                  title={!isAdmin && !isLessThanSevenDays ? "Can only edit receipts less than 7 days old" : undefined}
                                   onClick={() => {
                                     setEditingReceipt(receipt)
                                     setReceiptForm({
@@ -2135,7 +2135,7 @@ export function IssuanceTracking() {
                                 >
                                   Edit
                                 </Button>
-                                {canDelete && (
+                                {isAdmin && (
                                   <Button
                                     variant="destructive"
                                     size="sm"
