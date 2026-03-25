@@ -76,6 +76,7 @@ interface Receipt {
   received_by: number
   received_by_user: { full_name: string }
   notes: string
+  created_by: number
   created_at: string
 }
 
@@ -1858,40 +1859,83 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{formatCurrency(receipt.total_cost || 0)}</td>
                       <td className="p-3 text-foreground">{receipt.expiry_date ? new Date(receipt.expiry_date).toLocaleDateString() : "N/A"}</td>
                       <td className="p-3 text-center">
-                        <div className="flex justify-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setEditingReceipt(receipt)
-                              setReceiptForm({
-                                chemical_id: receipt.chemical_id.toString(),
-                                supplier_id: receipt.supplier_id.toString(),
-                                location_id: receipt.location_id.toString(),
-                                siv_number: receipt.siv_number,
-                                batch_number: receipt.batch_number || "",
-                                number_of_units: receipt.number_of_units.toString(),
-                                unit_weight: receipt.unit_weight.toString(),
-                                unit_price: receipt.unit_price.toString(),
-                                expiry_date: receipt.expiry_date,
-                                receipt_date: receipt.receipt_date,
-                                received_by: receipt.received_by.toString(),
-                                notes: receipt.notes || "",
-                                unit_type: "L",
-                              })
-                              setShowReceiptDialog(true)
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => handleDeleteReceipt(receipt.id)}
-                          >
-                            Deactivate
-                          </Button>
-                        </div>
+                        {(() => {
+                          const roleName = user?.user_roles?.name
+                          const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
+                          const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
+                          const isOwner = receipt.created_by === user?.id
+
+                          if (isCentralAdmin) {
+                            return (
+                              <div className="flex justify-center gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingReceipt(receipt)
+                                    setReceiptForm({
+                                      chemical_id: receipt.chemical_id.toString(),
+                                      supplier_id: receipt.supplier_id.toString(),
+                                      location_id: receipt.location_id.toString(),
+                                      siv_number: receipt.siv_number,
+                                      batch_number: receipt.batch_number || "",
+                                      number_of_units: receipt.number_of_units.toString(),
+                                      unit_weight: receipt.unit_weight.toString(),
+                                      unit_price: receipt.unit_price.toString(),
+                                      expiry_date: receipt.expiry_date,
+                                      receipt_date: receipt.receipt_date,
+                                      received_by: receipt.received_by.toString(),
+                                      notes: receipt.notes || "",
+                                      unit_type: "L",
+                                    })
+                                    setShowReceiptDialog(true)
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => handleDeleteReceipt(receipt.id)}
+                                >
+                                  Delete
+                                </Button>
+                              </div>
+                            )
+                          }
+
+                          if (isRegionalOrDistrict && isOwner) {
+                            return (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingReceipt(receipt)
+                                  setReceiptForm({
+                                    chemical_id: receipt.chemical_id.toString(),
+                                    supplier_id: receipt.supplier_id.toString(),
+                                    location_id: receipt.location_id.toString(),
+                                    siv_number: receipt.siv_number,
+                                    batch_number: receipt.batch_number || "",
+                                    number_of_units: receipt.number_of_units.toString(),
+                                    unit_weight: receipt.unit_weight.toString(),
+                                    unit_price: receipt.unit_price.toString(),
+                                    expiry_date: receipt.expiry_date,
+                                    receipt_date: receipt.receipt_date,
+                                    received_by: receipt.received_by.toString(),
+                                    notes: receipt.notes || "",
+                                    unit_type: "L",
+                                  })
+                                  setShowReceiptDialog(true)
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            )
+                          }
+
+                          return null
+                        })()}
                       </td>
                     </tr>
                   ))}
