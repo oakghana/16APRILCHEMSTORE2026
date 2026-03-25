@@ -289,7 +289,6 @@ export function IssuanceTracking() {
 
   const loadReceipts = async () => {
     try {
-      console.log("[v0] Loading receipts...")
       const supabase = createClient()
 
       // Fetch receipts without foreign key joins (excluding deactivated)
@@ -508,7 +507,6 @@ export function IssuanceTracking() {
 
   const loadInitialData = async () => {
     try {
-      console.log("[v0] Loading initial data...")
       await Promise.all([
         loadChemicals(),
         loadSuppliers(),
@@ -1113,6 +1111,9 @@ export function IssuanceTracking() {
     if (!user) return;
 
     const userRole = user.user_roles?.name;
+    // Get current user's effective region_id (from user, from qcc_locations join, or by looking up location)
+    const myLocationData = locations.find((l: any) => l.id === user.location_id)
+    const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id)
 
     if (userRole === "Head Office Central Stores Keeper") {
       // Can issue to Regional Store Keepers and Head Office Staff only
@@ -1134,8 +1135,8 @@ export function IssuanceTracking() {
           if (!allowedRoles.includes(u.user_roles?.name)) return false
           // Exclude self
           if (u.id === user.id) return false
-          // Match by region_id if both have it
-          if (u.region_id && user.region_id && u.region_id === user.region_id) return true
+          // Match by region_id (either direct or normalized from location)
+          if (u.region_id && myRegionId && u.region_id === myRegionId) return true
           // Match by same location (if user has no region_id but same location)
           if (u.location_id && user.location_id && u.location_id === user.location_id) return true
           return false
