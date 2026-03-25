@@ -338,6 +338,10 @@ export function ChemicalDashboard() {
                     <TabsTrigger value="usage-tracking" className="text-xs md:text-sm py-2">
                       Usage
                     </TabsTrigger>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
+                    </TabsTrigger>
                   </>
                 ) : (
                   <>
@@ -437,6 +441,9 @@ export function ChemicalDashboard() {
                   </TabsContent>
                   <TabsContent value="usage-tracking" className="mt-0 space-y-4">
                     <ChemicalUsageTracker />
+                  </TabsContent>
+                  <TabsContent value="confirmations" className="mt-0 space-y-4">
+                    <IssuanceConfirmation />
                   </TabsContent>
                 </>
               )}
