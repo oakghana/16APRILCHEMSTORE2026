@@ -175,7 +175,9 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      const { data: usersData } = await supabase
+      // Don't filter by status='active' - users may have 'approved' or other status values
+      // Instead filter out deactivated users
+      const { data: usersData, error } = await supabase
         .from("qcc_users")
         .select(`
           id, 
@@ -184,8 +186,12 @@ export function IssuanceTracking() {
           region_id,
           user_roles(name)
         `)
-        .eq("status", "active")
+        .eq("is_deactivated", false)
 
+      if (error) {
+        console.error("[v0] Error loading users:", error)
+      }
+      console.log("[v0] Loaded users:", usersData?.length, "users")
       setUsers(usersData || [])
     } catch (error) {
       console.error("Error loading users:", error)
@@ -369,24 +375,21 @@ export function IssuanceTracking() {
     if (!user) return
 
     try {
-      console.log("[v0] Loading assigned chemicals for user:", user.id)
+      console.log("[v0] Loading assigned chemicals for user:", user.id, "location:", user.location_id)
       const supabase = createClient()
+      const userRole = user.user_roles?.name
 
-      const { data: assignmentData, error: assignmentError } = await supabase
-        .from("chemical_assignments")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("active", true)
-
-      console.log("[v0] Assignment data:", assignmentData, "Error:", assignmentError)
+      // For Central Store Keeper and Admin: show all chemicals with stock at their location
+      // For Regional/District Store Keepers: show chemicals issued TO their location
+      const isCentralOrAdmin = userRole === "Admin" || userRole === "Head Office Central Stores Keeper"
 
       const [chemicalsRes, stockRes] = await Promise.all([
-        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true),
         supabase.from("chemical_stock").select("*").eq("location_id", user.location_id),
       ])
 
-      console.log("[v0] Chemicals data:", chemicalsRes.data)
-      console.log("[v0] Stock data:", stockRes.data)
+      console.log("[v0] Chemicals loaded:", chemicalsRes.data?.length)
+      console.log("[v0] Stock at location:", stockRes.data?.length)
 
       if (chemicalsRes.error) {
         console.error("[v0] Error loading chemicals:", chemicalsRes.error)
@@ -396,15 +399,14 @@ export function IssuanceTracking() {
 
       // Create lookup maps
       const chemicalsMap = new Map(chemicalsRes.data?.map((c) => [c.id, c]) || [])
-      // Use composite key: `${chemical_id}_${location_id}`
       const stockMap = new Map(
         (stockRes.data || []).map((s) => [`${s.chemical_id}_${s.location_id}`, s])
       );
 
-      let availableChemicals = [];
+      let availableChemicals: any[] = [];
 
-      if (assignmentError || !assignmentData || assignmentData.length === 0) {
-        console.log("[v0] No assignments found, showing all chemicals with stock");
+      if (isCentralOrAdmin) {
+        // Admin/Central: show all chemicals with stock > 0 at their location
         availableChemicals =
           chemicalsRes.data
             ?.filter((chemical) => {
@@ -417,27 +419,45 @@ export function IssuanceTracking() {
               stock: stockMap.get(`${chemical.id}_${user.location_id}`),
             })) || [];
       } else {
+        // Regional/District Store Keepers: show chemicals that were issued TO their location
+        // Query chemical_issuances where to_location_id = user.location_id
+        const { data: issuedToLocation, error: issuanceError } = await supabase
+          .from("chemical_issuances")
+          .select("chemical_id")
+          .eq("to_location_id", user.location_id)
+          .eq("is_deactivated", false)
+
+        console.log("[v0] Issuances to location:", issuedToLocation?.length, "Error:", issuanceError)
+
+        if (issuanceError) {
+          console.error("[v0] Error loading issuances:", issuanceError)
+        }
+
+        // Get unique chemical IDs that were issued to this location
+        const issuedChemicalIds = new Set(issuedToLocation?.map((i) => i.chemical_id) || [])
+        console.log("[v0] Unique chemicals issued to location:", issuedChemicalIds.size)
+
+        // Filter chemicals that were issued to this location AND have stock
         availableChemicals =
-          assignmentData
-            ?.map((assignment) => {
-              const chemical = chemicalsMap.get(assignment.chemical_id);
-              const stock = stockMap.get(`${assignment.chemical_id}_${user.location_id}`);
-              return {
-                ...assignment,
-                chemicals: chemical,
-                stock: stock,
-              };
+          chemicalsRes.data
+            ?.filter((chemical) => {
+              const hasBeenIssued = issuedChemicalIds.has(chemical.id)
+              const stock = stockMap.get(`${chemical.id}_${user.location_id}`)
+              const hasStock = stock && stock.current_stock > 0
+              return hasBeenIssued && hasStock
             })
-            .filter((item) => item.chemicals && item.stock && item.stock.current_stock > 0) || [];
+            .map((chemical) => ({
+              chemical_id: chemical.id,
+              chemicals: chemical,
+              stock: stockMap.get(`${chemical.id}_${user.location_id}`),
+            })) || [];
       }
 
-      console.log("[v0] Available chemicals:", availableChemicals)
+      console.log("[v0] Final available chemicals:", availableChemicals.length)
       setAssignedChemicals(availableChemicals)
 
       if (availableChemicals.length === 0) {
-        toast.error("No chemicals with stock available for issuance")
-      } else {
-        toast.success(`Loaded ${availableChemicals.length} chemicals available for issuance`)
+        console.log("[v0] No chemicals available - check stock and issuances")
       }
     } catch (error) {
       console.error("[v0] Error in loadAssignedChemicals:", error)
@@ -1052,6 +1072,8 @@ export function IssuanceTracking() {
     if (!user) return;
 
     const userRole = user.user_roles?.name;
+    console.log("[v0] filterUsersForIssuance - Role:", userRole, "Region:", user.region_id, "Location:", user.location_id)
+    console.log("[v0] Total users to filter:", users.length)
 
     if (userRole === "Head Office Central Stores Keeper") {
       // Can issue to Regional Store Keepers and Head Office Staff only
@@ -1060,21 +1082,24 @@ export function IssuanceTracking() {
           u.user_roles?.name === "Regional Store Keeper" ||
           u.user_roles?.name === "Head Office Staff"
       );
+      console.log("[v0] Central Store Keeper filtered users:", filtered.length)
       setFilteredUsers(filtered);
       return;
     }
 
     if (userRole === "Regional Store Keeper") {
-      // Can issue to District Store Keepers and Regional Staff under their region/location,
-      // and to any staff whose location matches theirs
+      // Can issue to District Store Keepers and Regional Staff under their region,
+      // and to any staff whose region matches theirs (not just location)
       const filtered = users.filter(
-        (u) =>
-          (
-            (u.user_roles?.name === "District Store Keeper" && u.region_id === user.region_id) ||
-            (u.user_roles?.name === "Regional Staff" && u.region_id === user.region_id) ||
-            (u.location_id === user.location_id) // Any staff at same location
-          )
+        (u) => {
+          const isDistrictSKInRegion = u.user_roles?.name === "District Store Keeper" && u.region_id === user.region_id
+          const isRegionalStaffInRegion = u.user_roles?.name === "Regional Staff" && u.region_id === user.region_id
+          const isDistrictStaffInRegion = u.user_roles?.name === "District Staff" && u.region_id === user.region_id
+          const isStaffInRegion = (u.user_roles?.name === "Head Office Staff" || u.user_roles?.name === "Regional Staff" || u.user_roles?.name === "District Staff") && u.region_id === user.region_id
+          return isDistrictSKInRegion || isRegionalStaffInRegion || isDistrictStaffInRegion || isStaffInRegion
+        }
       );
+      console.log("[v0] Regional Store Keeper filtered users:", filtered.length, filtered.map((u: any) => ({ name: u.full_name, role: u.user_roles?.name, region: u.region_id })))
       setFilteredUsers(filtered);
       return;
     }
@@ -1085,6 +1110,7 @@ export function IssuanceTracking() {
         (u) =>
           u.user_roles?.name === "District Staff" && u.location_id === user.location_id
       );
+      console.log("[v0] District Store Keeper filtered users:", filtered.length)
       setFilteredUsers(filtered);
       return;
     }
