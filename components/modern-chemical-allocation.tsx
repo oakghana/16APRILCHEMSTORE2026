@@ -599,16 +599,37 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
   const [quantity, setQuantity] = useState('1')
 
   useEffect(() => {
-    loadFormData()
-  }, [])
+    if (user !== undefined) loadFormData()
+  }, [user])
 
   const loadFormData = async () => {
     try {
+      const roleName = user?.user_roles?.name
+
+      // Build staff query with role info
+      let staffQuery = supabase
+        .from('qcc_users')
+        .select('id, full_name, email, department, region_id, location_id, user_roles!inner(name)')
+        .eq('status', 'active')
+        .eq('is_deactivated', false)
+
+      if (roleName === 'Regional Store Keeper') {
+        // Only show: District Store Keepers and Staff (HO/Regional/District) in the same region
+        const allowedRoles = ['District Store Keeper', 'Head Office Staff', 'Regional Staff', 'District Staff']
+        staffQuery = staffQuery
+          .eq('region_id', user?.region_id)
+          .in('user_roles.name', allowedRoles)
+      } else if (roleName === 'District Store Keeper') {
+        // Only show Staff in the same location/district
+        const allowedRoles = ['Head Office Staff', 'Regional Staff', 'District Staff']
+        staffQuery = staffQuery
+          .eq('location_id', user?.location_id)
+          .in('user_roles.name', allowedRoles)
+      }
+      // Admin and Central Stores Keeper see all staff
+
       const [staffData, chemicalData] = await Promise.all([
-        supabase
-          .from('qcc_users')
-          .select('id, full_name, email, department')
-          .eq('status', 'active'),
+        staffQuery,
         supabase
           .from('chemicals')
           .select('id, name, measurement_unit')
@@ -681,7 +702,7 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
           <SelectContent>
             {staff.map((s) => (
               <SelectItem key={s.id} value={s.id.toString()}>
-                {s.full_name} ({s.department})
+                {s.full_name} ({s.user_roles?.name || s.department})
               </SelectItem>
             ))}
           </SelectContent>
