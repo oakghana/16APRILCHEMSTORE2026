@@ -1523,12 +1523,6 @@ export function IssuanceTracking() {
     }
   }, [showIssuanceDialog])
 
-  // DEBUG: Log assignedChemicals and filteredUsers for dropdown troubleshooting
-  if (typeof window !== "undefined") {
-    console.log("assignedChemicals", assignedChemicals)
-    console.log("filteredUsers", filteredUsers)
-  }
-
   return (
     <div className="space-y-6">
       {/* Central-to-Regional Issuance Dialog */}
