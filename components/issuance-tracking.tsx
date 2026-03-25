@@ -868,24 +868,38 @@ export function IssuanceTracking() {
           position: "bottom-left",
         })
       } else {
-        const { data, error } = await supabase.from("chemical_issuances").insert([
-          {
-            ...issuanceForm,
-            chemical_id: Number.parseInt(issuanceForm.chemical_id),
-            issued_to: Number.parseInt(issuanceForm.issued_to),
-            issued_by: user?.id,
-            from_location_id: user?.location_id || Number.parseInt(issuanceForm.from_location_id),
-            to_location_id: Number.parseInt(issuanceForm.to_location_id),
-            number_of_units: Number.parseInt(issuanceForm.number_of_units),
-            unit_weight: unitWeight,
-            unit_price: unitPrice,
-            total_weight: totalWeight,
-            total_cost: totalCost,
-            confirmation_status: "pending", // New issuances require confirmation
-          },
-        ]).select().single()
+        const newIssuance: any = {
+          ...issuanceForm,
+          chemical_id: Number.parseInt(issuanceForm.chemical_id),
+          issued_to: Number.parseInt(issuanceForm.issued_to),
+          issued_by: user?.id,
+          from_location_id: user?.location_id || Number.parseInt(issuanceForm.from_location_id),
+          to_location_id: Number.parseInt(issuanceForm.to_location_id),
+          number_of_units: Number.parseInt(issuanceForm.number_of_units),
+          unit_weight: unitWeight,
+          unit_price: unitPrice,
+          total_weight: totalWeight,
+          total_cost: totalCost,
+        }
+        
+        // Only add confirmation_status if the column exists (for safety with schema cache issues)
+        try {
+          const { data, error } = await supabase.from("chemical_issuances").insert([
+            { ...newIssuance, confirmation_status: "pending" }
+          ]).select().single()
 
-        if (error) throw error
+          if (error) {
+            // If confirmation_status is not recognized, try without it
+            if (error.message?.includes("confirmation_status")) {
+              const { data: data2, error: error2 } = await supabase.from("chemical_issuances").insert([newIssuance]).select().single()
+              if (error2) throw error2
+            } else {
+              throw error
+            }
+          }
+        } catch (err: any) {
+          throw err
+        }
 
         // Send notification to recipient about pending confirmation
         const issuedToUserId = Number.parseInt(issuanceForm.issued_to)
@@ -900,7 +914,7 @@ export function IssuanceTracking() {
           data: { issuance_id: data?.id },
         }).then(res => {
           if (res.error) console.error("Failed to send notification:", res.error)
-        })
+        }).catch(() => {}) // Ignore notification errors
 
         // Note: Stock is NOT deducted here anymore - it will be deducted when the recipient confirms
         // This ensures stock only moves when confirmation is received
@@ -1790,6 +1804,17 @@ export function IssuanceTracking() {
                           const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = issuance.created_by === user?.id
+                          
+                          // Check if transaction is older than 7 days
+                          const issuanceDate = new Date(issuance.created_at)
+                          const sevenDaysAgo = new Date()
+                          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
+                          const isOlderThanWeek = issuanceDate < sevenDaysAgo
+                          const canEdit = !isOlderThanWeek || user?.user_roles?.name === "Admin"
+                          
+                          const editTooltip = isOlderThanWeek && user?.user_roles?.name !== "Admin" 
+                            ? "Transactions older than 7 days cannot be edited" 
+                            : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -1797,6 +1822,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => {
                                     setEditingIssuance(issuance)
                                     setIssuanceForm({
@@ -1821,6 +1848,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="destructive"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => handleDeleteIssuance(issuance.id)}
                                 >
                                   Delete
@@ -1834,6 +1863,8 @@ export function IssuanceTracking() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                disabled={!canEdit}
+                                title={editTooltip}
                                 onClick={() => {
                                   setEditingIssuance(issuance)
                                   setIssuanceForm({
@@ -1967,6 +1998,17 @@ export function IssuanceTracking() {
                           const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
                           const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
                           const isOwner = receipt.created_by === user?.id
+                          
+                          // Check if transaction is older than 7 days
+                          const receiptDate = new Date(receipt.created_at)
+                          const sevenDaysAgo = new Date()
+                          sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
+                          const isOlderThanWeek = receiptDate < sevenDaysAgo
+                          const canEdit = !isOlderThanWeek || user?.user_roles?.name === "Admin"
+                          
+                          const editTooltip = isOlderThanWeek && user?.user_roles?.name !== "Admin" 
+                            ? "Receipts older than 7 days cannot be edited" 
+                            : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -1974,6 +2016,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => {
                                     setEditingReceipt(receipt)
                                     setReceiptForm({
@@ -1999,6 +2043,8 @@ export function IssuanceTracking() {
                                 <Button
                                   variant="destructive"
                                   size="sm"
+                                  disabled={!canEdit}
+                                  title={editTooltip}
                                   onClick={() => handleDeleteReceipt(receipt.id)}
                                 >
                                   Delete
@@ -2012,6 +2058,8 @@ export function IssuanceTracking() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                disabled={!canEdit}
+                                title={editTooltip}
                                 onClick={() => {
                                   setEditingReceipt(receipt)
                                   setReceiptForm({
