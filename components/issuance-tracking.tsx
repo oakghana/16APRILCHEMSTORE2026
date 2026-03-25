@@ -397,25 +397,33 @@ export function IssuanceTracking() {
 
       console.log("[v0] Chemicals loaded:", chemicalsRes.data?.length)
 
-      // For Central/Admin: get stock from Central Store location (type='Central') if user has no location_id
-      // Otherwise get stock from user's location
+      // For Central/Admin: ALWAYS get stock from Central Store location (type='Central')
+      // For Regional/District: get stock from user's location
       let stockQuery = supabase.from("chemical_stock").select("*, qcc_locations(name, type)")
       
       if (isCentralOrAdmin) {
-        // If user has a location_id, use it. Otherwise get stock from Central location
-        if (user.location_id) {
-          stockQuery = stockQuery.eq("location_id", user.location_id)
+        // Always look up the Central location for Central Store Keepers (they are all at head office)
+        const { data: centralLocation } = await supabase
+          .from("qcc_locations")
+          .select("id, name")
+          .eq("type", "Central")
+          .single()
+        
+        if (centralLocation) {
+          stockQuery = stockQuery.eq("location_id", centralLocation.id)
+          console.log("[v0] Central Store Keeper - using Central location:", centralLocation.name, "ID:", centralLocation.id)
         } else {
-          // Get Central store location first
-          const { data: centralLocation } = await supabase
+          console.log("[v0] Warning: No Central location found in qcc_locations with type='Central'")
+          // Fallback: try to find by name containing 'Central'
+          const { data: centralByName } = await supabase
             .from("qcc_locations")
-            .select("id")
-            .eq("type", "Central")
+            .select("id, name")
+            .ilike("name", "%Central%")
             .single()
           
-          if (centralLocation) {
-            stockQuery = stockQuery.eq("location_id", centralLocation.id)
-            console.log("[v0] Using Central location ID:", centralLocation.id)
+          if (centralByName) {
+            stockQuery = stockQuery.eq("location_id", centralByName.id)
+            console.log("[v0] Found Central location by name:", centralByName.name, "ID:", centralByName.id)
           }
         }
       } else {
