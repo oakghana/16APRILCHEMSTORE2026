@@ -236,6 +236,8 @@ export function IssuanceTracking() {
       return ""
     }
   }
+
+  const loadUsers = async () => {
     try {
       const supabase = createClient()
 
