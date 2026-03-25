@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -57,9 +57,13 @@ export function RegionManagement() {
 
   useEffect(() => {
     filterRegions()
+  }, [filterRegions])
+
+  useEffect(() => {
+    filterRegions()
   }, [regions, searchTerm])
 
-  const filterRegions = () => {
+  const filterRegions = useCallback(() => {
     let filtered = regions
 
     if (searchTerm) {
@@ -71,7 +75,7 @@ export function RegionManagement() {
     }
 
     setFilteredRegions(filtered)
-  }
+  }, [regions, searchTerm])
 
   const loadRegions = async () => {
     try {
