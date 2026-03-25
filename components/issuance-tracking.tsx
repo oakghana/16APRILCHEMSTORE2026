@@ -2357,7 +2357,8 @@ export function IssuanceTracking() {
         )}
       </div>
 
-      {/* New Issuance & Receipt Dialogs (existing code) */}
+      {/* Issuance & Receipt Dialogs */}
+      {/* These are rendered at line 1462 as Dialog components */}
     </div>
   )
 }
