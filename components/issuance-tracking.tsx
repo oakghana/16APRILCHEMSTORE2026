@@ -800,7 +800,7 @@ export function IssuanceTracking() {
           .from("chemical_issuances")
           .select("id")
           .eq("issued_to", Number.parseInt(issuanceForm.issued_to))
-          .eq("confirmation_status", "pending")
+          .eq("confirmed", false)
           .or("is_deactivated.is.null,is_deactivated.eq.false")
           .limit(1)
 
@@ -880,41 +880,35 @@ export function IssuanceTracking() {
           unit_price: unitPrice,
           total_weight: totalWeight,
           total_cost: totalCost,
+          confirmed: false, // New issuances must be confirmed by recipient
         }
         
-        // Only add confirmation_status if the column exists (for safety with schema cache issues)
+        let insertedIssuance: any = null
         try {
-          const { data, error } = await supabase.from("chemical_issuances").insert([
-            { ...newIssuance, confirmation_status: "pending" }
-          ]).select().single()
+          const { data, error } = await supabase.from("chemical_issuances").insert([newIssuance]).select().single()
 
-          if (error) {
-            // If confirmation_status is not recognized, try without it
-            if (error.message?.includes("confirmation_status")) {
-              const { data: data2, error: error2 } = await supabase.from("chemical_issuances").insert([newIssuance]).select().single()
-              if (error2) throw error2
-            } else {
-              throw error
-            }
-          }
+          if (error) throw error
+          insertedIssuance = data
         } catch (err: any) {
           throw err
         }
 
         // Send notification to recipient about pending confirmation
-        const issuedToUserId = Number.parseInt(issuanceForm.issued_to)
-        const chemicalName = selectedChemical?.chemicals?.name || "Chemical"
-        
-        await supabase.from("notifications").insert({
-          recipient_id: issuedToUserId,
-          notification_type_id: "issuance_pending",
-          title: "Chemical Issuance - Confirmation Required",
-          message: `${user?.full_name} has issued ${issuanceForm.number_of_units} units of ${chemicalName} to you. Please confirm receipt in the Confirmations tab.`,
-          severity: "WARNING",
-          data: { issuance_id: data?.id },
-        }).then(res => {
-          if (res.error) console.error("Failed to send notification:", res.error)
-        }).catch(() => {}) // Ignore notification errors
+        if (insertedIssuance?.id) {
+          const issuedToUserId = Number.parseInt(issuanceForm.issued_to)
+          const chemicalName = selectedChemical?.chemicals?.name || "Chemical"
+          
+          await supabase.from("notifications").insert({
+            recipient_id: issuedToUserId,
+            notification_type_id: "issuance_pending",
+            title: "Chemical Issuance - Confirmation Required",
+            message: `${user?.full_name} has issued ${issuanceForm.number_of_units} units of ${chemicalName} to you. Please confirm receipt in the Confirmations tab.`,
+            severity: "WARNING",
+            data: { issuance_id: insertedIssuance.id },
+          }).then(res => {
+            if (res.error) console.error("Failed to send notification:", res.error)
+          }).catch(() => {}) // Ignore notification errors
+        }
 
         // Note: Stock is NOT deducted here anymore - it will be deducted when the recipient confirms
         // This ensures stock only moves when confirmation is received
