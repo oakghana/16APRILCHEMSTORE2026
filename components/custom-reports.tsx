@@ -69,30 +69,46 @@ export function CustomReports() {
       if (chemical !== "all") filters.push({ column: "chemical_id", value: chemical, operator: "eq" })
 
       if (reportType === "stock_levels") {
-        // Fetch all chemical stock records
-        allRecords = await fetchAllRecords(supabase, "chemical_stock", "*", 1000, [
-          ...(location !== "all" ? [{ column: "location_id", value: location }] : []),
-          ...(chemical !== "all" ? [{ column: "chemical_id", value: chemical }] : []),
-        ])
+        // Fetch chemical stock with proper joins for chemical and location names
+        let stockQuery = supabase
+          .from("chemical_stock")
+          .select(`
+            *,
+            chemicals(id, name, measurement_unit),
+            qcc_locations(id, name)
+          `)
+        
+        if (location !== "all") {
+          stockQuery = stockQuery.eq("location_id", location)
+        }
+        if (chemical !== "all") {
+          stockQuery = stockQuery.eq("chemical_id", chemical)
+        }
 
-        const data = allRecords
+        const { data: stockData, error: stockError } = await stockQuery
+
+        if (stockError) throw stockError
+
+        const data = (stockData || [])
           .map((item) => ({
             chemical: item.chemicals?.name || "Unknown",
             location: item.qcc_locations?.name || "Unknown",
             current_stock: item.current_stock,
-            minimum_stock: item.minimum_stock,
-            maximum_stock: item.maximum_stock,
+            minimum_stock: item.minimum_stock || 0,
+            maximum_stock: item.maximum_stock || 0,
             unit_price: item.unit_price,
+            unit: item.chemicals?.measurement_unit || "units",
             status:
-              item.current_stock <= item.minimum_stock
+              item.current_stock <= (item.minimum_stock || 0)
                 ? "Low Stock"
-                : item.current_stock >= item.maximum_stock
+                : item.current_stock >= (item.maximum_stock || 999999)
                   ? "Overstocked"
                   : "Normal",
           }))
           .sort((a, b) => a.chemical.localeCompare(b.chemical))
 
         setReportData(data)
+        allRecords = data
         toast.success(`Report generated successfully - ${data.length} records loaded`)
       } else if (reportType === "issuance_summary") {
         // Fetch all issuance records

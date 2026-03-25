@@ -119,7 +119,7 @@ export function ModernChemicalAllocation() {
 
   const loadAllocations = async () => {
     try {
-      // Fetch chemical assignments
+      // Fetch chemical assignments (original allocations)
       const { data: assignments, error: assignError } = await supabase
         .from('chemical_assignments')
         .select('id, user_id, chemical_id, assigned_date, used, active')
@@ -127,6 +127,16 @@ export function ModernChemicalAllocation() {
         .order('assigned_date', { ascending: false })
 
       if (assignError) throw assignError
+
+      // Fetch issuances to users (chemicals issued to staff by store keepers)
+      const { data: issuances, error: issuanceError } = await supabase
+        .from('chemical_issuances')
+        .select('id, chemical_id, issued_to, to_location_id, from_location_id, number_of_units, total_volume, total_weight, issuance_date, is_deactivated')
+        .not('issued_to', 'is', null)
+        .or('is_deactivated.is.null,is_deactivated.eq.false')
+        .order('issuance_date', { ascending: false })
+
+      if (issuanceError) throw issuanceError
 
       // Fetch chemicals
       const { data: chemicals, error: chemError } = await supabase
@@ -163,19 +173,18 @@ export function ModernChemicalAllocation() {
         {}
       ) || {}
 
-      // Format data
-      let formattedData: ChemicalAllocation[] = (assignments || []).map((item: any) => {
+      // Format assignment data
+      const assignmentData: ChemicalAllocation[] = (assignments || []).map((item: any) => {
         const staff = userMap[item.user_id]
         const chemical = chemicalMap[item.chemical_id]
         const location = locationMap[staff?.location_id]
 
         const isUsed = item.used
         let status: 'active' | 'depleted' | 'expired' = 'active'
-
         if (isUsed) status = 'depleted'
 
         return {
-          id: item.id,
+          id: `assign-${item.id}`,
           staff_id: item.user_id,
           staff_name: staff?.full_name || 'Unknown',
           chemical_id: item.chemical_id,
@@ -190,6 +199,36 @@ export function ModernChemicalAllocation() {
           status,
         }
       })
+
+      // Format issuance data (chemicals issued to staff by store keepers)
+      const issuanceData: ChemicalAllocation[] = (issuances || []).map((item: any) => {
+        const staff = userMap[item.issued_to]
+        const chemical = chemicalMap[item.chemical_id]
+        const toLocation = locationMap[item.to_location_id]
+        const fromLocation = locationMap[item.from_location_id]
+        
+        const quantity = item.number_of_units || item.total_volume || item.total_weight || 0
+        
+        return {
+          id: `issuance-${item.id}`,
+          staff_id: item.issued_to,
+          staff_name: staff?.full_name || 'Unknown',
+          chemical_id: item.chemical_id,
+          chemical_name: chemical?.name || 'Unknown',
+          allocated_quantity: quantity,
+          current_quantity: quantity, // Assume active until usage is recorded
+          unit: chemical?.measurement_unit || 'units',
+          location_id: item.to_location_id || staff?.location_id,
+          location_name: toLocation?.name || fromLocation?.name || 'Unknown',
+          last_usage: null,
+          allocation_date: item.issuance_date,
+          status: 'active' as const,
+        }
+      })
+
+      // Combine both data sources
+      let formattedData: ChemicalAllocation[] = [...assignmentData, ...issuanceData]
+        .sort((a, b) => new Date(b.allocation_date).getTime() - new Date(a.allocation_date).getTime())
 
       // Apply role-based filtering
       formattedData = applyRoleBasedFiltering(formattedData, user, userMap, locationMap)
