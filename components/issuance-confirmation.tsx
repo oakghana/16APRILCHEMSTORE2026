@@ -453,68 +453,6 @@ export function IssuanceConfirmation() {
     }
   }
 
-        // Add to receiver's stock
-        const { data: receiverStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", issuanceData.chemical_id)
-          .eq("location_id", issuanceData.to_location_id)
-          .single()
-
-        if (receiverStock) {
-          await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: receiverStock.current_stock + issuanceData.number_of_units,
-            })
-            .eq("id", receiverStock.id)
-        } else {
-          // Create new stock record for receiver
-          await supabase.from("chemical_stock").insert({
-            chemical_id: issuanceData.chemical_id,
-            location_id: issuanceData.to_location_id,
-            current_stock: issuanceData.number_of_units,
-            minimum_stock: 0,
-            maximum_stock: 10000,
-          })
-        }
-      }
-
-      // Create notification for the issuer
-      const { data: issuance } = await supabase
-        .from("chemical_issuances")
-        .select("issued_by")
-        .eq("id", selectedIssuance.id)
-        .single()
-
-      if (issuance?.issued_by) {
-        await supabase.from("notifications").insert({
-          recipient_id: issuance.issued_by,
-          notification_type_id: "issuance_confirmed",
-          title: "Issuance Confirmed",
-          message: `${user.full_name} confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}`,
-          severity: "INFO",
-          data: { issuance_id: selectedIssuance.id },
-        })
-      }
-
-      toast.success("Issuance confirmed successfully!", {
-        description: `Stock has been updated for ${selectedIssuance.chemical_name}`,
-      })
-
-      setConfirmDialogOpen(false)
-      setSelectedIssuance(null)
-      loadPendingConfirmations()
-      loadConfirmedIssuances()
-      loadSentIssuances()
-    } catch (error: any) {
-      console.error("Error confirming issuance:", error)
-      toast.error("Failed to confirm issuance", { description: error.message })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleRejectIssuance = async () => {
     // Rejection feature not yet supported with current schema
     // This will be implemented when rejection columns are added to the database
