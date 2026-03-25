@@ -62,20 +62,40 @@ export function AnalyticsDashboard() {
   const loadLocations = async () => {
     try {
       const supabase = createClient()
-      let locationsQuery = supabase.from("qcc_locations").select("id, name, type")
+      let locationsQuery = supabase.from("qcc_locations").select("id, name, type, region_id").eq("active", true)
 
       if (!isAdmin() && user?.location_id) {
-        locationsQuery = locationsQuery.eq("id", user.location_id)
+        // For Regional Store Keepers: get their region and all districts in that region
+        const { data: userLoc } = await supabase
+          .from("qcc_locations")
+          .select("id, name, type, region_id")
+          .eq("id", user.location_id)
+          .single()
+
+        if (userLoc?.type === "Regional") {
+          // Regional SK - show all districts in their region
+          locationsQuery = supabase
+            .from("qcc_locations")
+            .select("id, name, type, region_id")
+            .eq("active", true)
+            .eq("region_id", userLoc.id)
+        } else if (userLoc?.type === "District") {
+          // District SK - show their district and any sub-locations
+          locationsQuery = supabase
+            .from("qcc_locations")
+            .select("id, name, type, region_id")
+            .eq("active", true)
+            .or(`id.eq.${user.location_id},region_id.eq.${user.location_id}`)
+        } else {
+          // Central SK - show only their location
+          locationsQuery = locationsQuery.eq("id", user.location_id)
+        }
       }
 
       const { data: locations } = await locationsQuery
 
       if (locations) {
         setAvailableLocations(locations as Array<{ id: string; name: string }>)
-        // Set default location for non-admins
-        if (!isAdmin() && user?.location_id) {
-          setSelectedLocation(user.location_id)
-        }
       }
     } catch (error) {
       console.error("[v0] Error loading locations:", error)
@@ -321,14 +341,14 @@ export function AnalyticsDashboard() {
           </p>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          {isAdmin() && availableLocations.length > 0 && (
+          {(isAdmin() || isKeeper()) && availableLocations.length > 1 && (
             <Select value={selectedLocation || ""} onValueChange={(val) => setSelectedLocation(val || null)}>
-              <SelectTrigger className="w-[180px] h-9 text-sm">
+              <SelectTrigger className="w-[200px] h-9 text-sm">
                 <MapPin className="h-4 w-4 mr-2" />
-                <SelectValue placeholder="All Locations" />
+                <SelectValue placeholder={isAdmin() ? "All Locations" : "Select Location"} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All Locations</SelectItem>
+                {isAdmin() && <SelectItem value="">All Locations</SelectItem>}
                 {availableLocations.map((loc) => (
                   <SelectItem key={loc.id} value={loc.id}>
                     {loc.name}
