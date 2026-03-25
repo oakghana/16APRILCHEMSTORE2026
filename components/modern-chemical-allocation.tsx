@@ -605,39 +605,79 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
   const loadFormData = async () => {
     try {
       const roleName = user?.user_roles?.name
+      const isRegionalSK = roleName === 'Regional Store Keeper'
+      const isDistrictSK = roleName === 'District Store Keeper'
 
-      // Build staff query with role info
+      // ── Staff query ──────────────────────────────────────────────────
+      // Fetch users with their role name; filter by region/location then
+      // narrow down allowed roles client-side (Supabase can't .in() on a
+      // foreign-table column via PostgREST without an RPC).
       let staffQuery = supabase
         .from('qcc_users')
-        .select('id, full_name, email, department, region_id, location_id, user_roles!inner(name)')
-        .eq('status', 'active')
+        .select('id, full_name, email, department, region_id, location_id, role_id, user_roles(name)')
         .eq('is_deactivated', false)
+        .neq('id', user?.id) // exclude self
 
-      if (roleName === 'Regional Store Keeper') {
-        // Only show: District Store Keepers and Staff (HO/Regional/District) in the same region
-        const allowedRoles = ['District Store Keeper', 'Head Office Staff', 'Regional Staff', 'District Staff']
-        staffQuery = staffQuery
-          .eq('region_id', user?.region_id)
-          .in('user_roles.name', allowedRoles)
-      } else if (roleName === 'District Store Keeper') {
-        // Only show Staff in the same location/district
-        const allowedRoles = ['Head Office Staff', 'Regional Staff', 'District Staff']
-        staffQuery = staffQuery
-          .eq('location_id', user?.location_id)
-          .in('user_roles.name', allowedRoles)
+      if (isRegionalSK) {
+        staffQuery = staffQuery.eq('region_id', user?.region_id)
+      } else if (isDistrictSK) {
+        staffQuery = staffQuery.eq('location_id', user?.location_id)
       }
-      // Admin and Central Stores Keeper see all staff
 
-      const [staffData, chemicalData] = await Promise.all([
-        staffQuery,
-        supabase
+      // ── Chemical query ───────────────────────────────────────────────
+      // For Regional/District SK: only chemicals that have been issued TO
+      // their location via chemical_issuances.
+      // For Admin/Central: all active chemicals.
+      let chemicalPromise: Promise<any>
+
+      if (isRegionalSK || isDistrictSK) {
+        chemicalPromise = supabase
+          .from('chemical_issuances')
+          .select('chemical_id, chemicals(id, name, measurement_unit)')
+          .eq('to_location_id', user?.location_id)
+          .eq('is_deactivated', false)
+          .not('chemicals', 'is', null)
+      } else {
+        chemicalPromise = supabase
           .from('chemicals')
           .select('id, name, measurement_unit')
-          .eq('active', true),
-      ])
+          .eq('active', true)
+          .eq('is_deactivated', false)
+      }
 
-      setStaff(staffData.data || [])
-      setChemicals(chemicalData.data || [])
+      const [staffData, chemicalData] = await Promise.all([staffQuery, chemicalPromise])
+
+      // ── Post-filter staff by allowed roles ───────────────────────────
+      const allowedRolesForRegional = ['District Store Keeper', 'Head Office Staff', 'Regional Staff', 'District Staff', 'Staff']
+      const allowedRolesForDistrict = ['Head Office Staff', 'Regional Staff', 'District Staff', 'Staff']
+
+      let filteredStaff = staffData.data || []
+      if (isRegionalSK) {
+        filteredStaff = filteredStaff.filter((s: any) =>
+          allowedRolesForRegional.includes(s.user_roles?.name)
+        )
+      } else if (isDistrictSK) {
+        filteredStaff = filteredStaff.filter((s: any) =>
+          allowedRolesForDistrict.includes(s.user_roles?.name)
+        )
+      }
+
+      setStaff(filteredStaff)
+
+      // ── De-duplicate chemicals ────────────────────────────────────────
+      if (isRegionalSK || isDistrictSK) {
+        const seen = new Set<number>()
+        const unique = (chemicalData.data || [])
+          .map((row: any) => row.chemicals)
+          .filter((c: any) => {
+            if (!c || seen.has(c.id)) return false
+            seen.add(c.id)
+            return true
+          })
+        setChemicals(unique)
+      } else {
+        setChemicals(chemicalData.data || [])
+      }
     } catch (error) {
       console.error('Error loading form data:', error)
       toast({
