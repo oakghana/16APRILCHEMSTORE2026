@@ -141,6 +141,8 @@ export function IssuanceTracking() {
   const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [issuanceTab, setIssuanceTab] = useState("active")
   const [receiptTab, setReceiptTab] = useState("active")
+  const [adminAllIssuances, setAdminAllIssuances] = useState<Issuance[]>([])
+  const [adminAllLoading, setAdminAllLoading] = useState(false)
 
   const loadChemicals = async () => {
     try {
@@ -284,6 +286,61 @@ export function IssuanceTracking() {
         description: "Please try again.",
         position: "bottom-left",
       })
+    }
+  }
+
+  const loadAdminAllIssuances = async () => {
+    try {
+      setAdminAllLoading(true)
+      const supabase = createClient()
+
+      // Fetch all issuances regardless of location/role for admins
+      const { data: issuanceData, error: issuanceError } = await supabase
+        .from("chemical_issuances")
+        .select("*")
+        .order("created_at", { ascending: false })
+
+      if (issuanceError) {
+        console.error("[v0] Error loading all issuances:", issuanceError)
+        toast.error("Failed to load all issuances", {
+          description: issuanceError.message,
+          position: "bottom-left",
+        })
+        return
+      }
+
+      // Fetch related data separately
+      const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_users").select("id, full_name, location_id"),
+        supabase.from("qcc_locations").select("id, name, region_id"),
+      ])
+
+      // Create lookup maps
+      const chemicalsMap = new Map(chemicalsRes.data?.map((c) => [c.id, c]) || [])
+      const usersMap = new Map(usersRes.data?.map((u) => [u.id, u]) || [])
+      const locationsMap = new Map(locationsRes.data?.map((l) => [l.id, l]) || [])
+
+      // Enrich issuance data
+      const enrichedIssuances =
+        issuanceData?.map((issuance) => ({
+          ...issuance,
+          chemicals: chemicalsMap.get(issuance.chemical_id),
+          qcc_users_issued_to: usersMap.get(issuance.issued_to),
+          qcc_users_issued_by: usersMap.get(issuance.issued_by),
+          qcc_locations_from: locationsMap.get(issuance.from_location_id),
+          qcc_locations_to: locationsMap.get(issuance.to_location_id),
+        })) || []
+
+      setAdminAllIssuances(enrichedIssuances)
+    } catch (error) {
+      console.error("[v0] Error loading all issuances:", error)
+      toast.error("Failed to load all issuances", {
+        description: "Please try again.",
+        position: "bottom-left",
+      })
+    } finally {
+      setAdminAllLoading(false)
     }
   }
 
@@ -1764,6 +1821,14 @@ export function IssuanceTracking() {
           >
             Deactivated {deactivatedIssuances.length > 0 && <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{deactivatedIssuances.length}</span>}
           </button>
+          {user?.user_roles?.name === "Admin" && (
+            <button
+              onClick={() => { setIssuanceTab("admin"); loadAdminAllIssuances() }}
+              className={`pb-2 px-1 text-sm font-medium border-b-2 transition-colors ${issuanceTab === "admin" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              All Issuances <span className="ml-1 text-xs bg-muted px-1.5 py-0.5 rounded-full">{adminAllIssuances.length}</span>
+            </button>
+          )}
         </div>
 
         {issuanceTab === "active" ? (
@@ -1891,11 +1956,11 @@ export function IssuanceTracking() {
               </table>
             </div>
           )
-        ) : (
-          deactivatedLoading ? (
-            <div className="text-center py-8 text-muted-foreground">Loading deactivated issuances...</div>
-          ) : deactivatedIssuances.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">No deactivated issuances found.</div>
+        ) : issuanceTab === "admin" ? (
+          adminAllLoading ? (
+            <div className="text-center py-8 text-muted-foreground">Loading all issuances...</div>
+          ) : adminAllIssuances.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No issuances found in the database.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -1903,28 +1968,64 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">From Location</th>
+                    <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
                     <th className="text-left p-3 font-semibold">Date</th>
+                    <th className="text-left p-3 font-semibold">Status</th>
                     <th className="text-center p-3 font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {deactivatedIssuances.map((issuance) => (
-                    <tr key={issuance.id} className="border-b hover:bg-muted/30 opacity-75 transition-colors">
+                  {adminAllIssuances.map((issuance) => (
+                    <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
                       <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
+                      <td className="p-3">
+                        <span className={`text-xs px-2 py-1 rounded-full font-medium ${
+                          issuance.is_deactivated ? "bg-red-100 text-red-700" : "bg-green-100 text-green-700"
+                        }`}>
+                          {issuance.is_deactivated ? "Deactivated" : "Active"}
+                        </span>
+                      </td>
                       <td className="p-3 text-center">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleRestoreIssuance(issuance.id, issuance.requisition_number)}
-                          className="gap-1 text-primary border-primary/30 hover:bg-primary/10"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Restore
-                        </Button>
+                        <div className="flex justify-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setEditingIssuance(issuance)
+                              setIssuanceForm({
+                                requisition_number: issuance.requisition_number,
+                                chemical_id: issuance.chemical_id.toString(),
+                                issued_to: issuance.issued_to.toString(),
+                                from_location_id: issuance.from_location_id.toString(),
+                                to_location_id: issuance.to_location_id.toString(),
+                                number_of_units: issuance.number_of_units.toString(),
+                                unit_weight: issuance.unit_weight.toString(),
+                                unit_price: issuance.unit_price.toString(),
+                                purpose: issuance.purpose || "",
+                                issuance_date: issuance.issuance_date,
+                                notes: issuance.notes || "",
+                                unit_type: "L",
+                              })
+                              setShowIssuanceDialog(true)
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteIssuance(issuance.id)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1932,7 +2033,7 @@ export function IssuanceTracking() {
               </table>
             </div>
           )
-        )}
+        ) : null}
       </div>
 
       {/* Receipts Table */}
