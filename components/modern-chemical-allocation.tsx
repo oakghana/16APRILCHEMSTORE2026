@@ -92,11 +92,16 @@ export function ModernChemicalAllocation() {
       return data
     }
 
-    // Regional store heads see their region's allocations
+    // Regional store keepers see their region's allocations
+    // Match by region_id OR by location if region_id is null on the staff
     if (userRole === 'Regional Store Keeper') {
       return data.filter((allocation) => {
         const staff = userMap[allocation.staff_id]
-        return staff?.region_id === currentUser.region_id
+        const staffRegion = staff?.region_id || locationMap[staff?.location_id]?.region_id
+        const myRegion = currentUser.region_id || locationMap[currentUser.location_id]?.region_id
+        if (myRegion && staffRegion && staffRegion === myRegion) return true
+        // Fallback: same location
+        return staff?.location_id === currentUser.location_id
       })
     }
 
@@ -609,25 +614,17 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
       const isDistrictSK = roleName === 'District Store Keeper'
 
       // ── Staff query ──────────────────────────────────────────────────
-      // Fetch users with their role name; filter by region/location then
-      // narrow down allowed roles client-side (Supabase can't .in() on a
-      // foreign-table column via PostgREST without an RPC).
-      let staffQuery = supabase
+      // Fetch all non-deactivated users with their roles, then filter client-side
+      // to handle NULL region_id fields correctly
+      const staffQuery = supabase
         .from('qcc_users')
-        .select('id, full_name, email, department, region_id, location_id, role_id, user_roles(name)')
+        .select('id, full_name, email, department, region_id, location_id, role_id, user_roles(name), qcc_locations(region_id)')
         .eq('is_deactivated', false)
         .neq('id', user?.id) // exclude self
 
-      if (isRegionalSK) {
-        staffQuery = staffQuery.eq('region_id', user?.region_id)
-      } else if (isDistrictSK) {
-        staffQuery = staffQuery.eq('location_id', user?.location_id)
-      }
-
       // ── Chemical query ───────────────────────────────────────────────
-      // For Regional/District SK: only chemicals that have been issued TO
-      // their location via chemical_issuances.
-      // For Admin/Central: all active chemicals.
+      // For Regional/District SK: only chemicals issued TO their location
+      // For Admin/Central: all active chemicals
       let chemicalPromise: Promise<any>
 
       if (isRegionalSK || isDistrictSK) {
@@ -635,7 +632,7 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
           .from('chemical_issuances')
           .select('chemical_id, chemicals(id, name, measurement_unit)')
           .eq('to_location_id', user?.location_id)
-          .eq('is_deactivated', false)
+          .or('is_deactivated.is.null,is_deactivated.eq.false')
           .not('chemicals', 'is', null)
       } else {
         chemicalPromise = supabase
@@ -647,18 +644,30 @@ function AllocationForm({ onSuccess }: AllocationFormProps) {
 
       const [staffData, chemicalData] = await Promise.all([staffQuery, chemicalPromise])
 
-      // ── Post-filter staff by allowed roles ───────────────────────────
+      // ── Post-filter staff by allowed roles AND region/location ───────
       const allowedRolesForRegional = ['District Store Keeper', 'Head Office Staff', 'Regional Staff', 'District Staff', 'Staff']
       const allowedRolesForDistrict = ['Head Office Staff', 'Regional Staff', 'District Staff', 'Staff']
 
-      let filteredStaff = staffData.data || []
+      // Normalize each staff member's effective region_id
+      const allStaff = (staffData.data || []).map((s: any) => ({
+        ...s,
+        effective_region_id: s.region_id || s.qcc_locations?.region_id,
+      }))
+
+      let filteredStaff = allStaff
       if (isRegionalSK) {
-        filteredStaff = filteredStaff.filter((s: any) =>
-          allowedRolesForRegional.includes(s.user_roles?.name)
+        const myRegionId = user?.region_id || (user as any)?.qcc_locations?.region_id
+        filteredStaff = allStaff.filter((s: any) =>
+          allowedRolesForRegional.includes(s.user_roles?.name) &&
+          (
+            (myRegionId && s.effective_region_id === myRegionId) ||
+            (user?.location_id && s.location_id === user?.location_id)
+          )
         )
       } else if (isDistrictSK) {
-        filteredStaff = filteredStaff.filter((s: any) =>
-          allowedRolesForDistrict.includes(s.user_roles?.name)
+        filteredStaff = allStaff.filter((s: any) =>
+          allowedRolesForDistrict.includes(s.user_roles?.name) &&
+          s.location_id === user?.location_id
         )
       }
 
