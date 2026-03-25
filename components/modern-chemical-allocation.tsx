@@ -50,6 +50,9 @@ interface ChemicalAllocation {
   unit: string
   location_id: string
   location_name: string
+  region_name: string
+  assigned_by: string
+  assigned_by_role: string
   last_usage: string | null
   allocation_date: string
   status: 'active' | 'depleted' | 'expired'
@@ -124,7 +127,7 @@ export function ModernChemicalAllocation() {
       // Fetch chemical assignments (original allocations)
       const { data: assignments, error: assignError } = await supabase
         .from('chemical_assignments')
-        .select('id, user_id, chemical_id, assigned_date, used, active')
+        .select('id, user_id, chemical_id, assigned_date, assigned_by, used, active')
         .eq('active', true)
         .order('assigned_date', { ascending: false })
 
@@ -150,7 +153,13 @@ export function ModernChemicalAllocation() {
       // Fetch users
       const { data: users, error: userError } = await supabase
         .from('qcc_users')
-        .select('id, full_name, location_id, region_id')
+        .select(`
+          id, 
+          full_name, 
+          location_id, 
+          region_id,
+          user_roles(name)
+        `)
 
       if (userError) throw userError
 
@@ -180,6 +189,7 @@ export function ModernChemicalAllocation() {
         const staff = userMap[item.user_id]
         const chemical = chemicalMap[item.chemical_id]
         const location = locationMap[staff?.location_id]
+        const assignedByUser = userMap[item.assigned_by]
 
         const isUsed = item.used
         let status: 'active' | 'depleted' | 'expired' = 'active'
@@ -196,6 +206,9 @@ export function ModernChemicalAllocation() {
           unit: chemical?.measurement_unit || 'units',
           location_id: staff?.location_id,
           location_name: location?.name || 'Unknown',
+          region_name: location?.region_id ? (locations?.find((l: any) => l.id === location.region_id)?.name || 'Unknown') : 'Unknown',
+          assigned_by: assignedByUser?.full_name || 'Unknown',
+          assigned_by_role: assignedByUser?.user_roles?.name || 'Unknown',
           last_usage: null,
           allocation_date: item.assigned_date,
           status,
@@ -416,6 +429,18 @@ export function ModernChemicalAllocation() {
                 <div className="space-y-1">
                   <p className="text-sm text-muted-foreground">Location</p>
                   <p className="font-medium">{viewingAllocation.location_name}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Region</p>
+                  <p className="font-medium">{viewingAllocation.region_name}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Assigned By</p>
+                  <p className="font-medium">{viewingAllocation.assigned_by}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Assigner Role</p>
+                  <p className="font-medium text-xs">{viewingAllocation.assigned_by_role}</p>
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm text-muted-foreground">Status</p>
