@@ -1650,8 +1650,8 @@ export function IssuanceTracking() {
                           </SelectTrigger>
                           <SelectContent>
                             {filteredUsers.map((user) => {
-                              // Find location name
-                              const location = locations.find((loc) => loc.id === user.location_id);
+                              // Find location name - convert both to strings for reliable matching
+                              const location = locations.find((loc) => String(loc.id) === String(user.location_id));
                               // Find stock for selected chemical at this user's location
                               const stock = stockLevels.find(
                                 (s) =>
