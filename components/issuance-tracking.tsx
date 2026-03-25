@@ -53,6 +53,7 @@ interface Issuance {
   purpose: string
   issuance_date: string
   created_at: string
+  created_by: number
 }
 
 interface Receipt {
@@ -1676,39 +1677,81 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{formatCurrency(issuance.total_cost || 0)}</td>
                       <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
                       <td className="p-3 text-center">
-                        <div className="flex justify-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setEditingIssuance(issuance)
-                              setIssuanceForm({
-                                requisition_number: issuance.requisition_number,
-                                chemical_id: issuance.chemical_id.toString(),
-                                issued_to: issuance.issued_to.toString(),
-                                from_location_id: issuance.from_location_id.toString(),
-                                to_location_id: issuance.to_location_id.toString(),
-                                number_of_units: issuance.number_of_units.toString(),
-                                unit_weight: issuance.unit_weight.toString(),
-                                unit_price: issuance.unit_price.toString(),
-                                purpose: issuance.purpose || "",
-                                issuance_date: issuance.issuance_date,
-                                notes: issuance.notes || "",
-                                unit_type: "L",
-                              })
-                              setShowIssuanceDialog(true)
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => handleDeleteIssuance(issuance.id)}
-                          >
-                            Deactivate
-                          </Button>
-                        </div>
+                        {(() => {
+                          const roleName = user?.user_roles?.name
+                          const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
+                          const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
+                          const isOwner = issuance.created_by === user?.id
+
+                          if (isCentralAdmin) {
+                            return (
+                              <div className="flex justify-center gap-2">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingIssuance(issuance)
+                                    setIssuanceForm({
+                                      requisition_number: issuance.requisition_number,
+                                      chemical_id: issuance.chemical_id.toString(),
+                                      issued_to: issuance.issued_to.toString(),
+                                      from_location_id: issuance.from_location_id.toString(),
+                                      to_location_id: issuance.to_location_id.toString(),
+                                      number_of_units: issuance.number_of_units.toString(),
+                                      unit_weight: issuance.unit_weight.toString(),
+                                      unit_price: issuance.unit_price.toString(),
+                                      purpose: issuance.purpose || "",
+                                      issuance_date: issuance.issuance_date,
+                                      notes: issuance.notes || "",
+                                      unit_type: "L",
+                                    })
+                                    setShowIssuanceDialog(true)
+                                  }}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  onClick={() => handleDeleteIssuance(issuance.id)}
+                                >
+                                  Delete
+                                </Button>
+                              </div>
+                            )
+                          }
+
+                          if (isRegionalOrDistrict && isOwner) {
+                            return (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingIssuance(issuance)
+                                  setIssuanceForm({
+                                    requisition_number: issuance.requisition_number,
+                                    chemical_id: issuance.chemical_id.toString(),
+                                    issued_to: issuance.issued_to.toString(),
+                                    from_location_id: issuance.from_location_id.toString(),
+                                    to_location_id: issuance.to_location_id.toString(),
+                                    number_of_units: issuance.number_of_units.toString(),
+                                    unit_weight: issuance.unit_weight.toString(),
+                                    unit_price: issuance.unit_price.toString(),
+                                    purpose: issuance.purpose || "",
+                                    issuance_date: issuance.issuance_date,
+                                    notes: issuance.notes || "",
+                                    unit_type: "L",
+                                  })
+                                  setShowIssuanceDialog(true)
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            )
+                          }
+
+                          return null
+                        })()}
                       </td>
                     </tr>
                   ))}
