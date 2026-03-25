@@ -1273,10 +1273,17 @@ export function IssuanceTracking() {
   }
 
   const filterUsersForIssuance = () => {
-    if (!user) return;
+    if (!users || users.length === 0) {
+      console.log("[v0] No users available")
+      setFilteredUsers([])
+      return
+    }
 
-    const userRole = user.user_roles?.name;
-    // Get current user's effective region_id (from user, from qcc_locations join, or by looking up location)
+    const userRole = user?.user_roles?.name
+    console.log("[v0] Filtering users for role:", userRole)
+    console.log("[v0] Total users available:", users.length)
+    console.log("[v0] Users sample:", users.slice(0, 3).map(u => ({ name: u.full_name, role: u.user_roles?.name, location_id: u.location_id })))
+
     const myLocationData = locations.find((l: any) => l.id === user.location_id)
     const myRegionId = user.region_id || (user as any).qcc_locations?.region_id || myLocationData?.region_id
 
@@ -1287,6 +1294,7 @@ export function IssuanceTracking() {
           u.user_roles?.name === "Regional Store Keeper" ||
           u.user_roles?.name === "Head Office Staff"
       );
+      console.log("[v0] Central SK filtered users:", filtered.length)
       setFilteredUsers(filtered);
       return;
     }
@@ -1295,18 +1303,56 @@ export function IssuanceTracking() {
       // Can issue to District Store Keepers and Staff under their region
       // Match by region_id OR by location_id (same location means same region)
       const allowedRoles = ["District Store Keeper", "Regional Staff", "District Staff", "Head Office Staff", "Staff"]
+      console.log("[v0] Regional SK - My region:", myRegionId, "My location:", user.location_id)
+      
       const filtered = users.filter(
         (u) => {
-          if (!allowedRoles.includes(u.user_roles?.name)) return false
+          if (!allowedRoles.includes(u.user_roles?.name)) {
+            console.log("[v0] Filtering out", u.full_name, "- role", u.user_roles?.name, "not in allowed roles")
+            return false
+          }
           // Exclude self
-          if (u.id === user.id) return false
-          // Match by region_id (either direct or normalized from location)
-          if (u.region_id && myRegionId && u.region_id === myRegionId) return true
-          // Match by same location (if user has no region_id but same location)
-          if (u.location_id && user.location_id && u.location_id === user.location_id) return true
+          if (u.id === user.id) {
+            console.log("[v0] Filtering out self:", u.full_name)
+            return false
+          }
+          
+          // PRIORITY 1: Match by region_id (either direct or normalized from location)
+          if (u.region_id && myRegionId && u.region_id === myRegionId) {
+            console.log("[v0] Including", u.full_name, "- matched by region_id")
+            return true
+          }
+          
+          // PRIORITY 2: Match by same location (if user has no region_id but same location)
+          if (u.location_id && user.location_id && u.location_id === user.location_id) {
+            console.log("[v0] Including", u.full_name, "- matched by location_id")
+            return true
+          }
+          
+          // PRIORITY 3: For generic "Staff" role, include if they're in same region or any district under this region
+          if (u.user_roles?.name === "Staff") {
+            // Try to match by location's region
+            const userLocationData = locations.find((l: any) => l.id === u.location_id)
+            const userRegionId = u.region_id || userLocationData?.region_id
+            
+            // Check if this staff's region matches
+            if (userRegionId && myRegionId && userRegionId === myRegionId) {
+              console.log("[v0] Including", u.full_name, "- generic Staff matched by location region")
+              return true
+            }
+            
+            // Check if staff is in a location that belongs to our region
+            if (userLocationData?.region_id && myRegionId && userLocationData.region_id === myRegionId) {
+              console.log("[v0] Including", u.full_name, "- Staff in our region's location")
+              return true
+            }
+          }
+          
+          console.log("[v0] Filtering out", u.full_name, "- region/location mismatch. User region:", u.region_id, "location:", u.location_id)
           return false
         }
       );
+      console.log("[v0] Regional SK filtered users:", filtered.length)
       setFilteredUsers(filtered);
       return;
     }
@@ -1317,11 +1363,13 @@ export function IssuanceTracking() {
         (u) =>
           u.user_roles?.name === "District Staff" && u.location_id === user.location_id
       );
+      console.log("[v0] District SK filtered users:", filtered.length)
       setFilteredUsers(filtered);
       return;
     }
 
     // Admin and others see all
+    console.log("[v0] Admin or other role - showing all users")
     setFilteredUsers(users);
   }
 
@@ -1373,7 +1421,7 @@ export function IssuanceTracking() {
         received_by: user.id?.toString() || "",
       }))
     }
-  }, [user, users])
+  }, [user, users, locations])
 
   // DEBUG: Log assignedChemicals and filteredUsers for dropdown troubleshooting
   if (typeof window !== "undefined") {
