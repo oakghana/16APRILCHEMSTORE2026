@@ -64,6 +64,8 @@ export function ModernChemicalAllocation() {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingAllocation, setEditingAllocation] = useState<ChemicalAllocation | null>(null)
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
+  const [viewingAllocation, setViewingAllocation] = useState<ChemicalAllocation | null>(null)
+  const [isViewDialogOpen, setIsViewDialogOpen] = useState(false)
   const { toast } = useToast()
   const supabase = createClient()
 
@@ -371,6 +373,7 @@ export function ModernChemicalAllocation() {
               getStatusColor={getStatusColor}
               getUsagePercentage={getUsagePercentage}
               onEdit={(a) => { setEditingAllocation(a); setIsEditDialogOpen(true) }}
+              onViewDetails={(a) => { setViewingAllocation(a); setIsViewDialogOpen(true) }}
             />
           ))}
         </div>
@@ -392,6 +395,84 @@ export function ModernChemicalAllocation() {
         </DialogContent>
       </Dialog>
 
+      {/* View Details Dialog */}
+      <Dialog open={isViewDialogOpen} onOpenChange={(open) => { setIsViewDialogOpen(open); if (!open) setViewingAllocation(null) }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Allocation Details</DialogTitle>
+            <DialogDescription>View complete details of this chemical allocation.</DialogDescription>
+          </DialogHeader>
+          {viewingAllocation && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Chemical</p>
+                  <p className="font-medium">{viewingAllocation.chemical_name}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Staff Member</p>
+                  <p className="font-medium">{viewingAllocation.staff_name}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Location</p>
+                  <p className="font-medium">{viewingAllocation.location_name}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Status</p>
+                  <Badge className={getStatusColor(viewingAllocation.status)}>
+                    {viewingAllocation.status}
+                  </Badge>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Allocated Quantity</p>
+                  <p className="font-medium">{viewingAllocation.allocated_quantity} {viewingAllocation.unit}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Remaining Quantity</p>
+                  <p className="font-medium">{viewingAllocation.current_quantity} {viewingAllocation.unit}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Allocation Date</p>
+                  <p className="font-medium">{viewingAllocation.allocation_date ? new Date(viewingAllocation.allocation_date).toLocaleDateString() : 'N/A'}</p>
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm text-muted-foreground">Last Usage</p>
+                  <p className="font-medium">{viewingAllocation.last_usage ? new Date(viewingAllocation.last_usage).toLocaleDateString() : 'No usage recorded'}</p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Usage Progress</p>
+                <Progress value={getUsagePercentage(viewingAllocation.current_quantity, viewingAllocation.allocated_quantity)} className="h-2" />
+                <p className="text-xs text-muted-foreground text-right">
+                  {(100 - getUsagePercentage(viewingAllocation.current_quantity, viewingAllocation.allocated_quantity)).toFixed(0)}% used
+                </p>
+              </div>
+              <div className="flex gap-2 pt-4">
+                <Button 
+                  variant="outline" 
+                  className="flex-1"
+                  onClick={() => { setIsViewDialogOpen(false); setViewingAllocation(null) }}
+                >
+                  Close
+                </Button>
+                <Button 
+                  className="flex-1 gap-2"
+                  onClick={() => { 
+                    setIsViewDialogOpen(false); 
+                    setEditingAllocation(viewingAllocation); 
+                    setViewingAllocation(null);
+                    setIsEditDialogOpen(true); 
+                  }}
+                >
+                  <Edit className="w-4 h-4" />
+                  Edit Allocation
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Summary Stats */}
       <SummaryStats allocations={filteredAllocations} />
     </div>
@@ -403,11 +484,13 @@ function AllocationCard({
   getStatusColor,
   getUsagePercentage,
   onEdit,
+  onViewDetails,
 }: {
   allocation: ChemicalAllocation
   getStatusColor: (status: string) => string
   getUsagePercentage: (current: number, allocated: number) => number
   onEdit: (allocation: ChemicalAllocation) => void
+  onViewDetails: (allocation: ChemicalAllocation) => void
 }) {
   const usagePercentage = getUsagePercentage(
     allocation.current_quantity,
@@ -501,7 +584,7 @@ function AllocationCard({
 
         {/* Action Buttons */}
         <div className="flex gap-2 mt-2">
-          <Button variant="outline" className="flex-1 gap-2" size="sm">
+          <Button variant="outline" className="flex-1 gap-2" size="sm" onClick={() => onViewDetails(allocation)}>
             View Details
             <ChevronRight className="w-3 h-3" />
           </Button>
