@@ -206,7 +206,36 @@ export function IssuanceTracking() {
     }
   }
 
-  const loadUsers = async () => {
+  const getLatestBatchForChemical = async (chemicalId: string, locationId?: string) => {
+    try {
+      const supabase = createClient()
+      
+      let query = supabase
+        .from("chemical_receipts")
+        .select("batch_number, chemical_id, location_id")
+        .eq("chemical_id", chemicalId)
+        .eq("active", true)
+        .order("received_date", { ascending: false })
+        .limit(1)
+
+      // If location provided, filter by location too
+      if (locationId) {
+        query = query.eq("location_id", locationId)
+      }
+
+      const { data, error } = await query
+
+      if (error) {
+        console.error("[v0] Error fetching batch number:", error)
+        return ""
+      }
+
+      return data?.[0]?.batch_number || ""
+    } catch (error) {
+      console.error("[v0] Error in getLatestBatchForChemical:", error)
+      return ""
+    }
+  }
     try {
       const supabase = createClient()
 
@@ -1545,7 +1574,7 @@ export function IssuanceTracking() {
                           <Label className="text-sm font-medium">Chemical *</Label>
                           <Select
                             value={issuanceForm.chemical_id}
-                            onValueChange={(value) => {
+                            onValueChange={async (value) => {
                               setIssuanceForm({ ...issuanceForm, chemical_id: value })
                               const selectedChemical = assignedChemicals.find(
                                 (item) => item.chemicals?.id.toString() === value,
@@ -1556,6 +1585,13 @@ export function IssuanceTracking() {
                                   unit_type: selectedChemical.chemicals.measurement_unit,
                                   unit_weight: selectedChemical.stock?.unit_weight?.toString() || "",
                                   unit_price: selectedChemical.stock?.unit_price?.toString() || "",
+                                }))
+                                
+                                // Auto-populate batch number from latest receipt
+                                const batchNumber = await getLatestBatchForChemical(value, user?.location_id?.toString())
+                                setIssuanceForm((prev) => ({
+                                  ...prev,
+                                  batch_number: batchNumber,
                                 }))
                               }
                             }}
