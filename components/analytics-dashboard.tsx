@@ -58,15 +58,24 @@ export function AnalyticsDashboard() {
       setLoading(true)
       const supabase = createClient()
 
-      // Fetch all locations with type and region_id
-      const { data: locations } = await supabase
-        .from("qcc_locations")
-        .select("id, name, type, region_id")
+      // Fetch locations - if not admin, filter to user's accessible locations
+      let locationsQuery = supabase.from("qcc_locations").select("id, name, type, region_id")
+      
+      if (!isAdmin() && user?.location_id) {
+        // For non-admins, only get their location and related locations
+        locationsQuery = locationsQuery.eq("id", user.location_id)
+      }
 
-      // Fetch all chemical stock records
-      const { data: stockRows } = await supabase
-        .from("chemical_stock")
-        .select("location_id, current_stock, minimum_stock")
+      const { data: locations } = await locationsQuery
+
+      // Fetch chemical stock records - if not admin, filter to user's location
+      let stockQuery = supabase.from("chemical_stock").select("location_id, current_stock, minimum_stock")
+      
+      if (!isAdmin() && user?.location_id) {
+        stockQuery = stockQuery.eq("location_id", user.location_id)
+      }
+
+      const { data: stockRows } = await stockQuery
 
       // Calculate totals
       let totalStock = 0

@@ -394,7 +394,7 @@ export function ChemicalDashboard() {
                         Expiration
                       </TabsTrigger>
                     </PermissionGuard>
-                    {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
+                    {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer" || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
                       <>
                         <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
                           Suppliers
