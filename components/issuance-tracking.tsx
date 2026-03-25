@@ -114,6 +114,8 @@ export function IssuanceTracking() {
     issuance_date: new Date().toISOString().split("T")[0],
     notes: "",
     unit_type: "L",
+    batch_number: "",
+    receipt_id: "",
   })
 
   const [receiptForm, setReceiptForm] = useState({
@@ -1043,6 +1045,8 @@ export function IssuanceTracking() {
         unit_price: "",
         purpose: "",
         notes: "",
+        batch_number: "",
+        receipt_id: "",
         issuance_date: new Date().toISOString().split("T")[0],
       })
       loadIssuances()
@@ -1640,6 +1644,16 @@ export function IssuanceTracking() {
                       placeholder="Additional notes (optional)"
                     />
                   </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium">Batch Number</Label>
+                    <Input
+                      className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40 font-mono"
+                      value={issuanceForm.batch_number}
+                      onChange={(e) => setIssuanceForm({ ...issuanceForm, batch_number: e.target.value })}
+                      placeholder="Batch/Lot number for tracking (optional)"
+                    />
+                  </div>
                 </div>
               </form>
             </DialogContent>
@@ -1905,6 +1919,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -1917,6 +1932,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
@@ -2032,6 +2048,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
+                    <th className="text-left p-3 font-semibold">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -2045,6 +2062,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
