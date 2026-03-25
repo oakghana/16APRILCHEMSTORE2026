@@ -800,7 +800,7 @@ export function IssuanceTracking() {
           .from("chemical_issuances")
           .select("id")
           .eq("issued_to", Number.parseInt(issuanceForm.issued_to))
-          .eq("confirmation_status", "pending")
+          .eq("confirmed", false)
           .or("is_deactivated.is.null,is_deactivated.eq.false")
           .limit(1)
 
@@ -880,27 +880,15 @@ export function IssuanceTracking() {
           unit_price: unitPrice,
           total_weight: totalWeight,
           total_cost: totalCost,
+          confirmed: false, // New issuances must be confirmed by recipient
         }
         
-        // Only add confirmation_status if the column exists (for safety with schema cache issues)
         let insertedIssuance: any = null
         try {
-          const { data, error } = await supabase.from("chemical_issuances").insert([
-            { ...newIssuance, confirmation_status: "pending" }
-          ]).select().single()
+          const { data, error } = await supabase.from("chemical_issuances").insert([newIssuance]).select().single()
 
-          if (error) {
-            // If confirmation_status is not recognized, try without it
-            if (error.message?.includes("confirmation_status")) {
-              const { data: data2, error: error2 } = await supabase.from("chemical_issuances").insert([newIssuance]).select().single()
-              if (error2) throw error2
-              insertedIssuance = data2
-            } else {
-              throw error
-            }
-          } else {
-            insertedIssuance = data
-          }
+          if (error) throw error
+          insertedIssuance = data
         } catch (err: any) {
           throw err
         }

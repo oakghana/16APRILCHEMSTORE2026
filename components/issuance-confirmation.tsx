@@ -102,11 +102,11 @@ export function IssuanceConfirmation() {
           total_cost,
           purpose,
           issuance_date,
-          confirmation_status,
+          confirmed,
           created_at
         `)
         .eq("issued_to", user.id)
-        .eq("confirmation_status", "pending")
+        .eq("confirmed", false)
         .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
 
@@ -144,7 +144,7 @@ export function IssuanceConfirmation() {
           purpose: issuance.purpose || "",
           unit_price: issuance.unit_price || 0,
           total_cost: issuance.total_cost || 0,
-          confirmation_status: issuance.confirmation_status || "pending",
+          confirmation_status: issuance.confirmed ? "confirmed" : "pending",
           created_at: issuance.created_at,
         }
       })
