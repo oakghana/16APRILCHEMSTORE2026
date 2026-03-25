@@ -264,16 +264,12 @@ export function IssuanceTracking() {
         user_roles: roleMap.get(u.role_id),
       }))
 
-      // For store keepers, filter to their location
-      let usersToSet = enrichedUsers
-      if (!isAdmin() && user?.location_id) {
-        console.log("[v0] Loading users for location:", user.location_id)
-        usersToSet = enrichedUsers.filter((u) => u.location_id === user.location_id)
-      }
-
-      console.log("[v0] Loaded users:", usersToSet.length, "users")
-      console.log("[v0] User data sample:", usersToSet[0])
-      setUsers(enrichedUsers) // Set all enriched users for filtering purposes
+      console.log("[v0] Loaded all users:", enrichedUsers.length, "total")
+      console.log("[v0] Current user:", user?.full_name, "location:", user?.location_id)
+      console.log("[v0] User data sample:", enrichedUsers.slice(0, 2).map(u => ({ name: u.full_name, location: u.location_id, role: u.user_roles?.name })))
+      
+      // Always set ALL enriched users so filterUsersForIssuance can work with the complete list
+      setUsers(enrichedUsers)
     } catch (error) {
       console.error("[v0] Error loading users:", error)
     }
@@ -1304,13 +1300,93 @@ export function IssuanceTracking() {
   }
 
   const filterUsersForIssuance = () => {
-    console.log("[v0] filterUsersForIssuance called - users:", users.length, "user role:", user?.user_roles?.name)
+    console.log("[v0] ====== filterUsersForIssuance START ======")
+    console.log("[v0] users.length:", users.length)
+    console.log("[v0] user.full_name:", user?.full_name)
+    console.log("[v0] user.user_roles?.name:", user?.user_roles?.name)
+    console.log("[v0] user.location_id:", user?.location_id)
     
     if (!users || users.length === 0) {
-      console.log("[v0] No users available")
+      console.log("[v0] No users available to filter")
       setFilteredUsers([])
       return
     }
+
+    const userRole = user?.user_roles?.name
+    const myLocationId = String(user?.location_id || "")
+
+    // For all Store Keeper roles, show all users at the same location (excluding self)
+    if (userRole?.includes("Store Keeper") || userRole?.includes("Stores Keeper")) {
+      const filtered = users.filter((u) => {
+        // Exclude self
+        if (u.id === user?.id) {
+          return false
+        }
+        
+        // Include users at same location (string comparison)
+        const userLocationStr = String(u.location_id || "")
+        
+        if (userLocationStr === myLocationId) {
+          console.log("[v0] ✓ Including", u.full_name, "- same location")
+          return true
+        }
+        
+        // For Regional SK, also include users from districts in their region
+        if (userRole?.includes("Regional")) {
+          const myRegionId = String(user?.region_id || user?.location_id || "")
+          const userRegionStr = String(u.region_id || "")
+          
+          // Check direct region match
+          if (userRegionStr && userRegionStr === myRegionId) {
+            console.log("[v0] ✓ Including", u.full_name, "- same region (direct)")
+            return true
+          }
+          
+          // Check location's region
+          const userLocData = locations.find((l: any) => String(l.id || "") === userLocationStr)
+          if (userLocData?.region_id && String(userLocData.region_id) === myRegionId) {
+            console.log("[v0] ✓ Including", u.full_name, "- location in our region")
+            return true
+          }
+        }
+        
+        // For Central SK, include all Regional Store Keepers
+        if (userRole?.includes("Central") || userRole?.includes("Head Office")) {
+          const roleName = u.user_roles?.name || ""
+          if (roleName.includes("Regional") && !roleName.includes("Staff")) {
+            console.log("[v0] ✓ Including", u.full_name, "- Regional SK for Central")
+            return true
+          }
+        }
+        
+        return false
+      })
+      
+      console.log("[v0] Filtered result:", filtered.length, "users from", users.length)
+      console.log("[v0] Filtered users:", filtered.map(u => ({ name: u.full_name, role: u.user_roles?.name, location: u.location_id })))
+      setFilteredUsers(filtered)
+      console.log("[v0] ====== filterUsersForIssuance END ======")
+      return
+    }
+
+    // Admin sees all users
+    if (userRole === "Admin" || isAdmin()) {
+      const filtered = users.filter((u) => u.id !== user?.id)
+      console.log("[v0] Admin - showing", filtered.length, "users")
+      setFilteredUsers(filtered)
+      console.log("[v0] ====== filterUsersForIssuance END ======")
+      return
+    }
+
+    // Default: show users at same location
+    const filtered = users.filter((u) => {
+      if (u.id === user?.id) return false
+      return String(u.location_id || "") === myLocationId
+    })
+    console.log("[v0] Default filter - showing", filtered.length, "users")
+    setFilteredUsers(filtered)
+    console.log("[v0] ====== filterUsersForIssuance END ======")
+  }
 
     const userRole = user?.user_roles?.name
     const myLocationId = user?.location_id
@@ -2394,8 +2470,7 @@ export function IssuanceTracking() {
         )}
       </div>
 
-      {/* Issuance & Receipt Dialogs */}
-      {/* These are rendered at line 1462 as Dialog components */}
+      {/* Issuance & Receipt Dialogs - Rendered at line 1462 */}
     </div>
   )
 }
