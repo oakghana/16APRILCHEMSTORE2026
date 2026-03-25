@@ -368,9 +368,11 @@ export function ChemicalDashboard() {
                             Usage
                           </TabsTrigger>
                         )}
-                        <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
-                          Monitoring
-                        </TabsTrigger>
+                        {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                          <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
+                            Monitoring
+                          </TabsTrigger>
+                        )}
                       </>
                     )}
                     <PermissionGuard module="expiry_dashboard" action="read">
