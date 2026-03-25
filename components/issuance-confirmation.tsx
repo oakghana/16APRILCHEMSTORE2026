@@ -107,8 +107,9 @@ export function IssuanceConfirmation() {
         `)
         .eq("issued_to", user.id)
         .eq("confirmed", false)
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
+
+      console.log("[v0] Pending issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
 
       if (error) throw error
 
@@ -176,13 +177,13 @@ export function IssuanceConfirmation() {
           to_location_id,
           number_of_units,
           issuance_date,
-          confirmation_status,
-          confirmed_at,
-          rejection_reason
+          confirmed,
+          created_at
         `)
         .eq("issued_by", user.id)
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
+
+      console.log("[v0] Sent issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
 
       if (error) throw error
 
@@ -214,9 +215,9 @@ export function IssuanceConfirmation() {
           to_location: toLocation?.name || "Unknown",
           issuance_date: issuance.issuance_date,
           requisition_number: issuance.requisition_number,
-          confirmation_status: issuance.confirmation_status || "pending",
-          confirmed_at: issuance.confirmed_at,
-          rejection_reason: issuance.rejection_reason,
+          confirmation_status: issuance.confirmed ? "confirmed" : "pending",
+          confirmed_at: issuance.created_at,
+          rejection_reason: null,
         }
       })
 
@@ -247,15 +248,15 @@ export function IssuanceConfirmation() {
           total_cost,
           purpose,
           issuance_date,
-          confirmation_status,
-          confirmed_at,
+          confirmed,
           created_at
         `)
         .eq("issued_to", user.id)
-        .eq("confirmation_status", "confirmed")
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
-        .order("confirmed_at", { ascending: false })
+        .eq("confirmed", true)
+        .order("created_at", { ascending: false })
         .limit(50)
+
+      console.log("[v0] Confirmed issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
 
       if (error) throw error
 
@@ -306,73 +307,9 @@ export function IssuanceConfirmation() {
     if (!user) return
 
     try {
-      const supabase = createClient()
-
-      const { data: issuances, error } = await supabase
-        .from("chemical_issuances")
-        .select(`
-          id,
-          requisition_number,
-          chemical_id,
-          issued_to,
-          issued_by,
-          from_location_id,
-          to_location_id,
-          number_of_units,
-          unit_price,
-          total_cost,
-          purpose,
-          issuance_date,
-          confirmation_status,
-          rejection_reason,
-          created_at
-        `)
-        .eq("issued_to", user.id)
-        .eq("confirmation_status", "rejected")
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
-        .order("created_at", { ascending: false })
-        .limit(50)
-
-      if (error) throw error
-
-      // Fetch related data
-      const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
-        supabase.from("chemicals").select("id, name, measurement_unit"),
-        supabase.from("qcc_users").select("id, full_name, user_roles(name)"),
-        supabase.from("qcc_locations").select("id, name"),
-      ])
-
-      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
-      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
-      const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
-
-      const enrichedIssuances: PendingConfirmation[] = (issuances || []).map(issuance => {
-        const chemical = chemicalsMap.get(issuance.chemical_id)
-        const issuedBy = usersMap.get(issuance.issued_by)
-        const fromLocation = locationsMap.get(issuance.from_location_id)
-        const toLocation = locationsMap.get(issuance.to_location_id)
-
-        return {
-          id: issuance.id,
-          issuance_id: issuance.id,
-          chemical_name: chemical?.name || "Unknown",
-          quantity: issuance.number_of_units,
-          unit: chemical?.measurement_unit || "units",
-          issued_by_name: issuedBy?.full_name || "Unknown",
-          issued_by_role: issuedBy?.user_roles?.name || "Unknown",
-          from_location: fromLocation?.name || "Unknown",
-          to_location: toLocation?.name || "Unknown",
-          issuance_date: issuance.issuance_date,
-          requisition_number: issuance.requisition_number,
-          purpose: issuance.purpose || "",
-          unit_price: issuance.unit_price || 0,
-          total_cost: issuance.total_cost || 0,
-          confirmation_status: "rejected",
-          created_at: issuance.created_at,
-        }
-      })
-
-      setRejectedIssuances(enrichedIssuances)
+      // Note: Rejected status not yet supported with current schema
+      // For now, set empty array
+      setRejectedIssuances([])
     } catch (error: any) {
       console.error("Error loading rejected issuances:", error)
     }
@@ -389,9 +326,7 @@ export function IssuanceConfirmation() {
       const { error: updateError } = await supabase
         .from("chemical_issuances")
         .update({
-          confirmation_status: "confirmed",
-          confirmed_at: new Date().toISOString(),
-          confirmed_by: user.id,
+          confirmed: true,
         })
         .eq("id", selectedIssuance.id)
 
@@ -486,62 +421,11 @@ export function IssuanceConfirmation() {
   }
 
   const handleRejectIssuance = async () => {
-    if (!selectedIssuance || !user || !rejectionReason.trim()) {
-      toast.error("Please provide a reason for rejection")
-      return
-    }
-
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      // Update issuance with rejection
-      const { error: updateError } = await supabase
-        .from("chemical_issuances")
-        .update({
-          confirmation_status: "rejected",
-          rejection_reason: rejectionReason,
-          rejected_at: new Date().toISOString(),
-          rejected_by: user.id,
-        })
-        .eq("id", selectedIssuance.id)
-
-      if (updateError) throw updateError
-
-      // Create notification for the issuer
-      const { data: issuance } = await supabase
-        .from("chemical_issuances")
-        .select("issued_by")
-        .eq("id", selectedIssuance.id)
-        .single()
-
-      if (issuance?.issued_by) {
-        await supabase.from("notifications").insert({
-          recipient_id: issuance.issued_by,
-          notification_type_id: "issuance_rejected",
-          title: "Issuance Rejected",
-          message: `${user.full_name} rejected the issuance of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}. Reason: ${rejectionReason}`,
-          severity: "WARNING",
-          data: { issuance_id: selectedIssuance.id, reason: rejectionReason },
-        })
-      }
-
-      toast.success("Issuance rejected", {
-        description: "The issuer has been notified of your rejection",
-      })
-
-      setRejectDialogOpen(false)
-      setSelectedIssuance(null)
-      setRejectionReason("")
-      loadPendingConfirmations()
-      loadRejectedIssuances()
-      loadSentIssuances()
-    } catch (error: any) {
-      console.error("Error rejecting issuance:", error)
-      toast.error("Failed to reject issuance", { description: error.message })
-    } finally {
-      setLoading(false)
-    }
+    // Rejection feature not yet supported with current schema
+    // This will be implemented when rejection columns are added to the database
+    toast.error("Rejection feature coming soon", {
+      description: "Please contact the admin if you need to reject an issuance",
+    })
   }
 
   useEffect(() => {
