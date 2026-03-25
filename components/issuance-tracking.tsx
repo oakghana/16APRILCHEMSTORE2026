@@ -203,10 +203,11 @@ export function IssuanceTracking() {
       console.log("[v0] Loading issuances...")
       const supabase = createClient()
 
-      // Fetch issuances without foreign key joins
+      // Fetch issuances without foreign key joins (excluding deactivated)
       const { data: issuanceData, error: issuanceError } = await supabase
         .from("chemical_issuances")
         .select("*")
+        .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
 
       if (issuanceError) {
@@ -262,10 +263,11 @@ export function IssuanceTracking() {
       console.log("[v0] Loading receipts...")
       const supabase = createClient()
 
-      // Fetch receipts without foreign key joins
+      // Fetch receipts without foreign key joins (excluding deactivated)
       const { data: receiptData, error: receiptError } = await supabase
         .from("chemical_receipts")
         .select("*")
+        .or("is_deactivated.is.null,is_deactivated.eq.false")
         .order("created_at", { ascending: false })
 
       if (receiptError) {
@@ -456,7 +458,7 @@ export function IssuanceTracking() {
 
   const handleDeleteIssuance = async (id: number) => {
     if (
-      !confirm("Are you sure you want to delete this issuance record? This will also delete any related usage records.")
+      !confirm("Are you sure you want to deactivate this issuance record? This will also deactivate any related usage records.")
     ) {
       return
     }
@@ -472,26 +474,38 @@ export function IssuanceTracking() {
 
       if (checkError) throw checkError
 
-      // Delete related chemical_usage records first
+      // Soft delete related chemical_usage records first by marking as inactive
       if (usageRecords && usageRecords.length > 0) {
-        const { error: usageDeleteError } = await supabase.from("chemical_usage").delete().eq("issuance_id", id)
+        const { error: usageDeactivateError } = await supabase
+          .from("chemical_usage")
+          .update({ 
+            is_deactivated: true, 
+            deactivated_at: new Date().toISOString() 
+          })
+          .eq("issuance_id", id)
 
-        if (usageDeleteError) throw usageDeleteError
+        if (usageDeactivateError) throw usageDeactivateError
       }
 
-      // Now delete the issuance record
-      const { error } = await supabase.from("chemical_issuances").delete().eq("id", id)
+      // Soft delete the issuance record by marking as inactive
+      const { error } = await supabase
+        .from("chemical_issuances")
+        .update({ 
+          is_deactivated: true, 
+          deactivated_at: new Date().toISOString() 
+        })
+        .eq("id", id)
 
       if (error) throw error
 
-      toast.success("Issuance record deleted successfully", {
+      toast.success("Issuance record deactivated successfully", {
         position: "bottom-left",
       })
 
       loadIssuances()
     } catch (error: any) {
-      console.error("Error deleting issuance:", error)
-      toast.error("Failed to delete issuance record", {
+      console.error("Error deactivating issuance:", error)
+      toast.error("Failed to deactivate issuance record", {
         description: error.message,
         position: "bottom-left",
       })
@@ -499,24 +513,30 @@ export function IssuanceTracking() {
   }
 
   const handleDeleteReceipt = async (id: number) => {
-    if (!confirm("Are you sure you want to delete this receipt record?")) {
+    if (!confirm("Are you sure you want to deactivate this receipt record?")) {
       return
     }
 
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("chemical_receipts").delete().eq("id", id)
+      const { error } = await supabase
+        .from("chemical_receipts")
+        .update({ 
+          is_deactivated: true, 
+          deactivated_at: new Date().toISOString() 
+        })
+        .eq("id", id)
 
       if (error) throw error
 
-      toast.success("Receipt record deleted successfully", {
+      toast.success("Receipt record deactivated successfully", {
         position: "bottom-left",
       })
 
       loadReceipts()
     } catch (error: any) {
-      console.error("Error deleting receipt:", error)
-      toast.error("Failed to delete receipt record", {
+      console.error("Error deactivating receipt:", error)
+      toast.error("Failed to deactivate receipt record", {
         description: "Please try again.",
         position: "bottom-left",
       })
