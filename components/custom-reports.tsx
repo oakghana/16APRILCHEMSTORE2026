@@ -738,5 +738,223 @@ export function CustomReports() {
     if (reportData.length === 0) return []
     return Object.keys(reportData[0])
   }
+
+  return (
+    <div className="space-y-6">
+      {/* Modern Filter Header Card */}
+      <Card className="bg-gradient-to-br from-slate-50 to-slate-100 border-slate-200">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-500/10 rounded-lg">
+                <BarChart3 className="h-5 w-5 text-blue-600" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Report Builder</CardTitle>
+                <CardDescription>Generate and analyze chemical inventory reports with advanced filtering</CardDescription>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
+              className="gap-2"
+            >
+              <Filter className="h-4 w-4" />
+              {showAdvancedFilters ? "Hide" : "Show"} Advanced
+            </Button>
+          </div>
+        </CardHeader>
+        
+        <CardContent className="space-y-4">
+          {/* Primary Filters */}
+          <div className="bg-white rounded-lg p-4 border border-slate-200">
+            <h3 className="text-sm font-semibold text-slate-700 mb-3">Report Configuration</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <Label htmlFor="reportType" className="text-sm font-medium">Report Type</Label>
+                <Select value={reportType} onValueChange={setReportType}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue placeholder="Select report type" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stock_levels">Stock Levels Report</SelectItem>
+                    <SelectItem value="issuance_summary">Issuance Summary</SelectItem>
+                    <SelectItem value="receipt_summary">Receipt Summary</SelectItem>
+                    <SelectItem value="usage_analytics">Usage Analytics</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label htmlFor="dateFrom" className="text-sm font-medium">Date From</Label>
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="mt-1.5" />
+              </div>
+
+              <div>
+                <Label htmlFor="dateTo" className="text-sm font-medium">Date To</Label>
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="mt-1.5" />
+              </div>
+
+              <div>
+                <Label htmlFor="chemical" className="text-sm font-medium">Chemical</Label>
+                <Select value={chemical} onValueChange={setChemical}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue placeholder="All chemicals" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Chemicals</SelectItem>
+                    {chemicals.map((chem) => (
+                      <SelectItem key={chem.id} value={chem.id.toString()}>
+                        {chem.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          {/* Advanced Filters for Regional/District Store Keepers */}
+          {showAdvancedFilters && (userRole?.includes("Regional") || userRole?.includes("District")) && (
+            <div className="bg-blue-50 rounded-lg p-4 border border-blue-200">
+              <h3 className="text-sm font-semibold text-blue-900 mb-3">Advanced Filters - Your Locations & Staff</h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="districtLocation" className="text-sm font-medium text-blue-900">Your Location</Label>
+                  <Select value={districtLocation} onValueChange={setDistrictLocation}>
+                    <SelectTrigger className="mt-1.5 bg-white border-blue-200">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All My Locations</SelectItem>
+                      {getFilteredLocations().map((loc) => (
+                        <SelectItem key={loc.id} value={loc.id.toString()}>
+                          {loc.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div>
+                  <Label htmlFor="staffUser" className="text-sm font-medium text-blue-900">Staff Member</Label>
+                  <Select value={staffUser} onValueChange={setStaffUser}>
+                    <SelectTrigger className="mt-1.5 bg-white border-blue-200">
+                      <SelectValue placeholder="Select staff" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Staff</SelectItem>
+                      {getFilteredStaff().map((staff) => (
+                        <SelectItem key={staff.id} value={staff.id.toString()}>
+                          {staff.full_name} - {staff.user_roles?.name || "Staff"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Alternative Location Filter for Admin/Central Staff */}
+          {!showAdvancedFilters && !userRole?.includes("Regional") && !userRole?.includes("District") && (
+            <div className="bg-white rounded-lg p-4 border border-slate-200">
+              <h3 className="text-sm font-semibold text-slate-700 mb-3">Location Filter</h3>
+              <div>
+                <Label htmlFor="location" className="text-sm font-medium">Location</Label>
+                <Select value={location} onValueChange={setLocation}>
+                  <SelectTrigger className="mt-1.5">
+                    <SelectValue placeholder="All locations" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Locations</SelectItem>
+                    {locations.map((loc) => (
+                      <SelectItem key={loc.id} value={loc.id.toString()}>
+                        {loc.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={generateReport} disabled={loading} className="gap-2 bg-blue-600 hover:bg-blue-700">
+              <FileText className="h-4 w-4" />
+              {loading ? "Generating..." : "Generate Report"}
+            </Button>
+
+            {reportData.length > 0 && (
+              <>
+                <Button onClick={() => exportReport('csv')} variant="outline" className="gap-2">
+                  <Download className="h-4 w-4" />
+                  CSV ({reportData.length})
+                </Button>
+                <Button onClick={() => exportReport('excel')} variant="outline" className="gap-2">
+                  <Download className="h-4 w-4" />
+                  Excel ({reportData.length})
+                </Button>
+              </>
+            )}
+
+            {reportData.length > 0 && (
+              <Button onClick={resetFilters} variant="ghost" className="gap-2 ml-auto">
+                <X className="h-4 w-4" />
+                Clear Report
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Results Card */}
+      {reportData.length > 0 && (
+        <Card>
+          <CardHeader className="bg-gradient-to-r from-slate-50 to-slate-100 border-b">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>Report Results</CardTitle>
+                <CardDescription>{reportData.length} records found</CardDescription>
+              </div>
+              <div className="text-sm text-slate-600 bg-white px-3 py-1 rounded-full border">
+                {reportType.replace(/_/g, " ").toUpperCase()}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-6">
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <Table>
+                <TableHeader className="bg-slate-50">
+                  <TableRow>
+                    {getReportColumns().map((column) => (
+                      <TableHead key={column} className="capitalize font-semibold text-slate-700">
+                        {column.replace(/_/g, " ")}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {reportData.map((row, index) => (
+                    <TableRow key={index} className="hover:bg-slate-50">
+                      {getReportColumns().map((column) => (
+                        <TableCell key={column} className="text-sm">
+                          {column === "total_cost" && row[column] != null
+                            ? formatCurrency(row[column])
+                            : row[column] ?? "-"}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
 }
 
