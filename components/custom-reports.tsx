@@ -90,8 +90,18 @@ export function CustomReports() {
     setLoading(true)
     try {
       const supabase = createClient()
+      let allRecords: any[] = []
+
+      // Build filters array for fetchAllRecords
+      const filters: any[] = []
+      if (dateFrom) filters.push({ column: "issuance_date", value: dateFrom, operator: "gte" })
+      if (dateTo) filters.push({ column: "issuance_date", value: dateTo, operator: "lte" })
+      if (location !== "all") filters.push({ column: "location_id", value: location, operator: "eq" })
+      if (chemical !== "all") filters.push({ column: "chemical_id", value: chemical, operator: "eq" })
+      if (staffUser !== "all") filters.push({ column: "issued_to", value: staffUser, operator: "eq" })
 
       if (reportType === "stock_levels") {
+        // Fetch chemical stock with proper joins for chemical and location names
         let stockQuery = supabase
           .from("chemical_stock")
           .select(`
@@ -167,6 +177,70 @@ export function CustomReports() {
 
         setReportData(issuanceData)
         toast.success(`Report generated successfully - ${issuanceData.length} records loaded`)
+      } else if (reportType === "receipt_summary") {
+        const receiptFilters: any[] = []
+        if (dateFrom) receiptFilters.push({ column: "receipt_date", value: dateFrom, operator: "gte" })
+        if (dateTo) receiptFilters.push({ column: "receipt_date", value: dateTo, operator: "lte" })
+
+        const receiptRecords = await fetchAllRecords(supabase, "chemical_receipts", "*", 1000, receiptFilters)
+
+        const [chemicalsData2, locationsData2, suppliersData, usersData2] = await Promise.all([
+          supabase.from("chemicals").select("id, name"),
+          supabase.from("qcc_locations").select("id, name"),
+          supabase.from("suppliers").select("id, name"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
+
+        const chemicalsMap2 = new Map(chemicalsData2.data?.map((c) => [c.id, c]) || [])
+        const locationsMap2 = new Map(locationsData2.data?.map((l) => [l.id, l]) || [])
+        const suppliersMap = new Map(suppliersData.data?.map((s) => [s.id, s]) || [])
+        const usersMap2 = new Map(usersData2.data?.map((u) => [u.id, u]) || [])
+
+        const receiptData = receiptRecords
+          .map((item) => ({
+            siv_number: item.siv_number,
+            date: item.receipt_date,
+            chemical: chemicalsMap2.get(item.chemical_id)?.name || "Unknown",
+            supplier: suppliersMap.get(item.supplier_id)?.name || "Unknown",
+            location: locationsMap2.get(item.location_id)?.name || "Unknown",
+            quantity: item.number_of_units,
+            unit_price: item.unit_price,
+            total_cost: item.total_cost,
+          }))
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+        setReportData(receiptData)
+        toast.success(`Report generated successfully - ${receiptData.length} records loaded`)
+      } else if (reportType === "usage_analytics") {
+        const usageRecords = await fetchAllRecords(supabase, "chemical_usage", "*", 1000)
+
+        const [issuancesData, chemicalsData3, usersData3] = await Promise.all([
+          supabase.from("chemical_issuances").select("id, chemical_id"),
+          supabase.from("chemicals").select("id, name"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
+
+        const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+        const chemicalsMap3 = new Map(chemicalsData3.data?.map((c) => [c.id, c]) || [])
+        const usersMap3 = new Map(usersData3.data?.map((u) => [u.id, u]) || [])
+
+        const usageData = usageRecords
+          .map((item) => {
+            const issuance = issuancesMap.get(item.issuance_id)
+            const chemical = chemicalsMap3.get(issuance?.chemical_id)
+            return {
+              date: item.usage_date,
+              chemical: chemical?.name || "Unknown",
+              staff: usersMap3.get(item.staff_id)?.full_name || "Unknown",
+              area_treated: item.area_treated,
+              volume_used: item.volume_used,
+              effectiveness_rating: item.effectiveness_rating,
+            }
+          })
+          .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+        setReportData(usageData)
+        toast.success(`Report generated successfully - ${usageData.length} records loaded`)
       } else {
         setReportData([])
       }

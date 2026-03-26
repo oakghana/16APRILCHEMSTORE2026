@@ -1540,16 +1540,45 @@ export function IssuanceTracking() {
               </DialogHeader>
 
               <div className="flex justify-end pb-4 border-b">
-                <Button type="submit" form="issuance-form" disabled={loading} className="gap-2">
-                  <Send className="h-4 w-4" />
-                  {loading
-                    ? editingIssuance
-                      ? "Updating..."
-                      : "Creating..."
-                    : editingIssuance
-                      ? "Update Issuance"
-                      : "Create Issuance"}
-                </Button>
+                {editingIssuance && (() => {
+                  const issuanceDate = new Date(editingIssuance.issuance_date || new Date())
+                  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+                  const isLessThanSevenDays = issuanceDate > sevenDaysAgo
+                  const isOwner = editingIssuance.created_by === user?.id
+                  const userRole = user?.user_roles?.name
+                  const isUserAdmin = isAdmin || userRole === "Admin"
+                  
+                  // Determine if editing is allowed
+                  const canEditTransaction = isUserAdmin || (isLessThanSevenDays && isOwner)
+                  const isDisabled = !canEditTransaction
+                  const disableReason = !isLessThanSevenDays && !isUserAdmin ? "Transaction is older than 7 days" : !isOwner && !isUserAdmin ? "You can only edit your own transactions" : undefined
+                  
+                  return (
+                    <>
+                      <div className="flex-1">
+                        {isDisabled && disableReason && (
+                          <p className="text-sm text-amber-600 font-medium">{disableReason}</p>
+                        )}
+                      </div>
+                      <Button 
+                        type="submit" 
+                        form="issuance-form" 
+                        disabled={loading || isDisabled} 
+                        className="gap-2"
+                        title={disableReason}
+                      >
+                        <Send className="h-4 w-4" />
+                        {loading ? "Updating..." : "Update Issuance"}
+                      </Button>
+                    </>
+                  )
+                })()}
+                {!editingIssuance && (
+                  <Button type="submit" form="issuance-form" disabled={loading} className="gap-2">
+                    <Send className="h-4 w-4" />
+                    {loading ? "Creating..." : "Create Issuance"}
+                  </Button>
+                )}
               </div>
 
               <form
@@ -1557,7 +1586,24 @@ export function IssuanceTracking() {
                 onSubmit={handleIssuanceSubmit}
                 className="space-y-6 bg-white rounded-xl shadow-lg p-6 border border-primary/10"
               >
-                <div className="space-y-6">
+                {editingIssuance && (() => {
+                  const issuanceDate = new Date(editingIssuance.issuance_date || new Date())
+                  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+                  const isLessThanSevenDays = issuanceDate > sevenDaysAgo
+                  const isOwner = editingIssuance.created_by === user?.id
+                  const userRole = user?.user_roles?.name
+                  const isUserAdmin = isAdmin || userRole === "Admin"
+                  const canEditTransaction = isUserAdmin || (isLessThanSevenDays && isOwner)
+                  
+                  return (
+                    <div className={canEditTransaction ? "" : "opacity-60 pointer-events-none"}>
+                      <div className={!canEditTransaction ? "p-3 bg-amber-50 border border-amber-200 rounded-lg mb-4" : ""}>
+                        {!canEditTransaction && (
+                          <p className="text-sm text-amber-800 font-medium">
+                            This transaction cannot be edited. You can only edit your own transactions within 7 days of creation.
+                          </p>
+                        )}
+                      </div>
                   <div className="flex flex-col md:flex-row gap-6">
                     <div className="flex-1 space-y-4">
                       <Label className="text-base font-semibold text-primary">Issuance Details</Label>
@@ -1724,33 +1770,13 @@ export function IssuanceTracking() {
                             {formatCurrency(
                               Number.parseFloat(issuanceForm.number_of_units) *
                               Number.parseFloat(issuanceForm.unit_price)
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    )}
                   )}
-
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Notes</Label>
-                    <Input
-                      className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40"
-                      value={issuanceForm.notes}
-                      onChange={(e) => setIssuanceForm({ ...issuanceForm, notes: e.target.value })}
-                      placeholder="Additional notes (optional)"
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Batch Number</Label>
-                    <Input
-                      className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40 font-mono"
-                      value={issuanceForm.batch_number}
-                      onChange={(e) => setIssuanceForm({ ...issuanceForm, batch_number: e.target.value })}
-                      placeholder="Batch/Lot number for tracking (optional)"
-                    />
-                  </div>
                 </div>
+                    </div>
+                    </>
+                  )
+                })()}
               </form>
             </DialogContent>
           </Dialog>
