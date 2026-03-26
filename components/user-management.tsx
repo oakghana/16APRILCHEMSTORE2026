@@ -456,7 +456,6 @@ export function UserManagement() {
       toast.error(`Failed to update user status.`, { position: "bottom-left" })
     }
   }
-  }
 
   if (loading) {
     return (
