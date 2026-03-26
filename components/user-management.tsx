@@ -18,7 +18,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key, Moon, Sun, RotateCcw } from "lucide-react"
+import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key, Moon, Sun, RotateCcw, Toggle2 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 
@@ -360,7 +360,14 @@ export function UserManagement() {
 
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("qcc_users").update({ status: "inactive" }).eq("id", userId)
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({ 
+          is_deactivated: true,
+          deactivated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", userId)
 
       if (error) throw error
 
@@ -379,7 +386,7 @@ export function UserManagement() {
       const { data: usersData, error } = await supabase
         .from("qcc_users")
         .select("*")
-        .eq("status", "inactive")
+        .eq("is_deactivated", true)
         .order("full_name")
       if (error) throw error
 
@@ -407,7 +414,11 @@ export function UserManagement() {
       const supabase = createClient()
       const { error } = await supabase
         .from("qcc_users")
-        .update({ status: "active", updated_at: new Date().toISOString() })
+        .update({ 
+          is_deactivated: false,
+          deactivated_at: null,
+          updated_at: new Date().toISOString() 
+        })
         .eq("id", userId)
       if (error) throw error
       toast.success(`"${userName}" has been restored successfully.`, { position: "bottom-left" })
@@ -415,6 +426,34 @@ export function UserManagement() {
       loadUsers()
     } catch (error) {
       toast.error("Failed to restore user.", { position: "bottom-left" })
+    }
+  }
+
+  const handleToggleStatus = async (userId: number, userName: string, currentStatus: string) => {
+    try {
+      const supabase = createClient()
+      // Toggle between active and inactive (is_deactivated true/false)
+      const isCurrentlyActive = currentStatus === "active"
+      const newIsDeactivated = isCurrentlyActive
+      
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({ 
+          is_deactivated: newIsDeactivated,
+          deactivated_at: newIsDeactivated ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", userId)
+      
+      if (error) throw error
+      
+      const newStatus = newIsDeactivated ? "inactive" : "active"
+      toast.success(`"${userName}" is now ${newStatus}.`, { position: "bottom-left" })
+      loadUsers()
+      loadDeactivatedUsers()
+    } catch (error) {
+      console.error("[v0] Toggle status error:", error)
+      toast.error(`Failed to update user status.`, { position: "bottom-left" })
     }
   }
 
@@ -796,7 +835,19 @@ export function UserManagement() {
                     <TableCell>{user.qcc_locations?.name}</TableCell>
                     <TableCell>{user.department}</TableCell>
                     <TableCell>
-                      <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleToggleStatus(user.id, user.full_name, user.status)}
+                        className="h-6"
+                      >
+                        <Badge 
+                          variant={user.status === "active" ? "default" : "secondary"}
+                          className="cursor-pointer hover:opacity-80"
+                        >
+                          {user.status}
+                        </Badge>
+                      </Button>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
