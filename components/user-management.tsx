@@ -18,7 +18,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key, Moon, Sun, RotateCcw } from "lucide-react"
+import { Plus, Edit, Trash2, Users, Mail, BadgeIcon as IdCard, MapPin, Eye, Search, Key, Moon, Sun, RotateCcw, Toggle2 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 
@@ -418,6 +418,24 @@ export function UserManagement() {
     }
   }
 
+  const handleToggleStatus = async (userId: number, userName: string, currentStatus: string) => {
+    try {
+      const newStatus = currentStatus === "active" ? "inactive" : "active"
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({ status: newStatus, updated_at: new Date().toISOString() })
+        .eq("id", userId)
+      
+      if (error) throw error
+      
+      toast.success(`"${userName}" is now ${newStatus}.`, { position: "bottom-left" })
+      loadUsers()
+      loadDeactivatedUsers()
+    } catch (error) {
+      toast.error(`Failed to update user status.`, { position: "bottom-left" })
+    }
+  }
+
   if (loading) {
     return (
       <Card className="slack-shadow border-border/50 bg-card/50 backdrop-blur-sm">
@@ -796,7 +814,19 @@ export function UserManagement() {
                     <TableCell>{user.qcc_locations?.name}</TableCell>
                     <TableCell>{user.department}</TableCell>
                     <TableCell>
-                      <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleToggleStatus(user.id, user.full_name, user.status)}
+                        className="h-6"
+                      >
+                        <Badge 
+                          variant={user.status === "active" ? "default" : "secondary"}
+                          className="cursor-pointer hover:opacity-80"
+                        >
+                          {user.status}
+                        </Badge>
+                      </Button>
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
