@@ -190,12 +190,19 @@ export function IssuanceTracking() {
     try {
       const supabase = createClient()
 
-      let locationsQuery = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
+      let locationsQuery = supabase.from("qcc_locations").select("id, name, type, region_id").eq("active", true)
 
-      // Restrict locations based on user role
+      // For admins, load all locations; for Regional/District Store Keepers, include their region's locations
       if (!isAdmin && user?.location_id) {
-        // Store keepers and staff can only see their assigned location
-        locationsQuery = locationsQuery.eq("id", user.location_id)
+        // For Regional Store Keepers, load all locations in their region
+        if (user?.user_roles?.name?.includes("Regional")) {
+          // Get the region_id from current user's location or region_id field
+          const userRegionId = user?.region_id || user?.location_id
+          locationsQuery = locationsQuery.eq("region_id", userRegionId)
+        } else {
+          // For District/Staff, only show their assigned location
+          locationsQuery = locationsQuery.eq("id", user.location_id)
+        }
       }
 
       const { data: locationsData } = await locationsQuery
@@ -1315,6 +1322,7 @@ export function IssuanceTracking() {
     console.log("[v0] user.full_name:", user?.full_name)
     console.log("[v0] user.user_roles?.name:", user?.user_roles?.name)
     console.log("[v0] user.location_id:", user?.location_id)
+    console.log("[v0] user.region_id:", user?.region_id)
     
     if (!users || users.length === 0) {
       console.log("[v0] No users available to filter")
@@ -1324,6 +1332,7 @@ export function IssuanceTracking() {
 
     const userRole = user?.user_roles?.name
     const myLocationId = String(user?.location_id || "")
+    const myRegionId = String(user?.region_id || "")
 
     // For all Store Keeper roles, show all users at the same location (excluding self)
     if (userRole?.includes("Store Keeper") || userRole?.includes("Stores Keeper")) {
@@ -1341,23 +1350,28 @@ export function IssuanceTracking() {
           return true
         }
         
-        // For Regional SK, also include users from districts in their region
+        // For Regional SK, also include users from districts/locations in their region
         if (userRole?.includes("Regional")) {
-          const myRegionId = String(user?.region_id || user?.location_id || "")
-          const userRegionStr = String(u.region_id || "")
+          // Get the region ID for this Regional SK
+          const skRegionId = myRegionId || myLocationId
           
-          // Check direct region match
-          if (userRegionStr && userRegionStr === myRegionId) {
+          console.log("[v0] Regional SK checking user:", u.full_name, "- userLocationStr:", userLocationStr, "userRegionId:", String(u.region_id || ""))
+          
+          // Check if user's direct region_id matches (for other Regional SKs)
+          const userRegionStr = String(u.region_id || "")
+          if (userRegionStr && userRegionStr === skRegionId) {
             console.log("[v0] ✓ Including", u.full_name, "- same region (direct)")
             return true
           }
           
-          // Check location's region
+          // Check if user's location has a region_id that matches our region
           const userLocData = locations.find((l: any) => String(l.id || "") === userLocationStr)
-          if (userLocData?.region_id && String(userLocData.region_id) === myRegionId) {
-            console.log("[v0] ✓ Including", u.full_name, "- location in our region")
+          if (userLocData?.region_id && String(userLocData.region_id) === skRegionId) {
+            console.log("[v0] ✓ Including", u.full_name, "- location's region:", userLocData.region_id, "matches our region:", skRegionId)
             return true
           }
+          
+          console.log("[v0] ✗ Excluding", u.full_name, "- location data:", userLocData, "doesn't match region")
         }
         
         // For Central SK, include all Regional Store Keepers
@@ -1373,7 +1387,7 @@ export function IssuanceTracking() {
       })
       
       console.log("[v0] Filtered result:", filtered.length, "users from", users.length)
-      console.log("[v0] Filtered users:", filtered.map(u => ({ name: u.full_name, role: u.user_roles?.name, location: u.location_id })))
+      console.log("[v0] Filtered users:", filtered.map(u => ({ name: u.full_name, role: u.user_roles?.name, location: u.location_id, region: u.region_id })))
       setFilteredUsers(filtered)
       console.log("[v0] ====== filterUsersForIssuance END ======")
       return
