@@ -738,10 +738,7 @@ export function CustomReports() {
     if (reportData.length === 0) return []
     return Object.keys(reportData[0])
   }
-
-  return (
-    <div className="space-y-6">
-      <Card>
+}
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <BarChart3 className="h-5 w-5" />
