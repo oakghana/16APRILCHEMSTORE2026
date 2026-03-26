@@ -1774,9 +1774,8 @@ export function IssuanceTracking() {
                   )}
                 </div>
                     </div>
-                    </>
-                  )
-                })()}
+                    )}
+                  )}
               </form>
             </DialogContent>
           </Dialog>
@@ -2061,22 +2060,28 @@ export function IssuanceTracking() {
                       <td className="p-3 text-foreground">{new Date(issuance.issuance_date).toLocaleDateString()}</td>
                       <td className="p-3 text-center">
                         {(() => {
-                          const roleName = user?.user_roles?.name
+                          const roleName = user?.user_roles?.name || ""
+                          
                           const isCentralAdmin = roleName === "Admin" || roleName === "Head Office Central Stores Keeper"
-                          const isRegionalOrDistrict = roleName === "Regional Store Keeper" || roleName === "District Store Keeper"
-                          const isOwner = issuance.created_by === user?.id
+                          const isRegionalOrDistrict = roleName.includes("Store Keeper") && !roleName.includes("Central")
+                          const isOwner = issuance.created_by === user?.id || issuance.issued_by === user?.id
                           const isUserAdmin = roleName === "Admin"
                           
                           // Check if transaction is less than 7 days old
-                          const issuanceDate = new Date(issuance.created_at)
+                          const issuanceDate = new Date(issuance.created_at || issuance.issuance_date)
                           const sevenDaysAgo = new Date()
                           sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
                           const isLessThanSevenDays = issuanceDate > sevenDaysAgo
                           
                           // Determine permissions
-                          const canEdit = isUserAdmin || (isLessThanSevenDays && isOwner)
+                          const canEdit = isUserAdmin || (isRegionalOrDistrict && isOwner && isLessThanSevenDays)
                           const canDelete = isUserAdmin
-                          const editTooltip = !isUserAdmin && !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" : undefined
+                          const editTooltip = !canEdit ? (
+                            isUserAdmin ? undefined : 
+                            !isOwner ? "You can only edit your own transactions" :
+                            !isLessThanSevenDays ? "Can only edit transactions less than 7 days old" :
+                            "Edit denied"
+                          ) : undefined
 
                           if (isCentralAdmin) {
                             return (
@@ -2120,12 +2125,16 @@ export function IssuanceTracking() {
                             )
                           }
 
-                          if (isRegionalOrDistrict && isOwner && isLessThanSevenDays) {
+                          // Show edit button for Regional/District Store Keepers if they own it and it's within 7 days
+                          if (isRegionalOrDistrict) {
                             return (
                               <Button
-                                variant="outline"
+                                variant={canEdit ? "outline" : "ghost"}
                                 size="sm"
+                                disabled={!canEdit}
+                                title={editTooltip}
                                 onClick={() => {
+                                  if (!canEdit) return
                                   setEditingIssuance(issuance)
                                   setIssuanceForm({
                                     requisition_number: issuance.requisition_number,
@@ -2197,39 +2206,50 @@ export function IssuanceTracking() {
                         </span>
                       </td>
                       <td className="p-3 text-center">
-                        <div className="flex justify-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setEditingIssuance(issuance)
-                              setIssuanceForm({
-                                requisition_number: issuance.requisition_number,
-                                chemical_id: issuance.chemical_id.toString(),
-                                issued_to: issuance.issued_to.toString(),
-                                from_location_id: issuance.from_location_id.toString(),
-                                to_location_id: issuance.to_location_id.toString(),
-                                number_of_units: issuance.number_of_units.toString(),
-                                unit_weight: issuance.unit_weight.toString(),
-                                unit_price: issuance.unit_price.toString(),
-                                purpose: issuance.purpose || "",
-                                issuance_date: issuance.issuance_date,
-                                notes: issuance.notes || "",
-                                unit_type: "L",
-                              })
-                              setShowIssuanceDialog(true)
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="destructive"
-                            size="sm"
-                            onClick={() => handleDeleteIssuance(issuance.id)}
-                          >
-                            Delete
-                          </Button>
-                        </div>
+                        {(() => {
+                          const roleName = user?.user_roles?.name || ""
+                          const isUserAdmin = roleName === "Admin"
+                          
+                          if (!isUserAdmin) {
+                            return <span className="text-xs text-muted-foreground">Admin only</span>
+                          }
+                          
+                          return (
+                            <div className="flex justify-center gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingIssuance(issuance)
+                                  setIssuanceForm({
+                                    requisition_number: issuance.requisition_number,
+                                    chemical_id: issuance.chemical_id.toString(),
+                                    issued_to: issuance.issued_to.toString(),
+                                    from_location_id: issuance.from_location_id.toString(),
+                                    to_location_id: issuance.to_location_id.toString(),
+                                    number_of_units: issuance.number_of_units.toString(),
+                                    unit_weight: issuance.unit_weight.toString(),
+                                    unit_price: issuance.unit_price.toString(),
+                                    purpose: issuance.purpose || "",
+                                    issuance_date: issuance.issuance_date,
+                                    notes: issuance.notes || "",
+                                    unit_type: "L",
+                                  })
+                                  setShowIssuanceDialog(true)
+                                }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => handleDeleteIssuance(issuance.id)}
+                              >
+                                Delete
+                              </Button>
+                            </div>
+                          )
+                        })()}
                       </td>
                     </tr>
                   ))}
