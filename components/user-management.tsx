@@ -360,7 +360,14 @@ export function UserManagement() {
 
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("qcc_users").update({ status: "inactive" }).eq("id", userId)
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({ 
+          is_deactivated: true,
+          deactivated_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", userId)
 
       if (error) throw error
 
@@ -379,7 +386,7 @@ export function UserManagement() {
       const { data: usersData, error } = await supabase
         .from("qcc_users")
         .select("*")
-        .eq("status", "inactive")
+        .eq("is_deactivated", true)
         .order("full_name")
       if (error) throw error
 
@@ -407,7 +414,11 @@ export function UserManagement() {
       const supabase = createClient()
       const { error } = await supabase
         .from("qcc_users")
-        .update({ status: "active", updated_at: new Date().toISOString() })
+        .update({ 
+          is_deactivated: false,
+          deactivated_at: null,
+          updated_at: new Date().toISOString() 
+        })
         .eq("id", userId)
       if (error) throw error
       toast.success(`"${userName}" has been restored successfully.`, { position: "bottom-left" })
@@ -420,20 +431,31 @@ export function UserManagement() {
 
   const handleToggleStatus = async (userId: number, userName: string, currentStatus: string) => {
     try {
-      const newStatus = currentStatus === "active" ? "inactive" : "active"
+      const supabase = createClient()
+      // Toggle between active and inactive (is_deactivated true/false)
+      const isCurrentlyActive = currentStatus === "active"
+      const newIsDeactivated = isCurrentlyActive
+      
       const { error } = await supabase
         .from("qcc_users")
-        .update({ status: newStatus, updated_at: new Date().toISOString() })
+        .update({ 
+          is_deactivated: newIsDeactivated,
+          deactivated_at: newIsDeactivated ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString()
+        })
         .eq("id", userId)
       
       if (error) throw error
       
+      const newStatus = newIsDeactivated ? "inactive" : "active"
       toast.success(`"${userName}" is now ${newStatus}.`, { position: "bottom-left" })
       loadUsers()
       loadDeactivatedUsers()
     } catch (error) {
+      console.error("[v0] Toggle status error:", error)
       toast.error(`Failed to update user status.`, { position: "bottom-left" })
     }
+  }
   }
 
   if (loading) {
