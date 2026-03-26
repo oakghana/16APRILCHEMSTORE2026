@@ -2001,7 +2001,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
-                    <th className="text-left p-3 font-semibold">Batch Number</th>
+                    <th className="text-left p-3 font-semibold hidden">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -2014,7 +2014,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
-                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm hidden">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
@@ -2130,7 +2130,7 @@ export function IssuanceTracking() {
                   <tr>
                     <th className="text-left p-3 font-semibold">Requisition</th>
                     <th className="text-left p-3 font-semibold">Chemical</th>
-                    <th className="text-left p-3 font-semibold">Batch Number</th>
+                    <th className="text-left p-3 font-semibold hidden">Batch Number</th>
                     <th className="text-left p-3 font-semibold">From Location</th>
                     <th className="text-left p-3 font-semibold">To Location</th>
                     <th className="text-left p-3 font-semibold">Units</th>
@@ -2144,7 +2144,7 @@ export function IssuanceTracking() {
                     <tr key={issuance.id} className="border-b hover:bg-muted/30 transition-colors">
                       <td className="p-3 text-foreground">{issuance.requisition_number}</td>
                       <td className="p-3 text-foreground">{issuance.chemicals?.name || "N/A"}</td>
-                      <td className="p-3 text-foreground font-mono text-sm">{issuance.batch_number || "N/A"}</td>
+                      <td className="p-3 text-foreground font-mono text-sm hidden">{issuance.batch_number || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_from?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.qcc_locations_to?.name || "N/A"}</td>
                       <td className="p-3 text-foreground">{issuance.number_of_units}</td>
