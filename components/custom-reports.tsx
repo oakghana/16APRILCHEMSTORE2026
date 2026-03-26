@@ -90,8 +90,18 @@ export function CustomReports() {
     setLoading(true)
     try {
       const supabase = createClient()
+      let allRecords: any[] = []
+
+      // Build filters array for fetchAllRecords
+      const filters: any[] = []
+      if (dateFrom) filters.push({ column: "issuance_date", value: dateFrom, operator: "gte" })
+      if (dateTo) filters.push({ column: "issuance_date", value: dateTo, operator: "lte" })
+      if (location !== "all") filters.push({ column: "location_id", value: location, operator: "eq" })
+      if (chemical !== "all") filters.push({ column: "chemical_id", value: chemical, operator: "eq" })
+      if (staffUser !== "all") filters.push({ column: "issued_to", value: staffUser, operator: "eq" })
 
       if (reportType === "stock_levels") {
+        // Fetch chemical stock with proper joins for chemical and location names
         let stockQuery = supabase
           .from("chemical_stock")
           .select(`
