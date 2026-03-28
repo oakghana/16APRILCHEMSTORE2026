@@ -302,6 +302,12 @@ export class PermissionChecker {
     return staffRoles.includes(this.user.user_roles.name)
   }
 
+  // Check if user is admin
+  canAccessAdmin(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Admin"
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
@@ -564,5 +570,6 @@ export function usePermissions() {
     canCreateRequests: () => permissionChecker.canCreateRequests(),
     canViewAllRequests: () => permissionChecker.canViewAllRequests(),
     canViewOwnRequests: () => permissionChecker.canViewOwnRequests(),
+    canAccessAdmin: () => permissionChecker.canAccessAdmin(),
   }
 }

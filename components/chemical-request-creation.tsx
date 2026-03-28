@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/lib/auth'
 import { usePermissions } from '@/lib/permissions'
 import { Plus, AlertCircle, CheckCircle } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -18,19 +19,22 @@ interface Chemical {
 }
 
 export function ChemicalRequestCreation() {
+  const { user } = useAuth()
+  const permissions = usePermissions()
+  const supabase = createClient()
+  
   const [chemicals, setChemicals] = useState<Chemical[]>([])
   const [isOpen, setIsOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle')
-  const { canCreateDigitalForms } = usePermissions()
-  const supabase = createClient()
+  const [errorMessage, setErrorMessage] = useState('')
 
   const [formData, setFormData] = useState({
-    chemical_id: '',
+    chemical_name: '',
     quantity: '',
-    request_type: 'district',
-    notes: '',
+    unit: 'ml',
+    reason: '',
   })
 
   useEffect(() => {
@@ -48,7 +52,7 @@ export function ChemicalRequestCreation() {
       if (error) throw error
       setChemicals(data || [])
     } catch (error) {
-      console.error('[v0] Error fetching chemicals:', error)
+      console.error('Error fetching chemicals:', error)
     } finally {
       setIsLoading(false)
     }
@@ -57,7 +61,14 @@ export function ChemicalRequestCreation() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formData.chemical_id || !formData.quantity) {
+    if (!formData.chemical_name || !formData.quantity || !formData.reason) {
+      setErrorMessage('Please fill in all required fields')
+      setSubmitStatus('error')
+      return
+    }
+
+    if (!user) {
+      setErrorMessage('User not authenticated')
       setSubmitStatus('error')
       return
     }
@@ -65,36 +76,57 @@ export function ChemicalRequestCreation() {
     try {
       setIsSubmitting(true)
       setSubmitStatus('idle')
+      setErrorMessage('')
 
-      const { error } = await supabase.from('chemical_requests').insert({
-        requester_id: 1, // Would be replaced with actual user ID
-        requester_role: 'Staff', // Would be replaced with actual role
-        requester_location_id: 1, // Would be replaced with actual location
-        chemical_id: parseInt(formData.chemical_id),
-        quantity: parseFloat(formData.quantity),
-        status: 'pending_rm',
-        request_type: formData.request_type,
-        notes: formData.notes,
-      })
+      // Create request - starts with pending_rm (pending Regional Manager)
+      const { data: newRequest, error } = await supabase
+        .from('chemical_requests')
+        .insert({
+          requester_id: user.id,
+          chemical_name: formData.chemical_name,
+          quantity: parseFloat(formData.quantity),
+          unit: formData.unit,
+          reason: formData.reason,
+          requester_location_id: user.location_id || 1,
+          status: 'pending_rm',
+          requested_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .select()
 
       if (error) throw error
 
+      // Send notification to requester's profile
+      await supabase.from('notifications').insert({
+        user_id: user.id,
+        title: 'Request Submitted',
+        message: `Your chemical request for ${formData.chemical_name} (${formData.quantity} ${formData.unit}) has been submitted for approval.`,
+        type: 'info',
+        request_id: newRequest?.[0]?.id,
+        read: false,
+        created_at: new Date().toISOString(),
+      })
+
       setSubmitStatus('success')
-      setFormData({ chemical_id: '', quantity: '', request_type: 'district', notes: '' })
+      setFormData({ chemical_name: '', quantity: '', unit: 'ml', reason: '' })
 
       setTimeout(() => {
         setIsOpen(false)
         setSubmitStatus('idle')
       }, 2000)
     } catch (error) {
-      console.error('[v0] Error creating request:', error)
+      console.error('Error creating request:', error)
+      setErrorMessage('Failed to submit request')
       setSubmitStatus('error')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  if (!canCreateDigitalForms()) {
+  // Check if user can create requests
+  const canCreate = permissions.canCreateRequests()
+
+  if (!canCreate) {
     return null
   }
 
@@ -109,74 +141,66 @@ export function ChemicalRequestCreation() {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Create Chemical Request</DialogTitle>
-          <DialogDescription>
-            Submit a request for chemical approval through multi-level workflow
-          </DialogDescription>
+          <CardDescription>
+            Submit a request for chemical approval through the multi-level workflow
+          </CardDescription>
         </DialogHeader>
 
         {submitStatus === 'success' ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <CheckCircle className="h-12 w-12 text-green-500 mb-3" />
             <p className="font-medium">Request submitted successfully!</p>
-            <p className="text-sm text-gray-600">It will be reviewed by Regional Manager</p>
+            <p className="text-sm text-gray-600">It will be reviewed by your Regional Manager</p>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="chemical">Chemical</Label>
-              <Select value={formData.chemical_id} onValueChange={(value) => setFormData({ ...formData, chemical_id: value })}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select chemical" />
-                </SelectTrigger>
-                <SelectContent>
-                  {isLoading ? (
-                    <SelectItem value="" disabled>
-                      Loading...
-                    </SelectItem>
-                  ) : (
-                    chemicals.map((chemical) => (
-                      <SelectItem key={chemical.id} value={chemical.id.toString()}>
-                        {chemical.name}
-                      </SelectItem>
-                    ))
-                  )}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="quantity">Quantity</Label>
+              <Label htmlFor="chemical_name">Chemical Name *</Label>
               <Input
-                id="quantity"
-                type="number"
-                placeholder="Enter quantity"
-                value={formData.quantity}
-                onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                min="0"
-                step="0.01"
+                id="chemical_name"
+                placeholder="Enter chemical name"
+                value={formData.chemical_name}
+                onChange={(e) => setFormData({ ...formData, chemical_name: e.target.value })}
               />
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="request_type">Request Type</Label>
-              <Select value={formData.request_type} onValueChange={(value) => setFormData({ ...formData, request_type: value })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="district">District</SelectItem>
-                  <SelectItem value="regional">Regional</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="quantity">Quantity *</Label>
+                <Input
+                  id="quantity"
+                  type="number"
+                  placeholder="Enter quantity"
+                  value={formData.quantity}
+                  onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
+                  min="0"
+                  step="0.01"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="unit">Unit</Label>
+                <Select value={formData.unit} onValueChange={(value) => setFormData({ ...formData, unit: value })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ml">ml</SelectItem>
+                    <SelectItem value="l">Liters</SelectItem>
+                    <SelectItem value="g">Grams</SelectItem>
+                    <SelectItem value="kg">Kg</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="notes">Notes (Optional)</Label>
+              <Label htmlFor="reason">Reason for Request *</Label>
               <Textarea
-                id="notes"
-                placeholder="Add any additional notes..."
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                id="reason"
+                placeholder="Explain why you need this chemical..."
+                value={formData.reason}
+                onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
                 className="min-h-20"
               />
             </div>
@@ -184,7 +208,7 @@ export function ChemicalRequestCreation() {
             {submitStatus === 'error' && (
               <div className="flex gap-2 text-sm text-red-600 bg-red-50 p-3 rounded">
                 <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                <p>Please fill in all required fields</p>
+                <p>{errorMessage}</p>
               </div>
             )}
 
