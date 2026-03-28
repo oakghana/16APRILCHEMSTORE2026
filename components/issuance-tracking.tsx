@@ -1772,11 +1772,11 @@ export function IssuanceTracking() {
                               Number.parseFloat(issuanceForm.unit_price)
                             )}
                           </span>
-                        </div>
                       </div>
-                    </form>
-                  </DialogContent>
-                </Dialog>
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
 
           <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
             <DialogTrigger asChild>
