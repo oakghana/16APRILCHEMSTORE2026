@@ -1776,6 +1776,7 @@ export function IssuanceTracking() {
                       </div>
                     </div>
                   )}
+                </form>
                 </DialogContent>
               </Dialog>
 
