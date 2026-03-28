@@ -412,37 +412,37 @@ export class PermissionChecker {
 // Data filtering utilities
 export class DataFilter {
   private permissionChecker: PermissionChecker
+  private user: QCCUser | null
 
   constructor(user: QCCUser | null) {
     this.permissionChecker = new PermissionChecker(user)
+    this.user = user
   }
 
   applyLocationFilter(query: any, locationField = "location_id"): any {
-    const user = this.permissionChecker["user"]
-    if (!user) return query
+    if (!this.user) return query
 
-    const roleName = user.user_roles.name
+    const roleName = this.user.user_roles.name
 
-    // Admin and Central Stores Keeper see all data (global access)
-    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+    // Admin and Central Stores Keeper and Head Office Executive see all data (global access)
+    if (["Admin", "Head Office Central Stores Keeper", "Head Office Executive"].includes(roleName)) {
       return query
     }
 
     if (roleName === "Regional Store Keeper") {
-      // Filter to show only data from their region and subordinate districts
-      return query.or(
-        `${locationField}.eq.${user.location_id},` +
-          `${locationField}.in.(${this.getDistrictLocationIds(user.region_id).join(",")})`,
-      )
+      // Filter to show only data from their region
+      // Regional Store Keeper can see their own location + all locations in their region
+      return query.eq("qcc_locations.region_id", this.user.region_id)
     }
 
     if (roleName === "District Store Keeper") {
-      return query.eq(locationField, user.location_id)
+      // District Store Keeper can only see their own district location
+      return query.eq(locationField, this.user.location_id)
     }
 
     // Staff see only their location data
     if (["Head Office Staff", "Regional Staff", "District Staff"].includes(roleName)) {
-      return query.eq(locationField, user.location_id)
+      return query.eq(locationField, this.user.location_id)
     }
 
     return query
