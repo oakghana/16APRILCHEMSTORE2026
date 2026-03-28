@@ -1779,7 +1779,7 @@ export function IssuanceTracking() {
                 </DialogContent>
               </Dialog>
 
-          <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
+              <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
             <DialogTrigger asChild>
               <Button
                 variant="outline"
