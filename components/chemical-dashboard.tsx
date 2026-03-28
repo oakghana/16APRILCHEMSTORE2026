@@ -370,9 +370,9 @@ export function ChemicalDashboard() {
                   </>
                 ) : (
                   <>
-                    {/* Stock — visible to all non-staff roles */}
-                    <TabsTrigger value="stock" className="text-xs md:text-sm py-2">
-                      Stock
+                    {/* Chemicals — visible to all non-staff roles */}
+                    <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                      Chemicals
                     </TabsTrigger>
 
                     {/* Issuance — Keepers, Regional/District store users, HO Executive */}
@@ -489,8 +489,8 @@ export function ChemicalDashboard() {
               )}
               {!isStaff() && (
                 <>
-                  {/* Stock — all non-staff roles, read-only for HO Executive */}
-                  <TabsContent value="stock" className="mt-0 space-y-4">
+                  {/* Chemicals — all non-staff roles, read-only for HO Executive */}
+                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
                       searchTerm={debouncedSearchTerm}
                       onStatsUpdate={loadDashboardStats}
