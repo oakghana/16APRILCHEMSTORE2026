@@ -1772,6 +1772,7 @@ export function IssuanceTracking() {
                               Number.parseFloat(issuanceForm.unit_price)
                             )}
                           </span>
+                        </div>
                       </div>
                     </div>
                   </div>
