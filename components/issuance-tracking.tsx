@@ -1780,218 +1780,218 @@ export function IssuanceTracking() {
               </Dialog>
 
               <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
-            <DialogTrigger asChild>
-              <Button
-                variant="outline"
-                className="gap-2 bg-transparent"
-                disabled={
-                  user?.user_roles?.name !== "Admin" &&
-                  user?.user_roles?.name !== "Head Office Central Stores Keeper"
-                }
-                title={
-                  user?.user_roles?.name !== "Admin" &&
-                  user?.user_roles?.name !== "Head Office Central Stores Keeper"
-                    ? "Only Central Store Keepers can record receipts"
-                    : undefined
-                }
-              >
-                <Package className="h-4 w-4" />
-                New Receipt
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                    <Package className="h-5 w-5 text-primary" />
-                  </div>
-                  <div>
-                    <DialogTitle className="text-lg font-semibold">
-                      {editingReceipt ? "Edit Chemical Receipt" : "Create Chemical Receipt"}
-                    </DialogTitle>
-                    <DialogDescription className="text-sm text-muted-foreground">
-                      {editingReceipt
-                        ? "Update chemical receipt details"
-                        : "Record chemical receipt from supplier with proper documentation"}
-                    </DialogDescription>
-                  </div>
-                </div>
-              </DialogHeader>
-
-              <div className="flex justify-end pb-4 border-b">
-                <Button type="submit" form="receipt-form" disabled={loading} className="gap-2">
-                  <Package className="h-4 w-4" />
-                  {loading
-                    ? editingReceipt
-                      ? "Updating..."
-                      : "Creating..."
-                    : editingReceipt
-                      ? "Update Receipt"
-                      : "Create Receipt"}
-                </Button>
-              </div>
-
-              <form id="receipt-form" onSubmit={handleReceiptSubmit} className="space-y-4">
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">SIV Number/SWB. No. *</Label>
-                      <Input
-                        value={receiptForm.siv_number}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
-                        placeholder="SIV/Supplier Way Bill No-001"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Batch Number *</Label>
-                      <Input
-                        value={receiptForm.batch_number}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, batch_number: e.target.value })}
-                        placeholder="BATCH-001"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Chemical *</Label>
-                      <Select
-                        value={receiptForm.chemical_id}
-                        onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
-                      >
-                        <SelectTrigger className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40">
-                          <SelectValue placeholder="Select or search chemical" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {chemicals.map((chemical) => (
-                            <SelectItem key={chemical.id} value={chemical.id.toString()}>
-                              {chemical.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {receiptForm.chemical_id && (
-                        <div className="flex gap-4 mt-2 text-sm">
-                          <span className="text-muted-foreground">
-                            Unit:{" "}
-                            <span className="font-semibold">
-                              {chemicals.find((c) => c.id.toString() === receiptForm.chemical_id)
-                                ?.measurement_unit || "-"}
-                            </span>
-                          </span>
-                          <span className="text-muted-foreground">
-                            Container:{" "}
-                            <span className="font-semibold">
-                              {/* Placeholder for container, replace with actual field if available */}
-                              Bottle
-                            </span>
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Quantity of unit received *</Label>
-                      <Input
-                        type="number"
-                        value={receiptForm.number_of_units}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, number_of_units: e.target.value })}
-                        placeholder="Enter quantity"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Weight *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={receiptForm.unit_weight}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_weight: e.target.value })}
-                        placeholder="Weight per unit"
-                        required
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Unit Price *</Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={receiptForm.unit_price}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, unit_price: e.target.value })}
-                        placeholder="Price per unit"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  {receiptForm.number_of_units && receiptForm.unit_weight && receiptForm.unit_price && (
-                    <div className="bg-muted/30 p-3 rounded-lg">
-                      <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Total Weight:</span>
-                          <span className="ml-2 font-medium">
-                            {(
-                              Number.parseFloat(receiptForm.number_of_units) *
-                              Number.parseFloat(receiptForm.unit_weight)
-                            ).toFixed(2)}{" "}
-                            kg
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Total Cost:</span>
-                          <span className="ml-2 font-medium">
-                            {formatCurrency(
-                              Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
-                            )}
-                          </span>
-                        </div>
+                <DialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    className="gap-2 bg-transparent"
+                    disabled={
+                      user?.user_roles?.name !== "Admin" &&
+                      user?.user_roles?.name !== "Head Office Central Stores Keeper"
+                    }
+                    title={
+                      user?.user_roles?.name !== "Admin" &&
+                      user?.user_roles?.name !== "Head Office Central Stores Keeper"
+                        ? "Only Central Store Keepers can record receipts"
+                        : undefined
+                    }
+                  >
+                    <Package className="h-4 w-4" />
+                    New Receipt
+                  </Button>
+                </DialogTrigger>
+                <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+                  <DialogHeader className="space-y-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                        <Package className="h-5 w-5 text-primary" />
+                      </div>
+                      <div>
+                        <DialogTitle className="text-lg font-semibold">
+                          {editingReceipt ? "Edit Chemical Receipt" : "Create Chemical Receipt"}
+                        </DialogTitle>
+                        <DialogDescription className="text-sm text-muted-foreground">
+                          {editingReceipt
+                            ? "Update chemical receipt details"
+                            : "Record chemical receipt from supplier with proper documentation"}
+                        </DialogDescription>
                       </div>
                     </div>
-                  )}
+                  </DialogHeader>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Supplier *</Label>
-                      <Select
-                        value={receiptForm.supplier_id}
-                        onValueChange={(value) => setReceiptForm({ ...receiptForm, supplier_id: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select supplier" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {suppliers.map((supplier) => (
-                            <SelectItem key={supplier.id} value={supplier.id.toString()}>
-                              {supplier.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-medium">Expiry Date *</Label>
-                      <Input
-                        type="date"
-                        value={receiptForm.expiry_date}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, expiry_date: e.target.value })}
-                        required
-                      />
-                    </div>
+                  <div className="flex justify-end pb-4 border-b">
+                    <Button type="submit" form="receipt-form" disabled={loading} className="gap-2">
+                      <Package className="h-4 w-4" />
+                      {loading
+                        ? editingReceipt
+                          ? "Updating..."
+                          : "Creating..."
+                        : editingReceipt
+                          ? "Update Receipt"
+                          : "Create Receipt"}
+                    </Button>
                   </div>
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Notes</Label>
-                    <Input
-                      value={receiptForm.notes}
-                      onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
-                      placeholder="Additional notes (optional)"
-                    />
-                  </div>
-                </div>
-              </form>
+
+                  <form id="receipt-form" onSubmit={handleReceiptSubmit} className="space-y-4">
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">SIV Number/SWB. No. *</Label>
+                          <Input
+                            value={receiptForm.siv_number}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, siv_number: e.target.value })}
+                            placeholder="SIV/Supplier Way Bill No-001"
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Batch Number *</Label>
+                          <Input
+                            value={receiptForm.batch_number}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, batch_number: e.target.value })}
+                            placeholder="BATCH-001"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Chemical *</Label>
+                          <Select
+                            value={receiptForm.chemical_id}
+                            onValueChange={(value) => setReceiptForm({ ...receiptForm, chemical_id: value })}
+                          >
+                            <SelectTrigger className="rounded-lg border-2 border-primary/30 shadow-sm focus:ring-2 focus:ring-primary/40">
+                              <SelectValue placeholder="Select or search chemical" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {chemicals.map((chemical) => (
+                                <SelectItem key={chemical.id} value={chemical.id.toString()}>
+                                  {chemical.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          {receiptForm.chemical_id && (
+                            <div className="flex gap-4 mt-2 text-sm">
+                              <span className="text-muted-foreground">
+                                Unit:{" "}
+                                <span className="font-semibold">
+                                  {chemicals.find((c) => c.id.toString() === receiptForm.chemical_id)
+                                    ?.measurement_unit || "-"}
+                                </span>
+                              </span>
+                              <span className="text-muted-foreground">
+                                Container:{" "}
+                                <span className="font-semibold">
+                                  {/* Placeholder for container, replace with actual field if available */}
+                                  Bottle
+                                </span>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Quantity of unit received *</Label>
+                          <Input
+                            type="number"
+                            value={receiptForm.number_of_units}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, number_of_units: e.target.value })}
+                            placeholder="Enter quantity"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-4">
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Unit Weight *</Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            value={receiptForm.unit_weight}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, unit_weight: e.target.value })}
+                            placeholder="Weight per unit"
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Unit Price *</Label>
+                          <Input
+                            type="number"
+                            step="0.01"
+                            value={receiptForm.unit_price}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, unit_price: e.target.value })}
+                            placeholder="Price per unit"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      {receiptForm.number_of_units && receiptForm.unit_weight && receiptForm.unit_price && (
+                        <div className="bg-muted/30 p-3 rounded-lg">
+                          <div className="grid grid-cols-2 gap-4 text-sm">
+                            <div>
+                              <span className="text-muted-foreground">Total Weight:</span>
+                              <span className="ml-2 font-medium">
+                                {(
+                                  Number.parseFloat(receiptForm.number_of_units) *
+                                  Number.parseFloat(receiptForm.unit_weight)
+                                ).toFixed(2)}{" "}
+                                kg
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground">Total Cost:</span>
+                              <span className="ml-2 font-medium">
+                                {formatCurrency(
+                                  Number.parseFloat(receiptForm.number_of_units) * Number.parseFloat(receiptForm.unit_price)
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Supplier *</Label>
+                          <Select
+                            value={receiptForm.supplier_id}
+                            onValueChange={(value) => setReceiptForm({ ...receiptForm, supplier_id: value })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select supplier" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {suppliers.map((supplier) => (
+                                <SelectItem key={supplier.id} value={supplier.id.toString()}>
+                                  {supplier.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-2">
+                          <Label className="text-sm font-medium">Expiry Date *</Label>
+                          <Input
+                            type="date"
+                            value={receiptForm.expiry_date}
+                            onChange={(e) => setReceiptForm({ ...receiptForm, expiry_date: e.target.value })}
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        <Label className="text-sm font-medium">Notes</Label>
+                        <Input
+                          value={receiptForm.notes}
+                          onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
+                          placeholder="Additional notes (optional)"
+                        />
+                      </div>
+                    </div>
+                  </form>
             </DialogContent>
           </Dialog>
         </div>
