@@ -308,6 +308,75 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Admin"
   }
 
+  // Correct approval workflow permissions
+  canCreateDistrictRequest(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "District Officer" || this.user.user_roles.name === "Admin"
+  }
+
+  canApproveDistrictRequest(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
+  }
+
+  canCreateRegionalRequest(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
+  }
+
+  canApproveRequestAsHOExecutive(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Executive" || this.user.user_roles.name === "Admin"
+  }
+
+  canProcessAsStorekeep(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
+  }
+
+  canViewRequestStatus(): boolean {
+    if (!this.user) return false
+    const requestViewerRoles = [
+      "District Officer",
+      "Regional Manager",
+      "Head Office Executive",
+      "Head Office Central Storekeeper",
+      "Admin"
+    ]
+    return requestViewerRoles.includes(this.user.user_roles.name)
+  }
+
+  // Inspection ONLY at Head Office Central Storekeeper level
+  canPerformInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
+  }
+
+  // Digital Forms permissions
+  canCreateDigitalForms(): boolean {
+    if (!this.user) return false
+    const creatorRoles = ["District Officer", "Regional Manager", "Head Office Executive", "Head Office Central Storekeeper", "Staff", "Admin"]
+    return creatorRoles.includes(this.user.user_roles.name)
+  }
+
+  canApproveDigitalForms(): boolean {
+    if (!this.user) return false
+    const approverRoles = ["Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "Admin"]
+    return approverRoles.includes(this.user.user_roles.name)
+  }
+
+  canViewAllDigitalForms(): boolean {
+    if (!this.user) return false
+    const viewerRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive"]
+    return viewerRoles.includes(this.user.user_roles.name)
+  }
+
+  canAccessDigitalFormsDashboard(): boolean {
+    if (!this.user) return false
+    const dashboardRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "District Officer"]
+    return dashboardRoles.includes(this.user.user_roles.name)
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
@@ -571,5 +640,12 @@ export function usePermissions() {
     canViewAllRequests: () => permissionChecker.canViewAllRequests(),
     canViewOwnRequests: () => permissionChecker.canViewOwnRequests(),
     canAccessAdmin: () => permissionChecker.canAccessAdmin(),
+    canCreateDistrictRequest: () => permissionChecker.canCreateDistrictRequest(),
+    canApproveDistrictRequest: () => permissionChecker.canApproveDistrictRequest(),
+    canCreateRegionalRequest: () => permissionChecker.canCreateRegionalRequest(),
+    canApproveRequestAsHOExecutive: () => permissionChecker.canApproveRequestAsHOExecutive(),
+    canProcessAsStorekeep: () => permissionChecker.canProcessAsStorekeep(),
+    canViewRequestStatus: () => permissionChecker.canViewRequestStatus(),
+    canPerformInspection: () => permissionChecker.canPerformInspection(),
   }
 }
