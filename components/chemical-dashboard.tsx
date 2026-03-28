@@ -38,6 +38,7 @@ const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staf
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
+const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -370,9 +371,9 @@ export function ChemicalDashboard() {
                   </>
                 ) : (
                   <>
-                    {/* Stock — visible to all non-staff roles */}
-                    <TabsTrigger value="stock" className="text-xs md:text-sm py-2">
-                      Stock
+                    {/* Chemicals — visible to all non-staff roles */}
+                    <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                      Chemicals
                     </TabsTrigger>
 
                     {/* Issuance — Keepers, Regional/District store users, HO Executive */}
@@ -438,6 +439,14 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Approvals — HO Executive nationwide approval hub */}
+                    {isHeadOfficeExecutive() && (
+                      <TabsTrigger value="approvals" className="text-xs md:text-sm py-2">
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        Approvals
+                      </TabsTrigger>
+                    )}
+
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
@@ -489,8 +498,8 @@ export function ChemicalDashboard() {
               )}
               {!isStaff() && (
                 <>
-                  {/* Stock — all non-staff roles, read-only for HO Executive */}
-                  <TabsContent value="stock" className="mt-0 space-y-4">
+                  {/* Chemicals — all non-staff roles, read-only for HO Executive */}
+                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
                       searchTerm={debouncedSearchTerm}
                       onStatsUpdate={loadDashboardStats}
@@ -560,6 +569,13 @@ export function ChemicalDashboard() {
                         <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
                       </TabsContent>
                     </>
+                  )}
+
+                  {/* Approvals — HO Executive nationwide approval hub */}
+                  {isHeadOfficeExecutive() && (
+                    <TabsContent value="approvals" className="mt-0 space-y-4">
+                      <HOExecutiveApprovals />
+                    </TabsContent>
                   )}
 
                   {canSeeExpirationTab() && (
