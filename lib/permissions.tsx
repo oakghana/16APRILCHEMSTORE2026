@@ -308,48 +308,48 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Admin"
   }
 
-  // Inspection-related permissions
-  canCreateInspectionRequest(): boolean {
+  // Correct approval workflow permissions
+  canCreateDistrictRequest(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "District Officer" || this.user.user_roles.name === "Admin"
   }
 
-  canPerformUserDepartmentInspection(): boolean {
+  canApproveDistrictRequest(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "User Department" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
   }
 
-  canPerformAuditInspection(): boolean {
+  canCreateRegionalRequest(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Audit Department" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
   }
 
-  canPerformSecurityInspection(): boolean {
+  canApproveRequestAsHOExecutive(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Security Department" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Head Office Executive" || this.user.user_roles.name === "Admin"
   }
 
-  canPerformProcurementInspection(): boolean {
+  canProcessAsStorekeep(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Procurement Department" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
   }
 
-  canCompleteReceipt(): boolean {
+  canViewRequestStatus(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
-  }
-
-  canViewInspectionStatus(): boolean {
-    if (!this.user) return false
-    const inspectionRoles = [
-      "Head Office Central Stores Keeper",
-      "User Department",
-      "Audit Department",
-      "Security Department",
-      "Procurement Department",
+    const requestViewerRoles = [
+      "District Officer",
+      "Regional Manager",
+      "Head Office Executive",
+      "Head Office Central Storekeeper",
       "Admin"
     ]
-    return inspectionRoles.includes(this.user.user_roles.name)
+    return requestViewerRoles.includes(this.user.user_roles.name)
+  }
+
+  // Inspection ONLY at Head Office Central Storekeeper level
+  canPerformInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
   }
 
   private canAccessHierarchicalData(module: string): boolean {
@@ -615,12 +615,12 @@ export function usePermissions() {
     canViewAllRequests: () => permissionChecker.canViewAllRequests(),
     canViewOwnRequests: () => permissionChecker.canViewOwnRequests(),
     canAccessAdmin: () => permissionChecker.canAccessAdmin(),
-    canCreateInspectionRequest: () => permissionChecker.canCreateInspectionRequest(),
-    canPerformUserDepartmentInspection: () => permissionChecker.canPerformUserDepartmentInspection(),
-    canPerformAuditInspection: () => permissionChecker.canPerformAuditInspection(),
-    canPerformSecurityInspection: () => permissionChecker.canPerformSecurityInspection(),
-    canPerformProcurementInspection: () => permissionChecker.canPerformProcurementInspection(),
-    canCompleteReceipt: () => permissionChecker.canCompleteReceipt(),
-    canViewInspectionStatus: () => permissionChecker.canViewInspectionStatus(),
+    canCreateDistrictRequest: () => permissionChecker.canCreateDistrictRequest(),
+    canApproveDistrictRequest: () => permissionChecker.canApproveDistrictRequest(),
+    canCreateRegionalRequest: () => permissionChecker.canCreateRegionalRequest(),
+    canApproveRequestAsHOExecutive: () => permissionChecker.canApproveRequestAsHOExecutive(),
+    canProcessAsStorekeep: () => permissionChecker.canProcessAsStorekeep(),
+    canViewRequestStatus: () => permissionChecker.canViewRequestStatus(),
+    canPerformInspection: () => permissionChecker.canPerformInspection(),
   }
 }
