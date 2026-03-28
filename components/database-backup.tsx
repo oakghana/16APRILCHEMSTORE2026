@@ -4,7 +4,6 @@ import { useState, useRef, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
@@ -489,14 +488,20 @@ export function DatabaseBackup() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <Switch
-                            checked={item.active}
-                            onCheckedChange={() => toggleItemStatus(item)}
+                          <Button
+                            variant={item.active ? "default" : "secondary"}
+                            size="sm"
+                            onClick={() => toggleItemStatus(item)}
                             disabled={togglingId === item.id}
-                          />
-                          {togglingId === item.id && (
-                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                          )}
+                            className="gap-1"
+                          >
+                            {togglingId === item.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ToggleLeft className="h-3 w-3" />
+                            )}
+                            {item.active ? "Active" : "Inactive"}
+                          </Button>
                         </div>
                       </TableCell>
                     </TableRow>
