@@ -294,19 +294,18 @@ export function IssuanceTracking() {
         supabase
           .from("staff_issuances")
           .select("id, chemical_id, quantity_issued, rate, amount_ghs, issued_to_staff_id, issue_date, requisition_number, siv_number, waybill_number, notes, status, created_at, chemicals(name, measurement_unit)")
-          .eq("is_deactivated", false)
           .order("created_at", { ascending: false })
-          .limit(50),
+          .limit(100),
         supabase
           .from("store_receipt_vouchers")
           .select("id, voucher_number, person_id, from_source, account_reference, voucher_date, status, notes, created_at, storekeeper_id, store_receipt_voucher_items(id, chemical_id, quantity, rate, amount_cedis, amount_pesewas, ledger_folio, credit_to_head, credit_to_item, description, chemicals(name, measurement_unit))")
           .order("created_at", { ascending: false })
-          .limit(50),
+          .limit(100),
         supabase
           .from("material_returns")
           .select("id, return_number, return_date, from_user_id, status, notes, created_at, material_return_items(id, chemical_id, quantity, ledger_folio, description, remarks, condition, chemicals(name, measurement_unit))")
           .order("created_at", { ascending: false })
-          .limit(50),
+          .limit(100),
       ])
 
       if (chemRes.data) setChemicals(chemRes.data)

@@ -73,7 +73,11 @@ interface DistrictStock {
 
 export function StockTransfer() {
   const { user } = useAuth()
-  const [activeTab, setActiveTab] = useState("create")
+  const isHOApproverInit = 
+    user?.user_roles?.name === "Head Office Executive" ||
+    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+    user?.user_roles?.name === "Admin"
+  const [activeTab, setActiveTab] = useState(isHOApproverInit ? "approve" : "create")
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
@@ -98,6 +102,10 @@ export function StockTransfer() {
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
   const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
   const isAdmin = user?.user_roles?.name === "Admin"
+  const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isHOApprover = isHOExecutive || isHOCentralKeeper || isAdmin
+  const canApprove = isDistrictStoreKeeper || isHOApprover
 
   const loadDistricts = async () => {
     if (!user) return
@@ -201,7 +209,9 @@ export function StockTransfer() {
         .select("*")
         .order("created_at", { ascending: false })
 
-      if (isRegionalStoreKeeper) {
+      if (isHOApprover) {
+        // HO roles see all transfers
+      } else if (isRegionalStoreKeeper) {
         query = query.eq("requested_by", user.id)
       } else if (isDistrictStoreKeeper) {
         query = query.eq("to_district_id", user.location_id)
@@ -250,18 +260,23 @@ export function StockTransfer() {
   }
 
   const loadPendingApprovals = async () => {
-    if (!user || !isDistrictStoreKeeper) return
+    if (!user || !canApprove) return
 
     try {
       const supabase = createClient()
 
-      // Load pending transfers that need this district SK's approval
-      const { data, error } = await supabase
+      // HO roles see ALL pending; District SK sees only their district's pending
+      let pendingQuery = supabase
         .from("stock_transfer_requests")
         .select("*")
-        .eq("from_district_id", user.location_id)
         .eq("status", "pending")
         .order("created_at", { ascending: false })
+
+      if (isDistrictStoreKeeper && !isHOApprover) {
+        pendingQuery = pendingQuery.eq("from_district_id", user.location_id)
+      }
+
+      const { data, error } = await pendingQuery
 
       if (error) throw error
 
@@ -522,7 +537,7 @@ export function StockTransfer() {
       loadChemicals()
       loadDistrictStocks()
       loadTransferRequests()
-      if (isDistrictStoreKeeper) {
+      if (canApprove) {
         loadPendingApprovals()
       }
     }
@@ -561,13 +576,13 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isAdmin) {
+  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOApprover) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers
+            Stock transfers are only available to Regional and District Store Keepers and Head Office approvers.
           </p>
         </CardContent>
       </Card>
@@ -582,6 +597,8 @@ export function StockTransfer() {
           <p className="text-muted-foreground">
             {isRegionalStoreKeeper
               ? "Transfer chemicals between districts in your region"
+              : isHOApprover
+              ? "Review and approve all pending inter-district transfer requests"
               : "Approve or reject transfer requests for your district"}
           </p>
         </div>
@@ -761,14 +778,13 @@ export function StockTransfer() {
         </div>
       </div>
 
-      {isDistrictStoreKeeper && pendingApprovals.length > 0 && (
+      {canApprove && pendingApprovals.length > 0 && (
         <Card className="border-amber-200 bg-amber-50/50">
           <CardContent className="p-4">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-amber-600" />
               <span className="font-medium text-amber-800">
-                You have {pendingApprovals.length} pending transfer
-                {pendingApprovals.length > 1 ? "s" : ""} to review
+                {pendingApprovals.length} pending transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
               </span>
             </div>
           </CardContent>
@@ -783,10 +799,10 @@ export function StockTransfer() {
               My Requests
             </TabsTrigger>
           )}
-          {isDistrictStoreKeeper && (
+          {canApprove && (
             <TabsTrigger value="approve" className="relative">
               <Inbox className="h-4 w-4 mr-2" />
-              Pending Approval
+              {isHOApprover ? "All Pending Requests" : "Pending Approval"}
               {pendingApprovals.length > 0 && (
                 <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
                   {pendingApprovals.length}
@@ -794,11 +810,69 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
+          {isHOApprover && (
+            <TabsTrigger value="all-transfers">
+              <ArrowRightLeft className="h-4 w-4 mr-2" />
+              All Transfers
+            </TabsTrigger>
+          )}
           <TabsTrigger value="stocks">
             <Building2 className="h-4 w-4 mr-2" />
             District Stocks
           </TabsTrigger>
         </TabsList>
+
+        {isHOApprover && (
+          <TabsContent value="all-transfers" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {transferRequests.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No transfer requests found</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                transferRequests.map((request) => (
+                  <Card key={request.id} className="mb-3">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <Package className="h-4 w-4 text-primary" />
+                            <span className="font-semibold">{request.chemical_name}</span>
+                            {getStatusBadge(request.status)}
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                            <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
+                            <div><span className="font-medium">From:</span> {request.from_district_name}</div>
+                            <div><span className="font-medium">To:</span> {request.to_district_name}</div>
+                            <div><span className="font-medium">Requested By:</span> {request.requested_by_name}</div>
+                            <div><span className="font-medium">Date:</span> {new Date(request.created_at).toLocaleDateString()}</div>
+                            {request.approved_by_name && (
+                              <div><span className="font-medium">Approved By:</span> {request.approved_by_name}</div>
+                            )}
+                          </div>
+                          {request.reason && (
+                            <div className="mt-2 text-sm">
+                              <span className="font-medium text-muted-foreground">Reason:</span> {request.reason}
+                            </div>
+                          )}
+                          {request.rejection_reason && (
+                            <div className="mt-2 p-2 bg-red-50 rounded text-sm">
+                              <span className="font-medium text-red-700">Rejection:</span>{" "}
+                              <span className="text-red-600">{request.rejection_reason}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
 
         {isRegionalStoreKeeper && (
           <TabsContent value="create" className="mt-4">
@@ -861,7 +935,7 @@ export function StockTransfer() {
           </TabsContent>
         )}
 
-        {isDistrictStoreKeeper && (
+        {canApprove && (
           <TabsContent value="approve" className="mt-4">
             <ScrollArea className="h-[500px]">
               {pendingApprovals.length === 0 ? (
@@ -995,7 +1069,7 @@ export function StockTransfer() {
           <DialogHeader>
             <DialogTitle>Approve Transfer</DialogTitle>
             <DialogDescription>
-              By approving, stock will be moved from your district to the destination.
+              By approving, stock will be moved from the source location to the destination district.
             </DialogDescription>
           </DialogHeader>
           {selectedRequest && (
