@@ -18,8 +18,8 @@ interface AnalyticsData {
   monthlyTrends: any[]
   chemicalCategories: any[]
   topChemicals: any[]
-  regionalKeeperChart: any[]
-  districtKeeperChart: any[]
+  regionalKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
+  districtKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
   totalIssuances: number
   totalReceipts: number
   totalStock: number
@@ -141,34 +141,86 @@ export function AnalyticsDashboard() {
         }
       })
 
-      // Aggregate stock by region
-      const regionMap: Record<number, string> = {};
-      (locations || []).forEach(loc => {
-        if (loc.type === "Regional") regionMap[loc.id] = loc.name;
-      });
+      // Get individual chemical stock records with full details (NOT aggregated)
+      let detailedStockQuery = supabase
+        .from("chemical_stock")
+        .select(`
+          id,
+          location_id,
+          chemical_id,
+          current_stock,
+          minimum_stock,
+          maximum_stock,
+          unit_type,
+          qcc_locations!inner(
+            id,
+            name,
+            type,
+            region_id,
+            qcc_regions!inner(id, name)
+          ),
+          chemicals!inner(
+            id,
+            name,
+            measurement_unit
+          )
+        `)
+        .gt("current_stock", 0)
 
-      const regionalTotals: Record<string, number> = {};
-      (locations || []).forEach(loc => {
-        if (loc.type === "District" && loc.region_id && regionMap[loc.region_id]) {
-          regionalTotals[regionMap[loc.region_id]] = (regionalTotals[regionMap[loc.region_id]] || 0) + (stockByLocation[loc.id] || 0);
-        }
-        if (loc.type === "Regional") {
-          regionalTotals[loc.name] = (regionalTotals[loc.name] || 0) + (stockByLocation[loc.id] || 0);
-        }
-      });
-      const regionalData = Object.entries(regionalTotals).map(([region, chemicalCount]) => ({
-        region: region.replace("QCC ", "").replace(" Regional Office", ""),
-        stock: chemicalCount,
-      }));
+      // Apply location filtering based on user permissions
+      if (!isAdmin() && user?.location_id) {
+        detailedStockQuery = dataFilter.applyLocationFilter(detailedStockQuery, "location_id")
+      }
 
-      // District data
-      const districtData = (locations || [])
-        .filter((loc) => loc.type === "District")
-        .map((loc) => ({
-          name: loc.name.replace("QCC ", "").replace(" District Office", ""),
-          value: stockByLocation[loc.id] || 0,
+      const { data: detailedStock } = await detailedStockQuery
+
+      // Build detailed charts by district and region with individual chemicals
+      const districtChemicalMap: Record<string, Array<any>> = {}
+      const regionChemicalMap: Record<string, Array<any>> = {}
+
+      ;(detailedStock || []).forEach((item: any) => {
+        const districtName = item.qcc_locations.type === "District" 
+          ? item.qcc_locations.name.replace("QCC ", "").replace(" District Office", "")
+          : "Other"
+        
+        const regionName = item.qcc_locations.qcc_regions?.name?.replace("QCC ", "").replace(" Regional Office", "") || "Unknown"
+        
+        const chemicalEntry = {
+          chemical: item.chemicals.name,
+          quantity: item.current_stock,
+          unit: item.chemicals.measurement_unit || "units",
+          location: item.qcc_locations.name,
+        }
+
+        // District data - organized by district, showing each chemical
+        if (!districtChemicalMap[districtName]) {
+          districtChemicalMap[districtName] = []
+        }
+        districtChemicalMap[districtName].push(chemicalEntry)
+
+        // Region data - organized by region, showing each chemical
+        if (!regionChemicalMap[regionName]) {
+          regionChemicalMap[regionName] = []
+        }
+        regionChemicalMap[regionName].push(chemicalEntry)
+      })
+
+      // Format for charts
+      const districtData = Object.entries(districtChemicalMap)
+        .map(([district, chemicals]) => ({
+          name: district,
+          chemicals: chemicals,
+          totalStock: chemicals.reduce((sum, c) => sum + c.quantity, 0),
         }))
-        .filter(d => d.value > 0)
+        .filter(d => d.totalStock > 0)
+
+      const regionalData = Object.entries(regionChemicalMap)
+        .map(([region, chemicals]) => ({
+          name: region,
+          chemicals: chemicals,
+          totalStock: chemicals.reduce((sum, c) => sum + c.quantity, 0),
+        }))
+        .filter(r => r.totalStock > 0)
 
       // Fetch issuances and receipts
       let issuancesQuery = supabase
@@ -527,54 +579,6 @@ export function AnalyticsDashboard() {
 
       {/* Charts Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Regional Stock Distribution */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Stock by Region</CardTitle>
-              <Badge variant="secondary" className="text-xs">Regional</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart 
-                data={data.regionalKeeperChart} 
-                margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                layout="vertical"
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
-                <XAxis 
-                  type="number" 
-                  axisLine={false} 
-                  tickLine={false}
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
-                />
-                <YAxis 
-                  type="category" 
-                  dataKey="region" 
-                  axisLine={false} 
-                  tickLine={false}
-                  width={100}
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: 'hsl(var(--background))', 
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '8px'
-                  }}
-                />
-                <Bar 
-                  dataKey="stock" 
-                  fill="#10b981" 
-                  radius={[0, 4, 4, 0]}
-                  name="Stock Units"
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
         {/* Top Chemicals */}
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
@@ -620,9 +624,61 @@ export function AnalyticsDashboard() {
             )}
           </CardContent>
         </Card>
+
+        {/* Chemical Categories Distribution */}
+        <Card className="border-border/50 shadow-sm">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base font-semibold">Chemical Categories</CardTitle>
+              <Badge variant="secondary" className="text-xs">By Unit</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-2">
+            <div className="flex items-center gap-4">
+              <ResponsiveContainer width="50%" height={220}>
+                <PieChart>
+                  <Pie
+                    data={data.chemicalCategories}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={80}
+                    paddingAngle={2}
+                    dataKey="value"
+                  >
+                    {data.chemicalCategories.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip 
+                    contentStyle={{ 
+                      backgroundColor: 'hsl(var(--background))', 
+                      border: '1px solid hsl(var(--border))',
+                      borderRadius: '8px'
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="flex-1 space-y-2">
+                {data.chemicalCategories.map((cat: any, index) => (
+                  <div key={cat.name} className="flex items-center justify-between text-sm">
+                    <div className="flex items-center gap-2">
+                      <div 
+                        className="w-3 h-3 rounded-full" 
+                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                      />
+                      <span className="text-muted-foreground">{cat.name}</span>
+                    </div>
+                    <span className="font-medium">{cat.value}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* District Distribution */}
+      {/* District Stock Distribution - Individual Chemicals */}
       {data.districtKeeperChart.length > 0 && (
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
@@ -631,42 +687,64 @@ export function AnalyticsDashboard() {
               <Badge variant="secondary" className="text-xs">{data.districtKeeperChart.length} Districts</Badge>
             </div>
           </CardHeader>
-          <CardContent className="pt-2">
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart 
-                data={data.districtKeeperChart} 
-                margin={{ top: 10, right: 10, left: 0, bottom: 40 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                <XAxis 
-                  dataKey="name" 
-                  axisLine={false} 
-                  tickLine={false}
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 11 }}
-                  angle={-45}
-                  textAnchor="end"
-                  interval={0}
-                />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false}
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: 'hsl(var(--background))', 
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '8px'
-                  }}
-                />
-                <Bar 
-                  dataKey="value" 
-                  fill="#3b82f6" 
-                  radius={[4, 4, 0, 0]}
-                  name="Stock Units"
-                />
-              </BarChart>
-            </ResponsiveContainer>
+          <CardContent className="pt-4">
+            <div className="space-y-6">
+              {data.districtKeeperChart.map((district) => (
+                <div key={district.name} className="border rounded-lg p-4 bg-muted/30">
+                  <div className="flex items-center justify-between mb-4">
+                    <h4 className="font-semibold text-sm">{district.name}</h4>
+                    <Badge variant="outline" className="text-xs">{district.totalStock} total</Badge>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {district.chemicals.map((chem, idx) => (
+                      <div key={`${district.name}-${chem.chemical}-${idx}`} className="bg-background rounded p-3 border border-border/50">
+                        <p className="text-sm font-medium text-foreground truncate">{chem.chemical}</p>
+                        <div className="flex items-baseline gap-1 mt-2">
+                          <span className="text-lg font-bold text-primary">{chem.quantity}</span>
+                          <span className="text-xs text-muted-foreground">{chem.unit}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Regional Stock Distribution - Individual Chemicals */}
+      {data.regionalKeeperChart.length > 0 && (
+        <Card className="border-border/50 shadow-sm">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base font-semibold">Regional Stock Distribution</CardTitle>
+              <Badge variant="secondary" className="text-xs">{data.regionalKeeperChart.length} Regions</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <div className="space-y-6">
+              {data.regionalKeeperChart.map((region) => (
+                <div key={region.name} className="border rounded-lg p-4 bg-muted/30">
+                  <div className="flex items-center justify-between mb-4">
+                    <h4 className="font-semibold text-sm">{region.name}</h4>
+                    <Badge variant="outline" className="text-xs">{region.totalStock} total</Badge>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {region.chemicals.map((chem, idx) => (
+                      <div key={`${region.name}-${chem.chemical}-${idx}`} className="bg-background rounded p-3 border border-border/50">
+                        <p className="text-sm font-medium text-foreground truncate">{chem.chemical}</p>
+                        <p className="text-xs text-muted-foreground mt-1 truncate">{chem.location}</p>
+                        <div className="flex items-baseline gap-1 mt-2">
+                          <span className="text-lg font-bold text-primary">{chem.quantity}</span>
+                          <span className="text-xs text-muted-foreground">{chem.unit}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}
