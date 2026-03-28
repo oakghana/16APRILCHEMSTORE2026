@@ -1775,8 +1775,8 @@ export function IssuanceTracking() {
                         </div>
                       </div>
                     </form>
-            </DialogContent>
-          </Dialog>
+                  </DialogContent>
+                </Dialog>
 
           <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
             <DialogTrigger asChild>
