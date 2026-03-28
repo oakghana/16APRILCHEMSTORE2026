@@ -87,6 +87,31 @@ export function ChemicalDashboard() {
     )
   }, [user?.user_roles?.name])
 
+  const isHeadOfficeExecutive = useCallback(() => {
+    return user?.user_roles?.name === "Head Office Executive"
+  }, [user?.user_roles?.name])
+
+  const isHOCentralKeeper = useCallback(() => {
+    return user?.user_roles?.name === "Head Office Central Stores Keeper"
+  }, [user?.user_roles?.name])
+
+  const canSeeExpirationTab = useCallback(() => {
+    return (
+      isAdmin() ||
+      isHeadOfficeExecutive() ||
+      isHOCentralKeeper()
+    )
+  }, [isAdmin, isHeadOfficeExecutive, isHOCentralKeeper])
+
+  const canSeeTransfersTab = useCallback(() => {
+    return (
+      user?.user_roles?.name === "Regional Store Keeper" ||
+      user?.user_roles?.name === "District Store Keeper" ||
+      isHeadOfficeExecutive() ||
+      isHOCentralKeeper()
+    )
+  }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper])
+
   useEffect(() => {
     loadDashboardStats()
     // Load theme from localStorage
@@ -350,18 +375,18 @@ export function ChemicalDashboard() {
                         Stock
                       </TabsTrigger>
                     </PermissionGuard>
-                    {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                    {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
                         Issuance
                       </TabsTrigger>
                     )}
-                    {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                    {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
                       </TabsTrigger>
                     )}
-                    {(user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper") && (
+                    {canSeeTransfersTab() && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
@@ -393,11 +418,11 @@ export function ChemicalDashboard() {
                         )}
                       </>
                     )}
-                    <PermissionGuard module="expiry_dashboard" action="read">
+                    {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
                         Expiration
                       </TabsTrigger>
-                    </PermissionGuard>
+                    )}
                     {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer" || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
                       <>
                         {isAdmin() && (
@@ -455,19 +480,19 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   </PermissionGuard>
 
-                  {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
                       <IssuanceTracking />
                     </TabsContent>
                   )}
 
-                  {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && (
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
                     </TabsContent>
                   )}
 
-                  {(user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper") && (
+                  {canSeeTransfersTab() && (
                     <TabsContent value="transfers" className="mt-0 space-y-4">
                       <StockTransfer />
                     </TabsContent>
@@ -509,11 +534,11 @@ export function ChemicalDashboard() {
                     </>
                   )}
 
-                  <PermissionGuard module="expiry_dashboard" action="read">
+                  {canSeeExpirationTab() && (
                     <TabsContent value="expiration" className="mt-0 space-y-4">
                       <ExpirationMonitoring />
                     </TabsContent>
-                  </PermissionGuard>
+                  )}
 
                   {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
                     <>
