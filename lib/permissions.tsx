@@ -308,6 +308,50 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Admin"
   }
 
+  // Inspection-related permissions
+  canCreateInspectionRequest(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
+  }
+
+  canPerformUserDepartmentInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "User Department" || this.user.user_roles.name === "Admin"
+  }
+
+  canPerformAuditInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Audit Department" || this.user.user_roles.name === "Admin"
+  }
+
+  canPerformSecurityInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Security Department" || this.user.user_roles.name === "Admin"
+  }
+
+  canPerformProcurementInspection(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Procurement Department" || this.user.user_roles.name === "Admin"
+  }
+
+  canCompleteReceipt(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
+  }
+
+  canViewInspectionStatus(): boolean {
+    if (!this.user) return false
+    const inspectionRoles = [
+      "Head Office Central Stores Keeper",
+      "User Department",
+      "Audit Department",
+      "Security Department",
+      "Procurement Department",
+      "Admin"
+    ]
+    return inspectionRoles.includes(this.user.user_roles.name)
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
@@ -571,5 +615,12 @@ export function usePermissions() {
     canViewAllRequests: () => permissionChecker.canViewAllRequests(),
     canViewOwnRequests: () => permissionChecker.canViewOwnRequests(),
     canAccessAdmin: () => permissionChecker.canAccessAdmin(),
+    canCreateInspectionRequest: () => permissionChecker.canCreateInspectionRequest(),
+    canPerformUserDepartmentInspection: () => permissionChecker.canPerformUserDepartmentInspection(),
+    canPerformAuditInspection: () => permissionChecker.canPerformAuditInspection(),
+    canPerformSecurityInspection: () => permissionChecker.canPerformSecurityInspection(),
+    canPerformProcurementInspection: () => permissionChecker.canPerformProcurementInspection(),
+    canCompleteReceipt: () => permissionChecker.canCompleteReceipt(),
+    canViewInspectionStatus: () => permissionChecker.canViewInspectionStatus(),
   }
 }
