@@ -492,9 +492,8 @@ export function ChemicalDashboard() {
                   {/* Stock — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="stock" className="mt-0 space-y-4">
                     <ChemicalList
-                      showAddButton={!isHeadOfficeExecutive()}
                       searchTerm={debouncedSearchTerm}
-                      readOnly={isHeadOfficeExecutive()}
+                      onStatsUpdate={loadDashboardStats}
                     />
                   </TabsContent>
 
@@ -522,21 +521,21 @@ export function ChemicalDashboard() {
                   {/* Inventory — read-only for HO Executive */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
                     <TabsContent value="inventory" className="mt-0 space-y-4">
-                      <InventoryModule readOnly={isHeadOfficeExecutive()} />
+                      <InventoryModule />
                     </TabsContent>
                   )}
 
                   {/* Analytics — read-only for HO Executive */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
                     <TabsContent value="analytics" className="mt-0 space-y-4">
-                      <AnalyticsDashboard readOnly={isHeadOfficeExecutive()} />
+                      <AnalyticsDashboard />
                     </TabsContent>
                   )}
 
                   {/* Reports — read-only for HO Executive */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
                     <TabsContent value="reports" className="mt-0 space-y-4">
-                      <CustomReports readOnly={isHeadOfficeExecutive()} />
+                      <CustomReports />
                     </TabsContent>
                   )}
 
