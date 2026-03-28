@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { Separator } from "@/components/ui/separator"
+
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
   Package,
@@ -668,7 +668,7 @@ export function IssuanceTracking() {
                     </div>
                   </div>
 
-                  <Separator className="my-3" />
+                  <div className="border-t my-3" />
 
                   {/* Items Table */}
                   <div className="text-xs font-medium text-muted-foreground mb-2">The following articles:</div>
@@ -783,7 +783,7 @@ export function IssuanceTracking() {
                     Add row
                   </Button>
 
-                  <Separator className="my-4" />
+                  <div className="border-t my-4" />
 
                   {/* Signatures */}
                   <div className="grid grid-cols-3 gap-4">
@@ -951,7 +951,7 @@ export function IssuanceTracking() {
                     I CERTIFY that I have received into Store the following:
                   </p>
 
-                  <Separator className="mb-3" />
+                  <div className="border-t mb-3" />
 
                   {/* Items Table */}
                   <div className="border rounded-lg overflow-hidden">
@@ -1075,7 +1075,7 @@ export function IssuanceTracking() {
                     Add row
                   </Button>
 
-                  <Separator className="my-4" />
+                  <div className="border-t my-4" />
 
                   {/* Storekeeper + Notes */}
                   <div className="grid grid-cols-2 gap-4">
@@ -1188,7 +1188,7 @@ export function IssuanceTracking() {
                     </div>
                   </div>
 
-                  <Separator className="my-3" />
+                  <div className="border-t my-3" />
 
                   {/* Items Table */}
                   <div className="border rounded-lg overflow-hidden">
@@ -1295,7 +1295,7 @@ export function IssuanceTracking() {
                     Add row
                   </Button>
 
-                  <Separator className="my-4" />
+                  <div className="border-t my-4" />
 
                   {/* Signatures */}
                   <div className="grid grid-cols-2 gap-6">
