@@ -1,12 +1,14 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
-import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw } from "lucide-react"
+import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -14,6 +16,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 
 const BACKUP_TABLES = [
   { name: "chemicals", label: "Chemicals" },
@@ -76,6 +86,22 @@ interface RestoreStat {
   error?: string
 }
 
+// Lookup tables that can be toggled active/inactive
+const LOOKUP_TABLES = [
+  { name: "qcc_users", label: "Users", icon: Users, statusField: "status", activeValue: "active", inactiveValue: "inactive" },
+  { name: "qcc_regions", label: "Regions", icon: MapPin, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "qcc_locations", label: "Locations", icon: Building2, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "chemicals", label: "Chemicals", icon: Droplet, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "suppliers", label: "Suppliers", icon: Truck, statusField: "active", activeValue: true, inactiveValue: false },
+]
+
+interface LookupItem {
+  id: number
+  name: string
+  active: boolean
+  table: string
+}
+
 export function DatabaseBackup() {
   const [tableStats, setTableStats] = useState<TableStat[]>(
     BACKUP_TABLES.map((t) => ({ ...t, status: "idle", rowCount: 0 }))
@@ -88,6 +114,113 @@ export function DatabaseBackup() {
   const [restoreFile, setRestoreFile] = useState<File | null>(null)
   const [restoreSummary, setRestoreSummary] = useState<{ tables: number; rows: number } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [showBackupReminder, setShowBackupReminder] = useState(false)
+  const [lookupData, setLookupData] = useState<Record<string, LookupItem[]>>({})
+  const [loadingLookup, setLoadingLookup] = useState(false)
+  const [selectedLookupTable, setSelectedLookupTable] = useState<string>("qcc_users")
+  const [togglingId, setTogglingId] = useState<number | null>(null)
+
+  // Check if it's time for weekly backup reminder (every Monday around 9am)
+  useEffect(() => {
+    const checkBackupReminder = () => {
+      const now = new Date()
+      const dayOfWeek = now.getDay() // 0 = Sunday, 1 = Monday
+      const hour = now.getHours()
+      const lastBackup = localStorage.getItem("lastBackupDate")
+      const lastReminderDismissed = localStorage.getItem("backupReminderDismissed")
+      
+      // Show reminder on Monday between 8am-10am if not backed up in last 7 days
+      if (dayOfWeek === 1 && hour >= 8 && hour <= 10) {
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+        const lastBackupDate = lastBackup ? new Date(lastBackup) : null
+        const dismissedDate = lastReminderDismissed ? new Date(lastReminderDismissed) : null
+        
+        // Show if no backup in 7 days AND not already dismissed today
+        const needsBackup = !lastBackupDate || lastBackupDate < sevenDaysAgo
+        const notDismissedToday = !dismissedDate || dismissedDate.toDateString() !== now.toDateString()
+        
+        if (needsBackup && notDismissedToday) {
+          setShowBackupReminder(true)
+        }
+      }
+    }
+    
+    checkBackupReminder()
+  }, [])
+
+  const dismissReminder = () => {
+    localStorage.setItem("backupReminderDismissed", new Date().toISOString())
+    setShowBackupReminder(false)
+  }
+
+  // Load lookup data for status toggles
+  const loadLookupData = async (tableName: string) => {
+    setLoadingLookup(true)
+    const supabase = createClient()
+    const tableConfig = LOOKUP_TABLES.find(t => t.name === tableName)
+    if (!tableConfig) return
+
+    try {
+      const nameField = tableName === "qcc_users" ? "full_name" : "name"
+      const { data, error } = await supabase
+        .from(tableName as any)
+        .select(`id, ${nameField}, ${tableConfig.statusField}`)
+        .order(nameField)
+
+      if (error) throw error
+
+      const items: LookupItem[] = (data || []).map((row: any) => ({
+        id: row.id,
+        name: row[nameField] || "Unknown",
+        active: tableConfig.statusField === "status" 
+          ? row[tableConfig.statusField] === "active"
+          : row[tableConfig.statusField] === true,
+        table: tableName,
+      }))
+
+      setLookupData(prev => ({ ...prev, [tableName]: items }))
+    } catch (err: any) {
+      toast.error(`Failed to load ${tableConfig.label}: ${err?.message}`)
+    } finally {
+      setLoadingLookup(false)
+    }
+  }
+
+  useEffect(() => {
+    loadLookupData(selectedLookupTable)
+  }, [selectedLookupTable])
+
+  const toggleItemStatus = async (item: LookupItem) => {
+    const tableConfig = LOOKUP_TABLES.find(t => t.name === item.table)
+    if (!tableConfig) return
+
+    setTogglingId(item.id)
+    const supabase = createClient()
+
+    try {
+      const newValue = item.active ? tableConfig.inactiveValue : tableConfig.activeValue
+      const { error } = await supabase
+        .from(item.table as any)
+        .update({ [tableConfig.statusField]: newValue })
+        .eq("id", item.id)
+
+      if (error) throw error
+
+      // Update local state
+      setLookupData(prev => ({
+        ...prev,
+        [item.table]: prev[item.table]?.map(i => 
+          i.id === item.id ? { ...i, active: !item.active } : i
+        ) || []
+      }))
+
+      toast.success(`${item.name} is now ${!item.active ? "active" : "inactive"}`)
+    } catch (err: any) {
+      toast.error(`Failed to update status: ${err?.message}`)
+    } finally {
+      setTogglingId(null)
+    }
+  }
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -212,7 +345,10 @@ export function DatabaseBackup() {
     const csvContent = csvParts.join("\n\n")
     downloadBlob(csvContent, `chemstore-backup-${timestamp}.csv`, "text/csv")
 
-    setLastBackupTime(new Date().toLocaleString("en-GH"))
+    const now = new Date()
+    setLastBackupTime(now.toLocaleString("en-GH"))
+    localStorage.setItem("lastBackupDate", now.toISOString())
+    setShowBackupReminder(false)
     setIsBackingUp(false)
     toast.success("Database backup completed and downloaded.")
   }
@@ -244,6 +380,134 @@ export function DatabaseBackup() {
 
   return (
     <div className="space-y-6">
+      {/* Weekly Backup Reminder */}
+      {showBackupReminder && (
+        <Card className="border-warning bg-warning/5 shadow-sm">
+          <CardContent className="pt-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-warning/20 flex items-center justify-center flex-shrink-0">
+                <Bell className="h-5 w-5 text-warning" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold text-foreground flex items-center gap-2">
+                  Weekly Backup Reminder
+                  <Badge variant="outline" className="text-warning border-warning/30">
+                    <Clock className="h-3 w-3 mr-1" />
+                    9:00 AM
+                  </Badge>
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  It&apos;s been over a week since your last backup. Please perform a full database backup to ensure data safety.
+                </p>
+                <div className="flex gap-2 mt-3">
+                  <Button size="sm" onClick={backupAllTables} disabled={isBackingUp} className="gap-2">
+                    <Download className="h-4 w-4" />
+                    Backup Now
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={dismissReminder}>
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Lookup Data Management */}
+      <Card className="border-border bg-card shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+              <ToggleLeft className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Lookup Data Management</CardTitle>
+              <CardDescription className="text-muted-foreground">
+                Toggle status for users, regions, locations, chemicals, and suppliers.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Table selector */}
+          <div className="flex flex-wrap gap-2">
+            {LOOKUP_TABLES.map((table) => {
+              const Icon = table.icon
+              return (
+                <Button
+                  key={table.name}
+                  variant={selectedLookupTable === table.name ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSelectedLookupTable(table.name)}
+                  className="gap-2"
+                >
+                  <Icon className="h-4 w-4" />
+                  {table.label}
+                </Button>
+              )
+            })}
+          </div>
+
+          {/* Data table */}
+          <div className="border rounded-lg overflow-hidden">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="w-[60%]">Name</TableHead>
+                  <TableHead className="w-[20%]">Status</TableHead>
+                  <TableHead className="w-[20%] text-right">Toggle</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loadingLookup ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="h-24 text-center">
+                      <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ) : (lookupData[selectedLookupTable] || []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
+                      No records found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (lookupData[selectedLookupTable] || []).map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="font-medium">{item.name}</TableCell>
+                      <TableCell>
+                        <Badge 
+                          variant={item.active ? "default" : "secondary"}
+                          className={item.active 
+                            ? "bg-green-500/10 text-green-700 border-green-200" 
+                            : "bg-red-500/10 text-red-700 border-red-200"
+                          }
+                        >
+                          {item.active ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Switch
+                            checked={item.active}
+                            onCheckedChange={() => toggleItemStatus(item)}
+                            disabled={togglingId === item.id}
+                          />
+                          {togglingId === item.id && (
+                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card className="border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex items-center gap-3">
