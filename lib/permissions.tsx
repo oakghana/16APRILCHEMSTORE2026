@@ -269,6 +269,34 @@ export class PermissionChecker {
     return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
   }
 
+  // Check if user can create and submit digital forms
+  canCreateDigitalForms(): boolean {
+    if (!this.user) return false
+    const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
+    const keeperRoles = ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper"]
+    return [...staffRoles, ...keeperRoles, "Admin"].includes(this.user.user_roles.name)
+  }
+
+  // Check if user can approve/reject digital forms
+  canApproveDigitalForms(): boolean {
+    if (!this.user) return false
+    const approverRoles = ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper", "Admin", "Officer in Charge"]
+    return approverRoles.includes(this.user.user_roles.name)
+  }
+
+  // Check if user can view all digital forms
+  canViewAllDigitalForms(): boolean {
+    if (!this.user) return false
+    const viewerRoles = ["Admin", "Head Office Central Stores Keeper", "Officer in Charge"]
+    return viewerRoles.includes(this.user.user_roles.name)
+  }
+
+  // Check if user can access digital forms dashboard
+  canAccessDigitalFormsDashboard(): boolean {
+    if (!this.user) return false
+    return this.canCreateDigitalForms() || this.canApproveDigitalForms()
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
@@ -522,5 +550,9 @@ export function usePermissions() {
     canAccessAuditTrail: () => permissionChecker.canAccessAuditTrail(),
     canAccessExpiryDashboard: () => permissionChecker.canAccessExpiryDashboard(),
     canAccessStockDashboard: () => permissionChecker.canAccessStockDashboard(),
+    canCreateDigitalForms: () => permissionChecker.canCreateDigitalForms(),
+    canApproveDigitalForms: () => permissionChecker.canApproveDigitalForms(),
+    canViewAllDigitalForms: () => permissionChecker.canViewAllDigitalForms(),
+    canAccessDigitalFormsDashboard: () => permissionChecker.canAccessDigitalFormsDashboard(),
   }
 }
