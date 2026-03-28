@@ -175,6 +175,17 @@ export const modulesCatalog: Module[] = [
     bgGradient: 'bg-gradient-to-br from-fuchsia-500/20 to-fuchsia-600/20',
     category: 'tracking',
   },
+  {
+    id: 'digital-forms',
+    name: 'Digital Forms',
+    description: 'Create and manage digitized forms for Material Returns, Way-Bills, Store Receipts, and Requisitions',
+    icon: <FileText className="h-6 w-6" />,
+    color: 'text-emerald-500',
+    bgGradient: 'bg-gradient-to-br from-emerald-500/20 to-emerald-600/20',
+    category: 'operations',
+    badge: 'New',
+    badgeColor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200',
+  },
 ]
 
 export function getModulesByCategory(category: string): Module[] {

@@ -1,0 +1,424 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Card } from '@/components/ui/card';
+import { useToast } from '@/hooks/use-toast';
+import { createClient } from '@/lib/supabase-client';
+import { Plus, Trash2, Printer } from 'lucide-react';
+
+interface StoreReceiptItem {
+  id?: string;
+  ledger_folio: string;
+  quantity: number;
+  description: string;
+  rate: number;
+  amount: number;
+  credit_to_head: string;
+  credit_to_item: string;
+}
+
+interface StoreReceiptVoucherForm {
+  id?: string;
+  form_number: string;
+  date_created: string;
+  received_from: string;
+  account_date: string;
+  storekeeper_signature: string;
+  items: StoreReceiptItem[];
+  status: 'draft' | 'submitted' | 'approved' | 'rejected';
+  created_by: string;
+  pid?: string;
+}
+
+export function StoreReceiptVoucherFormComponent() {
+  const { toast } = useToast();
+  const supabase = createClient();
+  const [formData, setFormData] = useState<StoreReceiptVoucherForm>({
+    form_number: '',
+    date_created: new Date().toISOString().split('T')[0],
+    received_from: '',
+    account_date: new Date().toISOString().split('T')[0],
+    storekeeper_signature: '',
+    items: [
+      {
+        ledger_folio: '',
+        quantity: 0,
+        description: '',
+        rate: 0,
+        amount: 0,
+        credit_to_head: '',
+        credit_to_item: '',
+      },
+    ],
+    status: 'draft',
+    created_by: '',
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [formNumber, setFormNumber] = useState('');
+
+  useEffect(() => {
+    generateFormNumber();
+  }, []);
+
+  const generateFormNumber = async () => {
+    try {
+      const { data } = await supabase
+        .from('store_receipt_vouchers')
+        .select('id')
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      const nextNumber = (data?.length ? parseInt(data[0].id) + 1 : 1)
+        .toString()
+        .padStart(7, '0');
+      const num = `AV${nextNumber}`;
+      setFormNumber(num);
+      setFormData((prev) => ({ ...prev, form_number: num }));
+    } catch (error) {
+      console.error('Error generating form number:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to generate form number',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleAddItem = () => {
+    setFormData((prev) => ({
+      ...prev,
+      items: [
+        ...prev.items,
+        {
+          ledger_folio: '',
+          quantity: 0,
+          description: '',
+          rate: 0,
+          amount: 0,
+          credit_to_head: '',
+          credit_to_item: '',
+        },
+      ],
+    }));
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleItemChange = (index: number, field: string, value: string | number) => {
+    const newItems = [...formData.items];
+    const updatedItem = { ...newItems[index], [field]: value };
+
+    // Auto-calculate amount
+    if (field === 'rate' || field === 'quantity') {
+      updatedItem.amount = (updatedItem.quantity || 0) * (updatedItem.rate || 0);
+    }
+
+    newItems[index] = updatedItem;
+    setFormData((prev) => ({ ...prev, items: newItems }));
+  };
+
+  const calculateTotal = () => {
+    return formData.items.reduce((sum, item) => sum + (item.amount || 0), 0);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+
+    try {
+      const { data: user } = await supabase.auth.getUser();
+      if (!user) throw new Error('User not found');
+
+      const { data: insertedForm, error: formError } = await supabase
+        .from('store_receipt_vouchers')
+        .insert({
+          form_number: formData.form_number,
+          date_created: formData.date_created,
+          received_from: formData.received_from,
+          account_date: formData.account_date,
+          storekeeper_signature: formData.storekeeper_signature,
+          status: formData.status,
+          created_by: user.user.id,
+        })
+        .select();
+
+      if (formError) throw formError;
+
+      if (formData.items.length > 0) {
+        const itemsToInsert = formData.items.map((item) => ({
+          store_receipt_voucher_id: insertedForm[0].id,
+          ledger_folio: item.ledger_folio,
+          quantity: item.quantity,
+          description: item.description,
+          rate: item.rate,
+          amount: item.amount,
+          credit_to_head: item.credit_to_head,
+          credit_to_item: item.credit_to_item,
+        }));
+
+        const { error: itemsError } = await supabase
+          .from('store_receipt_voucher_items')
+          .insert(itemsToInsert);
+
+        if (itemsError) throw itemsError;
+      }
+
+      toast({
+        title: 'Success',
+        description: `Store Receipt Voucher ${formData.form_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully!`,
+      });
+
+      generateFormNumber();
+      setFormData({
+        form_number: '',
+        date_created: new Date().toISOString().split('T')[0],
+        received_from: '',
+        account_date: new Date().toISOString().split('T')[0],
+        storekeeper_signature: '',
+        items: [
+          {
+            ledger_folio: '',
+            quantity: 0,
+            description: '',
+            rate: 0,
+            amount: 0,
+            credit_to_head: '',
+            credit_to_item: '',
+          },
+        ],
+        status: 'draft',
+        created_by: user.user.id,
+      });
+    } catch (error) {
+      console.error('Error submitting form:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to submit form. Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  return (
+    <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
+      <Card className="print:border-0 print:shadow-none">
+        {/* Print Header */}
+        <div className="p-6 border-b text-center print:p-4">
+          <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL COMPANY LTD</h2>
+          <h2 className="text-sm font-semibold text-gray-600">(COCOBOD)</h2>
+          <h1 className="text-xl font-bold mt-2">STORE RECEIPT VOUCHER</h1>
+          <p className="text-xs mt-1 text-gray-600">P.I.D</p>
+          <p className="text-xs font-semibold text-gray-600">Form Number: {formNumber}</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-6 p-6 print:p-4">
+          {/* Certification and header fields */}
+          <div className="space-y-4">
+            <p className="text-xs">
+              This ORIGINAL to be handed to the Officer from whom the Stores are received
+            </p>
+
+            <p className="text-sm font-semibold">
+              CERTIFY that I have received into Store the following:-
+            </p>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">From:</label>
+              <Input
+                value={formData.received_from}
+                onChange={(e) =>
+                  setFormData((prev) => ({ ...prev, received_from: e.target.value }))
+                }
+                placeholder="Sender name and location"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium mb-1">A/c of:</label>
+                <Input
+                  value={formData.account_date}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, account_date: e.target.value }))
+                  }
+                  type="date"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Items Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse border border-gray-300 text-xs">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="border border-gray-300 p-1 text-left">Ledger<br/>Folio</th>
+                  <th className="border border-gray-300 p-1 text-left">Qty</th>
+                  <th className="border border-gray-300 p-1 text-left">Description of Goods</th>
+                  <th className="border border-gray-300 p-1 text-left">Rate</th>
+                  <th className="border border-gray-300 p-1 text-left">Amount<br/>£&nbsp;&nbsp;P</th>
+                  <th className="border border-gray-300 p-1 text-left">Credit To<br/>Head&nbsp;&nbsp;Item</th>
+                  <th className="border border-gray-300 p-1 text-center print:hidden">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formData.items.map((item, index) => (
+                  <tr key={index}>
+                    <td className="border border-gray-300 p-1">
+                      <Input
+                        value={item.ledger_folio}
+                        onChange={(e) => handleItemChange(index, 'ledger_folio', e.target.value)}
+                        className="text-xs"
+                        placeholder="Folio"
+                      />
+                    </td>
+                    <td className="border border-gray-300 p-1">
+                      <Input
+                        type="number"
+                        value={item.quantity}
+                        onChange={(e) => handleItemChange(index, 'quantity', parseFloat(e.target.value))}
+                        className="text-xs"
+                        placeholder="0"
+                      />
+                    </td>
+                    <td className="border border-gray-300 p-1">
+                      <Textarea
+                        value={item.description}
+                        onChange={(e) => handleItemChange(index, 'description', e.target.value)}
+                        className="text-xs min-h-10"
+                        placeholder="Description"
+                      />
+                    </td>
+                    <td className="border border-gray-300 p-1">
+                      <Input
+                        type="number"
+                        value={item.rate}
+                        onChange={(e) => handleItemChange(index, 'rate', parseFloat(e.target.value))}
+                        className="text-xs"
+                        placeholder="0.00"
+                        step="0.01"
+                      />
+                    </td>
+                    <td className="border border-gray-300 p-1">
+                      <Input
+                        type="number"
+                        value={item.amount}
+                        readOnly
+                        className="text-xs bg-gray-50"
+                        placeholder="0.00"
+                        step="0.01"
+                      />
+                    </td>
+                    <td className="border border-gray-300 p-1">
+                      <div className="grid grid-cols-2 gap-1">
+                        <Input
+                          value={item.credit_to_head}
+                          onChange={(e) =>
+                            handleItemChange(index, 'credit_to_head', e.target.value)
+                          }
+                          className="text-xs"
+                          placeholder="Head"
+                        />
+                        <Input
+                          value={item.credit_to_item}
+                          onChange={(e) =>
+                            handleItemChange(index, 'credit_to_item', e.target.value)
+                          }
+                          className="text-xs"
+                          placeholder="Item"
+                        />
+                      </div>
+                    </td>
+                    <td className="border border-gray-300 p-1 text-center print:hidden">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveItem(index)}
+                      >
+                        <Trash2 className="w-3 h-3 text-red-500" />
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+                <tr className="font-semibold bg-gray-50">
+                  <td colSpan={4} className="border border-gray-300 p-2 text-right">Total:</td>
+                  <td className="border border-gray-300 p-2">{calculateTotal().toFixed(2)}</td>
+                  <td colSpan={2} className="border border-gray-300 p-2"></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <Button
+            type="button"
+            onClick={handleAddItem}
+            variant="outline"
+            className="w-full print:hidden"
+          >
+            <Plus className="w-4 h-4 mr-2" />
+            Add Item
+          </Button>
+
+          {/* Notes */}
+          <div className="p-3 bg-gray-50 text-xs border rounded">
+            In case of returns to store the C.R.I.V.S.I.V. OR T.I.V. on which the stores were
+            issued should be noted hereon.
+          </div>
+
+          {/* Officer Fields */}
+          <div className="mt-8 pt-8 border-t">
+            <p className="text-sm mb-6">20........&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature of Storekeeper............................................</p>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex gap-3 print:hidden">
+            <Button
+              type="submit"
+              disabled={loading}
+              className="flex-1 bg-blue-600 hover:bg-blue-700"
+            >
+              {loading ? 'Saving...' : 'Save as Draft'}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setFormData((prev) => ({ ...prev, status: 'submitted' }));
+                handleSubmit({ preventDefault: () => {} } as React.FormEvent);
+              }}
+              disabled={loading}
+              className="flex-1 bg-green-600 hover:bg-green-700"
+            >
+              {loading ? 'Submitting...' : 'Submit'}
+            </Button>
+            <Button
+              type="button"
+              onClick={handlePrint}
+              variant="outline"
+              className="flex-1"
+            >
+              <Printer className="w-4 h-4 mr-2" />
+              Print
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}
