@@ -41,15 +41,20 @@ export function InventoryModule() {
       let query = supabase
         .from("chemical_stock")
         .select(`
+          id,
           current_stock,
           minimum_stock,
           maximum_stock,
+          location_id,
           qcc_locations!inner(
+            id,
             name,
             type,
-            qcc_regions!inner(name)
+            region_id,
+            qcc_regions!inner(id, name)
           ),
           chemicals!inner(
+            id,
             name,
             measurement_unit
           )
