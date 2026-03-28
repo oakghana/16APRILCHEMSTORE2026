@@ -370,75 +370,90 @@ export function ChemicalDashboard() {
                   </>
                 ) : (
                   <>
-                    <PermissionGuard module="chemical_stock" action="read">
-                      <TabsTrigger value="stock" className="text-xs md:text-sm py-2">
-                        Stock
-                      </TabsTrigger>
-                    </PermissionGuard>
+                    {/* Stock — visible to all non-staff roles */}
+                    <TabsTrigger value="stock" className="text-xs md:text-sm py-2">
+                      Stock
+                    </TabsTrigger>
+
+                    {/* Issuance — Keepers, Regional/District store users, HO Executive */}
                     {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
                         Issuance
                       </TabsTrigger>
                     )}
+
+                    {/* Confirmations — Keepers, Regional/District store users, HO Executive (approval tab) */}
                     {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
                       </TabsTrigger>
                     )}
+
+                    {/* Transfers — Regional/District Keepers + HO roles (approval tab for HO) */}
                     {canSeeTransfersTab() && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
                       </TabsTrigger>
                     )}
-                    {isKeeperRole() && (
-                      <>
-                        <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
-                          Inventory
-                        </TabsTrigger>
-                        <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
-                          Analytics
-                        </TabsTrigger>
-                        <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
-                          Reports
-                        </TabsTrigger>
-                        <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
-                          Allocations
-                        </TabsTrigger>
-                        {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
-                          <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
-                            Usage
-                          </TabsTrigger>
-                        )}
-                        {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
-                          <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
-                            Monitoring
-                          </TabsTrigger>
-                        )}
-                      </>
+
+                    {/* Inventory — Keepers + HO Executive (read-only for HO Exec) */}
+                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                      <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
+                        Inventory
+                      </TabsTrigger>
                     )}
+
+                    {/* Analytics — Keepers + HO Executive (read-only for HO Exec) */}
+                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                      <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
+                        Analytics
+                      </TabsTrigger>
+                    )}
+
+                    {/* Reports — Keepers + HO Executive (read-only for HO Exec) */}
+                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                      <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
+                        Reports
+                      </TabsTrigger>
+                    )}
+
+                    {/* Allocations — Keepers only */}
+                    {isKeeperRole() && (
+                      <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
+                        Allocations
+                      </TabsTrigger>
+                    )}
+
+                    {/* Usage & Monitoring — HO Central Keeper and Admin only */}
+                    {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                      <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
+                        Usage
+                      </TabsTrigger>
+                    )}
+                    {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                      <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
+                        Monitoring
+                      </TabsTrigger>
+                    )}
+
+                    {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
                         Expiration
                       </TabsTrigger>
                     )}
-                    {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer" || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
-                      <>
-                        {isAdmin() && (
-                          <>
-                            <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
-                              Suppliers
-                            </TabsTrigger>
-                            <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
-                              Chemicals
-                            </TabsTrigger>
-                          </>
-                        )}
-                      </>
-                    )}
+
+                    {/* Admin-only tabs */}
                     {isAdmin() && (
                       <>
+                        <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
+                          Suppliers
+                        </TabsTrigger>
+                        <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
+                          Chemicals
+                        </TabsTrigger>
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
                         </TabsTrigger>
@@ -474,50 +489,63 @@ export function ChemicalDashboard() {
               )}
               {!isStaff() && (
                 <>
-                  <PermissionGuard module="chemical_stock" action="read">
-                    <TabsContent value="stock" className="mt-0 space-y-4">
-                      <ChemicalList showAddButton={true} searchTerm={debouncedSearchTerm} />
-                    </TabsContent>
-                  </PermissionGuard>
+                  {/* Stock — all non-staff roles, read-only for HO Executive */}
+                  <TabsContent value="stock" className="mt-0 space-y-4">
+                    <ChemicalList
+                      searchTerm={debouncedSearchTerm}
+                      onStatsUpdate={loadDashboardStats}
+                    />
+                  </TabsContent>
 
+                  {/* Issuance — read-only for HO Executive */}
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
-                      <IssuanceTracking />
+                      <IssuanceTracking readOnly={isHeadOfficeExecutive()} />
                     </TabsContent>
                   )}
 
+                  {/* Confirmations — HO Executive can approve here (writable approval tab) */}
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
                     </TabsContent>
                   )}
 
+                  {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab() && (
                     <TabsContent value="transfers" className="mt-0 space-y-4">
                       <StockTransfer />
                     </TabsContent>
                   )}
 
+                  {/* Inventory — read-only for HO Executive */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="inventory" className="mt-0 space-y-4">
+                      <InventoryModule />
+                    </TabsContent>
+                  )}
+
+                  {/* Analytics — read-only for HO Executive */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="analytics" className="mt-0 space-y-4">
+                      <AnalyticsDashboard />
+                    </TabsContent>
+                  )}
+
+                  {/* Reports — read-only for HO Executive */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="reports" className="mt-0 space-y-4">
+                      <CustomReports />
+                    </TabsContent>
+                  )}
+
                   {isKeeperRole() && (
                     <>
-                      <TabsContent value="inventory" className="mt-0 space-y-4">
-                        <InventoryModule />
-                      </TabsContent>
-
                       <TabsContent value="ledger" className="mt-0 space-y-4">
                         <LedgerReport />
                       </TabsContent>
-
                       <TabsContent value="transactions" className="mt-0 space-y-4">
                         <TransactionsTable />
-                      </TabsContent>
-
-                      <TabsContent value="analytics" className="mt-0 space-y-4">
-                        <AnalyticsDashboard />
-                      </TabsContent>
-
-                      <TabsContent value="reports" className="mt-0 space-y-4">
-                        <CustomReports />
                       </TabsContent>
                       <TabsContent value="keeper-usage" className="mt-0 space-y-4">
                         <KeeperUsageDashboard />

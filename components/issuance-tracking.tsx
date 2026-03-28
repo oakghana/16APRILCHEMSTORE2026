@@ -1,1575 +1,1069 @@
 "use client"
 
-import React, { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { toast } from "sonner"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-
 import { ScrollArea } from "@/components/ui/scroll-area"
-import {
-  Package,
-  Plus,
-  ArrowDownToLine,
-  RotateCcw,
-  Printer,
-  Eye,
-  Building2,
-  Hash,
-  MapPin,
-  User,
-  FileText,
-  Trash2,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-} from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2 } from "lucide-react"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Types ───────────────────────────────────────────────────────────────────
 
 interface Chemical {
   id: number
   name: string
   measurement_unit: string
-  unit_types?: any
+  unit_price?: number
 }
 
 interface ChemicalStock {
   chemical_id: number
   unit_price: number
   current_stock: number
-  container_type?: string
-}
-
-interface Supplier {
-  id: number
-  name: string
-}
-
-interface QCCUser {
-  id: number
-  full_name: string
-  role_id: number
-  user_roles?: { name: string }
+  unit_type?: string
 }
 
 interface Location {
   id: number
   name: string
-  type: string
+  region_id?: number
 }
 
-interface Issuance {
+interface UserProfile {
+  id: number
+  full_name: string
+}
+
+interface IssuanceRecord {
   id: number
   chemical_id: number
-  number_of_units: number
-  unit_weight: number
-  unit_price: number
-  total_cost: number
-  total_weight: number
+  from_location_id: number
+  to_location_id?: number
+  issued_by: number
   issued_to: number
-  issuance_date: string
   requisition_number: string
-  waybill_number: string
-  batch_number: string
+  number_of_units: number
+  unit_type: string
+  unit_price: number | null
+  total_cost: number | null
+  issuance_date: string
   purpose: string
   notes: string
-  status: string
+  confirmed: boolean
+  authorization_status: string
   created_at: string
   chemicals?: { name: string; measurement_unit: string }
-  issued_to_user?: { full_name: string }
 }
 
-interface Receipt {
+interface ReceiptRecord {
   id: number
   chemical_id: number
-  batch_number: string
-  number_of_units: number
+  location_id: number
+  supplier_id?: number
+  quantity_received: number
   unit_price: number
-  unit_weight: number
-  total_cost: number
-  total_weight: number
-  supplier_id: number
+  batch_number: string
   expiry_date: string
-  siv_number: string
   receipt_date: string
   notes: string
   created_at: string
   chemicals?: { name: string; measurement_unit: string }
-  suppliers?: { name: string }
 }
 
-interface MaterialReturn {
-  id: number
-  return_number: string
-  return_date: string
-  from_user_id: number
-  status: string
-  notes: string
-  created_at: string
-  from_user?: { full_name: string }
-  material_return_items?: MaterialReturnItem[]
-}
-
-interface MaterialReturnItem {
+interface MaterialReturnRecord {
   id: number
   chemical_id: number
-  quantity: number
-  ledger_folio: string
-  description: string
-  remarks: string
+  location_id: number
+  returned_by: number
+  quantity_returned: number
+  return_date: string
+  reason: string
   condition: string
+  notes: string
+  created_at: string
   chemicals?: { name: string; measurement_unit: string }
 }
 
-// ─── Issue Voucher Line Item ───────────────────────────────────────────────────
-interface IssueLineItem {
-  chemical_id: string
-  quantity: string
-  unit: string
+// Voucher row for issuance form
+interface VoucherRow {
+  chemical_id: number | null
+  quantity: number
+  unit_type: string
   ledger_folio: string
-  rate: string
-  amount_ghs: string
-  amount_gp: string
+  rate: number
+  amount_cedis: number
+  amount_pesewas: number
 }
 
-const emptyIssueLine = (): IssueLineItem => ({
-  chemical_id: "",
-  quantity: "",
-  unit: "",
+const emptyRow = (): VoucherRow => ({
+  chemical_id: null,
+  quantity: 0,
+  unit_type: "",
   ledger_folio: "",
-  rate: "",
-  amount_ghs: "",
-  amount_gp: "",
+  rate: 0,
+  amount_cedis: 0,
+  amount_pesewas: 0,
 })
 
-// ─── Receipt Voucher Line Item ─────────────────────────────────────────────────
-interface ReceiptLineItem {
-  chemical_id: string
-  quantity: string
-  description: string
-  rate: string
-  amount_cedis: string
-  amount_pesewas: string
-  ledger_folio: string
-  credit_to_head: string
-  credit_to_item: string
+interface IssuanceTrackingProps {
+  readOnly?: boolean
 }
 
-const emptyReceiptLine = (): ReceiptLineItem => ({
-  chemical_id: "",
-  quantity: "",
-  description: "",
-  rate: "",
-  amount_cedis: "",
-  amount_pesewas: "",
-  ledger_folio: "",
-  credit_to_head: "",
-  credit_to_item: "",
-})
+// ─── Component ───────────────────────────────────────────────────────────────
 
-// ─── Return Line Item ─────────────────────────────────────────────────────────
-interface ReturnLineItem {
-  date: string
-  chemical_id: string
-  quantity: string
-  description: string
-  ledger_folio: string
-  remarks: string
-}
-
-const emptyReturnLine = (): ReturnLineItem => ({
-  date: new Date().toISOString().split("T")[0],
-  chemical_id: "",
-  quantity: "",
-  description: "",
-  ledger_folio: "",
-  remarks: "",
-})
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function formatGHS(value: number) {
-  return new Intl.NumberFormat("en-GH", { style: "currency", currency: "GHS" }).format(value || 0)
-}
-
-function statusBadge(status: string) {
-  const map: Record<string, string> = {
-    completed: "bg-green-100 text-green-800 border-green-200",
-    pending: "bg-yellow-100 text-yellow-800 border-yellow-200",
-    cancelled: "bg-red-100 text-red-800 border-red-200",
-    approved: "bg-blue-100 text-blue-800 border-blue-200",
-  }
-  return map[status] || "bg-gray-100 text-gray-800 border-gray-200"
-}
-
-// ─── Main Component ───────────────────────────────────────────────────────────
-export function IssuanceTracking() {
-  const supabase = createClient()
+export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const { user } = useAuth()
 
+  // Reference data
   const [chemicals, setChemicals] = useState<Chemical[]>([])
-  const [chemicalStock, setChemicalStock] = useState<ChemicalStock[]>([])
-  const [suppliers, setSuppliers] = useState<Supplier[]>([])
-  const [users, setUsers] = useState<QCCUser[]>([])
+  const [chemicalStocks, setChemicalStocks] = useState<ChemicalStock[]>([])
   const [locations, setLocations] = useState<Location[]>([])
-  const [issuances, setIssuances] = useState<Issuance[]>([])
-  const [receipts, setReceipts] = useState<Receipt[]>([])
-  const [materialReturns, setMaterialReturns] = useState<MaterialReturn[]>([])
-  const [loading, setLoading] = useState(false)
-  const [dataLoading, setDataLoading] = useState(true)
+  const [users, setUsers] = useState<UserProfile[]>([])
 
-  // Dialog states
+  // Records
+  const [issuances, setIssuances] = useState<IssuanceRecord[]>([])
+  const [receipts, setReceipts] = useState<ReceiptRecord[]>([])
+  const [materialReturns, setMaterialReturns] = useState<MaterialReturnRecord[]>([])
+
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+
+  // Dialogs
   const [showIssueDialog, setShowIssueDialog] = useState(false)
   const [showReceiptDialog, setShowReceiptDialog] = useState(false)
   const [showReturnDialog, setShowReturnDialog] = useState(false)
+  const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
 
-  // Store Issue Voucher form
-  const [issueForm, setIssueForm] = useState({
-    siv_number: "",
-    department: "",
-    station: "",
-    issue_to: "",
-    requisition_number: "",
-    issue_date: new Date().toISOString().split("T")[0],
-    storekeeper_id: "",
-    supervising_officer: "",
-    received_by: "",
-    received_date: "",
-    lines: [emptyIssueLine(), emptyIssueLine(), emptyIssueLine(), emptyIssueLine(), emptyIssueLine()],
-  })
+  // ── Issuance form state ──
+  const [sivNumber, setSivNumber] = useState("")
+  const [issueDate, setIssueDate] = useState(new Date().toISOString().split("T")[0])
+  const [department, setDepartment] = useState("")
+  const [station, setStation] = useState("")
+  const [issueTo, setIssueTo] = useState("")
+  const [requisitionNo, setRequisitionNo] = useState("")
+  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [storekeeperSig, setStorekeeperSig] = useState("")
+  const [supervisingSig, setSupervisingSig] = useState("")
+  const [receivedBy, setReceivedBy] = useState("")
+  const [dateReceived, setDateReceived] = useState("")
+  const [fromLocationId, setFromLocationId] = useState<number | null>(null)
+  const [toLocationId, setToLocationId] = useState<number | null>(null)
 
-  // Store Receipt Voucher form
-  const [receiptForm, setReceiptForm] = useState({
-    voucher_number: "",
-    person_id: "",
-    from_source: "",
-    account_reference: "",
-    voucher_date: new Date().toISOString().split("T")[0],
-    storekeeper_id: "",
-    supplier_id: "",
-    batch_number: "",
-    expiry_date: "",
-    notes: "",
-    lines: [emptyReceiptLine(), emptyReceiptLine(), emptyReceiptLine(), emptyReceiptLine(), emptyReceiptLine()],
-  })
+  // ── Receipt form state (Store Receipt Voucher) ──
+  const [receiptVoucherNo, setReceiptVoucherNo] = useState("")
+  const [receiptDate, setReceiptDate] = useState(new Date().toISOString().split("T")[0])
+  const [receiptFromSource, setReceiptFromSource] = useState("")
+  const [receiptAccountRef, setReceiptAccountRef] = useState("")
+  const [receiptPid, setReceiptPid] = useState("")
+  const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
+  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
 
-  // Material Return form
-  const [returnForm, setReturnForm] = useState({
-    return_number: "",
-    from_user_id: "",
-    receiving_officer_id: "",
-    officer_in_charge_id: "",
-    return_date: new Date().toISOString().split("T")[0],
-    notes: "",
-    lines: [emptyReturnLine(), emptyReturnLine(), emptyReturnLine(), emptyReturnLine(), emptyReturnLine()],
-  })
+  // ── Material Return form state ──
+  const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
+  const [returnFrom, setReturnFrom] = useState("")
+  const [returnRows, setReturnRows] = useState<{ chemical_id: number | null; quantity: number; ledger_folio: string; description: string; remarks: string }[]>(
+    Array(8).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
+  )
+  const [receivingOfficer, setReceivingOfficer] = useState("")
+  const [officerInCharge, setOfficerInCharge] = useState("")
+  const [returnLocationId, setReturnLocationId] = useState<number | null>(null)
 
-  // ─── Load Data ─────────────────────────────────────────────────────────────
-  const loadAll = useCallback(async () => {
-    setDataLoading(true)
+  // ── Determine user location for filtering ──
+  const isHOUser = useCallback(() => {
+    const role = user?.user_roles?.name
+    return role === "Admin" || role === "Head Office Executive" || role === "Head Office Central Stores Keeper"
+  }, [user?.user_roles?.name])
+
+  const userLocationId: number | null = (user as any)?.location_id ?? null
+
+  // ── Load reference data ──
+  const loadReferenceData = useCallback(async () => {
+    const supabase = createClient()
+
+    const [chemRes, stockRes, locRes, userRes] = await Promise.all([
+      supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true).order("name"),
+      supabase.from("chemical_stock").select("chemical_id, unit_price, current_stock, unit_type"),
+      supabase.from("locations").select("id, name, region_id").order("name"),
+      supabase.from("users").select("id, full_name").order("full_name"),
+    ])
+
+    if (chemRes.data) setChemicals(chemRes.data)
+    if (stockRes.data) setChemicalStocks(stockRes.data)
+    if (locRes.data) setLocations(locRes.data)
+    if (userRes.data) setUsers(userRes.data)
+  }, [])
+
+  // ── Load records filtered by location ──
+  const loadRecords = useCallback(async () => {
+    const supabase = createClient()
+    setLoading(true)
     try {
-      const [
-        chemRes,
-        stockRes,
-        supRes,
-        usersRes,
-        locRes,
-        issRes,
-        recRes,
-        matRetRes,
-      ] = await Promise.all([
-        supabase.from("chemicals").select("id, name, measurement_unit, unit_types").eq("is_deactivated", false).order("name"),
-        supabase.from("chemical_stock").select("chemical_id, unit_price, current_stock, container_type"),
-        supabase.from("suppliers").select("id, name").eq("is_deactivated", false).order("name"),
-        supabase.from("qcc_users").select("id, full_name, role_id, user_roles(name)").eq("status", "active"),
-        supabase.from("qcc_locations").select("id, name, type").eq("active", true).order("name"),
-        supabase
-          .from("staff_issuances")
-          .select("id, chemical_id, quantity_issued, rate, amount_ghs, issued_to_staff_id, issue_date, requisition_number, siv_number, waybill_number, notes, status, created_at, chemicals(name, measurement_unit)")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        supabase
-          .from("store_receipt_vouchers")
-          .select("id, voucher_number, person_id, from_source, account_reference, voucher_date, status, notes, created_at, storekeeper_id, store_receipt_voucher_items(id, chemical_id, quantity, rate, amount_cedis, amount_pesewas, ledger_folio, credit_to_head, credit_to_item, description, chemicals(name, measurement_unit))")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        supabase
-          .from("material_returns")
-          .select("id, return_number, return_date, from_user_id, status, notes, created_at, material_return_items(id, chemical_id, quantity, ledger_folio, description, remarks, condition, chemicals(name, measurement_unit))")
-          .order("created_at", { ascending: false })
-          .limit(100),
-      ])
+      // Build base queries
+      let issuanceQuery = supabase
+        .from("chemical_issuances")
+        .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit)")
+        .eq("is_deactivated", false)
+        .order("created_at", { ascending: false })
+        .limit(100)
 
-      if (chemRes.data) setChemicals(chemRes.data)
-      if (stockRes.data) setChemicalStock(stockRes.data)
-      if (supRes.data) setSuppliers(supRes.data)
-      if (usersRes.data) setUsers(usersRes.data as any)
-      if (locRes.data) setLocations(locRes.data)
-      if (issRes.data) setIssuances(issRes.data as any)
-      if (recRes.data) setReceipts(recRes.data as any)
-      if (matRetRes.data) setMaterialReturns(matRetRes.data as any)
+      let receiptQuery = supabase
+        .from("chemical_receipts")
+        .select("id, chemical_id, location_id, supplier_id, quantity_received, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
+        .order("created_at", { ascending: false })
+        .limit(100)
+
+      // Non-HO users only see their own location's data
+      if (!isHOUser() && userLocationId) {
+        issuanceQuery = issuanceQuery.eq("from_location_id", userLocationId)
+        receiptQuery = receiptQuery.eq("location_id", userLocationId)
+      }
+
+      const [issuanceRes, receiptRes] = await Promise.all([issuanceQuery, receiptQuery])
+
+      if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
+      if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
+
+      setIssuances((issuanceRes.data as IssuanceRecord[]) ?? [])
+      setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
     } finally {
-      setDataLoading(false)
+      setLoading(false)
     }
-  }, [supabase])
+  }, [isHOUser, userLocationId])
 
   useEffect(() => {
-    loadAll()
-  }, [loadAll])
+    loadReferenceData()
+    loadRecords()
+  }, [loadReferenceData, loadRecords])
 
-  // ─── Auto-populate price/unit from stock when chemical selected ─────────────
-  const handleIssueChemicalSelect = (lineIdx: number, chemicalId: string) => {
-    const stock = chemicalStock.find((s) => s.chemical_id === parseInt(chemicalId))
-    const chem = chemicals.find((c) => c.id === parseInt(chemicalId))
-    const newLines = [...issueForm.lines]
-    newLines[lineIdx] = {
-      ...newLines[lineIdx],
-      chemical_id: chemicalId,
-      rate: stock ? stock.unit_price.toString() : "",
-      unit: chem?.measurement_unit || "",
-    }
-    setIssueForm({ ...issueForm, lines: newLines })
-  }
+  // ── Auto-populate rate when chemical selected in voucher row ──
+  const getStockForChemical = (chemId: number): ChemicalStock | undefined =>
+    chemicalStocks.find((s) => s.chemical_id === chemId)
 
-  const handleReceiptChemicalSelect = (lineIdx: number, chemicalId: string) => {
-    const stock = chemicalStock.find((s) => s.chemical_id === parseInt(chemicalId))
-    const chem = chemicals.find((c) => c.id === parseInt(chemicalId))
-    const newLines = [...receiptForm.lines]
-    newLines[lineIdx] = {
-      ...newLines[lineIdx],
-      chemical_id: chemicalId,
-      rate: stock ? stock.unit_price.toString() : "",
-      description: chem?.name || "",
-    }
-    setReceiptForm({ ...receiptForm, lines: newLines })
-  }
-
-  // Auto-compute amounts when qty or rate changes
-  const handleIssueLineChange = (lineIdx: number, field: keyof IssueLineItem, value: string) => {
-    const newLines = [...issueForm.lines]
-    newLines[lineIdx] = { ...newLines[lineIdx], [field]: value }
-    // Auto-compute amount
-    const qty = parseFloat(field === "quantity" ? value : newLines[lineIdx].quantity) || 0
-    const rate = parseFloat(field === "rate" ? value : newLines[lineIdx].rate) || 0
-    const total = qty * rate
-    newLines[lineIdx].amount_ghs = Math.floor(total).toString()
-    newLines[lineIdx].amount_gp = Math.round((total % 1) * 100).toString()
-    setIssueForm({ ...issueForm, lines: newLines })
-  }
-
-  const handleReceiptLineChange = (lineIdx: number, field: keyof ReceiptLineItem, value: string) => {
-    const newLines = [...receiptForm.lines]
-    newLines[lineIdx] = { ...newLines[lineIdx], [field]: value }
-    const qty = parseFloat(field === "quantity" ? value : newLines[lineIdx].quantity) || 0
-    const rate = parseFloat(field === "rate" ? value : newLines[lineIdx].rate) || 0
-    const total = qty * rate
-    newLines[lineIdx].amount_cedis = Math.floor(total).toString()
-    newLines[lineIdx].amount_pesewas = Math.round((total % 1) * 100).toString()
-    setReceiptForm({ ...receiptForm, lines: newLines })
-  }
-
-  // ─── Submit Issue Voucher ───────────────────────────────────────────────────
-  const handleIssueSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    try {
-      const validLines = issueForm.lines.filter((l) => l.chemical_id && l.quantity)
-      if (validLines.length === 0) return
-
-      for (const line of validLines) {
-        const issueTo = issueForm.issue_to ? parseInt(issueForm.issue_to) : null
-        await supabase.from("staff_issuances").insert({
-          chemical_id: parseInt(line.chemical_id),
-          quantity_issued: parseFloat(line.quantity),
-          rate: parseFloat(line.rate) || 0,
-          amount_ghs: parseFloat(line.amount_ghs) || 0,
-          measurement_unit: line.unit,
-          ledger_folio: line.ledger_folio,
-          siv_number: issueForm.siv_number,
-          requisition_number: issueForm.requisition_number,
-          issue_to_department: issueForm.department,
-          issue_to_station: issueForm.station,
-          issued_to_staff_id: issueTo,
-          issue_date: issueForm.issue_date,
-          storekeeper_signature: issueForm.storekeeper_id,
-          supervising_officer_signature: issueForm.supervising_officer,
-          received_by_name: issueForm.received_by,
-          status: "completed",
-          issued_by_user_id: user?.id || null,
-          from_location_id: user?.location_id || null,
-        })
+  const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
+    const updated = rows.map((row, i) => {
+      if (i !== index) return row
+      const newRow = { ...row, [field]: value }
+      // Auto-populate rate and unit_type from stock
+      if (field === "chemical_id" && value) {
+        const stock = getStockForChemical(Number(value))
+        if (stock) {
+          newRow.rate = stock.unit_price ?? 0
+          newRow.unit_type = stock.unit_type ?? ""
+        }
       }
-      resetIssueForm()
+      // Recompute amount
+      const rate = field === "rate" ? Number(value) : newRow.rate
+      const qty = field === "quantity" ? Number(value) : newRow.quantity
+      const total = rate * qty
+      newRow.amount_cedis = Math.floor(total)
+      newRow.amount_pesewas = Math.round((total - Math.floor(total)) * 100)
+      return newRow
+    })
+    setRows(updated)
+  }
+
+  const totalCedis = (rows: VoucherRow[]) => rows.reduce((s, r) => s + (r.amount_cedis || 0), 0)
+  const totalPesewas = (rows: VoucherRow[]) => rows.reduce((s, r) => s + (r.amount_pesewas || 0), 0)
+  const grandTotal = (rows: VoucherRow[]) => {
+    const c = totalCedis(rows)
+    const p = totalPesewas(rows)
+    const extra = Math.floor(p / 100)
+    return { cedis: c + extra, pesewas: p % 100 }
+  }
+
+  // ── Submit Store Issue Voucher ──
+  const submitIssuance = async () => {
+    const activeRows = voucherRows.filter((r) => r.chemical_id && r.quantity > 0)
+    if (!activeRows.length) { toast.error("Add at least one article"); return }
+    if (!fromLocationId) { toast.error("Select issuing location"); return }
+
+    setSubmitting(true)
+    const supabase = createClient()
+    const gt = grandTotal(voucherRows)
+    const totalCost = gt.cedis + gt.pesewas / 100
+
+    try {
+      // Insert one issuance per row (linked by waybill/requisition)
+      const inserts = activeRows.map((r) => ({
+        chemical_id: r.chemical_id,
+        from_location_id: fromLocationId,
+        to_location_id: toLocationId,
+        issued_by: user?.id,
+        issued_to: Number(issueTo) || null,
+        requisition_number: requisitionNo,
+        waybill_number: sivNumber,
+        number_of_units: r.quantity,
+        unit_type: r.unit_type,
+        unit_price: r.rate,
+        total_cost: r.rate * r.quantity,
+        issuance_date: issueDate,
+        purpose: department,
+        notes: `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`,
+        is_deactivated: false,
+      }))
+
+      const { error } = await supabase.from("chemical_issuances").insert(inserts)
+      if (error) throw error
+
+      toast.success("Store Issue Voucher saved successfully")
       setShowIssueDialog(false)
-      loadAll()
+      resetIssueForm()
+      loadRecords()
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save issuance")
     } finally {
-      setLoading(false)
+      setSubmitting(false)
     }
   }
 
-  // ─── Submit Receipt Voucher ─────────────────────────────────────────────────
-  const handleReceiptSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
+  const resetIssueForm = () => {
+    setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
+    setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
+    setFromLocationId(null); setToLocationId(null)
+    setVoucherRows([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+    setIssueDate(new Date().toISOString().split("T")[0])
+  }
+
+  // ── Submit Store Receipt Voucher ──
+  const submitReceipt = async () => {
+    const activeRows = receiptRows.filter((r) => r.chemical_id && r.quantity > 0)
+    if (!activeRows.length) { toast.error("Add at least one item"); return }
+    if (!receiptLocationId) { toast.error("Select receiving location"); return }
+
+    setSubmitting(true)
+    const supabase = createClient()
+
     try {
-      const validLines = receiptForm.lines.filter((l) => l.chemical_id && l.quantity)
-      if (validLines.length === 0) return
+      const inserts = activeRows.map((r) => ({
+        chemical_id: r.chemical_id,
+        location_id: receiptLocationId,
+        quantity_received: r.quantity,
+        unit_price: r.rate,
+        batch_number: receiptVoucherNo,
+        receipt_date: receiptDate,
+        notes: `From: ${receiptFromSource}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+        is_deactivated: false,
+      }))
 
-      const { data: voucher, error: vErr } = await supabase
-        .from("store_receipt_vouchers")
-        .insert({
-          voucher_number: receiptForm.voucher_number,
-          person_id: receiptForm.person_id,
-          from_source: receiptForm.from_source,
-          account_reference: receiptForm.account_reference,
-          voucher_date: receiptForm.voucher_date,
-          storekeeper_id: receiptForm.storekeeper_id ? parseInt(receiptForm.storekeeper_id) : null,
-          notes: receiptForm.notes,
-          status: "approved",
-          location_id: user?.location_id || null,
-          total_amount_cedis: validLines.reduce((sum, l) => sum + (parseFloat(l.amount_cedis) || 0), 0),
-          total_amount_pesewas: validLines.reduce((sum, l) => sum + (parseFloat(l.amount_pesewas) || 0), 0),
-        })
-        .select()
-        .single()
+      const { error } = await supabase.from("chemical_receipts").insert(inserts)
+      if (error) throw error
 
-      if (vErr || !voucher) return
-
-      for (const line of validLines) {
-        await supabase.from("store_receipt_voucher_items").insert({
-          voucher_id: voucher.id,
-          chemical_id: parseInt(line.chemical_id),
-          quantity: parseFloat(line.quantity),
-          description: line.description,
-          rate: parseFloat(line.rate) || 0,
-          amount_cedis: parseFloat(line.amount_cedis) || 0,
-          amount_pesewas: parseFloat(line.amount_pesewas) || 0,
-          ledger_folio: line.ledger_folio,
-          credit_to_head: line.credit_to_head,
-          credit_to_item: line.credit_to_item,
-        })
-      }
-      resetReceiptForm()
+      toast.success("Store Receipt Voucher saved successfully")
       setShowReceiptDialog(false)
-      loadAll()
+      resetReceiptForm()
+      loadRecords()
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save receipt")
     } finally {
-      setLoading(false)
+      setSubmitting(false)
     }
   }
 
-  // ─── Submit Material Return ─────────────────────────────────────────────────
-  const handleReturnSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    try {
-      const validLines = returnForm.lines.filter((l) => l.chemical_id && l.quantity)
-      if (validLines.length === 0) return
-
-      const { data: ret, error: rErr } = await supabase
-        .from("material_returns")
-        .insert({
-          return_number: returnForm.return_number,
-          from_user_id: returnForm.from_user_id ? parseInt(returnForm.from_user_id) : null,
-          receiving_officer_id: returnForm.receiving_officer_id ? parseInt(returnForm.receiving_officer_id) : null,
-          officer_in_charge_id: returnForm.officer_in_charge_id ? parseInt(returnForm.officer_in_charge_id) : null,
-          return_date: returnForm.return_date,
-          notes: returnForm.notes,
-          status: "pending",
-          copy_type: "Original",
-        })
-        .select()
-        .single()
-
-      if (rErr || !ret) return
-
-      for (const line of validLines) {
-        await supabase.from("material_return_items").insert({
-          return_id: ret.id,
-          chemical_id: parseInt(line.chemical_id),
-          quantity: parseFloat(line.quantity),
-          description: line.description,
-          ledger_folio: line.ledger_folio,
-          remarks: line.remarks,
-          condition: "good",
-          measurement_unit: chemicals.find((c) => c.id === parseInt(line.chemical_id))?.measurement_unit || "",
-        })
-      }
-      resetReturnForm()
-      setShowReturnDialog(false)
-      loadAll()
-    } finally {
-      setLoading(false)
-    }
+  const resetReceiptForm = () => {
+    setReceiptVoucherNo(""); setReceiptFromSource(""); setReceiptAccountRef(""); setReceiptPid("")
+    setReceiptLocationId(null); setReceiptStorekeeperSig("")
+    setReceiptRows([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+    setReceiptDate(new Date().toISOString().split("T")[0])
   }
 
-  const resetIssueForm = () =>
-    setIssueForm({
-      siv_number: "",
-      department: "",
-      station: "",
-      issue_to: "",
-      requisition_number: "",
-      issue_date: new Date().toISOString().split("T")[0],
-      storekeeper_id: "",
-      supervising_officer: "",
-      received_by: "",
-      received_date: "",
-      lines: Array(5).fill(null).map(emptyIssueLine),
-    })
+  const statusBadge = (confirmed: boolean) =>
+    confirmed
+      ? <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
+      : <Badge variant="outline" className="text-xs">Pending</Badge>
 
-  const resetReceiptForm = () =>
-    setReceiptForm({
-      voucher_number: "",
-      person_id: "",
-      from_source: "",
-      account_reference: "",
-      voucher_date: new Date().toISOString().split("T")[0],
-      storekeeper_id: "",
-      supplier_id: "",
-      batch_number: "",
-      expiry_date: "",
-      notes: "",
-      lines: Array(5).fill(null).map(emptyReceiptLine),
-    })
+  // ─── Render ─────────────────────────────────────────────────────────────────
 
-  const resetReturnForm = () =>
-    setReturnForm({
-      return_number: "",
-      from_user_id: "",
-      receiving_officer_id: "",
-      officer_in_charge_id: "",
-      return_date: new Date().toISOString().split("T")[0],
-      notes: "",
-      lines: Array(5).fill(null).map(emptyReturnLine),
-    })
-
-  const isKeeper =
-    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
-    user?.user_roles?.name === "Admin"
-
-  // ─── Summary totals ─────────────────────────────────────────────────────────
-  const issueTotals = issueForm.lines.reduce(
-    (acc, l) => ({
-      ghs: acc.ghs + (parseFloat(l.amount_ghs) || 0),
-      gp: acc.gp + (parseFloat(l.amount_gp) || 0),
-    }),
-    { ghs: 0, gp: 0 }
-  )
-
-  const receiptTotals = receiptForm.lines.reduce(
-    (acc, l) => ({
-      cedis: acc.cedis + (parseFloat(l.amount_cedis) || 0),
-      pesewas: acc.pesewas + (parseFloat(l.amount_pesewas) || 0),
-    }),
-    { cedis: 0, pesewas: 0 }
-  )
-
-  // ─── Render ──────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-4">
-      {/* Action Bar */}
-      <div className="flex flex-wrap items-center gap-2 justify-between">
+
+      {/* Header */}
+      <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-foreground">Store Documents</h2>
-          <p className="text-xs text-muted-foreground">QCC CHEMSTORE — Issuance, Receipts & Material Returns</p>
+          <h2 className="text-xl font-semibold">Store Documents</h2>
+          <p className="text-sm text-muted-foreground">QCC CHEMSTORE — Issuance, Receipts &amp; Material Returns</p>
         </div>
-        <div className="flex gap-2 flex-wrap">
-          {/* New Issue Voucher */}
-          <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
-            <DialogTrigger asChild>
-              <Button size="sm" className="gap-1.5 text-xs">
-                <ArrowDownToLine className="h-3.5 w-3.5" />
-                New Issue Voucher
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-5xl max-h-[95vh] overflow-hidden flex flex-col p-0">
-              <DialogHeader className="px-6 pt-5 pb-3 border-b bg-muted/30">
-                <div className="text-center">
-                  <div className="text-base font-bold uppercase tracking-wide">Quality Control Company Ltd (COCOBOD)</div>
-                  <div className="text-xs text-muted-foreground uppercase tracking-widest mt-0.5">Store Issue Voucher (Allocated Store)</div>
-                </div>
-              </DialogHeader>
-              <ScrollArea className="flex-1 px-6 py-4">
-                <form id="issue-form" onSubmit={handleIssueSubmit}>
-                  {/* Header fields */}
-                  <div className="grid grid-cols-2 gap-x-8 gap-y-3 mb-4">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">QCC SL No. (SIV Number)</Label>
-                      <Input
-                        className="h-8 text-sm font-mono"
-                        placeholder="e.g. 0011001"
-                        value={issueForm.siv_number}
-                        onChange={(e) => setIssueForm({ ...issueForm, siv_number: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Issue Date</Label>
-                      <Input
-                        type="date"
-                        className="h-8 text-sm"
-                        value={issueForm.issue_date}
-                        onChange={(e) => setIssueForm({ ...issueForm, issue_date: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Department</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="Department name"
-                        value={issueForm.department}
-                        onChange={(e) => setIssueForm({ ...issueForm, department: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Station</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="Station"
-                        value={issueForm.station}
-                        onChange={(e) => setIssueForm({ ...issueForm, station: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Issue To</Label>
-                      <Select
-                        value={issueForm.issue_to}
-                        onValueChange={(v) => setIssueForm({ ...issueForm, issue_to: v })}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="Select officer" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {users.map((u) => (
-                            <SelectItem key={u.id} value={u.id.toString()}>
-                              {u.full_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Requisition No.</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="Requisition number"
-                        value={issueForm.requisition_number}
-                        onChange={(e) => setIssueForm({ ...issueForm, requisition_number: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="border-t my-3" />
-
-                  {/* Items Table */}
-                  <div className="text-xs font-medium text-muted-foreground mb-2">The following articles:</div>
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="bg-muted/50 border-b">
-                          <th className="py-2 px-2 text-left font-semibold w-[22%]">Article (Chemical)</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[12%]">Quantity</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[10%]">Unit</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[13%]">Ledger Folio</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[13%]">Rate (GH¢)</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[10%]">Amt GH¢</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[10%]">Gp</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {issueForm.lines.map((line, i) => (
-                          <tr key={i} className="border-b last:border-0 hover:bg-muted/20">
-                            <td className="p-1">
-                              <Select
-                                value={line.chemical_id}
-                                onValueChange={(v) => handleIssueChemicalSelect(i, v)}
-                              >
-                                <SelectTrigger className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input">
-                                  <SelectValue placeholder="Select..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {chemicals.map((c) => (
-                                    <SelectItem key={c.id} value={c.id.toString()} className="text-xs">
-                                      {c.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input text-right"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0"
-                                value={line.quantity}
-                                onChange={(e) => handleIssueLineChange(i, "quantity", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="unit"
-                                value={line.unit}
-                                onChange={(e) => handleIssueLineChange(i, "unit", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="folio"
-                                value={line.ledger_folio}
-                                onChange={(e) => handleIssueLineChange(i, "ledger_folio", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input text-right font-mono"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0.00"
-                                value={line.rate}
-                                onChange={(e) => handleIssueLineChange(i, "rate", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-muted/30 text-right font-mono"
-                                readOnly
-                                value={line.amount_ghs}
-                                placeholder="0"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-muted/30 text-right font-mono"
-                                readOnly
-                                value={line.amount_gp}
-                                placeholder="00"
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                        {/* Totals row */}
-                        <tr className="bg-muted/40 border-t font-semibold">
-                          <td colSpan={5} className="px-3 py-1.5 text-xs text-right">Total</td>
-                          <td className="px-2 py-1.5 text-xs text-right font-mono">{issueTotals.ghs.toFixed(0)}</td>
-                          <td className="px-2 py-1.5 text-xs text-right font-mono">{issueTotals.gp.toFixed(0)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Add more rows */}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-2 text-xs h-7"
-                    onClick={() => setIssueForm({ ...issueForm, lines: [...issueForm.lines, emptyIssueLine()] })}
-                  >
-                    <Plus className="h-3 w-3 mr-1" />
-                    Add row
-                  </Button>
-
-                  <div className="border-t my-4" />
-
-                  {/* Signatures */}
-                  <div className="grid grid-cols-3 gap-4">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Storekeeper</Label>
-                      <Select
-                        value={issueForm.storekeeper_id}
-                        onValueChange={(v) => setIssueForm({ ...issueForm, storekeeper_id: v })}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="Select storekeeper" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {users.map((u) => (
-                            <SelectItem key={u.id} value={u.id.toString()}>
-                              {u.full_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-[10px] text-muted-foreground border-t pt-1">Storekeeper</p>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Supervising Officer</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="Name & title"
-                        value={issueForm.supervising_officer}
-                        onChange={(e) => setIssueForm({ ...issueForm, supervising_officer: e.target.value })}
-                      />
-                      <p className="text-[10px] text-muted-foreground border-t pt-1">Countersignature of Supervising Officer</p>
-                    </div>
-                    <div className="space-y-2">
-                      <div className="space-y-1">
-                        <Label className="text-xs font-medium">Received By</Label>
-                        <Input
-                          className="h-8 text-sm"
-                          placeholder="Name & title"
-                          value={issueForm.received_by}
-                          onChange={(e) => setIssueForm({ ...issueForm, received_by: e.target.value })}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs font-medium">Date Received</Label>
-                        <Input
-                          type="date"
-                          className="h-8 text-sm"
-                          value={issueForm.received_date}
-                          onChange={(e) => setIssueForm({ ...issueForm, received_date: e.target.value })}
-                        />
-                      </div>
-                      <p className="text-[10px] text-muted-foreground border-t pt-1">Signature and Title — Store Form 4</p>
-                    </div>
-                  </div>
-                </form>
-              </ScrollArea>
-              <div className="px-6 py-3 border-t bg-muted/20 flex justify-between items-center gap-3">
-                <div className="text-xs text-muted-foreground">
-                  Total: <span className="font-semibold font-mono">GH¢ {issueTotals.ghs.toFixed(2)}</span>
-                </div>
-                <div className="flex gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setShowIssueDialog(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" form="issue-form" size="sm" disabled={loading}>
-                    {loading ? "Saving..." : "Save Issue Voucher"}
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          {/* New Receipt Voucher */}
-          <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
-            <DialogTrigger asChild>
-              <Button size="sm" variant="outline" className="gap-1.5 text-xs">
-                <Package className="h-3.5 w-3.5" />
-                New Receipt Voucher
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-5xl max-h-[95vh] overflow-hidden flex flex-col p-0">
-              <DialogHeader className="px-6 pt-5 pb-3 border-b bg-muted/30">
-                <div className="text-center">
-                  <div className="text-base font-bold uppercase tracking-wide">Quality Control Company Ltd (COCOBOD)</div>
-                  <div className="text-sm font-semibold uppercase tracking-wide mt-0.5">Store Receipt Voucher</div>
-                </div>
-              </DialogHeader>
-              <ScrollArea className="flex-1 px-6 py-4">
-                <form id="receipt-form" onSubmit={handleReceiptSubmit}>
-                  {/* Header */}
-                  <div className="grid grid-cols-2 gap-x-8 gap-y-3 mb-4">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Voucher No. (AV Number)</Label>
-                      <Input
-                        className="h-8 text-sm font-mono"
-                        placeholder="e.g. AV0009901"
-                        value={receiptForm.voucher_number}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, voucher_number: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Voucher Date</Label>
-                      <Input
-                        type="date"
-                        className="h-8 text-sm"
-                        value={receiptForm.voucher_date}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, voucher_date: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">P.I.D (Person/Officer ID)</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="Officer PID"
-                        value={receiptForm.person_id}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, person_id: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Account Reference</Label>
-                      <Input
-                        className="h-8 text-sm"
-                        placeholder="a/c reference"
-                        value={receiptForm.account_reference}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, account_reference: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1 col-span-2">
-                      <Label className="text-xs font-medium">From (Source / Supplier)</Label>
-                      <div className="flex gap-2">
-                        <Input
-                          className="h-8 text-sm flex-1"
-                          placeholder="Received from..."
-                          value={receiptForm.from_source}
-                          onChange={(e) => setReceiptForm({ ...receiptForm, from_source: e.target.value })}
-                        />
-                        <Select
-                          value={receiptForm.supplier_id}
-                          onValueChange={(v) => {
-                            const sup = suppliers.find((s) => s.id === parseInt(v))
-                            setReceiptForm({
-                              ...receiptForm,
-                              supplier_id: v,
-                              from_source: sup?.name || receiptForm.from_source,
-                            })
-                          }}
-                        >
-                          <SelectTrigger className="h-8 text-xs w-48">
-                            <SelectValue placeholder="Or pick supplier" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {suppliers.map((s) => (
-                              <SelectItem key={s.id} value={s.id.toString()} className="text-xs">
-                                {s.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-muted-foreground mb-2 italic">
-                    I CERTIFY that I have received into Store the following:
-                  </p>
-
-                  <div className="border-t mb-3" />
-
-                  {/* Items Table */}
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="bg-muted/50 border-b">
-                          <th className="py-2 px-2 text-left font-semibold w-[12%]">Ledger Folio</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[10%]">Qty</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[22%]">Description of Goods</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[12%]">Rate</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[10%]">Amt GH¢</th>
-                          <th className="py-2 px-2 text-right font-semibold w-[10%]">P</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[12%]">Credit Head</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[12%]">Credit Item</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {receiptForm.lines.map((line, i) => (
-                          <tr key={i} className="border-b last:border-0 hover:bg-muted/20">
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="folio"
-                                value={line.ledger_folio}
-                                onChange={(e) => handleReceiptLineChange(i, "ledger_folio", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input text-right"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0"
-                                value={line.quantity}
-                                onChange={(e) => handleReceiptLineChange(i, "quantity", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <div className="flex gap-1">
-                                <Select
-                                  value={line.chemical_id}
-                                  onValueChange={(v) => handleReceiptChemicalSelect(i, v)}
-                                >
-                                  <SelectTrigger className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input flex-1">
-                                    <SelectValue placeholder="Select..." />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {chemicals.map((c) => (
-                                      <SelectItem key={c.id} value={c.id.toString()} className="text-xs">
-                                        {c.name}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input text-right font-mono"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0.00"
-                                value={line.rate}
-                                onChange={(e) => handleReceiptLineChange(i, "rate", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-muted/30 text-right font-mono"
-                                readOnly
-                                value={line.amount_cedis}
-                                placeholder="0"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-muted/30 text-right font-mono"
-                                readOnly
-                                value={line.amount_pesewas}
-                                placeholder="00"
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="head"
-                                value={line.credit_to_head}
-                                onChange={(e) => handleReceiptLineChange(i, "credit_to_head", e.target.value)}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="item"
-                                value={line.credit_to_item}
-                                onChange={(e) => handleReceiptLineChange(i, "credit_to_item", e.target.value)}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                        <tr className="bg-muted/40 border-t font-semibold">
-                          <td colSpan={4} className="px-3 py-1.5 text-xs text-right">Total</td>
-                          <td className="px-2 py-1.5 text-xs text-right font-mono">{receiptTotals.cedis.toFixed(0)}</td>
-                          <td className="px-2 py-1.5 text-xs text-right font-mono">{receiptTotals.pesewas.toFixed(0)}</td>
-                          <td colSpan={2} />
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-2 text-xs h-7"
-                    onClick={() => setReceiptForm({ ...receiptForm, lines: [...receiptForm.lines, emptyReceiptLine()] })}
-                  >
-                    <Plus className="h-3 w-3 mr-1" />
-                    Add row
-                  </Button>
-
-                  <div className="border-t my-4" />
-
-                  {/* Storekeeper + Notes */}
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Storekeeper</Label>
-                      <Select
-                        value={receiptForm.storekeeper_id}
-                        onValueChange={(v) => setReceiptForm({ ...receiptForm, storekeeper_id: v })}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="Select storekeeper" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {users.map((u) => (
-                            <SelectItem key={u.id} value={u.id.toString()}>
-                              {u.full_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-[10px] text-muted-foreground border-t pt-1">Signature of Storekeeper</p>
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Notes</Label>
-                      <Textarea
-                        className="text-sm resize-none"
-                        rows={2}
-                        placeholder="Any additional notes (In case of returns, the C.R.I.V.S.I.V. OR T.I.V. should be attached)"
-                        value={receiptForm.notes}
-                        onChange={(e) => setReceiptForm({ ...receiptForm, notes: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                </form>
-              </ScrollArea>
-              <div className="px-6 py-3 border-t bg-muted/20 flex justify-between items-center gap-3">
-                <div className="text-xs text-muted-foreground">
-                  Total: <span className="font-semibold font-mono">GH¢ {receiptTotals.cedis.toFixed(2)}</span>
-                </div>
-                <div className="flex gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={() => setShowReceiptDialog(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" form="receipt-form" size="sm" disabled={loading}>
-                    {loading ? "Saving..." : "Save Receipt Voucher"}
-                  </Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
-
-          {/* Material Return */}
-          <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
-            <DialogTrigger asChild>
-              <Button size="sm" variant="outline" className="gap-1.5 text-xs">
-                <RotateCcw className="h-3.5 w-3.5" />
-                Material Return
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-4xl max-h-[95vh] overflow-hidden flex flex-col p-0">
-              <DialogHeader className="px-6 pt-5 pb-3 border-b bg-muted/30">
-                <div className="text-center">
-                  <div className="text-base font-bold uppercase tracking-wide">Quality Control Division (Ghana Cocoa Board)</div>
-                  <div className="text-sm font-bold uppercase tracking-wide underline mt-0.5">Material Return Book</div>
-                  <div className="text-xs text-muted-foreground mt-1 italic">
-                    I CERTIFY that I have returned into Store the following:
-                  </div>
-                </div>
-              </DialogHeader>
-              <ScrollArea className="flex-1 px-6 py-4">
-                <form id="return-form" onSubmit={handleReturnSubmit}>
-                  {/* Header */}
-                  <div className="grid grid-cols-3 gap-3 mb-4">
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Return Number</Label>
-                      <Input
-                        className="h-8 text-sm font-mono"
-                        placeholder="e.g. 042451"
-                        value={returnForm.return_number}
-                        onChange={(e) => setReturnForm({ ...returnForm, return_number: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">Return Date</Label>
-                      <Input
-                        type="date"
-                        className="h-8 text-sm"
-                        value={returnForm.return_date}
-                        onChange={(e) => setReturnForm({ ...returnForm, return_date: e.target.value })}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs font-medium">From (Officer)</Label>
-                      <Select
-                        value={returnForm.from_user_id}
-                        onValueChange={(v) => setReturnForm({ ...returnForm, from_user_id: v })}
-                      >
-                        <SelectTrigger className="h-8 text-sm">
-                          <SelectValue placeholder="Select officer" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {users.map((u) => (
-                            <SelectItem key={u.id} value={u.id.toString()}>
-                              {u.full_name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-
-                  <div className="border-t my-3" />
-
-                  {/* Items Table */}
-                  <div className="border rounded-lg overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="bg-muted/50 border-b">
-                          <th className="py-2 px-2 text-left font-semibold w-[14%]">Date</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[12%]">Quantity</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[28%]">Description of Goods</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[14%]">Folio</th>
-                          <th className="py-2 px-2 text-left font-semibold w-[32%]">Remarks</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {returnForm.lines.map((line, i) => (
-                          <tr key={i} className="border-b last:border-0 hover:bg-muted/20">
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                type="date"
-                                value={line.date}
-                                onChange={(e) => {
-                                  const newLines = [...returnForm.lines]
-                                  newLines[i] = { ...newLines[i], date: e.target.value }
-                                  setReturnForm({ ...returnForm, lines: newLines })
-                                }}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input text-right"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="0"
-                                value={line.quantity}
-                                onChange={(e) => {
-                                  const newLines = [...returnForm.lines]
-                                  newLines[i] = { ...newLines[i], quantity: e.target.value }
-                                  setReturnForm({ ...returnForm, lines: newLines })
-                                }}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Select
-                                value={line.chemical_id}
-                                onValueChange={(v) => {
-                                  const chem = chemicals.find((c) => c.id === parseInt(v))
-                                  const newLines = [...returnForm.lines]
-                                  newLines[i] = { ...newLines[i], chemical_id: v, description: chem?.name || "" }
-                                  setReturnForm({ ...returnForm, lines: newLines })
-                                }}
-                              >
-                                <SelectTrigger className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input">
-                                  <SelectValue placeholder="Select chemical..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {chemicals.map((c) => (
-                                    <SelectItem key={c.id} value={c.id.toString()} className="text-xs">
-                                      {c.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="folio"
-                                value={line.ledger_folio}
-                                onChange={(e) => {
-                                  const newLines = [...returnForm.lines]
-                                  newLines[i] = { ...newLines[i], ledger_folio: e.target.value }
-                                  setReturnForm({ ...returnForm, lines: newLines })
-                                }}
-                              />
-                            </td>
-                            <td className="p-1">
-                              <Input
-                                className="h-7 text-xs border-0 shadow-none bg-transparent focus:bg-background focus:border focus:border-input"
-                                placeholder="remarks"
-                                value={line.remarks}
-                                onChange={(e) => {
-                                  const newLines = [...returnForm.lines]
-                                  newLines[i] = { ...newLines[i], remarks: e.target.value }
-                                  setReturnForm({ ...returnForm, lines: newLines })
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-2 text-xs h-7"
-                    onClick={() => setReturnForm({ ...returnForm, lines: [...returnForm.lines, emptyReturnLine()] })}
-                  >
-                    <Plus className="h-3 w-3 mr-1" />
-                    Add row
-                  </Button>
-
-                  <div className="border-t my-4" />
-
-                  {/* Signatures */}
-                  <div className="grid grid-cols-2 gap-6">
-                    <div className="space-y-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs font-medium">Receiving Officer</Label>
-                        <Select
-                          value={returnForm.receiving_officer_id}
-                          onValueChange={(v) => setReturnForm({ ...returnForm, receiving_officer_id: v })}
-                        >
-                          <SelectTrigger className="h-8 text-sm">
-                            <SelectValue placeholder="Select officer" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {users.map((u) => (
-                              <SelectItem key={u.id} value={u.id.toString()}>
-                                {u.full_name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <p className="text-[10px] text-muted-foreground border-t pt-1">Receiving Officer</p>
-                      </div>
-                    </div>
-                    <div className="space-y-3">
-                      <div className="space-y-1">
-                        <Label className="text-xs font-medium">Officer in Charge</Label>
-                        <Select
-                          value={returnForm.officer_in_charge_id}
-                          onValueChange={(v) => setReturnForm({ ...returnForm, officer_in_charge_id: v })}
-                        >
-                          <SelectTrigger className="h-8 text-sm">
-                            <SelectValue placeholder="Select officer" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {users.map((u) => (
-                              <SelectItem key={u.id} value={u.id.toString()}>
-                                {u.full_name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <p className="text-[10px] text-muted-foreground border-t pt-1">Officer in Charge</p>
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs font-medium">Notes</Label>
-                        <Textarea
-                          className="text-sm resize-none"
-                          rows={2}
-                          placeholder="Additional notes"
-                          value={returnForm.notes}
-                          onChange={(e) => setReturnForm({ ...returnForm, notes: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </form>
-              </ScrollArea>
-              <div className="px-6 py-3 border-t bg-muted/20 flex justify-end gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setShowReturnDialog(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" form="return-form" size="sm" disabled={loading}>
-                  {loading ? "Saving..." : "Save Material Return"}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+        {!readOnly && (
+          <div className="flex gap-2">
+            <Button size="sm" onClick={() => setShowIssueDialog(true)}>
+              <Plus className="h-4 w-4 mr-1" /> New Issue Voucher
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setShowReceiptDialog(true)}>
+              <FileText className="h-4 w-4 mr-1" /> New Receipt Voucher
+            </Button>
+          </div>
+        )}
       </div>
 
-      {/* Data Tabs */}
-      <Tabs defaultValue="issuances" className="w-full">
-        <TabsList className="w-full justify-start bg-muted/50 h-9 p-1">
-          <TabsTrigger value="issuances" className="text-xs h-7">
-            <ArrowDownToLine className="h-3 w-3 mr-1.5" />
-            Issuances
-          </TabsTrigger>
-          <TabsTrigger value="receipts" className="text-xs h-7">
-            <Package className="h-3 w-3 mr-1.5" />
-            Receipts
-          </TabsTrigger>
-          <TabsTrigger value="returns" className="text-xs h-7">
-            <RotateCcw className="h-3 w-3 mr-1.5" />
-            Material Returns
-          </TabsTrigger>
+      {/* Tabs */}
+      <Tabs defaultValue="issuances">
+        <TabsList>
+          <TabsTrigger value="issuances"><Package className="h-4 w-4 mr-1" />Issuances</TabsTrigger>
+          <TabsTrigger value="receipts"><FileText className="h-4 w-4 mr-1" />Receipts</TabsTrigger>
+          <TabsTrigger value="returns"><RotateCcw className="h-4 w-4 mr-1" />Material Returns</TabsTrigger>
         </TabsList>
 
         {/* ── Issuances Tab ── */}
-        <TabsContent value="issuances" className="mt-3">
-          <Card className="border-border">
-            <CardHeader className="py-3 px-4 border-b">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <ArrowDownToLine className="h-4 w-4 text-primary" />
-                Store Issue Vouchers (QCC SL No.)
-              </CardTitle>
+        <TabsContent value="issuances" className="mt-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Store Issue Vouchers</CardTitle>
             </CardHeader>
-            <CardContent className="p-0">
-              {dataLoading ? (
-                <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4 mr-2 animate-spin" />
-                  Loading...
-                </div>
+            <CardContent>
+              {loading ? (
+                <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : issuances.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-32 text-sm text-muted-foreground">
-                  <FileText className="h-8 w-8 mb-2 opacity-30" />
-                  No issue vouchers found
+                <div className="text-center py-8 text-muted-foreground">
+                  <Package className="h-10 w-10 mx-auto mb-2 opacity-40" />
+                  <p>No issuances recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableHead className="text-xs font-semibold">SIV No.</TableHead>
-                        <TableHead className="text-xs font-semibold">Chemical</TableHead>
-                        <TableHead className="text-xs font-semibold text-right">Qty</TableHead>
-                        <TableHead className="text-xs font-semibold text-right">Rate</TableHead>
-                        <TableHead className="text-xs font-semibold text-right">Amount</TableHead>
-                        <TableHead className="text-xs font-semibold">Issued To</TableHead>
-                        <TableHead className="text-xs font-semibold">Date</TableHead>
-                        <TableHead className="text-xs font-semibold">Status</TableHead>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>SIV / Req. No.</TableHead>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Qty</TableHead>
+                      <TableHead>Unit Price (GH¢)</TableHead>
+                      <TableHead>Total (GH¢)</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {issuances.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-mono text-sm">{r.waybill_number || r.requisition_number || `#${r.id}`}</TableCell>
+                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                        <TableCell>{r.number_of_units} {r.unit_type}</TableCell>
+                        <TableCell>{r.unit_price != null ? r.unit_price.toFixed(2) : "—"}</TableCell>
+                        <TableCell>{r.total_cost != null ? r.total_cost.toFixed(2) : "—"}</TableCell>
+                        <TableCell>{r.issuance_date}</TableCell>
+                        <TableCell>{statusBadge(r.confirmed)}</TableCell>
+                        <TableCell>
+                          <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)}>
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        </TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {issuances.map((iss) => (
-                        <TableRow key={iss.id} className="text-xs hover:bg-muted/20">
-                          <TableCell className="font-mono font-medium">{(iss as any).siv_number || `SIV-${iss.id}`}</TableCell>
-                          <TableCell>{(iss as any).chemicals?.name || `Chemical #${iss.chemical_id}`}</TableCell>
-                          <TableCell className="text-right">{(iss as any).quantity_issued || iss.number_of_units}</TableCell>
-                          <TableCell className="text-right font-mono">{formatGHS((iss as any).rate || iss.unit_price)}</TableCell>
-                          <TableCell className="text-right font-mono font-semibold">{formatGHS((iss as any).amount_ghs || iss.total_cost)}</TableCell>
-                          <TableCell>{(iss as any).issued_to_user?.full_name || `Officer #${iss.issued_to}`}</TableCell>
-                          <TableCell>{new Date((iss as any).issue_date || iss.issuance_date || iss.created_at).toLocaleDateString("en-GB")}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusBadge(iss.status || "completed")}`}>
-                              {iss.status || "completed"}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* ── Receipts Tab ── */}
-        <TabsContent value="receipts" className="mt-3">
-          <Card className="border-border">
-            <CardHeader className="py-3 px-4 border-b">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <Package className="h-4 w-4 text-primary" />
-                Store Receipt Vouchers (AV No.)
-              </CardTitle>
+        <TabsContent value="receipts" className="mt-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Store Receipt Vouchers</CardTitle>
             </CardHeader>
-            <CardContent className="p-0">
-              {dataLoading ? (
-                <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4 mr-2 animate-spin" />
-                  Loading...
-                </div>
+            <CardContent>
+              {loading ? (
+                <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
               ) : receipts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-32 text-sm text-muted-foreground">
-                  <FileText className="h-8 w-8 mb-2 opacity-30" />
-                  No receipt vouchers found
+                <div className="text-center py-8 text-muted-foreground">
+                  <FileText className="h-10 w-10 mx-auto mb-2 opacity-40" />
+                  <p>No receipts recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableHead className="text-xs font-semibold">Voucher No.</TableHead>
-                        <TableHead className="text-xs font-semibold">From Source</TableHead>
-                        <TableHead className="text-xs font-semibold">Account Ref</TableHead>
-                        <TableHead className="text-xs font-semibold text-right">Total (GH¢)</TableHead>
-                        <TableHead className="text-xs font-semibold">Date</TableHead>
-                        <TableHead className="text-xs font-semibold">Status</TableHead>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Batch / Voucher No.</TableHead>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Qty Received</TableHead>
+                      <TableHead>Unit Price (GH¢)</TableHead>
+                      <TableHead>Total (GH¢)</TableHead>
+                      <TableHead>Receipt Date</TableHead>
+                      <TableHead>Expiry Date</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {receipts.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
+                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                        <TableCell>{r.quantity_received}</TableCell>
+                        <TableCell>{r.unit_price?.toFixed(2) ?? "—"}</TableCell>
+                        <TableCell>{r.unit_price && r.quantity_received ? (r.unit_price * r.quantity_received).toFixed(2) : "—"}</TableCell>
+                        <TableCell>{r.receipt_date}</TableCell>
+                        <TableCell>{r.expiry_date || "—"}</TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {receipts.map((rec) => (
-                        <TableRow key={rec.id} className="text-xs hover:bg-muted/20">
-                          <TableCell className="font-mono font-medium">{(rec as any).voucher_number || `AV-${rec.id}`}</TableCell>
-                          <TableCell>{(rec as any).from_source || (rec as any).suppliers?.name || "-"}</TableCell>
-                          <TableCell className="font-mono">{(rec as any).account_reference || "-"}</TableCell>
-                          <TableCell className="text-right font-mono font-semibold">
-                            {formatGHS((rec as any).total_amount_cedis || rec.total_cost || 0)}
-                          </TableCell>
-                          <TableCell>
-                            {new Date((rec as any).voucher_date || rec.receipt_date || rec.created_at).toLocaleDateString("en-GB")}
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusBadge((rec as any).status || "approved")}`}>
-                              {(rec as any).status || "approved"}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>
         </TabsContent>
 
         {/* ── Material Returns Tab ── */}
-        <TabsContent value="returns" className="mt-3">
-          <Card className="border-border">
-            <CardHeader className="py-3 px-4 border-b">
-              <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <RotateCcw className="h-4 w-4 text-primary" />
-                Material Return Book
-              </CardTitle>
+        <TabsContent value="returns" className="mt-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Material Return Book</CardTitle>
+                {!readOnly && (
+                  <Button size="sm" variant="outline" onClick={() => setShowReturnDialog(true)}>
+                    <Plus className="h-4 w-4 mr-1" /> New Return
+                  </Button>
+                )}
+              </div>
             </CardHeader>
-            <CardContent className="p-0">
-              {dataLoading ? (
-                <div className="flex items-center justify-center h-32 text-sm text-muted-foreground">
-                  <Clock className="h-4 w-4 mr-2 animate-spin" />
-                  Loading...
-                </div>
-              ) : materialReturns.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-32 text-sm text-muted-foreground">
-                  <FileText className="h-8 w-8 mb-2 opacity-30" />
-                  No material returns found
+            <CardContent>
+              {materialReturns.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <RotateCcw className="h-10 w-10 mx-auto mb-2 opacity-40" />
+                  <p>No material returns recorded</p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/30 hover:bg-muted/30">
-                        <TableHead className="text-xs font-semibold">Return No.</TableHead>
-                        <TableHead className="text-xs font-semibold">From</TableHead>
-                        <TableHead className="text-xs font-semibold">Items</TableHead>
-                        <TableHead className="text-xs font-semibold">Date</TableHead>
-                        <TableHead className="text-xs font-semibold">Status</TableHead>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Date</TableHead>
+                      <TableHead>Chemical</TableHead>
+                      <TableHead>Qty Returned</TableHead>
+                      <TableHead>Condition</TableHead>
+                      <TableHead>Reason</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {materialReturns.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell>{r.return_date}</TableCell>
+                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                        <TableCell>{r.quantity_returned}</TableCell>
+                        <TableCell>{r.condition}</TableCell>
+                        <TableCell>{r.reason}</TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {materialReturns.map((ret) => (
-                        <TableRow key={ret.id} className="text-xs hover:bg-muted/20">
-                          <TableCell className="font-mono font-medium">{ret.return_number || `MRB-${ret.id}`}</TableCell>
-                          <TableCell>{ret.from_user?.full_name || `User #${ret.from_user_id}`}</TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
-                              {ret.material_return_items?.slice(0, 2).map((item) => (
-                                <Badge key={item.id} variant="secondary" className="text-[10px] px-1.5 py-0">
-                                  {item.chemicals?.name || `Chem #${item.chemical_id}`} ({item.quantity})
-                                </Badge>
-                              ))}
-                              {(ret.material_return_items?.length || 0) > 2 && (
-                                <Badge variant="outline" className="text-[10px] px-1.5 py-0">
-                                  +{(ret.material_return_items?.length || 0) - 2} more
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>{new Date(ret.return_date || ret.created_at).toLocaleDateString("en-GB")}</TableCell>
-                          <TableCell>
-                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusBadge(ret.status)}`}>
-                              {ret.status}
-                            </Badge>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* ════════════════════════════════════════════════════
+          STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
+          ════════════════════════════════════════════════════ */}
+      <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
+        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="text-center border-b pb-3">
+              <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
+              <p className="text-xs text-muted-foreground uppercase tracking-wide">Store Issue Voucher (Allocated Store)</p>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {/* Row 1: SIV No + Date */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">QCC SL No. (SIV Number)</Label>
+                <Input placeholder="e.g. 0011001" value={sivNumber} onChange={(e) => setSivNumber(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Issue Date</Label>
+                <Input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 2: Department + Station */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
+                <Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Station</Label>
+                <Input placeholder="Station" value={station} onChange={(e) => setStation(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 3: Issue To + Requisition No */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Issue To</Label>
+                <Select value={issueTo} onValueChange={setIssueTo}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select officer" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {users.map((u) => (
+                      <SelectItem key={u.id} value={String(u.id)}>{u.full_name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Requisition No.</Label>
+                <Input placeholder="Requisition number" value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 4: From Location + To Location */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Issuing Location (From)</Label>
+                <Select value={fromLocationId ? String(fromLocationId) : ""} onValueChange={(v) => setFromLocationId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Destination (To)</Label>
+                <Select value={toLocationId ? String(toLocationId) : ""} onValueChange={(v) => setToLocationId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select destination (optional)" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Articles Table */}
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide mb-2">The following articles:</p>
+              <div className="overflow-x-auto rounded border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="p-2 text-left font-semibold w-44">Article (Chemical)</th>
+                      <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                      <th className="p-2 text-center font-semibold w-20">Unit</th>
+                      <th className="p-2 text-left font-semibold w-28">Ledger Folio</th>
+                      <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
+                      <th className="p-2 text-right font-semibold w-24">Amt GH¢</th>
+                      <th className="p-2 text-right font-semibold w-16">Gp</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {voucherRows.map((row, i) => (
+                      <tr key={i} className="border-t">
+                        <td className="p-1">
+                          <Select
+                            value={row.chemical_id ? String(row.chemical_id) : ""}
+                            onValueChange={(v) => updateVoucherRow(voucherRows, setVoucherRows, i, "chemical_id", Number(v))}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {chemicals.map((c) => (
+                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </td>
+                        <td className="p-1">
+                          <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
+                            onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "quantity", Number(e.target.value))}
+                            className="h-8 text-xs text-center" />
+                        </td>
+                        <td className="p-1">
+                          <Input value={row.unit_type} placeholder="unit"
+                            onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "unit_type", e.target.value)}
+                            className="h-8 text-xs text-center" />
+                        </td>
+                        <td className="p-1">
+                          <Input value={row.ledger_folio} placeholder="folio"
+                            onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "ledger_folio", e.target.value)}
+                            className="h-8 text-xs" />
+                        </td>
+                        <td className="p-1">
+                          <Input type="number" min="0" step="0.01" value={row.rate || ""}
+                            onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "rate", Number(e.target.value))}
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} />
+                        </td>
+                        <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
+                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t bg-muted/30">
+                      <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
+                      <td className="p-2 text-right font-bold">{grandTotal(voucherRows).cedis}</td>
+                      <td className="p-2 text-right font-bold">{String(grandTotal(voucherRows).pesewas).padStart(2, "0")}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <Button variant="ghost" size="sm" className="mt-2 text-xs"
+                onClick={() => setVoucherRows([...voucherRows, emptyRow()])}>
+                <Plus className="h-3 w-3 mr-1" /> Add row
+              </Button>
+            </div>
+
+            {/* Signatures */}
+            <div className="grid grid-cols-3 gap-4 pt-2 border-t">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Storekeeper</Label>
+                <Input placeholder="Name &amp; signature" value={storekeeperSig} onChange={(e) => setStorekeeperSig(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Supervising Officer</Label>
+                <Input placeholder="Countersignature" value={supervisingSig} onChange={(e) => setSupervisingSig(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Received By</Label>
+                <Input placeholder="Name &amp; title" value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs text-muted-foreground">Date Received</Label>
+                <Input type="date" value={dateReceived} onChange={(e) => setDateReceived(e.target.value)} className="mt-1" />
+              </div>
+              <div className="flex items-end">
+                <p className="text-sm text-muted-foreground">
+                  Total: <span className="font-bold text-foreground">GH¢ {grandTotal(voucherRows).cedis}.{String(grandTotal(voucherRows).pesewas).padStart(2, "0")}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="pt-4 border-t">
+            <Button variant="outline" onClick={() => setShowIssueDialog(false)}>Cancel</Button>
+            <Button onClick={submitIssuance} disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save Issue Voucher
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ════════════════════════════════════════════════════
+          STORE RECEIPT VOUCHER DIALOG (AV Number)
+          ════════════════════════════════════════════════════ */}
+      <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
+        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="text-center border-b pb-3">
+              <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
+              <p className="font-semibold text-sm uppercase">Store Receipt Voucher</p>
+              <p className="text-xs text-muted-foreground">This ORIGINAL to be handed to the Officer from whom the Stores are received</p>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {/* Row 1: Voucher No + Date */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Voucher No. (AV Number)</Label>
+                <Input placeholder="e.g. AV0009901" value={receiptVoucherNo} onChange={(e) => setReceiptVoucherNo(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receipt Date</Label>
+                <Input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 2: P.I.D + Account Reference */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">P.I.D</Label>
+                <Input placeholder="P.I.D reference" value={receiptPid} onChange={(e) => setReceiptPid(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">A/C of (Account Reference)</Label>
+                <Input placeholder="Account reference" value={receiptAccountRef} onChange={(e) => setReceiptAccountRef(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 3: From Source + Location */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source)</Label>
+                <Input placeholder="Supplier or source name" value={receiptFromSource} onChange={(e) => setReceiptFromSource(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location</Label>
+                <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Items Table */}
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide mb-2">I CERTIFY that I have received into Store the following:</p>
+              <div className="overflow-x-auto rounded border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="p-2 text-left font-semibold w-12">Ledger Folio</th>
+                      <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                      <th className="p-2 text-left font-semibold">Description of Goods</th>
+                      <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
+                      <th className="p-2 text-right font-semibold w-20">Amt ¢</th>
+                      <th className="p-2 text-right font-semibold w-16">P</th>
+                      <th className="p-2 text-center font-semibold w-20">Credit To Head</th>
+                      <th className="p-2 text-center font-semibold w-20">Item</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receiptRows.map((row, i) => (
+                      <tr key={i} className="border-t">
+                        <td className="p-1">
+                          <Input value={row.ledger_folio} placeholder="folio"
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "ledger_folio", e.target.value)}
+                            className="h-8 text-xs" />
+                        </td>
+                        <td className="p-1">
+                          <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "quantity", Number(e.target.value))}
+                            className="h-8 text-xs text-center" />
+                        </td>
+                        <td className="p-1">
+                          <Select
+                            value={row.chemical_id ? String(row.chemical_id) : ""}
+                            onValueChange={(v) => updateVoucherRow(receiptRows, setReceiptRows, i, "chemical_id", Number(v))}
+                          >
+                            <SelectTrigger className="h-8 text-xs">
+                              <SelectValue placeholder="Select chemical..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {chemicals.map((c) => (
+                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </td>
+                        <td className="p-1">
+                          <Input type="number" min="0" step="0.01" value={row.rate || ""}
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} />
+                        </td>
+                        <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
+                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
+                        <td className="p-1"><Input placeholder="Head" className="h-8 text-xs text-center" /></td>
+                        <td className="p-1"><Input placeholder="Item" className="h-8 text-xs text-center" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t bg-muted/30">
+                      <td colSpan={4} className="p-2 text-right font-semibold text-sm">Total</td>
+                      <td className="p-2 text-right font-bold">{grandTotal(receiptRows).cedis}</td>
+                      <td className="p-2 text-right font-bold">{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</td>
+                      <td colSpan={2}></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <Button variant="ghost" size="sm" className="mt-2 text-xs"
+                onClick={() => setReceiptRows([...receiptRows, emptyRow()])}>
+                <Plus className="h-3 w-3 mr-1" /> Add row
+              </Button>
+            </div>
+
+            {/* Storekeeper Signature */}
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Signature of Storekeeper</Label>
+                <Input placeholder="Name &amp; signature" value={receiptStorekeeperSig}
+                  onChange={(e) => setReceiptStorekeeperSig(e.target.value)} className="mt-1" />
+              </div>
+              <div className="flex items-end">
+                <p className="text-sm text-muted-foreground">
+                  Total: <span className="font-bold text-foreground">GH¢ {grandTotal(receiptRows).cedis}.{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</span>
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="pt-4 border-t">
+            <Button variant="outline" onClick={() => setShowReceiptDialog(false)}>Cancel</Button>
+            <Button onClick={submitReceipt} disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save Receipt Voucher
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ════════════════════════════════════════════════════
+          MATERIAL RETURN BOOK DIALOG
+          ════════════════════════════════════════════════════ */}
+      <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
+        <DialogContent className="max-w-4xl w-full max-h-[95vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="text-center border-b pb-3">
+              <p className="font-bold text-base uppercase">Quality Control Division (Ghana Cocoa Board)</p>
+              <p className="font-semibold text-sm uppercase">Material Return Book</p>
+              <p className="text-xs text-muted-foreground">I CERTIFY that I have returned into Store the following:</p>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Return Date</Label>
+                <Input type="date" value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Location</Label>
+                <Select value={returnLocationId ? String(returnLocationId) : ""} onValueChange={(v) => setReturnLocationId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <Label className="text-xs font-semibold uppercase tracking-wide">From</Label>
+              <Input placeholder="Returning officer / unit" value={returnFrom} onChange={(e) => setReturnFrom(e.target.value)} className="mt-1" />
+            </div>
+
+            {/* Returns Table */}
+            <div className="overflow-x-auto rounded border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="p-2 text-left font-semibold w-28">Date</th>
+                    <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                    <th className="p-2 text-left font-semibold">Description of Goods</th>
+                    <th className="p-2 text-left font-semibold w-24">Folio</th>
+                    <th className="p-2 text-left font-semibold">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {returnRows.map((row, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="p-1">
+                        <Input type="date" defaultValue={returnDate} className="h-8 text-xs" />
+                      </td>
+                      <td className="p-1">
+                        <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
+                          onChange={(e) => setReturnRows(returnRows.map((r, j) => j === i ? { ...r, quantity: Number(e.target.value) } : r))}
+                          className="h-8 text-xs text-center" />
+                      </td>
+                      <td className="p-1">
+                        <Select
+                          value={row.chemical_id ? String(row.chemical_id) : ""}
+                          onValueChange={(v) => setReturnRows(returnRows.map((r, j) => j === i ? { ...r, chemical_id: Number(v) } : r))}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue placeholder="Select chemical..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {chemicals.map((c) => (
+                              <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="p-1">
+                        <Input value={row.ledger_folio} placeholder="folio"
+                          onChange={(e) => setReturnRows(returnRows.map((r, j) => j === i ? { ...r, ledger_folio: e.target.value } : r))}
+                          className="h-8 text-xs" />
+                      </td>
+                      <td className="p-1">
+                        <Input value={row.remarks} placeholder="Remarks"
+                          onChange={(e) => setReturnRows(returnRows.map((r, j) => j === i ? { ...r, remarks: e.target.value } : r))}
+                          className="h-8 text-xs" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Button variant="ghost" size="sm" className="text-xs"
+              onClick={() => setReturnRows([...returnRows, { chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }])}>
+              <Plus className="h-3 w-3 mr-1" /> Add row
+            </Button>
+
+            <div className="grid grid-cols-2 gap-4 pt-2 border-t">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Officer</Label>
+                <Input placeholder="Name &amp; signature" value={receivingOfficer} onChange={(e) => setReceivingOfficer(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Officer in Charge</Label>
+                <Input placeholder="Name &amp; signature" value={officerInCharge} onChange={(e) => setOfficerInCharge(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="pt-4 border-t">
+            <Button variant="outline" onClick={() => setShowReturnDialog(false)}>Cancel</Button>
+            <Button disabled={submitting} onClick={() => toast.info("Material returns module coming soon")}>
+              Save Return Record
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── View Record Dialog ── */}
+      {viewRecord && (
+        <Dialog open={!!viewRecord} onOpenChange={() => setViewRecord(null)}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Issuance Details</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-2 text-sm">
+              <div className="grid grid-cols-2 gap-2">
+                <div><span className="text-muted-foreground">Voucher/Req No:</span><br /><strong>{viewRecord.waybill_number || viewRecord.requisition_number || "—"}</strong></div>
+                <div><span className="text-muted-foreground">Date:</span><br /><strong>{viewRecord.issuance_date}</strong></div>
+                <div><span className="text-muted-foreground">Chemical:</span><br /><strong>{(viewRecord.chemicals as any)?.name}</strong></div>
+                <div><span className="text-muted-foreground">Quantity:</span><br /><strong>{viewRecord.number_of_units} {viewRecord.unit_type}</strong></div>
+                <div><span className="text-muted-foreground">Unit Price:</span><br /><strong>{viewRecord.unit_price != null ? `GH¢ ${viewRecord.unit_price.toFixed(2)}` : "—"}</strong></div>
+                <div><span className="text-muted-foreground">Total Cost:</span><br /><strong>{viewRecord.total_cost != null ? `GH¢ ${viewRecord.total_cost.toFixed(2)}` : "—"}</strong></div>
+                <div><span className="text-muted-foreground">Status:</span><br />{statusBadge(viewRecord.confirmed)}</div>
+                <div><span className="text-muted-foreground">Auth Status:</span><br /><Badge variant="outline" className="text-xs">{viewRecord.authorization_status}</Badge></div>
+              </div>
+              {viewRecord.notes && (
+                <div className="pt-2 border-t">
+                  <span className="text-muted-foreground">Notes:</span>
+                  <p className="mt-1">{viewRecord.notes}</p>
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setViewRecord(null)}>Close</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }
