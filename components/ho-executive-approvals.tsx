@@ -1,0 +1,878 @@
+"use client"
+
+import { useState, useEffect, useCallback } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { 
+  CheckCircle2, 
+  XCircle, 
+  Clock, 
+  Search, 
+  RefreshCw, 
+  Filter,
+  Package,
+  ArrowRightLeft,
+  FileText,
+  AlertTriangle,
+  MapPin,
+  Calendar,
+  User,
+  Building2
+} from "lucide-react"
+import { createClient } from "@/lib/supabase/client"
+import { useAuth } from "@/lib/auth"
+import { format } from "date-fns"
+import { toast } from "sonner"
+
+interface WorkflowRequest {
+  id: number
+  request_type: string
+  status: string
+  requester_id: number
+  requester_role: string
+  requester_location_id: number
+  request_details: Record<string, unknown>
+  regional_manager_approval: string | null
+  regional_manager_notes: string | null
+  regional_manager_approved_at: string | null
+  head_office_executive_approval: string | null
+  head_office_executive_notes: string | null
+  head_office_executive_approved_at: string | null
+  created_at: string
+  updated_at: string
+  // Joined fields
+  requester_name?: string
+  location_name?: string
+  region_name?: string
+}
+
+interface AuthorizationRequest {
+  id: number
+  chemical_id: number
+  quantity: number
+  unit_type: string
+  status: string
+  requester_id: number
+  requester_role: string
+  location_id: number
+  required_approver_role: string
+  notes: string | null
+  created_at: string
+  // Joined fields
+  chemical_name?: string
+  requester_name?: string
+  location_name?: string
+}
+
+interface StorekeeperRequest {
+  id: string
+  chemical_id: number
+  quantity: number
+  reason: string
+  status: string
+  storekeeper_id: number
+  created_at: string
+  // Joined fields
+  chemical_name?: string
+  storekeeper_name?: string
+  location_name?: string
+}
+
+export function HOExecutiveApprovals() {
+  const { user } = useAuth()
+  const [activeTab, setActiveTab] = useState("workflow")
+  const [searchTerm, setSearchTerm] = useState("")
+  const [statusFilter, setStatusFilter] = useState("pending")
+  const [isLoading, setIsLoading] = useState(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  
+  // Data states
+  const [workflowRequests, setWorkflowRequests] = useState<WorkflowRequest[]>([])
+  const [authRequests, setAuthRequests] = useState<AuthorizationRequest[]>([])
+  const [storekeeperRequests, setStorekeeperRequests] = useState<StorekeeperRequest[]>([])
+  
+  // Action states
+  const [selectedRequest, setSelectedRequest] = useState<WorkflowRequest | AuthorizationRequest | StorekeeperRequest | null>(null)
+  const [actionType, setActionType] = useState<"approve" | "reject" | null>(null)
+  const [actionNotes, setActionNotes] = useState("")
+  const [isProcessing, setIsProcessing] = useState(false)
+
+  // Stats
+  const [stats, setStats] = useState({
+    pendingWorkflow: 0,
+    pendingAuth: 0,
+    pendingStorekeeper: 0,
+    approvedToday: 0,
+    rejectedToday: 0
+  })
+
+  const loadAllRequests = useCallback(async () => {
+    if (!user) return
+    
+    setIsLoading(true)
+    const supabase = createClient()
+    
+    try {
+      // Load workflow requests (transfers, etc.)
+      const { data: workflows, error: wfError } = await supabase
+        .from("request_and_approval_workflow")
+        .select(`
+          *,
+          requester:qcc_users!request_and_approval_workflow_requester_id_fkey(full_name),
+          location:qcc_locations!request_and_approval_workflow_requester_location_id_fkey(name, qcc_regions(name))
+        `)
+        .order("created_at", { ascending: false })
+      
+      if (wfError) {
+        console.error("[v0] Error loading workflow requests:", wfError)
+      } else {
+        const mappedWorkflows = (workflows || []).map(w => ({
+          ...w,
+          requester_name: w.requester?.full_name || "Unknown",
+          location_name: w.location?.name || "Unknown",
+          region_name: w.location?.qcc_regions?.name || "Unknown"
+        }))
+        setWorkflowRequests(mappedWorkflows)
+      }
+
+      // Load authorization requests
+      const { data: authReqs, error: authError } = await supabase
+        .from("authorization_requests")
+        .select(`
+          *,
+          chemical:chemicals(name),
+          requester:qcc_users!authorization_requests_requester_id_fkey(full_name),
+          location:qcc_locations(name)
+        `)
+        .order("created_at", { ascending: false })
+      
+      if (authError) {
+        console.error("[v0] Error loading auth requests:", authError)
+      } else {
+        const mappedAuth = (authReqs || []).map(a => ({
+          ...a,
+          chemical_name: a.chemical?.name || "Unknown",
+          requester_name: a.requester?.full_name || "Unknown",
+          location_name: a.location?.name || "Unknown"
+        }))
+        setAuthRequests(mappedAuth)
+      }
+
+      // Load storekeeper requests
+      const { data: skReqs, error: skError } = await supabase
+        .from("storekeeper_requests")
+        .select(`
+          *,
+          chemical:chemicals(name),
+          storekeeper:qcc_users!storekeeper_requests_storekeeper_id_fkey(full_name, location_id, qcc_locations(name))
+        `)
+        .order("created_at", { ascending: false })
+      
+      if (skError) {
+        console.error("[v0] Error loading storekeeper requests:", skError)
+      } else {
+        const mappedSk = (skReqs || []).map(s => ({
+          ...s,
+          chemical_name: s.chemical?.name || "Unknown",
+          storekeeper_name: s.storekeeper?.full_name || "Unknown",
+          location_name: s.storekeeper?.qcc_locations?.name || "Unknown"
+        }))
+        setStorekeeperRequests(mappedSk)
+      }
+
+      // Calculate stats
+      const today = new Date().toISOString().split("T")[0]
+      const pendingWf = (workflows || []).filter(w => 
+        w.status === "pending" || 
+        (w.regional_manager_approval === "approved" && !w.head_office_executive_approval)
+      ).length
+      const pendingAuth = (authReqs || []).filter(a => a.status === "pending").length
+      const pendingSk = (skReqs || []).filter(s => s.status === "pending").length
+      
+      const approvedToday = [
+        ...(workflows || []).filter(w => w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "approved"),
+        ...(authReqs || []).filter(a => a.status === "approved" && a.created_at?.startsWith(today))
+      ].length
+      
+      const rejectedToday = [
+        ...(workflows || []).filter(w => w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "rejected"),
+        ...(authReqs || []).filter(a => a.status === "rejected" && a.created_at?.startsWith(today))
+      ].length
+
+      setStats({
+        pendingWorkflow: pendingWf,
+        pendingAuth: pendingAuth,
+        pendingStorekeeper: pendingSk,
+        approvedToday,
+        rejectedToday
+      })
+
+    } catch (err) {
+      console.error("[v0] Error loading requests:", err)
+      toast.error("Failed to load requests")
+    } finally {
+      setIsLoading(false)
+      setIsRefreshing(false)
+    }
+  }, [user])
+
+  useEffect(() => {
+    loadAllRequests()
+  }, [loadAllRequests])
+
+  const handleRefresh = () => {
+    setIsRefreshing(true)
+    loadAllRequests()
+  }
+
+  const handleAction = async () => {
+    if (!selectedRequest || !actionType || !user) return
+    
+    setIsProcessing(true)
+    const supabase = createClient()
+    
+    try {
+      const isApproval = actionType === "approve"
+      const now = new Date().toISOString()
+
+      // Determine request type and update accordingly
+      if ("request_type" in selectedRequest && "head_office_executive_approval" in selectedRequest) {
+        // Workflow request
+        const { error } = await supabase
+          .from("request_and_approval_workflow")
+          .update({
+            head_office_executive_approval: isApproval ? "approved" : "rejected",
+            head_office_executive_notes: actionNotes,
+            head_office_executive_approved_at: now,
+            head_office_executive_id: user.id,
+            status: isApproval ? "approved" : "rejected",
+            updated_at: now
+          })
+          .eq("id", selectedRequest.id)
+        
+        if (error) throw error
+        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+        
+      } else if ("required_approver_role" in selectedRequest) {
+        // Authorization request
+        const { error } = await supabase
+          .from("authorization_requests")
+          .update({
+            status: isApproval ? "approved" : "rejected",
+            approver_id: user.id,
+            approved_at: now,
+            notes: actionNotes || selectedRequest.notes
+          })
+          .eq("id", selectedRequest.id)
+        
+        if (error) throw error
+        toast.success(`Authorization ${isApproval ? "approved" : "rejected"} successfully`)
+        
+      } else if ("storekeeper_id" in selectedRequest) {
+        // Storekeeper request
+        const { error } = await supabase
+          .from("storekeeper_requests")
+          .update({
+            status: isApproval ? "approved" : "rejected",
+            approved_by: user.id,
+            response_notes: actionNotes,
+            updated_at: now
+          })
+          .eq("id", selectedRequest.id)
+        
+        if (error) throw error
+        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+      }
+
+      // Refresh data
+      loadAllRequests()
+      setSelectedRequest(null)
+      setActionType(null)
+      setActionNotes("")
+      
+    } catch (err) {
+      console.error("[v0] Error processing request:", err)
+      toast.error("Failed to process request")
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
+  const getStatusBadge = (status: string) => {
+    switch (status?.toLowerCase()) {
+      case "approved":
+        return <Badge className="bg-green-100 text-green-800 border-green-200">Approved</Badge>
+      case "rejected":
+        return <Badge className="bg-red-100 text-red-800 border-red-200">Rejected</Badge>
+      case "pending":
+        return <Badge className="bg-amber-100 text-amber-800 border-amber-200">Pending</Badge>
+      default:
+        return <Badge variant="outline">{status || "Unknown"}</Badge>
+    }
+  }
+
+  const getRequestTypeBadge = (type: string) => {
+    switch (type?.toLowerCase()) {
+      case "stock_transfer":
+        return <Badge variant="outline" className="border-blue-300 text-blue-700"><ArrowRightLeft className="h-3 w-3 mr-1" />Transfer</Badge>
+      case "chemical_request":
+        return <Badge variant="outline" className="border-green-300 text-green-700"><Package className="h-3 w-3 mr-1" />Chemical</Badge>
+      default:
+        return <Badge variant="outline"><FileText className="h-3 w-3 mr-1" />{type || "Request"}</Badge>
+    }
+  }
+
+  const filterRequests = <T extends { status?: string }>(requests: T[]): T[] => {
+    return requests.filter(r => {
+      if (statusFilter === "all") return true
+      if (statusFilter === "pending") return r.status?.toLowerCase() === "pending"
+      if (statusFilter === "approved") return r.status?.toLowerCase() === "approved"
+      if (statusFilter === "rejected") return r.status?.toLowerCase() === "rejected"
+      return true
+    })
+  }
+
+  const filteredWorkflows = filterRequests(workflowRequests).filter(w => 
+    !searchTerm || 
+    w.requester_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    w.location_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    w.request_type?.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const filteredAuthRequests = filterRequests(authRequests).filter(a =>
+    !searchTerm ||
+    a.requester_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.chemical_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    a.location_name?.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const filteredStorekeeperRequests = filterRequests(storekeeperRequests).filter(s =>
+    !searchTerm ||
+    s.storekeeper_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    s.chemical_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    s.location_name?.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const totalPending = stats.pendingWorkflow + stats.pendingAuth + stats.pendingStorekeeper
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Nationwide Approvals</h2>
+          <p className="text-muted-foreground">Review and approve requests from all locations across the country</p>
+        </div>
+        <Button onClick={handleRefresh} disabled={isRefreshing} variant="outline" className="gap-2">
+          <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-amber-100 rounded-lg">
+                <Clock className="h-5 w-5 text-amber-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{totalPending}</p>
+                <p className="text-xs text-muted-foreground">Pending</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-blue-100 rounded-lg">
+                <ArrowRightLeft className="h-5 w-5 text-blue-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{stats.pendingWorkflow}</p>
+                <p className="text-xs text-muted-foreground">Workflows</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-purple-100 rounded-lg">
+                <Package className="h-5 w-5 text-purple-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{stats.pendingAuth}</p>
+                <p className="text-xs text-muted-foreground">Authorizations</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-green-100 rounded-lg">
+                <CheckCircle2 className="h-5 w-5 text-green-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{stats.approvedToday}</p>
+                <p className="text-xs text-muted-foreground">Approved Today</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="pt-6">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-red-100 rounded-lg">
+                <XCircle className="h-5 w-5 text-red-600" />
+              </div>
+              <div>
+                <p className="text-2xl font-bold">{stats.rejectedToday}</p>
+                <p className="text-xs text-muted-foreground">Rejected Today</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row gap-4">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by name, location, or chemical..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10"
+          />
+        </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="w-[180px]">
+            <Filter className="h-4 w-4 mr-2" />
+            <SelectValue placeholder="Filter by status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="pending">Pending</SelectItem>
+            <SelectItem value="approved">Approved</SelectItem>
+            <SelectItem value="rejected">Rejected</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* Request Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="workflow" className="gap-2">
+            <ArrowRightLeft className="h-4 w-4" />
+            Workflow Requests
+            {stats.pendingWorkflow > 0 && (
+              <Badge variant="destructive" className="ml-1">{stats.pendingWorkflow}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="authorization" className="gap-2">
+            <Package className="h-4 w-4" />
+            Authorizations
+            {stats.pendingAuth > 0 && (
+              <Badge variant="destructive" className="ml-1">{stats.pendingAuth}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="storekeeper" className="gap-2">
+            <Building2 className="h-4 w-4" />
+            Storekeeper Requests
+            {stats.pendingStorekeeper > 0 && (
+              <Badge variant="destructive" className="ml-1">{stats.pendingStorekeeper}</Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Workflow Requests Tab */}
+        <TabsContent value="workflow" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Workflow Approval Requests</CardTitle>
+              <CardDescription>Stock transfers, inter-regional movements, and other workflow requests</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : filteredWorkflows.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                  <p>No workflow requests found</p>
+                </div>
+              ) : (
+                <ScrollArea className="h-[400px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Type</TableHead>
+                        <TableHead>Requester</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Region</TableHead>
+                        <TableHead>RM Approval</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredWorkflows.map((req) => (
+                        <TableRow key={req.id}>
+                          <TableCell>{getRequestTypeBadge(req.request_type)}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <User className="h-4 w-4 text-muted-foreground" />
+                              <span className="font-medium">{req.requester_name}</span>
+                            </div>
+                            <span className="text-xs text-muted-foreground">{req.requester_role}</span>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-muted-foreground" />
+                              {req.location_name}
+                            </div>
+                          </TableCell>
+                          <TableCell>{req.region_name}</TableCell>
+                          <TableCell>{getStatusBadge(req.regional_manager_approval || "pending")}</TableCell>
+                          <TableCell>{getStatusBadge(req.head_office_executive_approval || req.status)}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Calendar className="h-3 w-3" />
+                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {(!req.head_office_executive_approval || req.head_office_executive_approval === "pending") && (
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-green-600 border-green-200 hover:bg-green-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("approve")
+                                  }}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("reject")
+                                  }}
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ScrollArea>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Authorization Requests Tab */}
+        <TabsContent value="authorization" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Authorization Requests</CardTitle>
+              <CardDescription>Chemical issuance and usage authorization requests</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : filteredAuthRequests.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Package className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                  <p>No authorization requests found</p>
+                </div>
+              ) : (
+                <ScrollArea className="h-[400px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Chemical</TableHead>
+                        <TableHead>Quantity</TableHead>
+                        <TableHead>Requester</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredAuthRequests.map((req) => (
+                        <TableRow key={req.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <Package className="h-4 w-4 text-green-600" />
+                              <span className="font-medium">{req.chemical_name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <span className="font-semibold">{req.quantity}</span>
+                            <span className="text-muted-foreground ml-1">{req.unit_type}</span>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <User className="h-4 w-4 text-muted-foreground" />
+                              <span>{req.requester_name}</span>
+                            </div>
+                            <span className="text-xs text-muted-foreground">{req.requester_role}</span>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-muted-foreground" />
+                              {req.location_name}
+                            </div>
+                          </TableCell>
+                          <TableCell>{getStatusBadge(req.status)}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Calendar className="h-3 w-3" />
+                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {req.status === "pending" && (
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-green-600 border-green-200 hover:bg-green-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("approve")
+                                  }}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("reject")
+                                  }}
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ScrollArea>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Storekeeper Requests Tab */}
+        <TabsContent value="storekeeper" className="mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Storekeeper Requests</CardTitle>
+              <CardDescription>Stock replenishment and supply requests from storekeepers</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {isLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+                </div>
+              ) : filteredStorekeeperRequests.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Building2 className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                  <p>No storekeeper requests found</p>
+                </div>
+              ) : (
+                <ScrollArea className="h-[400px]">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Chemical</TableHead>
+                        <TableHead>Quantity</TableHead>
+                        <TableHead>Storekeeper</TableHead>
+                        <TableHead>Location</TableHead>
+                        <TableHead>Reason</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredStorekeeperRequests.map((req) => (
+                        <TableRow key={req.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <Package className="h-4 w-4 text-green-600" />
+                              <span className="font-medium">{req.chemical_name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <span className="font-semibold">{req.quantity}</span>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              <User className="h-4 w-4 text-muted-foreground" />
+                              <span>{req.storekeeper_name}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-muted-foreground" />
+                              {req.location_name}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <span className="text-sm text-muted-foreground line-clamp-2">{req.reason}</span>
+                          </TableCell>
+                          <TableCell>{getStatusBadge(req.status)}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Calendar className="h-3 w-3" />
+                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {req.status === "pending" && (
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-green-600 border-green-200 hover:bg-green-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("approve")
+                                  }}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => {
+                                    setSelectedRequest(req)
+                                    setActionType("reject")
+                                  }}
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </ScrollArea>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      {/* Approval/Rejection Dialog */}
+      <Dialog open={!!selectedRequest && !!actionType} onOpenChange={() => {
+        setSelectedRequest(null)
+        setActionType(null)
+        setActionNotes("")
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {actionType === "approve" ? (
+                <>
+                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                  Approve Request
+                </>
+              ) : (
+                <>
+                  <XCircle className="h-5 w-5 text-red-600" />
+                  Reject Request
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {actionType === "approve" 
+                ? "Are you sure you want to approve this request? This action will be recorded."
+                : "Please provide a reason for rejecting this request."
+              }
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4 py-4">
+            <Textarea
+              placeholder={actionType === "approve" ? "Optional notes..." : "Reason for rejection (required)"}
+              value={actionNotes}
+              onChange={(e) => setActionNotes(e.target.value)}
+              rows={3}
+            />
+            
+            {actionType === "reject" && !actionNotes && (
+              <div className="flex items-center gap-2 text-sm text-amber-600">
+                <AlertTriangle className="h-4 w-4" />
+                Please provide a reason for rejection
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSelectedRequest(null)
+                setActionType(null)
+                setActionNotes("")
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleAction}
+              disabled={isProcessing || (actionType === "reject" && !actionNotes)}
+              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}
+            >
+              {isProcessing ? (
+                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+              ) : actionType === "approve" ? (
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+              ) : (
+                <XCircle className="h-4 w-4 mr-2" />
+              )}
+              {actionType === "approve" ? "Approve" : "Reject"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

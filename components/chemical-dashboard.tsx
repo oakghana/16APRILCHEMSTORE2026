@@ -38,6 +38,7 @@ const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staf
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
+const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -438,6 +439,14 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Approvals — HO Executive nationwide approval hub */}
+                    {isHeadOfficeExecutive() && (
+                      <TabsTrigger value="approvals" className="text-xs md:text-sm py-2">
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        Approvals
+                      </TabsTrigger>
+                    )}
+
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
@@ -560,6 +569,13 @@ export function ChemicalDashboard() {
                         <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
                       </TabsContent>
                     </>
+                  )}
+
+                  {/* Approvals — HO Executive nationwide approval hub */}
+                  {isHeadOfficeExecutive() && (
+                    <TabsContent value="approvals" className="mt-0 space-y-4">
+                      <HOExecutiveApprovals />
+                    </TabsContent>
                   )}
 
                   {canSeeExpirationTab() && (
