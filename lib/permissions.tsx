@@ -352,6 +352,31 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
   }
 
+  // Digital Forms permissions
+  canCreateDigitalForms(): boolean {
+    if (!this.user) return false
+    const creatorRoles = ["District Officer", "Regional Manager", "Head Office Executive", "Head Office Central Storekeeper", "Staff", "Admin"]
+    return creatorRoles.includes(this.user.user_roles.name)
+  }
+
+  canApproveDigitalForms(): boolean {
+    if (!this.user) return false
+    const approverRoles = ["Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "Admin"]
+    return approverRoles.includes(this.user.user_roles.name)
+  }
+
+  canViewAllDigitalForms(): boolean {
+    if (!this.user) return false
+    const viewerRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive"]
+    return viewerRoles.includes(this.user.user_roles.name)
+  }
+
+  canAccessDigitalFormsDashboard(): boolean {
+    if (!this.user) return false
+    const dashboardRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "District Officer"]
+    return dashboardRoles.includes(this.user.user_roles.name)
+  }
+
   private canAccessHierarchicalData(module: string): boolean {
     if (!this.user) return false
 
