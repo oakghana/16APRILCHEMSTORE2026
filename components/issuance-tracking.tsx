@@ -179,30 +179,67 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [officerInCharge, setOfficerInCharge] = useState("")
   const [returnLocationId, setReturnLocationId] = useState<number | null>(null)
 
-  // ── Determine user location for filtering ──
-  const isHOUser = useCallback(() => {
-    const role = user?.user_roles?.name
-    return role === "Admin" || role === "Head Office Executive" || role === "Head Office Central Stores Keeper"
-  }, [user?.user_roles?.name])
-
+  // ── Role / location helpers ──
+  const userRole: string = user?.user_roles?.name ?? ""
   const userLocationId: number | null = (user as any)?.location_id ?? null
+  const userRegionId: number | null = (user as any)?.region_id ?? null
 
-  // ── Load reference data ──
+  const isHOUser = useCallback(() => {
+    return userRole === "Admin" || userRole === "Head Office Executive" || userRole === "Head Office Central Stores Keeper"
+  }, [userRole])
+
+  // Regional & District Store Keepers cannot create receipts
+  const canCreateReceipt = useCallback(() => {
+    return userRole !== "Regional Store Keeper" && userRole !== "District Store Keeper"
+  }, [userRole])
+
+  // ── Load reference data filtered by user's region/location ──
   const loadReferenceData = useCallback(async () => {
+    if (!user) return
     const supabase = createClient()
 
-    const [chemRes, stockRes, locRes, userRes] = await Promise.all([
+    // Chemicals and own stock
+    const [chemRes, stockRes] = await Promise.all([
       supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true).order("name"),
       supabase.from("chemical_stock").select("chemical_id, unit_price, current_stock, unit_type"),
-      supabase.from("locations").select("id, name, region_id").order("name"),
-      supabase.from("users").select("id, full_name").order("full_name"),
     ])
+
+    // Locations: HO users see all; others see only their region's locations
+    let locQuery = supabase.from("qcc_locations").select("id, name, region_id").eq("active", true).order("name")
+    if (!isHOUser() && userRegionId) {
+      locQuery = locQuery.eq("region_id", userRegionId)
+    }
+    const locRes = await locQuery
+
+    // Users: HO users see all; Regional SK sees region users; District SK sees location users
+    let userQuery = supabase.from("qcc_users").select("id, full_name").eq("status", "active").order("full_name")
+    if (!isHOUser()) {
+      if (userRole === "Regional Store Keeper" && userRegionId) {
+        userQuery = userQuery.eq("region_id", userRegionId)
+      } else if (userLocationId) {
+        userQuery = userQuery.eq("location_id", userLocationId)
+      }
+    }
+    const userRes = await userQuery
 
     if (chemRes.data) setChemicals(chemRes.data)
     if (stockRes.data) setChemicalStocks(stockRes.data)
-    if (locRes.data) setLocations(locRes.data)
-    if (userRes.data) setUsers(userRes.data)
-  }, [])
+    if (locRes.data) setLocations(locRes.data as any)
+    if (userRes.data) setUsers(userRes.data as any)
+  }, [user, isHOUser, userRole, userLocationId, userRegionId])
+
+  // ── Auto-set from-location to logged-in user's location ──
+  useEffect(() => {
+    if (userLocationId && !fromLocationId) {
+      setFromLocationId(userLocationId)
+    }
+    if (userLocationId && !receiptLocationId) {
+      setReceiptLocationId(userLocationId)
+    }
+    if (userLocationId && !returnLocationId) {
+      setReturnLocationId(userLocationId)
+    }
+  }, [userLocationId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Load records filtered by location ──
   const loadRecords = useCallback(async () => {
@@ -398,9 +435,11 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <Button size="sm" onClick={() => setShowIssueDialog(true)}>
               <Plus className="h-4 w-4 mr-1" /> New Issue Voucher
             </Button>
-            <Button size="sm" variant="outline" onClick={() => setShowReceiptDialog(true)}>
-              <FileText className="h-4 w-4 mr-1" /> New Receipt Voucher
-            </Button>
+            {canCreateReceipt() && (
+              <Button size="sm" variant="outline" onClick={() => setShowReceiptDialog(true)}>
+                <FileText className="h-4 w-4 mr-1" /> New Receipt Voucher
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -559,7 +598,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         </TabsContent>
       </Tabs>
 
-      {/* ════════════════════════════════════════════════════
+      {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
           ════════════════════════════════════════════════════ */}
       <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
@@ -621,16 +660,24 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Issuing Location (From)</Label>
-                <Select value={fromLocationId ? String(fromLocationId) : ""} onValueChange={(v) => setFromLocationId(Number(v))}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map((l) => (
-                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {isHOUser() ? (
+                  <Select value={fromLocationId ? String(fromLocationId) : ""} onValueChange={(v) => setFromLocationId(Number(v))}>
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locations.map((l) => (
+                        <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    className="mt-1 bg-muted"
+                    value={locations.find((l) => l.id === fromLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
+                    readOnly
+                  />
+                )}
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Destination (To)</Label>
@@ -805,16 +852,24 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location</Label>
-                <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map((l) => (
-                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {isHOUser() ? (
+                  <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locations.map((l) => (
+                        <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    className="mt-1 bg-muted"
+                    value={locations.find((l) => l.id === receiptLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
+                    readOnly
+                  />
+                )}
               </div>
             </div>
 
