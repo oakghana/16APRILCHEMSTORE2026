@@ -1,11 +1,29 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useRef, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Switch } from "@/components/ui/switch"
+import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
-import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2 } from "lucide-react"
+import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 
 const BACKUP_TABLES = [
   { name: "chemicals", label: "Chemicals" },
@@ -60,12 +78,226 @@ function downloadBlob(content: string, filename: string, mimeType: string) {
   URL.revokeObjectURL(url)
 }
 
+interface RestoreStat {
+  name: string
+  label: string
+  rowsRestored: number
+  status: "idle" | "loading" | "done" | "skipped" | "error"
+  error?: string
+}
+
+// Lookup tables that can be toggled active/inactive
+const LOOKUP_TABLES = [
+  { name: "qcc_users", label: "Users", icon: Users, statusField: "status", activeValue: "active", inactiveValue: "inactive" },
+  { name: "qcc_regions", label: "Regions", icon: MapPin, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "qcc_locations", label: "Locations", icon: Building2, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "chemicals", label: "Chemicals", icon: Droplet, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "suppliers", label: "Suppliers", icon: Truck, statusField: "active", activeValue: true, inactiveValue: false },
+]
+
+interface LookupItem {
+  id: number
+  name: string
+  active: boolean
+  table: string
+}
+
 export function DatabaseBackup() {
   const [tableStats, setTableStats] = useState<TableStat[]>(
     BACKUP_TABLES.map((t) => ({ ...t, status: "idle", rowCount: 0 }))
   )
   const [isBackingUp, setIsBackingUp] = useState(false)
   const [lastBackupTime, setLastBackupTime] = useState<string | null>(null)
+  const [isRestoreDialogOpen, setIsRestoreDialogOpen] = useState(false)
+  const [isRestoring, setIsRestoring] = useState(false)
+  const [restoreStats, setRestoreStats] = useState<RestoreStat[]>([])
+  const [restoreFile, setRestoreFile] = useState<File | null>(null)
+  const [restoreSummary, setRestoreSummary] = useState<{ tables: number; rows: number } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [showBackupReminder, setShowBackupReminder] = useState(false)
+  const [lookupData, setLookupData] = useState<Record<string, LookupItem[]>>({})
+  const [loadingLookup, setLoadingLookup] = useState(false)
+  const [selectedLookupTable, setSelectedLookupTable] = useState<string>("qcc_users")
+  const [togglingId, setTogglingId] = useState<number | null>(null)
+
+  // Check if it's time for weekly backup reminder (every Monday around 9am)
+  useEffect(() => {
+    const checkBackupReminder = () => {
+      const now = new Date()
+      const dayOfWeek = now.getDay() // 0 = Sunday, 1 = Monday
+      const hour = now.getHours()
+      const lastBackup = localStorage.getItem("lastBackupDate")
+      const lastReminderDismissed = localStorage.getItem("backupReminderDismissed")
+      
+      // Show reminder on Monday between 8am-10am if not backed up in last 7 days
+      if (dayOfWeek === 1 && hour >= 8 && hour <= 10) {
+        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+        const lastBackupDate = lastBackup ? new Date(lastBackup) : null
+        const dismissedDate = lastReminderDismissed ? new Date(lastReminderDismissed) : null
+        
+        // Show if no backup in 7 days AND not already dismissed today
+        const needsBackup = !lastBackupDate || lastBackupDate < sevenDaysAgo
+        const notDismissedToday = !dismissedDate || dismissedDate.toDateString() !== now.toDateString()
+        
+        if (needsBackup && notDismissedToday) {
+          setShowBackupReminder(true)
+        }
+      }
+    }
+    
+    checkBackupReminder()
+  }, [])
+
+  const dismissReminder = () => {
+    localStorage.setItem("backupReminderDismissed", new Date().toISOString())
+    setShowBackupReminder(false)
+  }
+
+  // Load lookup data for status toggles
+  const loadLookupData = async (tableName: string) => {
+    setLoadingLookup(true)
+    const supabase = createClient()
+    const tableConfig = LOOKUP_TABLES.find(t => t.name === tableName)
+    if (!tableConfig) return
+
+    try {
+      const nameField = tableName === "qcc_users" ? "full_name" : "name"
+      const { data, error } = await supabase
+        .from(tableName as any)
+        .select(`id, ${nameField}, ${tableConfig.statusField}`)
+        .order(nameField)
+
+      if (error) throw error
+
+      const items: LookupItem[] = (data || []).map((row: any) => ({
+        id: row.id,
+        name: row[nameField] || "Unknown",
+        active: tableConfig.statusField === "status" 
+          ? row[tableConfig.statusField] === "active"
+          : row[tableConfig.statusField] === true,
+        table: tableName,
+      }))
+
+      setLookupData(prev => ({ ...prev, [tableName]: items }))
+    } catch (err: any) {
+      toast.error(`Failed to load ${tableConfig.label}: ${err?.message}`)
+    } finally {
+      setLoadingLookup(false)
+    }
+  }
+
+  useEffect(() => {
+    loadLookupData(selectedLookupTable)
+  }, [selectedLookupTable])
+
+  const toggleItemStatus = async (item: LookupItem) => {
+    const tableConfig = LOOKUP_TABLES.find(t => t.name === item.table)
+    if (!tableConfig) return
+
+    setTogglingId(item.id)
+    const supabase = createClient()
+
+    try {
+      const newValue = item.active ? tableConfig.inactiveValue : tableConfig.activeValue
+      const { error } = await supabase
+        .from(item.table as any)
+        .update({ [tableConfig.statusField]: newValue })
+        .eq("id", item.id)
+
+      if (error) throw error
+
+      // Update local state
+      setLookupData(prev => ({
+        ...prev,
+        [item.table]: prev[item.table]?.map(i => 
+          i.id === item.id ? { ...i, active: !item.active } : i
+        ) || []
+      }))
+
+      toast.success(`${item.name} is now ${!item.active ? "active" : "inactive"}`)
+    } catch (err: any) {
+      toast.error(`Failed to update status: ${err?.message}`)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.name.endsWith(".json")) {
+      toast.error("Please select a valid JSON backup file.")
+      return
+    }
+    setRestoreFile(file)
+    setRestoreStats([])
+    setRestoreSummary(null)
+  }
+
+  const restoreFromBackup = async () => {
+    if (!restoreFile) return
+    setIsRestoring(true)
+    setRestoreStats([])
+
+    try {
+      const text = await restoreFile.text()
+      const backup = JSON.parse(text) as { backup_date: string; tables: Record<string, any[]> }
+
+      if (!backup.tables || typeof backup.tables !== "object") {
+        toast.error("Invalid backup file: missing 'tables' key.")
+        setIsRestoring(false)
+        return
+      }
+
+      const supabase = createClient()
+      const stats: RestoreStat[] = []
+      let totalRows = 0
+
+      for (const table of BACKUP_TABLES) {
+        const rows = backup.tables[table.name]
+        if (!rows || !Array.isArray(rows) || rows.length === 0) {
+          stats.push({ name: table.name, label: table.label, rowsRestored: 0, status: "skipped" })
+          setRestoreStats([...stats])
+          continue
+        }
+
+        stats.push({ name: table.name, label: table.label, rowsRestored: 0, status: "loading" })
+        setRestoreStats([...stats])
+
+        try {
+          // Upsert in batches of 100 to avoid payload limits
+          const batchSize = 100
+          let restored = 0
+          for (let i = 0; i < rows.length; i += batchSize) {
+            const batch = rows.slice(i, i + batchSize)
+            const { error } = await supabase
+              .from(table.name as any)
+              .upsert(batch, { onConflict: "id", ignoreDuplicates: false })
+            if (error) throw error
+            restored += batch.length
+          }
+          stats[stats.length - 1] = { name: table.name, label: table.label, rowsRestored: restored, status: "done" }
+          totalRows += restored
+        } catch (err: any) {
+          stats[stats.length - 1] = {
+            name: table.name,
+            label: table.label,
+            rowsRestored: 0,
+            status: "error",
+            error: err?.message || "Unknown error",
+          }
+        }
+        setRestoreStats([...stats])
+      }
+
+      setRestoreSummary({ tables: stats.filter((s) => s.status === "done").length, rows: totalRows })
+      toast.success(`Restore complete: ${totalRows.toLocaleString()} rows across ${stats.filter((s) => s.status === "done").length} tables.`)
+    } catch (err: any) {
+      toast.error(`Failed to parse backup file: ${err?.message}`)
+    } finally {
+      setIsRestoring(false)
+    }
+  }
 
   const updateStat = (name: string, patch: Partial<TableStat>) => {
     setTableStats((prev) =>
@@ -113,7 +345,10 @@ export function DatabaseBackup() {
     const csvContent = csvParts.join("\n\n")
     downloadBlob(csvContent, `chemstore-backup-${timestamp}.csv`, "text/csv")
 
-    setLastBackupTime(new Date().toLocaleString("en-GH"))
+    const now = new Date()
+    setLastBackupTime(now.toLocaleString("en-GH"))
+    localStorage.setItem("lastBackupDate", now.toISOString())
+    setShowBackupReminder(false)
     setIsBackingUp(false)
     toast.success("Database backup completed and downloaded.")
   }
@@ -145,6 +380,134 @@ export function DatabaseBackup() {
 
   return (
     <div className="space-y-6">
+      {/* Weekly Backup Reminder */}
+      {showBackupReminder && (
+        <Card className="border-warning bg-warning/5 shadow-sm">
+          <CardContent className="pt-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-warning/20 flex items-center justify-center flex-shrink-0">
+                <Bell className="h-5 w-5 text-warning" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold text-foreground flex items-center gap-2">
+                  Weekly Backup Reminder
+                  <Badge variant="outline" className="text-warning border-warning/30">
+                    <Clock className="h-3 w-3 mr-1" />
+                    9:00 AM
+                  </Badge>
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  It&apos;s been over a week since your last backup. Please perform a full database backup to ensure data safety.
+                </p>
+                <div className="flex gap-2 mt-3">
+                  <Button size="sm" onClick={backupAllTables} disabled={isBackingUp} className="gap-2">
+                    <Download className="h-4 w-4" />
+                    Backup Now
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={dismissReminder}>
+                    Dismiss
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Lookup Data Management */}
+      <Card className="border-border bg-card shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+              <ToggleLeft className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Lookup Data Management</CardTitle>
+              <CardDescription className="text-muted-foreground">
+                Toggle status for users, regions, locations, chemicals, and suppliers.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {/* Table selector */}
+          <div className="flex flex-wrap gap-2">
+            {LOOKUP_TABLES.map((table) => {
+              const Icon = table.icon
+              return (
+                <Button
+                  key={table.name}
+                  variant={selectedLookupTable === table.name ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSelectedLookupTable(table.name)}
+                  className="gap-2"
+                >
+                  <Icon className="h-4 w-4" />
+                  {table.label}
+                </Button>
+              )
+            })}
+          </div>
+
+          {/* Data table */}
+          <div className="border rounded-lg overflow-hidden">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="w-[60%]">Name</TableHead>
+                  <TableHead className="w-[20%]">Status</TableHead>
+                  <TableHead className="w-[20%] text-right">Toggle</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loadingLookup ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="h-24 text-center">
+                      <Loader2 className="h-5 w-5 animate-spin mx-auto text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ) : (lookupData[selectedLookupTable] || []).length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
+                      No records found
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  (lookupData[selectedLookupTable] || []).map((item) => (
+                    <TableRow key={item.id}>
+                      <TableCell className="font-medium">{item.name}</TableCell>
+                      <TableCell>
+                        <Badge 
+                          variant={item.active ? "default" : "secondary"}
+                          className={item.active 
+                            ? "bg-green-500/10 text-green-700 border-green-200" 
+                            : "bg-red-500/10 text-red-700 border-red-200"
+                          }
+                        >
+                          {item.active ? "Active" : "Inactive"}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <Switch
+                            checked={item.active}
+                            onCheckedChange={() => toggleItemStatus(item)}
+                            disabled={togglingId === item.id}
+                          />
+                          {togglingId === item.id && (
+                            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+
       <Card className="border-border bg-card shadow-sm">
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -258,15 +621,142 @@ export function DatabaseBackup() {
         </CardContent>
       </Card>
 
+      {/* Restore from Backup */}
+      <Card className="border-border bg-card shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-warning/10 flex items-center justify-center">
+              <RotateCcw className="h-5 w-5 text-warning" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Restore from Backup</CardTitle>
+              <CardDescription className="text-muted-foreground">
+                Upload a JSON backup file to restore data. Existing records with the same ID will be updated.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between p-4 rounded-lg bg-muted/50 border border-border">
+            <div className="space-y-1 min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                {restoreFile ? restoreFile.name : "No file selected"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Select a <code className="bg-muted px-1 rounded">.json</code> backup file generated by this system.
+              </p>
+            </div>
+            <div className="flex gap-2 flex-shrink-0">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                className="hidden"
+                onChange={handleFileSelect}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isRestoring}
+                className="gap-2"
+              >
+                <Upload className="h-4 w-4" />
+                Choose File
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => setIsRestoreDialogOpen(true)}
+                disabled={!restoreFile || isRestoring}
+                className="gap-2 bg-warning hover:bg-warning/90 text-warning-foreground"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Restore
+              </Button>
+            </div>
+          </div>
+
+          {restoreSummary && (
+            <div className="flex items-center gap-2 text-sm text-primary font-medium">
+              <CheckCircle className="h-4 w-4" />
+              Restored {restoreSummary.rows.toLocaleString()} rows across {restoreSummary.tables} tables.
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Restore Confirmation Dialog */}
+      <Dialog open={isRestoreDialogOpen} onOpenChange={setIsRestoreDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RotateCcw className="h-5 w-5 text-warning" />
+              Confirm Restore
+            </DialogTitle>
+            <DialogDescription>
+              This will upsert all records from <strong>{restoreFile?.name}</strong> into the database.
+              Existing records with matching IDs will be overwritten. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+
+          {restoreStats.length > 0 && (
+            <div className="mt-2 space-y-2 max-h-60 overflow-y-auto pr-1">
+              {restoreStats.map((s) => (
+                <div key={s.name} className="flex items-center justify-between text-sm">
+                  <div className="flex items-center gap-2">
+                    {s.status === "loading" && <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />}
+                    {s.status === "done" && <CheckCircle className="h-3.5 w-3.5 text-primary" />}
+                    {s.status === "error" && <AlertCircle className="h-3.5 w-3.5 text-destructive" />}
+                    {s.status === "skipped" && <HardDrive className="h-3.5 w-3.5 text-muted-foreground" />}
+                    <span className="text-foreground">{s.label}</span>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={
+                      s.status === "done" ? "text-primary border-primary/30" :
+                      s.status === "error" ? "text-destructive border-destructive/30" :
+                      s.status === "skipped" ? "text-muted-foreground" : ""
+                    }
+                  >
+                    {s.status === "done" ? `${s.rowsRestored} rows` :
+                     s.status === "error" ? s.error?.slice(0, 30) :
+                     s.status === "loading" ? "restoring..." : "skipped (empty)"}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex gap-2 mt-4 justify-end">
+            <Button
+              variant="outline"
+              onClick={() => { setIsRestoreDialogOpen(false); setRestoreStats([]) }}
+              disabled={isRestoring}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={restoreFromBackup}
+              disabled={isRestoring}
+              className="gap-2 bg-warning hover:bg-warning/90 text-warning-foreground"
+            >
+              {isRestoring ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              {isRestoring ? "Restoring..." : "Yes, Restore"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Card className="border-border bg-card shadow-sm">
         <CardContent className="pt-5">
           <div className="flex items-start gap-3 text-sm">
             <AlertCircle className="h-4 w-4 text-warning mt-0.5 flex-shrink-0" />
             <div className="text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground">Backup Notes</p>
+              <p className="font-medium text-foreground">Backup &amp; Restore Notes</p>
               <ul className="list-disc list-inside space-y-0.5 text-xs">
                 <li>JSON backup includes all tables in one structured file suitable for restore.</li>
                 <li>CSV backup is split per table and can be opened in Excel or imported into databases.</li>
+                <li>Restore uses upsert — records with matching IDs are updated, new records are inserted.</li>
                 <li>Passwords and sensitive tokens are not included in backups for security.</li>
                 <li>Schedule regular backups — at least once a week — for data safety.</li>
               </ul>

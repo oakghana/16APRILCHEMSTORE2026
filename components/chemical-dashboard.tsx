@@ -353,7 +353,7 @@ export function ChemicalDashboard() {
 
         {/* Modules & Content */}
         <Card className="shadow-sm border-border bg-card">
-          <Tabs defaultValue="stock" className="w-full">
+          <Tabs defaultValue={isAdmin() ? "expiration" : "stock"} className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
@@ -371,76 +371,78 @@ export function ChemicalDashboard() {
                   </>
                 ) : (
                   <>
-                    {/* Chemicals — visible to all non-staff roles */}
-                    <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
-                      Chemicals
-                    </TabsTrigger>
+                    {/* Chemicals — visible to all non-staff, non-admin roles */}
+                    {!isAdmin() && (
+                      <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                        Chemicals
+                      </TabsTrigger>
+                    )}
 
                     {/* Issuance — Keepers, Regional/District store users, HO Executive */}
-                    {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
                         Issuance
                       </TabsTrigger>
                     )}
 
                     {/* Confirmations — Keepers, Regional/District store users, HO Executive (approval tab) */}
-                    {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
                       </TabsTrigger>
                     )}
 
-                    {/* Transfers — Regional/District Keepers + HO roles (approval tab for HO) */}
-                    {canSeeTransfersTab() && (
+                    {/* Transfers — Regional/District Keepers + HO roles */}
+                    {!isAdmin() && canSeeTransfersTab() && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — Keepers + HO Executive (read-only for HO Exec) */}
-                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Inventory — Keepers + HO Executive */}
+                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
                     )}
 
-                    {/* Analytics — Keepers + HO Executive (read-only for HO Exec) */}
-                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Analytics — Keepers + HO Executive */}
+                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
                         Analytics
                       </TabsTrigger>
                     )}
 
-                    {/* Reports — Keepers + HO Executive (read-only for HO Exec) */}
-                    {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Reports — Keepers + HO Executive */}
+                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
                         Reports
                       </TabsTrigger>
                     )}
 
                     {/* Allocations — Keepers only */}
-                    {isKeeperRole() && (
+                    {!isAdmin() && isKeeperRole() && (
                       <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
                         Allocations
                       </TabsTrigger>
                     )}
 
-                    {/* Usage & Monitoring — HO Central Keeper and Admin only */}
-                    {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                    {/* Usage & Monitoring — HO Central Keeper only (not admin) */}
+                    {!isAdmin() && user?.user_roles?.name === "Head Office Central Stores Keeper" && (
                       <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
                         Usage
                       </TabsTrigger>
                     )}
-                    {(isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                    {!isAdmin() && user?.user_roles?.name === "Head Office Central Stores Keeper" && (
                       <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
                         Monitoring
                       </TabsTrigger>
                     )}
 
                     {/* Approvals — HO Executive nationwide approval hub */}
-                    {isHeadOfficeExecutive() && (
+                    {!isAdmin() && isHeadOfficeExecutive() && (
                       <TabsTrigger value="approvals" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Approvals
