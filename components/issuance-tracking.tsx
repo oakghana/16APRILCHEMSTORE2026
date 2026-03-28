@@ -1770,13 +1770,11 @@ export function IssuanceTracking() {
                             {formatCurrency(
                               Number.parseFloat(issuanceForm.number_of_units) *
                               Number.parseFloat(issuanceForm.unit_price)
-                    )}
-                  )}
-                </div>
-                    </div>
-                    )}
-                  )}
-              </form>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    </form>
             </DialogContent>
           </Dialog>
 
