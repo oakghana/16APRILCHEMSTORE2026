@@ -269,32 +269,37 @@ export class PermissionChecker {
     return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
   }
 
-  // Check if user can create and submit digital forms
-  canCreateDigitalForms(): boolean {
+  // Head Office Authority: can approve regional requests
+  canApproveRegionalRequests(): boolean {
     if (!this.user) return false
-    const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
-    const keeperRoles = ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper"]
-    return [...staffRoles, ...keeperRoles, "Admin"].includes(this.user.user_roles.name)
+    return this.user.user_roles.name === "Head Office Authority" || this.user.user_roles.name === "Admin"
   }
 
-  // Check if user can approve/reject digital forms
-  canApproveDigitalForms(): boolean {
+  // Regional Manager: can approve district requests
+  canApproveDistrictRequests(): boolean {
     if (!this.user) return false
-    const approverRoles = ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper", "Admin", "Officer in Charge"]
-    return approverRoles.includes(this.user.user_roles.name)
+    return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
   }
 
-  // Check if user can view all digital forms
-  canViewAllDigitalForms(): boolean {
+  // Officer in Charge: can create requests and view all
+  canCreateRequests(): boolean {
     if (!this.user) return false
-    const viewerRoles = ["Admin", "Head Office Central Stores Keeper", "Officer in Charge"]
+    const creatorRoles = ["Officer in Charge", "Staff", "District Staff", "Regional Staff", "Head Office Staff", "Admin"]
+    return creatorRoles.includes(this.user.user_roles.name)
+  }
+
+  // Can view all requests based on role
+  canViewAllRequests(): boolean {
+    if (!this.user) return false
+    const viewerRoles = ["Admin", "Head Office Authority", "Regional Manager", "Officer in Charge"]
     return viewerRoles.includes(this.user.user_roles.name)
   }
 
-  // Check if user can access digital forms dashboard
-  canAccessDigitalFormsDashboard(): boolean {
+  // Can view only own requests
+  canViewOwnRequests(): boolean {
     if (!this.user) return false
-    return this.canCreateDigitalForms() || this.canApproveDigitalForms()
+    const staffRoles = ["Staff", "District Staff", "Regional Staff", "Head Office Staff"]
+    return staffRoles.includes(this.user.user_roles.name)
   }
 
   private canAccessHierarchicalData(module: string): boolean {
@@ -554,5 +559,10 @@ export function usePermissions() {
     canApproveDigitalForms: () => permissionChecker.canApproveDigitalForms(),
     canViewAllDigitalForms: () => permissionChecker.canViewAllDigitalForms(),
     canAccessDigitalFormsDashboard: () => permissionChecker.canAccessDigitalFormsDashboard(),
+    canApproveRegionalRequests: () => permissionChecker.canApproveRegionalRequests(),
+    canApproveDistrictRequests: () => permissionChecker.canApproveDistrictRequests(),
+    canCreateRequests: () => permissionChecker.canCreateRequests(),
+    canViewAllRequests: () => permissionChecker.canViewAllRequests(),
+    canViewOwnRequests: () => permissionChecker.canViewOwnRequests(),
   }
 }
