@@ -452,6 +452,16 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const supabase = createClient()
 
     try {
+      // Get current user
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      const { data: currentUser } = await supabase
+        .from("qcc_users")
+        .select("id")
+        .eq("email", authUser?.email)
+        .single()
+
+      if (!currentUser) throw new Error("User not found")
+
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
         location_id: receiptLocationId,
@@ -463,16 +473,31 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         receipt_date: receiptDate,
         notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
+        received_by: currentUser.id,
       }))
 
       const { error } = await supabase.from("chemical_receipts").insert(inserts)
       if (error) throw error
+
+      // Also create transaction records for audit trail
+      const transactionInserts = activeRows.map((r) => ({
+        chemical_id: r.chemical_id,
+        location_id: receiptLocationId,
+        user_id: currentUser.id,
+        type: "receipt",
+        quantity: r.quantity,
+        remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
+      }))
+
+      const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
+      if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
 
       toast.success("Store Receipt Voucher saved successfully")
       setShowReceiptDialog(false)
       resetReceiptForm()
       loadRecords()
     } catch (err: any) {
+      console.error("[v0] Receipt save error:", err)
       toast.error(err.message || "Failed to save receipt")
     } finally {
       setSubmitting(false)
@@ -759,7 +784,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
-          ══════════════════════════════════════���═���═══════════ */}
+          ════════════════��═════════════════════���═���═══════════ */}
       <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
