@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { formatCurrency } from "@/lib/utils/currency"
 import { toast } from "sonner"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -758,7 +759,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
-          ══════════════════════════════════════��═���═══════════ */}
+          ══════════════════════════════════════���═���═══════════ */}
       <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
@@ -1155,8 +1156,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                             type="number"
                             title="Enter the unit price for this chemical" />
                         </td>
-                        <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
-                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
+                        <td className="p-1 text-right pr-3 text-sm font-medium">{formatCurrency((row.amount_cedis || 0) + ((row.amount_pesewas || 0) / 100), false)}</td>
+                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground"></td>
                         <td className="p-1"><Input placeholder="Head" className="h-8 text-xs text-center" /></td>
                         <td className="p-1"><Input placeholder="Item" className="h-8 text-xs text-center" /></td>
                       </tr>
@@ -1165,8 +1166,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                   <tfoot>
                     <tr className="border-t bg-muted/30">
                       <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
-                      <td className="p-2 text-right font-bold">{grandTotal(receiptRows).cedis}</td>
-                      <td className="p-2 text-right font-bold">{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</td>
+                      <td className="p-2 text-right font-bold">{formatCurrency(grandTotal(receiptRows).cedis + (grandTotal(receiptRows).pesewas / 100), false)}</td>
+                      <td className="p-2 text-right font-bold"></td>
                       <td colSpan={1}></td>
                     </tr>
                   </tfoot>
@@ -1187,7 +1188,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               </div>
               <div className="flex items-end">
                 <p className="text-sm text-muted-foreground">
-                  Total: <span className="font-bold text-foreground">GH¢ {grandTotal(receiptRows).cedis}.{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</span>
+                  Total: <span className="font-bold text-foreground">{formatCurrency(grandTotal(receiptRows).cedis + (grandTotal(receiptRows).pesewas / 100))}</span>
                 </p>
               </div>
             </div>
