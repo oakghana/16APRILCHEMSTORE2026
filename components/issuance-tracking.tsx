@@ -162,6 +162,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   // ── Receipt form state (Store Receipt Voucher) ──
   const [receiptVoucherNo, setReceiptVoucherNo] = useState("")
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().split("T")[0])
+  const [receiptBatchNumber, setReceiptBatchNumber] = useState("")
+  const [receiptExpiryDate, setReceiptExpiryDate] = useState("")
   const [receiptSupplierId, setReceiptSupplierId] = useState<number | null>(null)
   const [receiptAccountRef, setReceiptAccountRef] = useState("")
   const [receiptPid, setReceiptPid] = useState("")
@@ -290,6 +292,21 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const getStockForChemical = (chemId: number): ChemicalStock | undefined =>
     chemicalStocks.find((s) => s.chemical_id === chemId)
 
+  const getAvailableChemicals = () => {
+    return chemicals
+      .filter(c => {
+        const stock = chemicalStocks.find(s => s.chemical_id === c.id)
+        // Show only if active AND has stock > 0
+        return stock ? stock.current_stock > 0 : true
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  const getChemicalQuantity = (chemicalId: number) => {
+    const stock = chemicalStocks.find(s => s.chemical_id === chemicalId)
+    return stock?.current_stock ?? 0
+  }
+
   const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
     const updated = rows.map((row, i) => {
       if (i !== index) return row
@@ -387,6 +404,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!activeRows.length) { toast.error("Add at least one item"); return }
     if (!receiptLocationId) { toast.error("Select receiving location"); return }
     if (!receiptSupplierId) { toast.error("Select a supplier"); return }
+    if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -398,9 +416,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         supplier_id: receiptSupplierId,
         quantity_received: r.quantity,
         unit_price: r.rate,
-        batch_number: receiptVoucherNo,
+        batch_number: receiptBatchNumber,
+        expiry_date: receiptExpiryDate || null,
         receipt_date: receiptDate,
-        notes: `A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+        notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
       }))
 
@@ -419,10 +438,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   }
 
   const resetReceiptForm = () => {
-    setReceiptVoucherNo(""); setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
+    setReceiptVoucherNo(""); setReceiptBatchNumber(""); setReceiptExpiryDate("")
+    setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
     setReceiptLocationId(null); setReceiptStorekeeperSig("")
     setReceiptRows([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
+  }
   }
 
   const statusBadge = (confirmed: boolean) =>
@@ -733,9 +754,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                               <SelectValue placeholder="Select..." />
                             </SelectTrigger>
                             <SelectContent>
-                              {chemicals.map((c) => (
-                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                              ))}
+                              {getAvailableChemicals().map((c) => {
+                                const qty = getChemicalQuantity(c.id)
+                                return (
+                                  <SelectItem key={c.id} value={String(c.id)}>
+                                    {c.name} ({qty} {c.measurement_unit})
+                                  </SelectItem>
+                                )
+                              })}
                             </SelectContent>
                           </Select>
                         </td>
@@ -855,6 +881,18 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               </div>
             </div>
 
+            {/* Row 2B: Batch Number + Expiry Date */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Batch Number *</Label>
+                <Input placeholder="e.g. BATCH-001" value={receiptBatchNumber} onChange={(e) => setReceiptBatchNumber(e.target.value)} className="mt-1" required />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Expiry Date</Label>
+                <Input type="date" value={receiptExpiryDate} onChange={(e) => setReceiptExpiryDate(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
             {/* Row 3: Supplier + Location */}
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -933,7 +971,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                             </SelectTrigger>
                             <SelectContent>
                               {chemicals.map((c) => (
-                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                                <SelectItem key={c.id} value={String(c.id)}>
+                                  {c.name} ({getChemicalQuantity(c.id)} {c.measurement_unit})
+                                </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
@@ -1061,9 +1101,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                             <SelectValue placeholder="Select chemical..." />
                           </SelectTrigger>
                           <SelectContent>
-                            {chemicals.map((c) => (
-                              <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                            ))}
+                            {getAvailableChemicals().map((c) => {
+                              const qty = getChemicalQuantity(c.id)
+                              return (
+                                <SelectItem key={c.id} value={String(c.id)}>
+                                  {c.name} ({qty} {c.measurement_unit})
+                                </SelectItem>
+                              )
+                            })}
                           </SelectContent>
                         </Select>
                       </td>
