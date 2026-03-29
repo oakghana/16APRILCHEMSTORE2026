@@ -30,6 +30,7 @@ const TransactionsTable = dynamic(() => import("@/components/transactions-table"
 const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
 const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
 const DatabaseBackup = dynamic(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })), { loading: LoadingFallback, ssr: false })
+const RoleManagement = dynamic(() => import("@/components/role-management").then(mod => ({ default: mod.RoleManagement })), { loading: LoadingFallback, ssr: false })
 const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
@@ -479,6 +480,9 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="locations" className="text-xs md:text-sm py-2">
                           Locations
                         </TabsTrigger>
+                        <TabsTrigger value="roles" className="text-xs md:text-sm py-2">
+                          Roles
+                        </TabsTrigger>
                         <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
                           Backup
                         </TabsTrigger>
@@ -719,6 +723,10 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="locations" className="mt-0 space-y-4">
                         <LocationManagement />
+                      </TabsContent>
+
+                      <TabsContent value="roles" className="mt-0 space-y-4">
+                        <RoleManagement />
                       </TabsContent>
 
                       <TabsContent value="backup" className="mt-0 space-y-4">

@@ -19,7 +19,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import {
@@ -248,53 +247,61 @@ export function NotificationCenter() {
                           <CardContent className="pt-0">
                             <div className="grid grid-cols-2 gap-4">
                               <div className="flex items-center space-x-2">
-                                <Switch
+                                <input
+                                  type="checkbox"
                                   id={`${pref.notification_type_id}-app`}
                                   checked={pref.in_app_enabled}
-                                  onCheckedChange={(checked) =>
-                                    handlePreferenceChange(pref.notification_type_id, "in_app_enabled", checked)
+                                  onChange={(e) =>
+                                    handlePreferenceChange(pref.notification_type_id, "in_app_enabled", e.target.checked)
                                   }
+                                  className="w-4 h-4 rounded border-border cursor-pointer"
                                 />
-                                <Label htmlFor={`${pref.notification_type_id}-app`} className="text-sm">
+                                <Label htmlFor={`${pref.notification_type_id}-app`} className="text-sm cursor-pointer">
                                   In-app
                                 </Label>
                               </div>
 
                               <div className="flex items-center space-x-2">
-                                <Switch
+                                <input
+                                  type="checkbox"
                                   id={`${pref.notification_type_id}-email`}
                                   checked={pref.email_enabled}
-                                  onCheckedChange={(checked) =>
-                                    handlePreferenceChange(pref.notification_type_id, "email_enabled", checked)
+                                  onChange={(e) =>
+                                    handlePreferenceChange(pref.notification_type_id, "email_enabled", e.target.checked)
                                   }
+                                  className="w-4 h-4 rounded border-border cursor-pointer"
                                 />
-                                <Label htmlFor={`${pref.notification_type_id}-email`} className="text-sm">
+                                <Label htmlFor={`${pref.notification_type_id}-email`} className="text-sm cursor-pointer">
                                   Email
                                 </Label>
                               </div>
 
                               <div className="flex items-center space-x-2">
-                                <Switch
+                                <input
+                                  type="checkbox"
                                   id={`${pref.notification_type_id}-push`}
                                   checked={pref.push_enabled}
-                                  onCheckedChange={(checked) =>
-                                    handlePreferenceChange(pref.notification_type_id, "push_enabled", checked)
+                                  onChange={(e) =>
+                                    handlePreferenceChange(pref.notification_type_id, "push_enabled", e.target.checked)
                                   }
+                                  className="w-4 h-4 rounded border-border cursor-pointer"
                                 />
-                                <Label htmlFor={`${pref.notification_type_id}-push`} className="text-sm">
+                                <Label htmlFor={`${pref.notification_type_id}-push`} className="text-sm cursor-pointer">
                                   Browser
                                 </Label>
                               </div>
 
                               <div className="flex items-center space-x-2">
-                                <Switch
+                                <input
+                                  type="checkbox"
                                   id={`${pref.notification_type_id}-sms`}
                                   checked={pref.sms_enabled}
-                                  onCheckedChange={(checked) =>
-                                    handlePreferenceChange(pref.notification_type_id, "sms_enabled", checked)
+                                  onChange={(e) =>
+                                    handlePreferenceChange(pref.notification_type_id, "sms_enabled", e.target.checked)
                                   }
+                                  className="w-4 h-4 rounded border-border cursor-pointer"
                                 />
-                                <Label htmlFor={`${pref.notification_type_id}-sms`} className="text-sm">
+                                <Label htmlFor={`${pref.notification_type_id}-sms`} className="text-sm cursor-pointer">
                                   SMS
                                 </Label>
                               </div>

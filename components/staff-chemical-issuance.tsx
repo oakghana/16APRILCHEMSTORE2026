@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Package, Calendar, AlertTriangle, Plus } from "lucide-react"
+import { Package, Calendar, AlertTriangle, Plus, Maximize2, Minimize2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
@@ -47,6 +47,7 @@ export function StaffChemicalIssuance() {
   const [assignedChemicals, setAssignedChemicals] = useState<AssignedChemical[]>([])
   const [loading, setLoading] = useState(true)
   const [showRequestDialog, setShowRequestDialog] = useState(false)
+  const [requestDialogExpanded, setRequestDialogExpanded] = useState(false)
   const [selectedChemical, setSelectedChemical] = useState<AssignedChemical | null>(null)
   const [requestForm, setRequestForm] = useState<IssuanceRequest>({
     chemical_id: 0,
@@ -379,11 +380,22 @@ Assignd - quttyUsed
       </Card>
 
       {/* Request Issuance Dialog */}
-      <Dialog open={showRequestDialog} onOpenChange={setShowRequestDialog}>
-        <DialogContent className="sm:max-w-[500px]">
+      <Dialog open={showRequestDialog} onOpenChange={(v) => { setShowRequestDialog(v); if (!v) setRequestDialogExpanded(false) }}>
+        <DialogContent
+          className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
+            requestDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-2xl"
+          }`}
+        >
           <DialogHeader>
-            <DialogTitle>Request Chemical Issuance</DialogTitle>
-            <DialogDescription>Request issuance for {selectedChemical?.chemical_name}</DialogDescription>
+            <div className="flex items-center justify-between">
+              <div>
+                <DialogTitle>Request Chemical Issuance</DialogTitle>
+                <DialogDescription>Request issuance for {selectedChemical?.chemical_name}</DialogDescription>
+              </div>
+              <Button type="button" variant="ghost" size="icon" className="shrink-0 ml-2" onClick={() => setRequestDialogExpanded(!requestDialogExpanded)} title={requestDialogExpanded ? "Restore size" : "Expand"}>
+                {requestDialogExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </Button>
+            </div>
           </DialogHeader>
           {selectedChemical && (
             <div className="grid gap-4 py-4">
