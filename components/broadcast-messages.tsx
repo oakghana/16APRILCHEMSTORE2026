@@ -45,8 +45,10 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
   const [tab, setTab] = useState("inbox")
 
   useEffect(() => {
-    loadBroadcasts()
-  }, [currentUser])
+    if (currentUser?.id) {
+      loadBroadcasts()
+    }
+  }, [])  // Remove currentUser dependency to prevent infinite loops
 
   const loadBroadcasts = async () => {
     if (!currentUser || !currentUser.id) {
@@ -56,12 +58,8 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
     
     setLoading(true)
     try {
-      console.log("[v0] Loading broadcasts for user:", currentUser.id)
-      
       const response = await fetch(`/api/broadcasts/get?userId=${currentUser.id}`)
       const data = await response.json()
-
-      console.log("[v0] Broadcast API response:", data)
 
       if (data.received_broadcasts) {
         setReceivedMessages(data.received_broadcasts)
@@ -74,6 +72,29 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
       console.error("[v0] Failed to load broadcasts:", error)
     } finally {
       setLoading(false)
+    }
+  }
+
+  // Auto-mark message as read when selected
+  const handleMessageSelect = async (msg: BroadcastMessage) => {
+    setSelectedMessage(msg)
+    
+    // Mark as read if not already read
+    if (!msg.is_read) {
+      try {
+        await fetch(`/api/broadcasts/mark-read`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ broadcast_id: msg.id })
+        })
+        
+        // Update local state
+        setReceivedMessages(prev => 
+          prev.map(m => m.id === msg.id ? { ...m, is_read: true, read_at: new Date().toISOString() } : m)
+        )
+      } catch (error) {
+        console.error("[v0] Failed to mark broadcast as read:", error)
+      }
     }
   }
 
@@ -124,7 +145,7 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
                 <Card
                   key={msg.id}
                   className="cursor-pointer hover:shadow-md transition-shadow"
-                  onClick={() => setSelectedMessage(msg)}
+                  onClick={() => handleMessageSelect(msg)}
                 >
                   <CardHeader className="pb-3">
                     <div className="flex items-start justify-between gap-4">
