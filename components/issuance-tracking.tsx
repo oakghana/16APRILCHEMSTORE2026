@@ -444,7 +444,6 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setReceiptRows([emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
-  }
 
   const statusBadge = (confirmed: boolean) =>
     confirmed

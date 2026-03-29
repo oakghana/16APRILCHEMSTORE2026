@@ -157,7 +157,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                 <Select
                   value={formData.measurement_unit}
                   onValueChange={(value) =>
-                    setFormData({ ...formData, measurement_unit: value === "Kg" ? "Kg" : "Liters" })
+                    setFormData({ ...formData, measurement_unit: value })
                   }
                 >
                   <SelectTrigger>
@@ -166,6 +166,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                   <SelectContent>
                     <SelectItem value="Liters">Liters</SelectItem>
                     <SelectItem value="Kg">Kg</SelectItem>
+                    <SelectItem value="Can">Can</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
