@@ -151,7 +151,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [station, setStation] = useState("")
   const [issueTo, setIssueTo] = useState("")
   const [requisitionNo, setRequisitionNo] = useState("")
-  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [storekeeperSig, setStorekeeperSig] = useState("")
   const [supervisingSig, setSupervisingSig] = useState("")
   const [receivedBy, setReceivedBy] = useState("")
@@ -168,7 +168,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [receiptAccountRef, setReceiptAccountRef] = useState("")
   const [receiptPid, setReceiptPid] = useState("")
   const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
-  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
   const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
 
@@ -176,7 +176,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
   const [returnFrom, setReturnFrom] = useState("")
   const [returnRows, setReturnRows] = useState<{ chemical_id: number | null; quantity: number; ledger_folio: string; description: string; remarks: string }[]>(
-    Array(8).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
+    Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
   )
   const [receivingOfficer, setReceivingOfficer] = useState("")
   const [officerInCharge, setOfficerInCharge] = useState("")
@@ -394,7 +394,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
     setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
     setFromLocationId(null); setToLocationId(null)
-    setVoucherRows([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+        setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
   }
 
@@ -441,7 +441,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setReceiptVoucherNo(""); setReceiptBatchNumber(""); setReceiptExpiryDate("")
     setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
     setReceiptLocationId(null); setReceiptStorekeeperSig("")
-    setReceiptRows([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+    setReceiptRows([emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
   }
@@ -634,7 +634,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
           ════════════════════════════════════════════════════ */}
       <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
-        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -773,7 +773,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input value={row.unit_type} placeholder="unit"
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "unit_type", e.target.value)}
-                            className="h-8 text-xs text-center" />
+                            className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical, click to edit" />
                         </td>
                         <td className="p-1">
                           <Input value={row.ledger_folio} placeholder="folio"
@@ -783,7 +783,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" title="Auto-populated from chemical stock, edit to override" />
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock, click to edit" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
@@ -847,7 +847,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           STORE RECEIPT VOUCHER DIALOG (AV Number)
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
-        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -940,12 +940,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                     <tr>
                       <th className="p-2 text-left font-semibold w-12">Ledger Folio</th>
                       <th className="p-2 text-center font-semibold w-20">Quantity</th>
-                      <th className="p-2 text-left font-semibold">Description of Goods</th>
+                      <th className="p-2 text-left font-semibold flex-1">Description of Goods</th>
+                      <th className="p-2 text-center font-semibold w-16">Unit</th>
                       <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
                       <th className="p-2 text-right font-semibold w-20">Amt ¢</th>
                       <th className="p-2 text-right font-semibold w-16">P</th>
                       <th className="p-2 text-center font-semibold w-20">Credit To Head</th>
-                      <th className="p-2 text-center font-semibold w-20">Item</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -979,9 +979,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                           </Select>
                         </td>
                         <td className="p-1">
+                          <Input value={row.unit_type} placeholder="unit"
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "unit_type", e.target.value)}
+                            className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical" />
+                        </td>
+                        <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} />
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
@@ -992,10 +997,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                   </tbody>
                   <tfoot>
                     <tr className="border-t bg-muted/30">
-                      <td colSpan={4} className="p-2 text-right font-semibold text-sm">Total</td>
+                      <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
                       <td className="p-2 text-right font-bold">{grandTotal(receiptRows).cedis}</td>
                       <td className="p-2 text-right font-bold">{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</td>
-                      <td colSpan={2}></td>
+                      <td colSpan={1}></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -1035,7 +1040,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           MATERIAL RETURN BOOK DIALOG
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
-        <DialogContent className="max-w-4xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Division (Ghana Cocoa Board)</p>
