@@ -40,6 +40,9 @@ const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
+const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
+const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
+const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -95,6 +98,10 @@ export function ChemicalDashboard() {
 
   const isHOCentralKeeper = useCallback(() => {
     return user?.user_roles?.name === "Head Office Central Stores Keeper"
+  }, [user?.user_roles?.name])
+
+  const isHeadOfficeStorekeeper = useCallback(() => {
+    return user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "HO Storekeeper"
   }, [user?.user_roles?.name])
 
   const canSeeExpirationTab = useCallback(() => {
@@ -462,6 +469,27 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Batch Inspection — Multi-party joint inspection */}
+                    {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                      <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
+                        Batch Inspection
+                      </TabsTrigger>
+                    )}
+
+                    {/* Chemical Requisitions — All staff */}
+                    {!isAdmin() && (
+                      <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                        Requisitions
+                      </TabsTrigger>
+                    )}
+
+                    {/* Storekeeper Issuance Dashboard — Keepers only */}
+                    {isKeeper() && (
+                      <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
+                        Issue Chemicals
+                      </TabsTrigger>
+                    )}
+
                     {/* Admin-only tabs */}
                     {isAdmin() && (
                       <>
@@ -592,6 +620,27 @@ export function ChemicalDashboard() {
                   {canSeeExpirationTab() && (
                     <TabsContent value="expiration" className="mt-0 space-y-4">
                       <ExpirationMonitoring />
+                    </TabsContent>
+                  )}
+
+                  {/* Batch Inspection Module */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                    <TabsContent value="batch-inspection" className="mt-0 space-y-4">
+                      <BatchInspectionRequest />
+                    </TabsContent>
+                  )}
+
+                  {/* Chemical Requisition Form */}
+                  {!isAdmin() && (
+                    <TabsContent value="requisitions" className="mt-0 space-y-4">
+                      <ChemicalRequisitionForm />
+                    </TabsContent>
+                  )}
+
+                  {/* Storekeeper Issuance Dashboard */}
+                  {isKeeper() && (
+                    <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
+                      <StorekeeperIssuanceDashboard />
                     </TabsContent>
                   )}
 
