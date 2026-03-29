@@ -1,0 +1,482 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User } from 'lucide-react'
+import { toast } from 'sonner'
+
+interface RequisitionItem {
+  chemical_id: number
+  quantity_required: number
+  works_order_number?: string
+  description?: string
+}
+
+interface ApprovalStep {
+  step: number
+  role: string
+  approver_name: string | null
+  status: 'Pending' | 'Approved' | 'Rejected'
+  remarks: string | null
+  approved_at: string | null
+}
+
+interface Requisition {
+  id: number
+  requisition_number: string
+  requester_id: number
+  requester_location_id: number
+  department: string
+  purpose: string
+  status: 'Draft' | 'Submitted' | 'Approved' | 'Rejected' | 'Issued'
+  created_at: string
+  updated_at: string
+  items?: RequisitionItem[]
+  approval_steps?: ApprovalStep[]
+}
+
+export function DigitalRequisitionWorkflow() {
+  const supabase = createClient()
+  const [requisitions, setRequisitions] = useState<Requisition[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [user, setUser] = useState<any>(null)
+  const [chemicals, setChemicals] = useState<any[]>([])
+  const [isDialogOpen, setIsDialogOpen] = useState(false)
+  const [selectedRequisition, setSelectedRequisition] = useState<Requisition | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  
+  const [newRequisition, setNewRequisition] = useState({
+    department: '',
+    purpose: '',
+    items: [] as RequisitionItem[],
+  })
+
+  const [approvalRemarks, setApprovalRemarks] = useState('')
+
+  useEffect(() => {
+    fetchUser()
+    fetchRequisitions()
+    fetchChemicals()
+  }, [])
+
+  const fetchUser = async () => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      if (authUser?.email) {
+        const { data } = await supabase
+          .from('qcc_users')
+          .select('*, user_roles(name)')
+          .eq('email', authUser.email)
+          .single()
+        setUser(data)
+      }
+    } catch (error) {
+      console.error('Error fetching user:', error)
+    }
+  }
+
+  const fetchRequisitions = async () => {
+    try {
+      setIsLoading(true)
+      const { data, error } = await supabase
+        .from('chemical_requisitions')
+        .select('*')
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      setRequisitions(data || [])
+    } catch (error) {
+      console.error('Error fetching requisitions:', error)
+      toast.error('Failed to load requisitions')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const fetchChemicals = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('chemicals')
+        .select('id, name')
+        .eq('active', true)
+
+      if (error) throw error
+      setChemicals(data || [])
+    } catch (error) {
+      console.error('Error fetching chemicals:', error)
+    }
+  }
+
+  const handleCreateRequisition = async () => {
+    if (!user || newRequisition.items.length === 0) {
+      toast.error('Please add at least one item')
+      return
+    }
+
+    try {
+      setIsSubmitting(true)
+
+      // Generate requisition number
+      const timestamp = Date.now()
+      const requisitionNumber = `REQ-${timestamp}`
+
+      // Create requisition
+      const { data: reqData, error: reqError } = await supabase
+        .from('chemical_requisitions')
+        .insert({
+          requisition_number: requisitionNumber,
+          requested_by: user.id,
+          location_id: user.location_id,
+          department: newRequisition.department,
+          purpose: newRequisition.purpose,
+          status: 'Submitted',
+        })
+        .select()
+        .single()
+
+      if (reqError) throw reqError
+
+      // Create approval workflow
+      await supabase
+        .from('approval_workflows')
+        .insert({
+          requisition_id: reqData.id,
+          current_step: 1,
+          current_approver_role: 'Regional Manager',
+          status: 'Pending',
+        })
+
+      toast.success(`Requisition ${requisitionNumber} created successfully`)
+      setNewRequisition({ department: '', purpose: '', items: [] })
+      setIsDialogOpen(false)
+      fetchRequisitions()
+    } catch (error) {
+      console.error('Error creating requisition:', error)
+      toast.error('Failed to create requisition')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleApproveRequisition = async (requisitionId: number, approve: boolean) => {
+    try {
+      setIsSubmitting(true)
+
+      const newStatus = approve ? 'Approved' : 'Rejected'
+
+      // Update requisition status
+      const { error: updateError } = await supabase
+        .from('chemical_requisitions')
+        .update({ status: newStatus })
+        .eq('id', requisitionId)
+
+      if (updateError) throw updateError
+
+      // Update approval workflow
+      await supabase
+        .from('approval_workflow')
+        .update({
+          status: newStatus,
+          current_approver_id: user?.id,
+        })
+        .eq('requisition_id', requisitionId)
+
+      // Log approval history
+      await supabase
+        .from('approval_history')
+        .insert({
+          workflow_id: selectedRequisition?.id,
+          approver_id: user?.id,
+          approver_role: user?.user_roles?.name,
+          action: approve ? 'Approved' : 'Rejected',
+          comments: approvalRemarks,
+        })
+
+      toast.success(`Requisition ${approve ? 'approved' : 'rejected'} successfully`)
+      setApprovalRemarks('')
+      setSelectedRequisition(null)
+      fetchRequisitions()
+    } catch (error) {
+      console.error('Error processing approval:', error)
+      toast.error('Failed to process approval')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const getStatusBadge = (status: string) => {
+    const statusConfig: Record<string, string> = {
+      'Draft': 'bg-gray-100 text-gray-800',
+      'Submitted': 'bg-blue-100 text-blue-800',
+      'Approved': 'bg-green-100 text-green-800',
+      'Rejected': 'bg-red-100 text-red-800',
+      'Issued': 'bg-purple-100 text-purple-800',
+    }
+    return <Badge className={statusConfig[status] || 'bg-gray-100'}>{status}</Badge>
+  }
+
+  const getApprovalFlow = () => {
+    return [
+      { step: 1, role: 'Store Keeper', icon: '📋' },
+      { step: 2, role: 'Regional Manager', icon: '🔄' },
+      { step: 3, role: 'HO Executive', icon: '✓' },
+    ]
+  }
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      <Card className="border-0 shadow-sm bg-gradient-to-r from-blue-50 to-cyan-50">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <FileText className="h-5 w-5" />
+                Digital Requisition Workflow
+              </CardTitle>
+              <CardDescription>
+                SK → RM → HO Executive approval chain
+              </CardDescription>
+            </div>
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button className="gap-2">
+                  <Plus className="h-4 w-4" />
+                  New Requisition
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-2xl">
+                <DialogHeader>
+                  <DialogTitle>Create Chemical Requisition</DialogTitle>
+                  <DialogDescription>
+                    Submit a new chemical requisition for approval
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-6">
+                  {/* Approval Flow Diagram */}
+                  <div className="flex items-center justify-between p-4 bg-muted rounded-lg">
+                    {getApprovalFlow().map((step, idx) => (
+                      <div key={step.step} className="flex items-center gap-2">
+                        <div className="flex flex-col items-center">
+                          <div className="text-2xl mb-1">{step.icon}</div>
+                          <span className="text-xs font-medium">{step.role}</span>
+                        </div>
+                        {idx < getApprovalFlow().length - 1 && (
+                          <ArrowRight className="h-4 w-4 mx-2 text-muted-foreground" />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Form Fields */}
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="department">Department</Label>
+                      <Input
+                        id="department"
+                        placeholder="e.g., Weeding, Pest Control"
+                        value={newRequisition.department}
+                        onChange={(e) => setNewRequisition({ ...newRequisition, department: e.target.value })}
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="purpose">Purpose</Label>
+                      <Textarea
+                        id="purpose"
+                        placeholder="Describe the purpose of this requisition..."
+                        value={newRequisition.purpose}
+                        onChange={(e) => setNewRequisition({ ...newRequisition, purpose: e.target.value })}
+                        className="min-h-20"
+                      />
+                    </div>
+
+                    <Alert>
+                      <Clock className="h-4 w-4" />
+                      <AlertDescription>
+                        Items will be added in the next screen after creation
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+
+                  <Button
+                    onClick={handleCreateRequisition}
+                    disabled={isSubmitting || !newRequisition.department || !newRequisition.purpose}
+                    className="w-full"
+                  >
+                    {isSubmitting ? 'Creating...' : 'Create Requisition'}
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </CardHeader>
+      </Card>
+
+      <Tabs defaultValue="pending" className="w-full">
+        <TabsList>
+          <TabsTrigger value="pending">
+            Pending ({requisitions.filter(r => r.status === 'Submitted').length})
+          </TabsTrigger>
+          <TabsTrigger value="approved">
+            Approved ({requisitions.filter(r => r.status === 'Approved').length})
+          </TabsTrigger>
+          <TabsTrigger value="issued">
+            Issued ({requisitions.filter(r => r.status === 'Issued').length})
+          </TabsTrigger>
+          <TabsTrigger value="rejected">
+            Rejected ({requisitions.filter(r => r.status === 'Rejected').length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="pending" className="space-y-4">
+          {requisitions.filter(r => r.status === 'Submitted').length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No pending requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            requisitions.filter(r => r.status === 'Submitted').map((req) => (
+              <Card key={req.id} className="hover:shadow-md transition-shadow">
+                <CardContent className="pt-6 space-y-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-semibold text-lg">{req.requisition_number}</h3>
+                      <p className="text-sm text-muted-foreground">{req.department}</p>
+                      <p className="text-sm mt-2 line-clamp-2">{req.purpose}</p>
+                    </div>
+                    {getStatusBadge(req.status)}
+                  </div>
+
+                  {user?.user_roles?.name === 'Regional Manager' || user?.user_roles?.name === 'Head Office Executive' ? (
+                    <div className="space-y-3">
+                      <Textarea
+                        placeholder="Add remarks or comments..."
+                        value={approvalRemarks}
+                        onChange={(e) => setApprovalRemarks(e.target.value)}
+                        className="min-h-16"
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          onClick={() => handleApproveRequisition(req.id, false)}
+                          disabled={isSubmitting}
+                          className="flex-1"
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          onClick={() => handleApproveRequisition(req.id, true)}
+                          disabled={isSubmitting}
+                          className="flex-1"
+                        >
+                          Approve
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 p-3 bg-blue-50 rounded">
+                      <Clock className="h-4 w-4 text-blue-600" />
+                      <span className="text-sm text-blue-700">Awaiting Regional Manager approval</span>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="approved" className="space-y-4">
+          {requisitions.filter(r => r.status === 'Approved').length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No approved requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            requisitions.filter(r => r.status === 'Approved').map((req) => (
+              <Card key={req.id} className="border-green-200 bg-green-50">
+                <CardContent className="pt-6">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-semibold">{req.requisition_number}</h3>
+                      <p className="text-sm text-muted-foreground">{req.department}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-5 w-5 text-green-600" />
+                      {getStatusBadge(req.status)}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="issued" className="space-y-4">
+          {requisitions.filter(r => r.status === 'Issued').length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No issued requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            requisitions.filter(r => r.status === 'Issued').map((req) => (
+              <Card key={req.id} className="border-purple-200 bg-purple-50">
+                <CardContent className="pt-6">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-semibold">{req.requisition_number}</h3>
+                      <p className="text-sm text-muted-foreground">Issued: {new Date(req.updated_at).toLocaleDateString()}</p>
+                    </div>
+                    {getStatusBadge(req.status)}
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="rejected" className="space-y-4">
+          {requisitions.filter(r => r.status === 'Rejected').length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No rejected requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            requisitions.filter(r => r.status === 'Rejected').map((req) => (
+              <Card key={req.id} className="border-red-200 bg-red-50">
+                <CardContent className="pt-6">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h3 className="font-semibold">{req.requisition_number}</h3>
+                      <p className="text-sm text-muted-foreground">{req.department}</p>
+                    </div>
+                    {getStatusBadge(req.status)}
+                  </div>
+                </CardContent>
+              </Card>
+            ))
+          )}
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}

@@ -43,6 +43,8 @@ const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-app
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
 const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
+const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
+const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -371,6 +373,10 @@ export function ChemicalDashboard() {
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
                   <>
+                    <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
+                      <Bell className="h-3 w-3 mr-1" />
+                      Notifications
+                    </TabsTrigger>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       Stock
                     </TabsTrigger>
@@ -478,6 +484,13 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Digital Requisition Workflow — Regional Manager & HO Executive */}
+                    {!isAdmin() && (user?.user_roles?.name === "Regional Manager" || isHeadOfficeExecutive()) && (
+                      <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
+                        Approval Workflow
+                      </TabsTrigger>
+                    )}
+
                     {/* Storekeeper Issuance Dashboard — Keepers only */}
                     {isKeeper() && (
                       <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
@@ -519,6 +532,9 @@ export function ChemicalDashboard() {
             <div className="p-3 md:p-6">
               {isStaff() && (
                 <>
+                  <TabsContent value="notifications" className="mt-0 space-y-4">
+                    <ModernNotificationSystem />
+                  </TabsContent>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
                   </TabsContent>
@@ -629,6 +645,13 @@ export function ChemicalDashboard() {
                   {!isAdmin() && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
                       <ChemicalRequisitionForm />
+                    </TabsContent>
+                  )}
+
+                  {/* Digital Requisition Workflow */}
+                  {!isAdmin() && (user?.user_roles?.name === "Regional Manager" || isHeadOfficeExecutive()) && (
+                    <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
+                      <DigitalRequisitionWorkflow />
                     </TabsContent>
                   )}
 
