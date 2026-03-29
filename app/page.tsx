@@ -116,12 +116,32 @@ export default function HomePage() {
     return null // Will redirect to login
   }
 
-  // Check if first login based on first_login flag or last_login being recent
+  // Check if first login or monthly reminder
   useEffect(() => {
     if (user && mounted && !loading) {
-      // Show onboarding if hasnt seen it (you can track this in user profile)
-      const hasSeenOnboarding = localStorage.getItem(`onboarded-${user.id}`)
-      if (!hasSeenOnboarding) {
+      const key = `onboarding-last-shown-${user.id}`
+      const lastShownDate = localStorage.getItem(key)
+      const now = new Date()
+      
+      // Show if:
+      // 1. Never been shown before (first login), OR
+      // 2. More than 30 days have passed AND user hasn't opted out
+      let shouldShow = false
+      
+      if (!lastShownDate) {
+        // First login
+        shouldShow = true
+      } else {
+        const lastDate = new Date(lastShownDate)
+        const daysDiff = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
+        if (daysDiff >= 30) {
+          const neverShowAgainKey = `onboarding-never-show-${user.id}`
+          const neverShowAgain = localStorage.getItem(neverShowAgainKey) === 'true'
+          shouldShow = !neverShowAgain
+        }
+      }
+      
+      if (shouldShow) {
         setShowOnboarding(true)
       }
     }
@@ -129,7 +149,14 @@ export default function HomePage() {
 
   const handleOnboardingComplete = () => {
     if (user) {
-      localStorage.setItem(`onboarded-${user.id}`, 'true')
+      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
+    }
+    setShowOnboarding(false)
+  }
+
+  const handleNeverShowAgain = () => {
+    if (user) {
+      localStorage.setItem(`onboarding-never-show-${user.id}`, 'true')
     }
     setShowOnboarding(false)
   }
@@ -138,7 +165,7 @@ export default function HomePage() {
     <div className="min-h-screen bg-background">
       <ChemicalDashboard />
       
-      {/* Onboarding workflow dialog on first login */}
+      {/* Onboarding workflow dialog - first login + monthly reminder */}
       <UserOnboardingWorkflow
         open={showOnboarding}
         onOpenChange={(open) => {
@@ -148,6 +175,7 @@ export default function HomePage() {
             setShowOnboarding(open)
           }
         }}
+        onNeverShowAgain={handleNeverShowAgain}
         userRole={user?.user_roles?.name || "Unknown"}
         userLocation={user?.location_id ? `Location ${user.location_id}` : "Central Store"}
         locationRegion={user?.region_id ? `Region ${user.region_id}` : "National"}

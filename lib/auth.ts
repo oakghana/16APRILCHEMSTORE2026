@@ -137,6 +137,30 @@ export function useAuth() {
     return modulePermissions && Object.keys(modulePermissions).length > 0
   }
 
+  const canAccessHOExecutivePages = () => {
+    if (!user) return false
+
+    const roleName = user.user_roles.name
+    
+    // These roles can always access HO pages
+    if (["Admin", "HO Executive", "Head Office Central Stores Keeper"].includes(roleName)) {
+      return true
+    }
+
+    // Head Office Staff can access HO pages from Central location
+    if (roleName === "Head Office Staff") {
+      return user.qcc_locations?.type === "Central" || user.location_id === 1 // location_id 1 = Central/HO
+    }
+
+    // Regional and District managers viewing their operational data
+    if (["Regional Manager", "District Officer"].includes(roleName)) {
+      const scope = user.user_roles.permissions?.scope
+      return scope !== "none"
+    }
+
+    return false
+  }
+
   const canPerformAdminAction = (action: "create_users" | "create_roles" | "manage_suppliers" | "manage_units") => {
     if (!user) return false
 
@@ -164,6 +188,7 @@ export function useAuth() {
     hasPermission,
     isRole,
     canAccessLocation,
+    canAccessHOExecutivePages,
     canViewModule,
     canPerformAdminAction,
     getDataScope,

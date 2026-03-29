@@ -78,18 +78,13 @@ export function LoginForm() {
       setOtpSent(true)
       setOtpCountdown(60)
 
-      // If no email service delivered it, the API returns the OTP directly for display
-      if (data.otp) {
-        setGeneratedOtp(data.otp)
-        setShowOtp(true)
-        // Auto-fill the input with the returned code
-        setFormData((prev) => ({ ...prev, otp: data.otp }))
-        // Keep visible until user submits
-      }
-
+      // OTP sent - user should check their email
+      // SECURITY: Never display the OTP code on-screen, even if returned by API
+      // The API should only return confirmation, not the actual code
+      
       toast({
-        title: data.emailSent ? "Code sent to your email!" : "Login code ready",
-        description: data.message,
+        title: "Code sent to your email!",
+        description: "Please check your email for the login code. The code will expire in 10 minutes.",
       })
 
       // Auto-focus the OTP input

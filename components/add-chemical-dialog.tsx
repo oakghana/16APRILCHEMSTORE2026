@@ -27,21 +27,10 @@ interface AddChemicalDialogProps {
   onSuccess: () => void
 }
 
-interface LocationStockConfig {
-  location_id: number
-  location_name: string
-  location_type: string
-  region_id: number
-  region_name: string
+interface LocationTypeDefaults {
+  location_type: "Central" | "Regional" | "District"
   minimum_stock: string
   maximum_stock: string
-}
-
-interface RegionGroup {
-  region_id: number
-  region_name: string
-  expanded: boolean
-  locations: LocationStockConfig[]
 }
 
 const STEP_DETAILS = 1
@@ -60,12 +49,12 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     safety_notes: "",
   })
 
-  // Global default min/max (applied to all when user clicks "Apply to all")
-  const [defaultMin, setDefaultMin] = useState("")
-  const [defaultMax, setDefaultMax] = useState("")
-
-  // Per-location stock config grouped by region
-  const [regionGroups, setRegionGroups] = useState<RegionGroup[]>([])
+  // Location type defaults (Central, Regional, District)
+  const [locationDefaults, setLocationDefaults] = useState<Record<string, LocationTypeDefaults>>({
+    Central: { location_type: "Central", minimum_stock: "", maximum_stock: "" },
+    Regional: { location_type: "Regional", minimum_stock: "", maximum_stock: "" },
+    District: { location_type: "District", minimum_stock: "", maximum_stock: "" },
+  })
 
   // Reset on close
   useEffect(() => {
@@ -73,135 +62,67 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
       setExpanded(false)
       setStep(STEP_DETAILS)
       setFormData({ name: "", description: "", measurement_unit: "", safety_notes: "" })
-      setDefaultMin("")
-      setDefaultMax("")
-      setRegionGroups([])
+      setLocationDefaults({
+        Central: { location_type: "Central", minimum_stock: "", maximum_stock: "" },
+        Regional: { location_type: "Regional", minimum_stock: "", maximum_stock: "" },
+        District: { location_type: "District", minimum_stock: "", maximum_stock: "" },
+      })
     }
   }, [open])
 
-  // Load locations grouped by region when moving to step 2
-  const loadLocations = useCallback(async () => {
-    setLoading(true)
-    try {
-      const supabase = createClient()
-      const [{ data: locations }, { data: regions }] = await Promise.all([
-        supabase.from("qcc_locations").select("id, name, type, region_id").eq("active", true).order("name"),
-        supabase.from("qcc_regions").select("id, name").eq("active", true).order("name"),
-      ])
-
-      const regionMap: Record<number, RegionGroup> = {}
-
-      // Build region map
-      ;(regions || []).forEach((r: any) => {
-        regionMap[r.id] = {
-          region_id: r.id,
-          region_name: r.name,
-          expanded: true,
-          locations: [],
-        }
-      })
-
-      // Populate locations into regions
-      ;(locations || []).forEach((loc: any) => {
-        const rg = regionMap[loc.region_id]
-        if (rg) {
-          rg.locations.push({
-            location_id: loc.id,
-            location_name: loc.name,
-            location_type: loc.type || "Location",
-            region_id: loc.region_id,
-            region_name: rg.region_name,
-            minimum_stock: "",
-            maximum_stock: "",
-          })
-        }
-      })
-
-      setRegionGroups(Object.values(regionMap).filter((rg) => rg.locations.length > 0))
+  // Simplified - no location loading needed since we use location-type defaults
+  const moveToStep2 = () => {
+    if (!formData.name.trim()) {
+      showErrorToast("Please enter chemical name")
+      return
+    }
+    if (!formData.measurement_unit) {
+      showErrorToast("Please select measurement unit")
+      return
+    }
+    setStep(STEP_STOCK)
+  }
     } catch (err) {
-      toast.error("Failed to load locations.")
+      console.error(err)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.name.trim()) return toast.error("Chemical name is required.")
-    if (!formData.measurement_unit) return toast.error("Measurement unit is required.")
-    setStep(STEP_STOCK)
-    loadLocations()
+    moveToStep2()
   }
 
-  // Apply default min/max to every location
-  const applyDefaultToAll = () => {
-    if (!defaultMin && !defaultMax) return toast.error("Enter a default minimum or maximum first.")
-    setRegionGroups((prev) =>
-      prev.map((rg) => ({
-        ...rg,
-        locations: rg.locations.map((loc) => ({
-          ...loc,
-          minimum_stock: defaultMin || loc.minimum_stock,
-          maximum_stock: defaultMax || loc.maximum_stock,
-        })),
-      }))
-    )
-  }
-
-  // Apply default to all locations in one region
-  const applyDefaultToRegion = (regionId: number) => {
-    if (!defaultMin && !defaultMax) return toast.error("Enter a default minimum or maximum first.")
-    setRegionGroups((prev) =>
-      prev.map((rg) =>
-        rg.region_id !== regionId
-          ? rg
-          : {
-              ...rg,
-              locations: rg.locations.map((loc) => ({
-                ...loc,
-                minimum_stock: defaultMin || loc.minimum_stock,
-                maximum_stock: defaultMax || loc.maximum_stock,
-              })),
-            }
-      )
-    )
-  }
-
-  const updateLocationStock = (locationId: number, field: "minimum_stock" | "maximum_stock", value: string) => {
-    setRegionGroups((prev) =>
-      prev.map((rg) => ({
-        ...rg,
-        locations: rg.locations.map((loc) =>
-          loc.location_id === locationId ? { ...loc, [field]: value } : loc
-        ),
-      }))
-    )
-  }
-
-  const toggleRegion = (regionId: number) => {
-    setRegionGroups((prev) =>
-      prev.map((rg) => (rg.region_id === regionId ? { ...rg, expanded: !rg.expanded } : rg))
-    )
+  // Update a location type's defaults
+  const updateLocationDefault = (locationType: string, field: "minimum_stock" | "maximum_stock", value: string) => {
+    setLocationDefaults((prev) => ({
+      ...prev,
+      [locationType]: {
+        ...prev[locationType],
+        [field]: value,
+      },
+    }))
   }
 
   const handleSave = async () => {
-    // Validate all locations have min/max
-    const allLocations = regionGroups.flatMap((rg) => rg.locations)
-    const missing = allLocations.filter((loc) => !loc.minimum_stock || !loc.maximum_stock)
+    // Validate all location types have min/max
+    const missing = Object.values(locationDefaults).filter((ld) => !ld.minimum_stock || !ld.maximum_stock)
     if (missing.length > 0) {
       return toast.error(
-        `Please set min/max stock for all locations. Missing: ${missing[0].location_name}${missing.length > 1 ? ` and ${missing.length - 1} more` : ""}.`
+        `Please set min/max stock for all location types: ${missing.map((m) => m.location_type).join(", ")}`
       )
     }
 
-    const invalid = allLocations.find((loc) => {
-      const mn = parseFloat(loc.minimum_stock)
-      const mx = parseFloat(loc.maximum_stock)
+    // Validate ranges
+    const invalid = Object.values(locationDefaults).find((ld) => {
+      const mn = parseFloat(ld.minimum_stock)
+      const mx = parseFloat(ld.maximum_stock)
       return isNaN(mn) || isNaN(mx) || mn < 0 || mx <= 0 || mx <= mn
     })
     if (invalid) {
       return toast.error(
-        `Invalid stock levels for "${invalid.location_name}". Maximum must be greater than minimum.`
+        `Invalid stock levels for "${invalid.location_type}". Maximum must be greater than minimum.`
       )
     }
 
@@ -229,22 +150,39 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
         return
       }
 
-      // 2. Build per-location stock rows
-      const stockRows = allLocations.map((loc) => ({
-        chemical_id: chemicalData.id,
-        location_id: loc.location_id,
-        current_stock: 0,
-        minimum_stock: parseFloat(loc.minimum_stock),
-        maximum_stock: parseFloat(loc.maximum_stock),
-        unit_price: null,
-      }))
+      // 2. Get all locations and group by type
+      const { data: locations, error: locError } = await supabase
+        .from("qcc_locations")
+        .select("id, type")
+        .eq("active", true)
 
-      const { error: stockError } = await supabase
-        .from("chemical_stock")
-        .upsert(stockRows, { onConflict: "chemical_id,location_id" })
+      if (locError || !locations) throw new Error("Failed to load locations")
 
-      if (stockError) {
-        toast.warning(`Chemical added but stock records failed: ${stockError.message}`)
+      // Group locations by type and build stock rows
+      const stockRows: any[] = []
+      locations.forEach((loc: any) => {
+        const type = loc.type || "Regional"
+        const defaults = locationDefaults[type]
+        if (defaults && defaults.minimum_stock && defaults.maximum_stock) {
+          stockRows.push({
+            chemical_id: chemicalData.id,
+            location_id: loc.id,
+            current_stock: 0,
+            minimum_stock: parseFloat(defaults.minimum_stock),
+            maximum_stock: parseFloat(defaults.maximum_stock),
+            unit_price: null,
+          })
+        }
+      })
+
+      if (stockRows.length > 0) {
+        const { error: stockError } = await supabase
+          .from("chemical_stock")
+          .upsert(stockRows, { onConflict: "chemical_id,location_id" })
+
+        if (stockError) {
+          toast.warning(`Chemical added but stock records failed: ${stockError.message}`)
+        }
       }
 
       showSuccessToast.chemicalCreated(formData.name)
@@ -257,10 +195,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     }
   }
 
-  const totalLocations = regionGroups.flatMap((rg) => rg.locations).length
-  const configuredLocations = regionGroups
-    .flatMap((rg) => rg.locations)
-    .filter((loc) => loc.minimum_stock && loc.maximum_stock).length
+  const totalConfigured = Object.values(locationDefaults).filter((ld) => ld.minimum_stock && ld.maximum_stock).length
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -283,7 +218,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                 <DialogDescription className="text-xs text-muted-foreground">
                   {step === STEP_DETAILS
                     ? "Step 1 of 2 — Chemical details"
-                    : `Step 2 of 2 — Set stock levels per location (${configuredLocations}/${totalLocations} configured)`}
+                    : `Step 2 of 2 — Set stock level defaults by location type (${totalConfigured}/3 configured)`}
                 </DialogDescription>
               </div>
             </div>

@@ -20,6 +20,7 @@ interface UserOnboardingProps {
   userRole?: string
   userLocation?: string
   locationRegion?: string
+  onNeverShowAgain?: () => void
 }
 
 // Role-based workflows with Ghana localization
