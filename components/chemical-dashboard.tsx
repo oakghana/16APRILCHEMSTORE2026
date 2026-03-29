@@ -184,15 +184,17 @@ export function ChemicalDashboard() {
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
-      let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
+      // Count chemicals: for consistency with the display list, count from chemical_stock (which has the actual stock records)
+      // This ensures the count matches what's displayed in the chemical list
+      let chemicalQuery = supabase
+        .from("chemical_stock")
+        .select("distinct chemical_id", { count: "exact", head: true })
+      
       if (isLocationRestricted && user?.location_id) {
-        chemicalQuery = supabase
-          .from("chemical_stock")
-          .select("chemical_id", { count: "exact", head: true })
-          .eq("location_id", user.location_id)
-          .gt("current_stock", 0)
+        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
       } else if (!isCentralKeeper) {
-        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
+        // For location-filtered users, apply filter to location_id
+        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
       }
 
       const chemicalResult = await chemicalQuery
@@ -597,7 +599,7 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Inventory — read-only for HO Executive */}
+                  {/* Inventory �� read-only for HO Executive */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
                     <TabsContent value="inventory" className="mt-0 space-y-4">
                       <InventoryModule />
