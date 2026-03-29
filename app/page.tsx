@@ -40,7 +40,7 @@ export default function HomePage() {
       if (!user) {
         router.push("/auth/login")
       } else {
-        // <CHANGE> Validate user has proper role and permissions
+        // Validate user has proper role and permissions
         if (!user.user_roles || !user.user_roles.permissions) {
           setAuthError("User role or permissions not properly configured")
           return
@@ -54,10 +54,48 @@ export default function HomePage() {
 
         // Clear any previous auth errors
         setAuthError(null)
+
+        // Check onboarding status (first login or monthly reminder)
+        const key = `onboarding-last-shown-${user.id}`
+        const lastShownDate = localStorage.getItem(key)
+        const now = new Date()
+        
+        let shouldShow = false
+        if (!lastShownDate) {
+          // First login
+          shouldShow = true
+        } else {
+          const lastDate = new Date(lastShownDate)
+          const daysDiff = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
+          if (daysDiff >= 30) {
+            const neverShowAgainKey = `onboarding-never-show-${user.id}`
+            const neverShowAgain = localStorage.getItem(neverShowAgainKey) === 'true'
+            shouldShow = !neverShowAgain
+          }
+        }
+        
+        if (shouldShow) {
+          setShowOnboarding(true)
+        }
       }
     }
   }, [user, loading, mounted, router])
 
+  const handleOnboardingComplete = () => {
+    if (user) {
+      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
+    }
+    setShowOnboarding(false)
+  }
+
+  const handleNeverShowAgain = () => {
+    if (user) {
+      localStorage.setItem(`onboarding-never-show-${user.id}`, 'true')
+    }
+    setShowOnboarding(false)
+  }
+
+  // Show loading screen while initializing
   if (!mounted || loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center">
@@ -80,31 +118,24 @@ export default function HomePage() {
     )
   }
 
-  // <CHANGE> Show error state for authentication/authorization issues
+  // Show error if user validation failed
   if (authError) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-50 via-white to-amber-50 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md bg-white/90 border-green-200 shadow-xl">
-          <CardHeader className="text-center">
-            <div className="w-16 h-16 rounded-full bg-destructive/10 flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle className="h-8 w-8 text-destructive" />
+      <div className="min-h-screen bg-gradient-to-br from-red-50 via-white to-red-50 flex items-center justify-center p-4">
+        <Card className="max-w-md border-red-200 bg-red-50">
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-red-600" />
+              <CardTitle className="text-red-700">Access Denied</CardTitle>
             </div>
-            <CardTitle className="text-destructive">Access Error</CardTitle>
-            <CardDescription className="text-green-600">{authError}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <p className="text-sm text-red-600">{authError}</p>
             <Button 
-              onClick={() => router.push("/auth/login")} 
-              className="w-full bg-green-600 hover:bg-green-700 text-white"
+              onClick={() => router.push("/auth/login")}
+              className="w-full"
             >
               Return to Login
-            </Button>
-            <Button 
-              variant="outline" 
-              onClick={() => window.location.reload()} 
-              className="w-full border-green-300 text-green-700 hover:bg-green-50"
-            >
-              Retry
             </Button>
           </CardContent>
         </Card>
@@ -112,53 +143,9 @@ export default function HomePage() {
     )
   }
 
+  // No user (logged out), will redirect via useEffect
   if (!user) {
-    return null // Will redirect to login
-  }
-
-  // Check if first login or monthly reminder
-  useEffect(() => {
-    if (user && mounted && !loading) {
-      const key = `onboarding-last-shown-${user.id}`
-      const lastShownDate = localStorage.getItem(key)
-      const now = new Date()
-      
-      // Show if:
-      // 1. Never been shown before (first login), OR
-      // 2. More than 30 days have passed AND user hasn't opted out
-      let shouldShow = false
-      
-      if (!lastShownDate) {
-        // First login
-        shouldShow = true
-      } else {
-        const lastDate = new Date(lastShownDate)
-        const daysDiff = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-        if (daysDiff >= 30) {
-          const neverShowAgainKey = `onboarding-never-show-${user.id}`
-          const neverShowAgain = localStorage.getItem(neverShowAgainKey) === 'true'
-          shouldShow = !neverShowAgain
-        }
-      }
-      
-      if (shouldShow) {
-        setShowOnboarding(true)
-      }
-    }
-  }, [user, mounted, loading])
-
-  const handleOnboardingComplete = () => {
-    if (user) {
-      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
-    }
-    setShowOnboarding(false)
-  }
-
-  const handleNeverShowAgain = () => {
-    if (user) {
-      localStorage.setItem(`onboarding-never-show-${user.id}`, 'true')
-    }
-    setShowOnboarding(false)
+    return null
   }
 
   return (
