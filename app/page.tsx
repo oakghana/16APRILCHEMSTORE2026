@@ -164,8 +164,8 @@ export default function HomePage() {
         }}
         onNeverShowAgain={handleNeverShowAgain}
         userRole={user?.user_roles?.name || "Unknown"}
-        userLocation={user?.location_id ? `Location ${user.location_id}` : "Central Store"}
-        locationRegion={user?.region_id ? `Region ${user.region_id}` : "National"}
+        userLocation={user?.qcc_locations?.name || user?.location_id ? `Location ${user.location_id}` : "Central Store"}
+        locationRegion={user?.qcc_regions?.name || user?.region_id ? `Region ${user.region_id}` : "National"}
       />
     </div>
   )

@@ -82,7 +82,7 @@ const ROLE_WORKFLOWS: Record<string, any> = {
         ],
       },
       {
-        title: "4. Good Returns Process (ကောင်းမွန်သောအပြန်လည်)",
+        title: "4. Good Returns Process",
         icon: "🔄",
         steps: [
           "If chemicals are surplus or expired, request 'Goods Return'",
@@ -343,10 +343,22 @@ export function UserOnboardingWorkflow({
             </div>
             <div>
               <DialogTitle className="text-lg">{workflow.title}</DialogTitle>
-              <DialogDescription>
-                Location: <Badge variant="outline">{userLocation}</Badge>
-                <span className="mx-2">•</span>
-                Region: <Badge variant="outline">{locationRegion}</Badge>
+              <DialogDescription className="flex items-center gap-3 mt-2">
+                <div className="flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm">
+                    <span className="font-medium">Location:</span>
+                    <Badge variant="outline" className="ml-1">{userLocation || "Central Store"}</Badge>
+                  </span>
+                </div>
+                <span className="text-muted-foreground">•</span>
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-sm">
+                    <span className="font-medium">Region:</span>
+                    <Badge variant="outline" className="ml-1">{locationRegion || "National"}</Badge>
+                  </span>
+                </div>
               </DialogDescription>
             </div>
           </div>
@@ -438,7 +450,7 @@ export function UserOnboardingWorkflow({
           <div className="flex gap-2">
             <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <p className="font-semibold text-amber-900">Ghana QCC Guidelines:</p>
+              <p className="font-semibold text-amber-900">QCC CHEMICAL STORE COMMITTEE GUIDELINES:</p>
               <p className="text-amber-800 mt-1">
                 All requisitions follow QCC protocols. Ensure all signatories are present, approvals are documented, and
                 batches are inspected by all required departments before issuance. Compliance with this workflow protects
