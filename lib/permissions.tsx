@@ -82,6 +82,77 @@ export class PermissionChecker {
     return false
   }
 
+  // Check if user can see a specific tab based on role permissions
+  canSeeTab(tabKey: string): boolean {
+    if (!this.user) return false
+    
+    // Admin can see all tabs except user management (needs specific permission)
+    if (this.user.user_roles.name === "Admin") {
+      return true
+    }
+
+    // Check if tab permission exists in user's permissions
+    const tabPermKey = `tab_${tabKey}`
+    if (this.permissions && this.permissions[tabPermKey]) {
+      return this.permissions[tabPermKey] === true
+    }
+
+    // Fallback to legacy permission structure for backward compatibility
+    switch (tabKey) {
+      case "analytics":
+        return ["Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+      case "reports":
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+      case "approvals":
+        return this.user.user_roles.name === "Head Office Executive"
+      case "issuance":
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+      default:
+        return true // Default visibility if not explicitly restricted
+    }
+  }
+
+  // Check if user can perform an action within a workflow
+  canPerformWorkflowAction(workflowType: "requisition" | "issuance" | "inspection", action: "create" | "approve" | "reject" | "review"): boolean {
+    if (!this.user) return false
+
+    if (this.user.user_roles.name === "Admin") {
+      return true
+    }
+
+    switch (workflowType) {
+      case "requisition":
+        if (action === "create") {
+          return ["District Staff", "Regional Staff", "Head Office Staff"].includes(this.user.user_roles.name)
+        }
+        if (action === "approve") {
+          return ["Regional Manager", "Head Office Executive"].includes(this.user.user_roles.name)
+        }
+        return false
+
+      case "issuance":
+        if (action === "create") {
+          return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
+        }
+        if (action === "approve") {
+          return ["Head Office Executive", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
+        }
+        return false
+
+      case "inspection":
+        if (action === "create") {
+          return ["Audit Inspector", "Quality Officer"].includes(this.user.user_roles.name)
+        }
+        if (action === "approve") {
+          return ["Head Office Executive", "Audit Inspector"].includes(this.user.user_roles.name)
+        }
+        return false
+
+      default:
+        return false
+    }
+  }
+
   // Check if user can access a specific location
   canAccessLocation(locationId: number): boolean {
     if (!this.user) return false

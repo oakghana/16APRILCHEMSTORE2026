@@ -31,36 +31,65 @@ interface UserRole {
 }
 
 const ALL_PERMISSIONS = [
-  // Core Chemical Management
+  // ===== MODULE VISIBILITY (Tab Control) =====
+  { key: "tab_chemicals", label: "Tab: Chemicals" },
+  { key: "tab_issuance", label: "Tab: Issuance" },
+  { key: "tab_confirmations", label: "Tab: Confirmations" },
+  { key: "tab_transfers", label: "Tab: Transfers" },
+  { key: "tab_inventory", label: "Tab: Inventory" },
+  { key: "tab_analytics", label: "Tab: Analytics" },
+  { key: "tab_reports", label: "Tab: Reports" },
+  { key: "tab_allocations", label: "Tab: Allocations" },
+  { key: "tab_usage_monitoring", label: "Tab: Usage & Monitoring" },
+  { key: "tab_approvals", label: "Tab: Approvals" },
+  { key: "tab_expiration", label: "Tab: Expiration" },
+  { key: "tab_batch_inspection", label: "Tab: Batch Inspection" },
+  { key: "tab_requisitions", label: "Tab: Requisitions" },
+  { key: "tab_issue_chemicals", label: "Tab: Issue Chemicals" },
+  { key: "tab_suppliers", label: "Tab: Suppliers" },
+  { key: "tab_users", label: "Tab: Users" },
+  { key: "tab_regions", label: "Tab: Regions" },
+  { key: "tab_locations", label: "Tab: Locations" },
+  { key: "tab_roles", label: "Tab: Roles" },
+  { key: "tab_backup", label: "Tab: Backup" },
+  
+  // ===== CORE CHEMICAL MANAGEMENT =====
   { key: "manage_chemicals", label: "Manage Chemicals" },
   { key: "manage_stock", label: "Manage Stock Levels" },
   { key: "view_inventory", label: "View Inventory" },
-  // Issuance & Receipts
+  
+  // ===== ISSUANCE & RECEIPTS =====
   { key: "issue_chemicals", label: "Issue Chemicals (SIV)" },
   { key: "receive_chemicals", label: "Receive Chemicals (SRV)" },
   { key: "confirm_issuances", label: "Confirm Issuances" },
   { key: "transfer_stock", label: "Transfer Stock" },
-  // Requisitions & Approvals
+  
+  // ===== REQUISITIONS & APPROVALS =====
   { key: "create_requisitions", label: "Create Requisitions" },
   { key: "approve_requisitions", label: "Approve Requisitions" },
   { key: "approve_requests", label: "Approve Requests" },
-  // Batch Inspection
+  
+  // ===== BATCH INSPECTION =====
   { key: "create_inspections", label: "Create Inspections" },
   { key: "perform_inspections", label: "Perform Inspections" },
   { key: "confirm_inspections", label: "Confirm Inspections" },
-  // User & Location Management
+  
+  // ===== USER & LOCATION MANAGEMENT =====
   { key: "manage_users", label: "Manage Users" },
   { key: "manage_locations", label: "Manage Locations" },
   { key: "manage_regions", label: "Manage Regions" },
   { key: "manage_suppliers", label: "Manage Suppliers" },
   { key: "manage_roles", label: "Manage Roles" },
-  // Reports & Analytics
+  
+  // ===== REPORTS & ANALYTICS =====
   { key: "view_reports", label: "View Reports" },
   { key: "view_analytics", label: "View Analytics" },
   { key: "view_usage", label: "View Usage & Monitoring" },
-  // Communication
+  
+  // ===== COMMUNICATION =====
   { key: "send_broadcasts", label: "Send Broadcasts" },
-  // System Administration
+  
+  // ===== SYSTEM ADMINISTRATION =====
   { key: "system_backup", label: "System Backup" },
   { key: "audit_trail", label: "View Audit Trail" },
   { key: "monitor_system", label: "Monitor System" },

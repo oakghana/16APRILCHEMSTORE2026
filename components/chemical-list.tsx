@@ -754,10 +754,16 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                   <SelectTrigger>
                     <SelectValue placeholder="Select unit" />
                   </SelectTrigger>
-<SelectContent>
-                          <SelectItem value="Liters">Liters</SelectItem>
-                          <SelectItem value="Kg">Kg</SelectItem>
-                          </SelectContent>
+                  <SelectContent>
+                    <SelectItem value="Liters">Liters (L)</SelectItem>
+                    <SelectItem value="Kilograms">Kilograms (Kg)</SelectItem>
+                    <SelectItem value="Cans">Cans</SelectItem>
+                    <SelectItem value="Bags">Bags</SelectItem>
+                    <SelectItem value="Units">Units</SelectItem>
+                    <SelectItem value="Bottles">Bottles</SelectItem>
+                    <SelectItem value="Gallons">Gallons</SelectItem>
+                    <SelectItem value="Tons">Metric Tons</SelectItem>
+                  </SelectContent>
                 </Select>
               </div>
             </div>
