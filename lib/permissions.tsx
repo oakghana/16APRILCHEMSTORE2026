@@ -151,7 +151,8 @@ export class PermissionChecker {
       default:
         return false
     }
-  }
+  // Check if user can access a specific location
+  canAccessLocation(locationId: number): boolean {
     if (!this.user) return false
 
     const roleName = this.user.user_roles.name

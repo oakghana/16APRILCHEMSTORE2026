@@ -82,12 +82,6 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     }
     setStep(STEP_STOCK)
   }
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleNextStep = (e: React.FormEvent) => {
     e.preventDefault()
