@@ -3,11 +3,11 @@
 
 -- Chemical Requisitions - main requisition requests (Stores Form No. 6)
 CREATE TABLE IF NOT EXISTS chemical_requisitions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id BIGSERIAL PRIMARY KEY,
   requisition_number TEXT NOT NULL UNIQUE, -- QC No. format
-  location_id UUID NOT NULL REFERENCES qcc_locations(id),
+  location_id INTEGER NOT NULL REFERENCES qcc_locations(id),
   department TEXT NOT NULL,
-  requested_by UUID NOT NULL REFERENCES users(id),
+  requested_by INTEGER NOT NULL REFERENCES qcc_users(id),
   requested_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   
   -- Approval workflow
@@ -22,21 +22,21 @@ CREATE TABLE IF NOT EXISTS chemical_requisitions (
   )),
   
   -- Approvals (varies by location type)
-  regional_manager_id UUID REFERENCES users(id),
+  regional_manager_id INTEGER REFERENCES qcc_users(id),
   regional_manager_approved_at TIMESTAMP WITH TIME ZONE,
   regional_manager_remarks TEXT,
   
-  executive_id UUID REFERENCES users(id),
+  executive_id INTEGER REFERENCES qcc_users(id),
   executive_approved_at TIMESTAMP WITH TIME ZONE,
   executive_remarks TEXT,
   
-  account_head_id UUID REFERENCES users(id),
+  account_head_id INTEGER REFERENCES qcc_users(id),
   account_head_approved_at TIMESTAMP WITH TIME ZONE,
   account_head_remarks TEXT,
   
   -- For immediate use or another store
   purpose TEXT DEFAULT 'immediate_use' CHECK (purpose IN ('immediate_use', 'another_store')),
-  target_store_id UUID REFERENCES qcc_locations(id),
+  target_store_id INTEGER REFERENCES qcc_locations(id),
   
   -- Officer details
   officer_name TEXT,
@@ -50,8 +50,8 @@ CREATE TABLE IF NOT EXISTS chemical_requisitions (
 
 -- Requisition Items - individual items in a requisition
 CREATE TABLE IF NOT EXISTS requisition_items (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  requisition_id UUID NOT NULL REFERENCES chemical_requisitions(id) ON DELETE CASCADE,
+  id BIGSERIAL PRIMARY KEY,
+  requisition_id BIGINT NOT NULL REFERENCES chemical_requisitions(id) ON DELETE CASCADE,
   item_number INTEGER NOT NULL,
   chemical_id INTEGER NOT NULL REFERENCES chemicals(id),
   stock_on_hand NUMERIC(12,2), -- Current stock at time of request
@@ -72,16 +72,16 @@ CREATE TABLE IF NOT EXISTS requisition_items (
 );
 
 -- Store Issue Vouchers - generated when requisition is issued (Store Form 4)
-CREATE TABLE IF NOT EXISTS store_issue_vouchers (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+CREATE TABLE IF NOT EXISTS store_issue_vouchers_new (
+  id BIGSERIAL PRIMARY KEY,
   voucher_number TEXT NOT NULL UNIQUE, -- QCC SL No. format
-  requisition_id UUID NOT NULL REFERENCES chemical_requisitions(id),
-  location_id UUID NOT NULL REFERENCES qcc_locations(id),
+  requisition_id BIGINT NOT NULL REFERENCES chemical_requisitions(id),
+  location_id INTEGER NOT NULL REFERENCES qcc_locations(id),
   department TEXT NOT NULL,
   station TEXT,
   
   issue_to TEXT NOT NULL,
-  issued_by UUID NOT NULL REFERENCES users(id),
+  issued_by INTEGER NOT NULL REFERENCES qcc_users(id),
   issued_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   
   -- Totals
@@ -91,12 +91,12 @@ CREATE TABLE IF NOT EXISTS store_issue_vouchers (
   -- Signatures
   storekeeper_signature TEXT,
   storekeeper_signed_at TIMESTAMP WITH TIME ZONE,
-  supervising_officer_id UUID REFERENCES users(id),
+  supervising_officer_id INTEGER REFERENCES qcc_users(id),
   supervising_officer_signature TEXT,
   supervising_officer_signed_at TIMESTAMP WITH TIME ZONE,
   
   -- Receiver confirmation
-  received_by UUID REFERENCES users(id),
+  received_by INTEGER REFERENCES qcc_users(id),
   received_at TIMESTAMP WITH TIME ZONE,
   receiver_signature TEXT,
   receiver_title TEXT,
@@ -111,9 +111,9 @@ CREATE TABLE IF NOT EXISTS store_issue_vouchers (
 
 -- Approval Queue - tracks pending approvals for dashboard
 CREATE TABLE IF NOT EXISTS approval_queue (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  requisition_id UUID NOT NULL REFERENCES chemical_requisitions(id) ON DELETE CASCADE,
-  approver_id UUID NOT NULL REFERENCES users(id),
+  id BIGSERIAL PRIMARY KEY,
+  requisition_id BIGINT NOT NULL REFERENCES chemical_requisitions(id) ON DELETE CASCADE,
+  approver_id INTEGER NOT NULL REFERENCES qcc_users(id),
   approval_type TEXT NOT NULL CHECK (approval_type IN ('regional_manager', 'executive', 'account_head')),
   status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -126,14 +126,14 @@ CREATE INDEX IF NOT EXISTS idx_requisitions_location ON chemical_requisitions(lo
 CREATE INDEX IF NOT EXISTS idx_requisitions_status ON chemical_requisitions(status);
 CREATE INDEX IF NOT EXISTS idx_requisitions_requested_by ON chemical_requisitions(requested_by);
 CREATE INDEX IF NOT EXISTS idx_requisition_items_requisition ON requisition_items(requisition_id);
-CREATE INDEX IF NOT EXISTS idx_vouchers_requisition ON store_issue_vouchers(requisition_id);
-CREATE INDEX IF NOT EXISTS idx_vouchers_location ON store_issue_vouchers(location_id);
+CREATE INDEX IF NOT EXISTS idx_vouchers_requisition ON store_issue_vouchers_new(requisition_id);
+CREATE INDEX IF NOT EXISTS idx_vouchers_location ON store_issue_vouchers_new(location_id);
 CREATE INDEX IF NOT EXISTS idx_approval_queue_approver ON approval_queue(approver_id, status);
 
 -- Enable RLS
 ALTER TABLE chemical_requisitions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE requisition_items ENABLE ROW LEVEL SECURITY;
-ALTER TABLE store_issue_vouchers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE store_issue_vouchers_new ENABLE ROW LEVEL SECURITY;
 ALTER TABLE approval_queue ENABLE ROW LEVEL SECURITY;
 
 -- RLS Policies
@@ -145,9 +145,9 @@ CREATE POLICY "requisition_items_read" ON requisition_items FOR SELECT TO authen
 CREATE POLICY "requisition_items_insert" ON requisition_items FOR INSERT TO authenticated WITH CHECK (true);
 CREATE POLICY "requisition_items_update" ON requisition_items FOR UPDATE TO authenticated USING (true);
 
-CREATE POLICY "vouchers_read" ON store_issue_vouchers FOR SELECT TO authenticated USING (true);
-CREATE POLICY "vouchers_insert" ON store_issue_vouchers FOR INSERT TO authenticated WITH CHECK (true);
-CREATE POLICY "vouchers_update" ON store_issue_vouchers FOR UPDATE TO authenticated USING (true);
+CREATE POLICY "vouchers_read" ON store_issue_vouchers_new FOR SELECT TO authenticated USING (true);
+CREATE POLICY "vouchers_insert" ON store_issue_vouchers_new FOR INSERT TO authenticated WITH CHECK (true);
+CREATE POLICY "vouchers_update" ON store_issue_vouchers_new FOR UPDATE TO authenticated USING (true);
 
 CREATE POLICY "approval_queue_read" ON approval_queue FOR SELECT TO authenticated USING (true);
 CREATE POLICY "approval_queue_insert" ON approval_queue FOR INSERT TO authenticated WITH CHECK (true);
@@ -174,7 +174,7 @@ DECLARE
 BEGIN
   SELECT COALESCE(MAX(CAST(SUBSTRING(voucher_number FROM 8) AS INTEGER)), 0) + 1
   INTO next_num
-  FROM store_issue_vouchers;
+  FROM store_issue_vouchers_new;
   RETURN 'QCC-SL-' || LPAD(next_num::TEXT, 7, '0');
 END;
 $$ LANGUAGE plpgsql;
