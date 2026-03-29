@@ -72,14 +72,21 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
 
   // Simplified - no location loading needed since we use location-type defaults
   const moveToStep2 = () => {
-    if (!formData.name.trim()) {
+    // Trim and check name
+    const trimmedName = formData.name.trim()
+    if (!trimmedName) {
       showErrorToast("Please enter chemical name")
       return
     }
-    if (!formData.measurement_unit) {
-      showErrorToast("Please select measurement unit")
+
+    // Check measurement unit is selected and not empty
+    const trimmedUnit = formData.measurement_unit.trim()
+    if (!trimmedUnit) {
+      showErrorToast("Please select a measurement unit")
       return
     }
+
+    console.log("[v0] Validated chemical details:", { name: trimmedName, unit: trimmedUnit })
     setStep(STEP_STOCK)
   }
 
@@ -100,6 +107,14 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
   }
 
   const handleSave = async () => {
+    // Double-check all required fields before saving
+    if (!formData.name.trim()) {
+      return toast.error("Chemical name is required")
+    }
+    if (!formData.measurement_unit) {
+      return toast.error("Measurement unit is required")
+    }
+
     // Validate all location types have min/max
     const missing = Object.values(locationDefaults).filter((ld) => !ld.minimum_stock || !ld.maximum_stock)
     if (missing.length > 0) {
@@ -124,6 +139,14 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
       setSaving(true)
       const supabase = createClient()
 
+      // Log values for debugging
+      console.log("[v0] Creating chemical with:", {
+        name: formData.name.trim(),
+        measurement_unit: formData.measurement_unit,
+        description: formData.description.trim(),
+        safety_notes: formData.safety_notes.trim(),
+      })
+
       // 1. Insert the chemical
       const { data: chemicalData, error: chemicalError } = await supabase
         .from("chemicals")
@@ -131,7 +154,7 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
           {
             name: formData.name.trim(),
             description: formData.description.trim(),
-            measurement_unit: formData.measurement_unit,
+            measurement_unit: formData.measurement_unit.trim(),
             safety_notes: formData.safety_notes.trim(),
             active: true,
           },
@@ -140,9 +163,12 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
         .single()
 
       if (chemicalError || !chemicalData) {
-        showErrorToast.chemicalCreationFailed(chemicalError?.message)
+        console.error("[v0] Chemical insertion error:", chemicalError)
+        showErrorToast.chemicalCreationFailed(chemicalError?.message || "Failed to create chemical")
         return
       }
+
+      console.log("[v0] Chemical created with ID:", chemicalData.id)
 
       // 2. Get all locations and group by type
       const { data: locations, error: locError } = await supabase
@@ -183,7 +209,17 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
       onSuccess()
       onOpenChange(false)
     } catch (error: any) {
-      showErrorToast.chemicalCreationFailed(error?.message)
+      console.error("[v0] Error during chemical creation:", error)
+      const errorMsg = error?.message || "Unknown error occurred"
+      
+      // Check for specific constraint violation
+      if (errorMsg.includes("chemicals_measurement_unit_check")) {
+        showErrorToast("Measurement unit is required. Please go back and select a unit.")
+      } else if (errorMsg.includes("duplicate key")) {
+        showErrorToast("A chemical with this name already exists")
+      } else {
+        showErrorToast.chemicalCreationFailed(errorMsg)
+      }
     } finally {
       setSaving(false)
     }
