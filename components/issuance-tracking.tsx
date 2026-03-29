@@ -317,21 +317,24 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const getAvailableChemicals = () => {
     return chemicals
       .filter(c => {
-        // Sum all stock quantities for this chemical
-        const totalStock = chemicalStocks
-          .filter(s => s.chemical_id === c.id)
-          .reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
-        // Show only if has total stock > 0
+        // For non-HO users: show only their location's stock; for HO users: show all
+        let relevantStocks = chemicalStocks.filter(s => s.chemical_id === c.id)
+        if (!isHOUser() && userLocationId) {
+          relevantStocks = relevantStocks.filter(s => s.location_id === userLocationId)
+        }
+        const totalStock = relevantStocks.reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
         return totalStock > 0
       })
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
   const getChemicalQuantity = (chemicalId: number) => {
-    // Sum all stock quantities for this chemical across all locations
-    return chemicalStocks
-      .filter(s => s.chemical_id === chemicalId)
-      .reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
+    // For non-HO users: show only their location's stock; for HO users: aggregate all
+    let relevantStocks = chemicalStocks.filter(s => s.chemical_id === chemicalId)
+    if (!isHOUser() && userLocationId) {
+      relevantStocks = relevantStocks.filter(s => s.location_id === userLocationId)
+    }
+    return relevantStocks.reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
   }
 
   const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
