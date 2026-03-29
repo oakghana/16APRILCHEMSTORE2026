@@ -452,15 +452,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const supabase = createClient()
 
     try {
-      // Get current user
+      // Get current user - use auth user ID directly
       const { data: { user: authUser } } = await supabase.auth.getUser()
-      const { data: currentUser } = await supabase
-        .from("qcc_users")
-        .select("id")
-        .eq("email", authUser?.email)
-        .single()
+      
+      if (!authUser?.id) {
+        throw new Error("You must be logged in to save receipts")
+      }
 
-      if (!currentUser) throw new Error("User not found")
+      console.log("[v0] Current user ID:", authUser.id)
 
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
@@ -473,7 +472,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         receipt_date: receiptDate,
         notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
-        received_by: currentUser.id,
+        received_by: authUser.id,
       }))
 
       const { error } = await supabase.from("chemical_receipts").insert(inserts)
@@ -483,7 +482,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       const transactionInserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
         location_id: receiptLocationId,
-        user_id: currentUser.id,
+        user_id: authUser.id,
         type: "receipt",
         quantity: r.quantity,
         remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
