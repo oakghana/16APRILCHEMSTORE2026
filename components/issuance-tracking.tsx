@@ -758,11 +758,13 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
-          ════════════════════════════════════════════════════ */}
+          ══════════════════════════════════════��═════════════ */}
       <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
-            issueDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-6xl"
+            issueDialogExpanded 
+              ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
+              : "w-[95vw] max-w-6xl"
           }`}
         >
           <DialogHeader>
@@ -991,7 +993,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) setReceiptDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
-            receiptDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-6xl"
+            receiptDialogExpanded 
+              ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
+              : "w-[95vw] max-w-6xl"
           }`}
         >
           <DialogHeader>

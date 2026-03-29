@@ -384,10 +384,10 @@ export function ChemicalDashboard() {
                   </>
                 ) : (
                   <>
-                    {/* Chemicals — visible to all non-staff, non-admin roles */}
+                    {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
                     {!isAdmin() && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
-                        Chemicals
+                        Inventory
                       </TabsTrigger>
                     )}
 
@@ -442,15 +442,10 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Usage & Monitoring — HO Central Keeper only (not admin) */}
+                    {/* Usage & Monitoring — HO Central Keeper only (not admin) - Combined tab */}
                     {!isAdmin() && user?.user_roles?.name === "Head Office Central Stores Keeper" && (
-                      <TabsTrigger value="modern-usage" className="text-xs md:text-sm py-2">
-                        Usage
-                      </TabsTrigger>
-                    )}
-                    {!isAdmin() && user?.user_roles?.name === "Head Office Central Stores Keeper" && (
-                      <TabsTrigger value="modern-monitoring" className="text-xs md:text-sm py-2">
-                        Monitoring
+                      <TabsTrigger value="usage-monitoring" className="text-xs md:text-sm py-2">
+                        Usage & Monitoring
                       </TabsTrigger>
                     )}
 
@@ -601,11 +596,11 @@ export function ChemicalDashboard() {
                       <TabsContent value="modern-allocation" className="mt-0 space-y-4">
                         <ModernChemicalAllocation />
                       </TabsContent>
-                      <TabsContent value="modern-usage" className="mt-0 space-y-4">
-                        <ModernStaffUsageDashboard />
-                      </TabsContent>
-                      <TabsContent value="modern-monitoring" className="mt-0 space-y-4">
-                        <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
+                      <TabsContent value="usage-monitoring" className="mt-0 space-y-4">
+                        <div className="space-y-6">
+                          <ModernStaffUsageDashboard />
+                          <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
+                        </div>
                       </TabsContent>
                     </>
                   )}

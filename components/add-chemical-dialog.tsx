@@ -266,7 +266,9 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={`transition-all duration-300 max-h-[92vh] overflow-hidden flex flex-col ${
-          expanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-4xl"
+          expanded 
+            ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
+            : "w-[95vw] max-w-4xl"
         }`}
       >
         {/* Header */}

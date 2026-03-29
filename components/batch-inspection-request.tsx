@@ -50,15 +50,19 @@ export function BatchInspectionRequest() {
 
   const fetchBatches = async () => {
     try {
+      // Query chemical_stock for available batches (chemicals with stock at locations)
       const { data, error } = await supabase
-        .from('inspection_batches')
+        .from('chemical_stock')
         .select(`
-          *,
-          chemicals(id, chemical_name, measurement_unit),
+          id,
+          chemical_id,
+          location_id,
+          current_stock,
+          chemicals(id, name, measurement_unit),
           qcc_locations(id, name)
         `)
-        .eq('is_locked', false)
-        .order('created_at', { ascending: false })
+        .gt('current_stock', 0)
+        .order('chemical_id', { ascending: true })
 
       if (error) throw error
       setBatches(data || [])
@@ -226,11 +230,9 @@ export function BatchInspectionRequest() {
                       className="mt-1 w-4 h-4 rounded border-border cursor-pointer"
                     />
                     <Label htmlFor={`batch-${batch.id}`} className="flex-1 cursor-pointer">
-                      <div className="font-medium">{batch.chemicals?.chemical_name}</div>
+                      <div className="font-medium">{batch.chemicals?.name}</div>
                       <div className="text-xs text-muted-foreground">
-                        Quantity: {batch.expected_quantity} {batch.chemicals?.measurement_unit} • 
-                        Location: {batch.qcc_locations?.name}
-                        {batch.batch_number && ` • Batch: ${batch.batch_number}`}
+                        Stock: {batch.current_stock} {batch.chemicals?.measurement_unit} at {batch.qcc_locations?.name}
                       </div>
                     </Label>
                   </div>

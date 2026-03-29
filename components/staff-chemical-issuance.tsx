@@ -383,7 +383,9 @@ Assignd - quttyUsed
       <Dialog open={showRequestDialog} onOpenChange={(v) => { setShowRequestDialog(v); if (!v) setRequestDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
-            requestDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-2xl"
+            requestDialogExpanded 
+              ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
+              : "w-[95vw] max-w-2xl"
           }`}
         >
           <DialogHeader>

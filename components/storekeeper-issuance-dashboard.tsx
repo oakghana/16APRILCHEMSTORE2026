@@ -63,7 +63,7 @@ export function StorekeeperIssuanceDashboard() {
           *,
           requisition_items(
             *,
-            chemicals(chemical_name, measurement_unit)
+            chemicals(id, name, measurement_unit)
           )
         `)
         .eq('status', 'approved')
@@ -79,7 +79,7 @@ export function StorekeeperIssuanceDashboard() {
           *,
           requisition_items(
             *,
-            chemicals(chemical_name, measurement_unit)
+            chemicals(id, name, measurement_unit)
           )
         `)
         .eq('status', 'issued')

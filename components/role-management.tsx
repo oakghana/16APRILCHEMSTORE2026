@@ -31,24 +31,40 @@ interface UserRole {
 }
 
 const ALL_PERMISSIONS = [
+  // Core Chemical Management
   { key: "manage_chemicals", label: "Manage Chemicals" },
   { key: "manage_stock", label: "Manage Stock Levels" },
+  { key: "view_inventory", label: "View Inventory" },
+  // Issuance & Receipts
   { key: "issue_chemicals", label: "Issue Chemicals (SIV)" },
   { key: "receive_chemicals", label: "Receive Chemicals (SRV)" },
   { key: "confirm_issuances", label: "Confirm Issuances" },
   { key: "transfer_stock", label: "Transfer Stock" },
+  // Requisitions & Approvals
+  { key: "create_requisitions", label: "Create Requisitions" },
+  { key: "approve_requisitions", label: "Approve Requisitions" },
+  { key: "approve_requests", label: "Approve Requests" },
+  // Batch Inspection
+  { key: "create_inspections", label: "Create Inspections" },
+  { key: "perform_inspections", label: "Perform Inspections" },
+  { key: "confirm_inspections", label: "Confirm Inspections" },
+  // User & Location Management
   { key: "manage_users", label: "Manage Users" },
   { key: "manage_locations", label: "Manage Locations" },
   { key: "manage_regions", label: "Manage Regions" },
   { key: "manage_suppliers", label: "Manage Suppliers" },
+  { key: "manage_roles", label: "Manage Roles" },
+  // Reports & Analytics
   { key: "view_reports", label: "View Reports" },
   { key: "view_analytics", label: "View Analytics" },
-  { key: "view_inventory", label: "View Inventory" },
-  { key: "approve_requests", label: "Approve Requests" },
+  { key: "view_usage", label: "View Usage & Monitoring" },
+  // Communication
   { key: "send_broadcasts", label: "Send Broadcasts" },
+  // System Administration
   { key: "system_backup", label: "System Backup" },
   { key: "audit_trail", label: "View Audit Trail" },
   { key: "monitor_system", label: "Monitor System" },
+  { key: "admin_dashboard", label: "Admin Dashboard" },
 ]
 
 export function RoleManagement() {
@@ -295,7 +311,9 @@ export function RoleManagement() {
       <Dialog open={showDialog} onOpenChange={setShowDialog}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
-            expanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-3xl"
+            expanded 
+              ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
+              : "w-[95vw] max-w-3xl"
           }`}
         >
           <DialogHeader>
