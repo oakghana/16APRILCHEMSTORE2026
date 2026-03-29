@@ -170,7 +170,6 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       let stockQuery = supabase
         .from("chemical_stock")
         .select("chemical_id, current_stock, unit_price, location_id, chemicals(id, name, description, measurement_unit, safety_notes, active, created_at, updated_at)")
-        .gt("current_stock", 0)
 
       // Apply location filter if we have specific locations
       if (locationIds.length > 0) {
