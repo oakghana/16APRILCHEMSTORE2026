@@ -98,6 +98,33 @@ export function ChemicalDashboard() {
     return user?.user_roles?.name === "Head Office Executive"
   }, [user?.user_roles?.name])
 
+  // Filter users by location/region for dropdowns
+  const getFilteredUsersForDropdown = useCallback((allUsers: any[]) => {
+    // HO Executive can see all users nationwide
+    if (isHeadOfficeExecutive()) {
+      return allUsers
+    }
+
+    // Regional/District keepers and staff see only users in their location/region
+    if (isRegionalOrDistrictStoreUser() || isKeeperRole()) {
+      const userRegionId = user?.qcc_regions?.id
+      const userLocationId = user?.location_id
+      
+      return allUsers.filter((u: any) => {
+        // Include users from same location
+        if (u.location_id === userLocationId) return true
+        // Include users from same region
+        if (u.qcc_regions?.id === userRegionId) return true
+        // Include HO Executive (for approvals)
+        if (u.user_roles?.name === "Head Office Executive") return true
+        return false
+      })
+    }
+
+    // Default: return all users
+    return allUsers
+  }, [user, isHeadOfficeExecutive, isRegionalOrDistrictStoreUser, isKeeperRole])
+
   const isHOCentralKeeper = useCallback(() => {
     return user?.user_roles?.name === "Head Office Central Stores Keeper"
   }, [user?.user_roles?.name])
@@ -420,7 +447,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — HO Central Keeper + HO Executive only */}
+                    {/* Inventory — HO Central Keeper + HO Executive only (NOT for Regional/District keepers) */}
                     {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
                         Inventory
@@ -434,17 +461,10 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Reports — Keepers + HO Executive */}
+                    {/* Reports & Allocations — Combined tab for Keepers */}
                     {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
-                      <TabsTrigger value="reports" className="text-xs md:text-sm py-2">
-                        Reports
-                      </TabsTrigger>
-                    )}
-
-                    {/* Allocations — Keepers only */}
-                    {!isAdmin() && isKeeperRole() && (
-                      <TabsTrigger value="modern-allocation" className="text-xs md:text-sm py-2">
-                        Allocations
+                      <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
+                        Reports & Allocations
                       </TabsTrigger>
                     )}
 
@@ -591,34 +611,24 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Reports — read-only for HO Executive */}
+                  {/* Reports & Allocations — Combined tab */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
-                    <TabsContent value="reports" className="mt-0 space-y-4">
-                      <CustomReports />
-                    </TabsContent>
-                  )}
-
-                  {isKeeperRole() && (
-                    <>
-                      <TabsContent value="ledger" className="mt-0 space-y-4">
-                        <LedgerReport />
-                      </TabsContent>
-                      <TabsContent value="transactions" className="mt-0 space-y-4">
-                        <TransactionsTable />
-                      </TabsContent>
-                      <TabsContent value="keeper-usage" className="mt-0 space-y-4">
-                        <KeeperUsageDashboard />
-                      </TabsContent>
-                      <TabsContent value="modern-allocation" className="mt-0 space-y-4">
-                        <ModernChemicalAllocation />
-                      </TabsContent>
-                      <TabsContent value="usage-monitoring" className="mt-0 space-y-4">
-                        <div className="space-y-6">
-                          <ModernStaffUsageDashboard />
-                          <ModernKeeperMonitoring userId={user?.id || ''} userRole={user?.user_roles?.name || ''} />
+                    <TabsContent value="reports-allocations" className="mt-0 space-y-4">
+                      <div className="space-y-6">
+                        {/* Reports Section */}
+                        <div>
+                          <h3 className="text-lg font-semibold mb-4">Reports</h3>
+                          <CustomReports />
                         </div>
-                      </TabsContent>
-                    </>
+                        {/* Allocations Section — Keepers only */}
+                        {isKeeperRole() && (
+                          <div>
+                            <h3 className="text-lg font-semibold mb-4">Chemical Allocations</h3>
+                            <ModernChemicalAllocation />
+                          </div>
+                        )}
+                      </div>
+                    </TabsContent>
                   )}
 
                   {/* Approvals — HO Executive nationwide approval hub */}
