@@ -16,7 +16,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog"
-import { Switch } from "@/components/ui/switch"
 import { ShieldCheck, Plus, Pencil, Loader2, Users, RefreshCw, Maximize2, Minimize2 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -339,9 +338,11 @@ export function RoleManagement() {
               <div className="space-y-2">
                 <Label>Status</Label>
                 <div className="flex items-center gap-2 h-10 mt-1">
-                  <Switch
+                  <input
+                    type="checkbox"
                     checked={formData.active}
-                    onCheckedChange={(v) => setFormData({ ...formData, active: v })}
+                    onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+                    className="w-4 h-4 rounded border-border cursor-pointer"
                   />
                   <span className="text-sm text-muted-foreground">{formData.active ? "Active" : "Inactive"}</span>
                 </div>
@@ -376,11 +377,12 @@ export function RoleManagement() {
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 p-4 rounded-lg border bg-muted/30">
                 {ALL_PERMISSIONS.map((perm) => (
                   <div key={perm.key} className="flex items-center gap-2 py-1">
-                    <Switch
+                    <input
+                      type="checkbox"
                       id={`perm-${perm.key}`}
                       checked={!!formData.permissions[perm.key]}
-                      onCheckedChange={() => togglePermission(perm.key)}
-                      className="scale-90"
+                      onChange={() => togglePermission(perm.key)}
+                      className="w-4 h-4 rounded border-border cursor-pointer"
                     />
                     <Label htmlFor={`perm-${perm.key}`} className="text-xs cursor-pointer font-normal">
                       {perm.label}
