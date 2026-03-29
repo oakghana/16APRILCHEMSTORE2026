@@ -65,12 +65,33 @@ export function BatchInspectionWorkflow() {
   const fetchBatches = async () => {
     try {
       setIsLoading(true)
+      
+      // Get current user to determine location
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      const { data: currentUser } = await supabase
+        .from('qcc_users')
+        .select('*, qcc_locations(id, name, type)')
+        .eq('email', authUser?.email)
+        .single()
+
+      // Only fetch inspections for head office that haven't been inspected
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
-        .select('*')
+        .select(`
+          *,
+          chemical_receipt_transactions(
+            id,
+            location_id,
+            qcc_locations(id, name, type)
+          )
+        `)
+        .eq('chemical_receipt_transactions.qcc_locations.type', 'Central')
+        .is('inspection_status', null)
+        .or('inspection_status.eq.Pending,inspection_status.eq.In Progress')
         .order('created_at', { ascending: false })
 
       if (error) throw error
+      console.log("[v0] Fetched uninspected head office batches:", data)
       setBatches(data || [])
     } catch (error) {
       console.error('Error fetching batches:', error)

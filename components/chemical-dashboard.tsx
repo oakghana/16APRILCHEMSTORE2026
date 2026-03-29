@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -45,6 +45,7 @@ const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requ
 const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
+const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -544,6 +545,10 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
                           Backup
                         </TabsTrigger>
+                        <TabsTrigger value="audit-logs" className="text-xs md:text-sm py-2">
+                          <Shield className="h-3 w-3 mr-1" />
+                          Audit Logs
+                        </TabsTrigger>
                       </>
                     )}
                   </>
@@ -810,6 +815,21 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="backup" className="mt-0 space-y-4">
                         <DatabaseBackup />
+                      </TabsContent>
+
+                      <TabsContent value="audit-logs" className="mt-0 space-y-4">
+                        <Card className="shadow-sm border-gray-200">
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                              <Shield className="h-5 w-5 text-primary" />
+                              Audit Logs
+                            </CardTitle>
+                            <CardDescription>System activity log and user actions tracking</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <AuditTrailViewer />
+                          </CardContent>
+                        </Card>
                       </TabsContent>
                     </>
                   )}
