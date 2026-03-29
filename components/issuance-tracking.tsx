@@ -277,6 +277,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const supabase = createClient()
     setLoading(true)
     try {
+      console.log("[v0] Loading records - isHOUser:", isHOUser(), "userRole:", userRole, "userLocationId:", userLocationId)
+      
       // Build base queries
       let issuanceQuery = supabase
         .from("chemical_issuances")
@@ -293,12 +295,18 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       // Non-HO users only see their own location's data
       if (!isHOUser() && userLocationId) {
+        console.log("[v0] Filtering - non-HO user, location:", userLocationId)
         issuanceQuery = issuanceQuery.eq("from_location_id", userLocationId)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
+      } else {
+        console.log("[v0] HO user - showing all receipts")
       }
 
       const [issuanceRes, receiptRes] = await Promise.all([issuanceQuery, receiptQuery])
 
+      console.log("[v0] issuance result:", { error: issuanceRes.error, count: issuanceRes.data?.length })
+      console.log("[v0] receipt result:", { error: receiptRes.error, count: receiptRes.data?.length, samples: receiptRes.data?.slice(0, 2) })
+      
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
 
@@ -307,7 +315,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     } finally {
       setLoading(false)
     }
-  }, [isHOUser, userLocationId])
+  }, [isHOUser, userLocationId, userRole])
 
   useEffect(() => {
     loadReferenceData()
@@ -448,6 +456,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!receiptSupplierId) { toast.error("Select a supplier"); return }
     if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
 
+    console.log("[v0] Receipt submit - locationId:", receiptLocationId, "supplierId:", receiptSupplierId, "items:", activeRows.length)
+
     setSubmitting(true)
     const supabase = createClient()
 
@@ -473,6 +483,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         received_by: user.id,
       }))
 
+      console.log("[v0] Inserting receipts:", inserts)
+      
       const { error } = await supabase.from("chemical_receipts").insert(inserts)
       if (error) throw error
 
@@ -489,10 +501,11 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
       if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
 
+      console.log("[v0] Receipt saved successfully, reloading records...")
       toast.success("Store Receipt Voucher saved successfully")
       setShowReceiptDialog(false)
       resetReceiptForm()
-      loadRecords()
+      await loadRecords()
     } catch (err: any) {
       console.error("[v0] Receipt save error:", err)
       toast.error(err.message || "Failed to save receipt")
