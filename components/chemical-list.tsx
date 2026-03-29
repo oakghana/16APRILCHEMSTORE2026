@@ -17,13 +17,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw } from "lucide-react"
+import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw, Settings } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { toast } from "sonner"
 import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
+import { ChemicalStockLevels } from "@/components/chemical-stock-levels"
 
 interface Chemical {
   id: number
