@@ -713,17 +713,23 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {receipts.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
-                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell>{r.quantity_received}</TableCell>
-                        <TableCell>{r.unit_price?.toFixed(2) ?? "—"}</TableCell>
-                        <TableCell>{r.unit_price && r.quantity_received ? (r.unit_price * r.quantity_received).toFixed(2) : "—"}</TableCell>
-                        <TableCell>{r.receipt_date}</TableCell>
-                        <TableCell>{r.expiry_date || "—"}</TableCell>
-                      </TableRow>
-                    ))}
+                    {receipts.map((r: any) => {
+                      const qty = r.quantity_received || r.number_of_units || 0
+                      const price = r.unit_price || 0
+                      const total = qty * price
+                      console.log("[v0] Receipt row:", { qty, price, total, r: r.id })
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
+                          <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                          <TableCell>{qty}</TableCell>
+                          <TableCell>{formatCurrency(price)}</TableCell>
+                          <TableCell>{formatCurrency(total)}</TableCell>
+                          <TableCell>{r.receipt_date || "—"}</TableCell>
+                          <TableCell>{r.expiry_date || "—"}</TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               )}
