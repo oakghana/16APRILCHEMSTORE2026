@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2 } from "lucide-react"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -141,7 +141,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
   // Dialogs
   const [showIssueDialog, setShowIssueDialog] = useState(false)
+  const [issueDialogExpanded, setIssueDialogExpanded] = useState(false)
   const [showReceiptDialog, setShowReceiptDialog] = useState(false)
+  const [receiptDialogExpanded, setReceiptDialogExpanded] = useState(false)
   const [showReturnDialog, setShowReturnDialog] = useState(false)
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
   const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
@@ -757,12 +759,28 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
           ════════════════════════════════════════════════════ */}
-      <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
-        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
+      <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
+        <DialogContent
+          className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
+            issueDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-6xl"
+          }`}
+        >
           <DialogHeader>
-            <div className="text-center border-b pb-3">
-              <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
-              <p className="text-xs text-muted-foreground uppercase tracking-wide">Store Issue Voucher (Allocated Store)</p>
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="text-center flex-1">
+                <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
+                <p className="text-xs text-muted-foreground uppercase tracking-wide">Store Issue Voucher (Allocated Store)</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0 ml-2"
+                onClick={() => setIssueDialogExpanded(!issueDialogExpanded)}
+                title={issueDialogExpanded ? "Restore size" : "Expand to full screen"}
+              >
+                {issueDialogExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </Button>
             </div>
           </DialogHeader>
 
@@ -970,13 +988,29 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       {/* ════════════════════════════════════════════════════
           STORE RECEIPT VOUCHER DIALOG (AV Number)
           ════════════════════════════════════════════════════ */}
-      <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
-        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
+      <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) setReceiptDialogExpanded(false) }}>
+        <DialogContent
+          className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
+            receiptDialogExpanded ? "fixed inset-4 max-w-none w-auto" : "w-[95vw] max-w-6xl"
+          }`}
+        >
           <DialogHeader>
-            <div className="text-center border-b pb-3">
-              <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
-              <p className="font-semibold text-sm uppercase">Store Receipt Voucher</p>
-              <p className="text-xs text-muted-foreground">This ORIGINAL to be handed to the Officer from whom the Stores are received</p>
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="text-center flex-1">
+                <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
+                <p className="font-semibold text-sm uppercase">Store Receipt Voucher</p>
+                <p className="text-xs text-muted-foreground">This ORIGINAL to be handed to the Officer from whom the Stores are received</p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="shrink-0 ml-2"
+                onClick={() => setReceiptDialogExpanded(!receiptDialogExpanded)}
+                title={receiptDialogExpanded ? "Restore size" : "Expand to full screen"}
+              >
+                {receiptDialogExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </Button>
             </div>
           </DialogHeader>
 
