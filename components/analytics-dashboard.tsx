@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { TrendingUp, TrendingDown, Package, Beaker, MapPin, Activity, ArrowUpRight, ArrowDownRight, RefreshCw } from "lucide-react"
-import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, Legend, PieChart, Pie, Cell, BarChart, Bar } from "recharts"
+import { ResponsiveContainer, CartesianGrid, XAxis, YAxis, Tooltip, Legend, BarChart, Bar, LabelList, Cell } from "recharts"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 interface AnalyticsData {
   monthlyTrends: any[]
-  chemicalCategories: any[]
+  perChemicalByLocation: Array<{ chemical: string; unit: string; locations: Array<{ name: string; stock: number }> }>
   topChemicals: any[]
   regionalKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
   districtKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
@@ -33,7 +33,7 @@ const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"
 export function AnalyticsDashboard() {
   const [data, setData] = useState<AnalyticsData>({
     monthlyTrends: [],
-    chemicalCategories: [],
+    perChemicalByLocation: [],
     topChemicals: [],
     regionalKeeperChart: [],
     districtKeeperChart: [],
@@ -287,14 +287,27 @@ export function AnalyticsDashboard() {
       const issuanceChange = Math.round(((currentIssuances - prevIssuanceCount) / prevIssuanceCount) * 100)
       const receiptChange = Math.round(((currentReceipts - prevReceiptCount) / prevReceiptCount) * 100)
 
-      // Chemical categories
-      const chemicalCategories = (allChemicals || []).reduce((acc: any, chem) => {
-        const unit = chem.measurement_unit || "Unknown"
-        if (!acc[unit]) acc[unit] = { name: unit, value: 0 }
-        acc[unit].value += 1
-        return acc
-      }, {})
-      const chemicalCategoriesArr = Object.values(chemicalCategories)
+      // Build per-chemical-per-location data for the new chart
+      const chemLocationMap: Record<string, { unit: string; locations: Record<string, number> }> = {}
+      ;(detailedStock || []).forEach((item: any) => {
+        const chemName = item.chemicals?.name || "Unknown"
+        const locName = item.qcc_locations?.name?.replace("QCC ", "").replace(" District Office", "").replace(" Regional Office", "") || "Unknown"
+        const unit = item.chemicals?.measurement_unit || "units"
+        if (!chemLocationMap[chemName]) chemLocationMap[chemName] = { unit, locations: {} }
+        chemLocationMap[chemName].locations[locName] = (chemLocationMap[chemName].locations[locName] || 0) + (item.current_stock || 0)
+      })
+
+      const perChemicalByLocation = Object.entries(chemLocationMap)
+        .map(([chemical, { unit, locations }]) => ({
+          chemical,
+          unit,
+          locations: Object.entries(locations).map(([name, stock]) => ({ name, stock })).sort((a, b) => b.stock - a.stock),
+        }))
+        .sort((a, b) => {
+          const totalA = a.locations.reduce((s, l) => s + l.stock, 0)
+          const totalB = b.locations.reduce((s, l) => s + l.stock, 0)
+          return totalB - totalA
+        })
 
       // Top chemicals by issuance
       const chemicalIssuanceCounts: Record<string, number> = {}
@@ -309,7 +322,7 @@ export function AnalyticsDashboard() {
 
       setData({
         monthlyTrends: processMonthlyTrends(issuances || [], receipts || []),
-        chemicalCategories: chemicalCategoriesArr,
+        perChemicalByLocation,
         topChemicals,
         regionalKeeperChart: regionalData,
         districtKeeperChart: districtData,
@@ -459,127 +472,82 @@ export function AnalyticsDashboard() {
 
       {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Issuances vs Receipts Trend */}
+        {/* Issuances vs Receipts Monthly Trend */}
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Transactions Over Time</CardTitle>
+              <CardTitle className="text-base font-semibold">Monthly Transactions</CardTitle>
               <Badge variant="secondary" className="text-xs">Trend</Badge>
             </div>
           </CardHeader>
           <CardContent className="pt-2">
             <ResponsiveContainer width="100%" height={260}>
-              <AreaChart data={data.monthlyTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorIssuances" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                  </linearGradient>
-                  <linearGradient id="colorReceipts" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
+              <BarChart data={data.monthlyTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                <XAxis 
-                  dataKey="month" 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
-                />
-                <YAxis 
-                  axisLine={false} 
-                  tickLine={false} 
-                  tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
-                />
-                <Tooltip 
-                  contentStyle={{ 
-                    backgroundColor: 'hsl(var(--background))', 
-                    border: '1px solid hsl(var(--border))',
-                    borderRadius: '8px',
-                    boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)'
-                  }}
-                />
-                <Legend wrapperStyle={{ paddingTop: '16px' }} />
-                <Area 
-                  type="monotone" 
-                  dataKey="issuances" 
-                  stroke="#10b981" 
-                  strokeWidth={2}
-                  fillOpacity={1} 
-                  fill="url(#colorIssuances)" 
-                  name="Issuances"
-                />
-                <Area 
-                  type="monotone" 
-                  dataKey="receipts" 
-                  stroke="#3b82f6" 
-                  strokeWidth={2}
-                  fillOpacity={1} 
-                  fill="url(#colorReceipts)" 
-                  name="Receipts"
-                />
-              </AreaChart>
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))", borderRadius: "8px", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)" }} />
+                <Legend wrapperStyle={{ paddingTop: "16px" }} />
+                <Bar dataKey="issuances" name="Issuances" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="issuances" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                </Bar>
+                <Bar dataKey="receipts" name="Receipts" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="receipts" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                </Bar>
+              </BarChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
 
-        {/* Chemical Categories Distribution */}
+        {/* Chemical Stock by Location — individual chemicals */}
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Chemical Categories</CardTitle>
-              <Badge variant="secondary" className="text-xs">Distribution</Badge>
+              <CardTitle className="text-base font-semibold">Chemical Stock by Location</CardTitle>
+              <Badge variant="secondary" className="text-xs">Per Chemical</Badge>
             </div>
           </CardHeader>
           <CardContent className="pt-2">
-            <div className="flex items-center gap-4">
-              <ResponsiveContainer width="50%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={data.chemicalCategories}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={2}
-                    dataKey="value"
-                  >
-                    {data.chemicalCategories.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip 
-                    contentStyle={{ 
-                      backgroundColor: 'hsl(var(--background))', 
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: '8px'
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="flex-1 space-y-2">
-                {data.chemicalCategories.map((cat: any, index) => (
-                  <div key={cat.name} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div 
-                        className="w-3 h-3 rounded-full" 
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                      />
-                      <span className="text-muted-foreground">{cat.name}</span>
+            {data.perChemicalByLocation.length === 0 ? (
+              <div className="flex items-center justify-center h-[260px] text-muted-foreground text-sm">
+                No stock data available
+              </div>
+            ) : (
+              <div className="space-y-4 max-h-[260px] overflow-y-auto pr-1">
+                {data.perChemicalByLocation.map((item, ci) => (
+                  <div key={item.chemical} className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium truncate max-w-[180px]">{item.chemical}</span>
+                      <span className="text-xs text-muted-foreground">{item.unit}</span>
                     </div>
-                    <span className="font-medium">{cat.value}</span>
+                    {item.locations.map((loc, li) => {
+                      const maxStock = item.locations[0]?.stock || 1
+                      const pct = Math.max(4, (loc.stock / maxStock) * 100)
+                      return (
+                        <div key={loc.name} className="flex items-center gap-2 text-xs">
+                          <span className="text-muted-foreground w-28 truncate shrink-0">{loc.name}</span>
+                          <div className="flex-1 h-5 bg-muted rounded overflow-hidden">
+                            <div
+                              className="h-full rounded flex items-center justify-end pr-2 transition-all duration-500"
+                              style={{ width: `${pct}%`, backgroundColor: COLORS[(ci + li) % COLORS.length] }}
+                            >
+                              <span className="text-white text-xs font-bold">{loc.stock.toLocaleString()}</span>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 ))}
               </div>
-            </div>
+            )}
           </CardContent>
         </Card>
       </div>
 
       {/* Charts Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Top Chemicals */}
+        {/* Top Chemicals by Issuance */}
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
@@ -605,12 +573,9 @@ export function AnalyticsDashboard() {
                         <span className="text-muted-foreground">{chem.count.toLocaleString()} units</span>
                       </div>
                       <div className="h-2 bg-muted rounded-full overflow-hidden">
-                        <div 
+                        <div
                           className="h-full rounded-full transition-all duration-500"
-                          style={{ 
-                            width: `${percentage}%`,
-                            backgroundColor: COLORS[index % COLORS.length]
-                          }}
+                          style={{ width: `${percentage}%`, backgroundColor: COLORS[index % COLORS.length] }}
                         />
                       </div>
                     </div>
@@ -625,55 +590,26 @@ export function AnalyticsDashboard() {
           </CardContent>
         </Card>
 
-        {/* Chemical Categories Distribution */}
+        {/* Issuances vs Receipts by Chemical (bar) */}
         <Card className="border-border/50 shadow-sm">
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Chemical Categories</CardTitle>
-              <Badge variant="secondary" className="text-xs">By Unit</Badge>
+              <CardTitle className="text-base font-semibold">Issuances vs Receipts</CardTitle>
+              <Badge variant="secondary" className="text-xs">Trend</Badge>
             </div>
           </CardHeader>
           <CardContent className="pt-2">
-            <div className="flex items-center gap-4">
-              <ResponsiveContainer width="50%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={data.chemicalCategories}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={2}
-                    dataKey="value"
-                  >
-                    {data.chemicalCategories.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip 
-                    contentStyle={{ 
-                      backgroundColor: 'hsl(var(--background))', 
-                      border: '1px solid hsl(var(--border))',
-                      borderRadius: '8px'
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="flex-1 space-y-2">
-                {data.chemicalCategories.map((cat: any, index) => (
-                  <div key={cat.name} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div 
-                        className="w-3 h-3 rounded-full" 
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                      />
-                      <span className="text-muted-foreground">{cat.name}</span>
-                    </div>
-                    <span className="font-medium">{cat.value}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <ResponsiveContainer width="100%" height={260}>
+              <BarChart data={data.monthlyTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
+                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))", borderRadius: "8px" }} />
+                <Legend wrapperStyle={{ paddingTop: "12px" }} />
+                <Bar dataKey="issuances" name="Issuances" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} />
+                <Bar dataKey="receipts" name="Receipts" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={32} />
+              </BarChart>
+            </ResponsiveContainer>
           </CardContent>
         </Card>
       </div>

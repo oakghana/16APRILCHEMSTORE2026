@@ -586,7 +586,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       <Tabs defaultValue="issuances">
         <TabsList>
           <TabsTrigger value="issuances"><Package className="h-4 w-4 mr-1" />Issuances</TabsTrigger>
-          <TabsTrigger value="receipts"><FileText className="h-4 w-4 mr-1" />Receipts</TabsTrigger>
+          {isHOUser() && (
+            <TabsTrigger value="receipts"><FileText className="h-4 w-4 mr-1" />Receipts</TabsTrigger>
+          )}
           <TabsTrigger value="returns"><RotateCcw className="h-4 w-4 mr-1" />Material Returns</TabsTrigger>
         </TabsList>
 

@@ -113,6 +113,11 @@ export function ChemicalDashboard() {
     )
   }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper])
 
+  // Inventory & Analytics tabs: only HO Central Keeper and HO Executive (not Regional/District keepers)
+  const canSeeInventoryTab = useCallback(() => {
+    return isHOCentralKeeper() || isHeadOfficeExecutive()
+  }, [isHOCentralKeeper, isHeadOfficeExecutive])
+
   useEffect(() => {
     loadDashboardStats()
     // Load theme from localStorage
@@ -401,15 +406,15 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — Keepers + HO Executive */}
-                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Inventory — HO Central Keeper + HO Executive only */}
+                    {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
                     )}
 
-                    {/* Analytics — Keepers + HO Executive */}
-                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Analytics — HO Central Keeper + HO Executive only */}
+                    {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
                         Analytics
                       </TabsTrigger>
