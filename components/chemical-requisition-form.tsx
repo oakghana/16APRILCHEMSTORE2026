@@ -67,8 +67,8 @@ export function ChemicalRequisitionForm() {
       const { data, error } = await supabase
         .from('chemicals')
         .select('*')
-        .eq('active_status', true)
-        .order('chemical_name')
+        .eq('active', true)
+        .order('name')
 
       if (error) throw error
       setChemicals(data || [])
@@ -375,9 +375,9 @@ export function ChemicalRequisitionForm() {
                         </SelectTrigger>
                         <SelectContent className="max-h-60">
                           {chemicals.map(chem => (
-                            <SelectItem key={chem.id} value={chem.id.toString()}>
-                              {chem.chemical_name}
-                            </SelectItem>
+                              <SelectItem key={chem.id} value={chem.id.toString()}>
+                                {chem.name}
+                              </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
