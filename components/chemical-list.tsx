@@ -441,15 +441,20 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                     Manage your chemical inventory with detailed information and safety notes
                   </CardDescription>
                 </div>
-                <PermissionGuard module="chemicals" action="create">
-                  <Button
-                    onClick={() => setShowAddDialog && setShowAddDialog(true)}
-                    className="gap-2 bg-primary hover:bg-primary/90"
-                  >
-                    <Package className="h-4 w-4" />
-                    Add Chemical
-                  </Button>
-                </PermissionGuard>
+                <div className="flex gap-2 flex-wrap">
+                  <PermissionGuard module="chemicals" action="manage_stock_levels">
+                    <ChemicalStockLevels />
+                  </PermissionGuard>
+                  <PermissionGuard module="chemicals" action="create">
+                    <Button
+                      onClick={() => setShowAddDialog && setShowAddDialog(true)}
+                      className="gap-2 bg-primary hover:bg-primary/90"
+                    >
+                      <Package className="h-4 w-4" />
+                      Add Chemical
+                    </Button>
+                  </PermissionGuard>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
