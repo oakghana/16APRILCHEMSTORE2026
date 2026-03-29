@@ -758,7 +758,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
-          ══════════════════════════════════════��═════════════ */}
+          ══════════════════════════════════════��═���═══════════ */}
       <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
@@ -1148,7 +1148,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock" />
+                            className="h-8 text-xs text-right"
+                            placeholder="0.00"
+                            step="0.01"
+                            min="0"
+                            type="number"
+                            title="Enter the unit price for this chemical" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
