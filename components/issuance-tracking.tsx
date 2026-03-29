@@ -201,12 +201,31 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!user) return
     const supabase = createClient()
 
-    // Chemicals and own stock
-    const [chemRes, stockRes, suppRes] = await Promise.all([
-      supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true).order("name"),
-      supabase.from("chemical_stock").select("chemical_id, unit_price, current_stock, unit_type"),
-      supabase.from("suppliers").select("id, name").eq("active", true).eq("is_deactivated", false).order("name"),
-    ])
+    // Chemicals - get measurement_unit from chemicals table
+    const chemRes = await supabase
+      .from("chemicals")
+      .select("id, name, measurement_unit")
+      .eq("active", true)
+      .order("name")
+
+    // Chemical stock - get only unit_price and current_stock (no unit_type here)
+    let stockQuery = supabase
+      .from("chemical_stock")
+      .select("chemical_id, unit_price, current_stock, location_id")
+    
+    // HO users see all locations' stock; others see only their location
+    if (!isHOUser() && userLocationId) {
+      stockQuery = stockQuery.eq("location_id", userLocationId)
+    }
+    const stockRes = await stockQuery
+
+    // Suppliers
+    const suppRes = await supabase
+      .from("suppliers")
+      .select("id, name")
+      .eq("active", true)
+      .eq("is_deactivated", false)
+      .order("name")
 
     // Locations: HO users see all; others see only their region's locations
     let locQuery = supabase.from("qcc_locations").select("id, name, region_id").eq("active", true).order("name")
@@ -227,7 +246,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const userRes = await userQuery
 
     if (chemRes.data) setChemicals(chemRes.data)
-    if (stockRes.data) setChemicalStocks(stockRes.data)
+    if (stockRes.data) {
+      console.log("[v0] Chemical stocks loaded:", stockRes.data)
+      setChemicalStocks(stockRes.data as any)
+    }
     if (suppRes.data) setSuppliers(suppRes.data as any)
     if (locRes.data) setLocations(locRes.data as any)
     if (userRes.data) setUsers(userRes.data as any)
@@ -295,34 +317,37 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const getAvailableChemicals = () => {
     return chemicals
       .filter(c => {
-        const stock = chemicalStocks.find(s => s.chemical_id === c.id)
-        // Show only if active AND has stock > 0
-        return stock ? stock.current_stock > 0 : true
+        // Sum all stock quantities for this chemical
+        const totalStock = chemicalStocks
+          .filter(s => s.chemical_id === c.id)
+          .reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
+        // Show only if has total stock > 0
+        return totalStock > 0
       })
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
   const getChemicalQuantity = (chemicalId: number) => {
-    const stock = chemicalStocks.find(s => s.chemical_id === chemicalId)
-    return stock?.current_stock ?? 0
+    // Sum all stock quantities for this chemical across all locations
+    return chemicalStocks
+      .filter(s => s.chemical_id === chemicalId)
+      .reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
   }
 
   const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
     const updated = rows.map((row, i) => {
       if (i !== index) return row
       const newRow = { ...row, [field]: value }
-      // Auto-populate rate and unit_type from stock when chemical selected
+      // Auto-populate rate and unit_type from stock/chemical when chemical selected
       if (field === "chemical_id" && value) {
         const stock = getStockForChemical(Number(value))
+        const chemical = chemicals.find(c => c.id === Number(value))
+        
         if (stock) {
           newRow.rate = stock.unit_price ?? 0
-          newRow.unit_type = stock.unit_type ?? ""
-        } else {
-          // If no stock found, get unit from chemical master
-          const chemical = chemicals.find(c => c.id === Number(value))
-          if (chemical) {
-            newRow.unit_type = chemical.measurement_unit ?? ""
-          }
+        }
+        if (chemical) {
+          newRow.unit_type = chemical.measurement_unit ?? ""
         }
       }
       // Recompute amount
