@@ -151,7 +151,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [station, setStation] = useState("")
   const [issueTo, setIssueTo] = useState("")
   const [requisitionNo, setRequisitionNo] = useState("")
-  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [storekeeperSig, setStorekeeperSig] = useState("")
   const [supervisingSig, setSupervisingSig] = useState("")
   const [receivedBy, setReceivedBy] = useState("")
@@ -162,11 +162,13 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   // ── Receipt form state (Store Receipt Voucher) ──
   const [receiptVoucherNo, setReceiptVoucherNo] = useState("")
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().split("T")[0])
+  const [receiptBatchNumber, setReceiptBatchNumber] = useState("")
+  const [receiptExpiryDate, setReceiptExpiryDate] = useState("")
   const [receiptSupplierId, setReceiptSupplierId] = useState<number | null>(null)
   const [receiptAccountRef, setReceiptAccountRef] = useState("")
   const [receiptPid, setReceiptPid] = useState("")
   const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
-  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
   const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
 
@@ -174,7 +176,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
   const [returnFrom, setReturnFrom] = useState("")
   const [returnRows, setReturnRows] = useState<{ chemical_id: number | null; quantity: number; ledger_folio: string; description: string; remarks: string }[]>(
-    Array(8).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
+    Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
   )
   const [receivingOfficer, setReceivingOfficer] = useState("")
   const [officerInCharge, setOfficerInCharge] = useState("")
@@ -290,6 +292,21 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const getStockForChemical = (chemId: number): ChemicalStock | undefined =>
     chemicalStocks.find((s) => s.chemical_id === chemId)
 
+  const getAvailableChemicals = () => {
+    return chemicals
+      .filter(c => {
+        const stock = chemicalStocks.find(s => s.chemical_id === c.id)
+        // Show only if active AND has stock > 0
+        return stock ? stock.current_stock > 0 : true
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  const getChemicalQuantity = (chemicalId: number) => {
+    const stock = chemicalStocks.find(s => s.chemical_id === chemicalId)
+    return stock?.current_stock ?? 0
+  }
+
   const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
     const updated = rows.map((row, i) => {
       if (i !== index) return row
@@ -377,7 +394,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
     setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
     setFromLocationId(null); setToLocationId(null)
-    setVoucherRows([emptyRow(), emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+        setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
   }
 
@@ -387,6 +404,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!activeRows.length) { toast.error("Add at least one item"); return }
     if (!receiptLocationId) { toast.error("Select receiving location"); return }
     if (!receiptSupplierId) { toast.error("Select a supplier"); return }
+    if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -398,9 +416,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         supplier_id: receiptSupplierId,
         quantity_received: r.quantity,
         unit_price: r.rate,
-        batch_number: receiptVoucherNo,
+        batch_number: receiptBatchNumber,
+        expiry_date: receiptExpiryDate || null,
         receipt_date: receiptDate,
-        notes: `A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+        notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
       }))
 
@@ -419,9 +438,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   }
 
   const resetReceiptForm = () => {
-    setReceiptVoucherNo(""); setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
+    setReceiptVoucherNo(""); setReceiptBatchNumber(""); setReceiptExpiryDate("")
+    setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
     setReceiptLocationId(null); setReceiptStorekeeperSig("")
-    setReceiptRows([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
+    setReceiptRows([emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
 
@@ -613,7 +633,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
           ════════════════════════════════════════════════════ */}
       <Dialog open={showIssueDialog} onOpenChange={setShowIssueDialog}>
-        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -733,9 +753,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                               <SelectValue placeholder="Select..." />
                             </SelectTrigger>
                             <SelectContent>
-                              {chemicals.map((c) => (
-                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                              ))}
+                              {getAvailableChemicals().map((c) => {
+                                const qty = getChemicalQuantity(c.id)
+                                return (
+                                  <SelectItem key={c.id} value={String(c.id)}>
+                                    {c.name} ({qty} {c.measurement_unit})
+                                  </SelectItem>
+                                )
+                              })}
                             </SelectContent>
                           </Select>
                         </td>
@@ -747,7 +772,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input value={row.unit_type} placeholder="unit"
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "unit_type", e.target.value)}
-                            className="h-8 text-xs text-center" />
+                            className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical, click to edit" />
                         </td>
                         <td className="p-1">
                           <Input value={row.ledger_folio} placeholder="folio"
@@ -757,7 +782,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" title="Auto-populated from chemical stock, edit to override" />
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock, click to edit" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
@@ -821,7 +846,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           STORE RECEIPT VOUCHER DIALOG (AV Number)
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReceiptDialog} onOpenChange={setShowReceiptDialog}>
-        <DialogContent className="max-w-5xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -852,6 +877,18 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">A/C of (Account Reference)</Label>
                 <Input placeholder="Account reference" value={receiptAccountRef} onChange={(e) => setReceiptAccountRef(e.target.value)} className="mt-1" />
+              </div>
+            </div>
+
+            {/* Row 2B: Batch Number + Expiry Date */}
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Batch Number *</Label>
+                <Input placeholder="e.g. BATCH-001" value={receiptBatchNumber} onChange={(e) => setReceiptBatchNumber(e.target.value)} className="mt-1" required />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Expiry Date</Label>
+                <Input type="date" value={receiptExpiryDate} onChange={(e) => setReceiptExpiryDate(e.target.value)} className="mt-1" />
               </div>
             </div>
 
@@ -902,12 +939,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                     <tr>
                       <th className="p-2 text-left font-semibold w-12">Ledger Folio</th>
                       <th className="p-2 text-center font-semibold w-20">Quantity</th>
-                      <th className="p-2 text-left font-semibold">Description of Goods</th>
+                      <th className="p-2 text-left font-semibold flex-1">Description of Goods</th>
+                      <th className="p-2 text-center font-semibold w-16">Unit</th>
                       <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
                       <th className="p-2 text-right font-semibold w-20">Amt ¢</th>
                       <th className="p-2 text-right font-semibold w-16">P</th>
                       <th className="p-2 text-center font-semibold w-20">Credit To Head</th>
-                      <th className="p-2 text-center font-semibold w-20">Item</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -933,15 +970,22 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                             </SelectTrigger>
                             <SelectContent>
                               {chemicals.map((c) => (
-                                <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                                <SelectItem key={c.id} value={String(c.id)}>
+                                  {c.name} ({getChemicalQuantity(c.id)} {c.measurement_unit})
+                                </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         </td>
                         <td className="p-1">
+                          <Input value={row.unit_type} placeholder="unit"
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "unit_type", e.target.value)}
+                            className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical" />
+                        </td>
+                        <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} />
+                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
@@ -952,10 +996,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                   </tbody>
                   <tfoot>
                     <tr className="border-t bg-muted/30">
-                      <td colSpan={4} className="p-2 text-right font-semibold text-sm">Total</td>
+                      <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
                       <td className="p-2 text-right font-bold">{grandTotal(receiptRows).cedis}</td>
                       <td className="p-2 text-right font-bold">{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</td>
-                      <td colSpan={2}></td>
+                      <td colSpan={1}></td>
                     </tr>
                   </tfoot>
                 </table>
@@ -995,7 +1039,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
           MATERIAL RETURN BOOK DIALOG
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
-        <DialogContent className="max-w-4xl w-full max-h-[95vh] overflow-y-auto">
+        <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Division (Ghana Cocoa Board)</p>
@@ -1061,9 +1105,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                             <SelectValue placeholder="Select chemical..." />
                           </SelectTrigger>
                           <SelectContent>
-                            {chemicals.map((c) => (
-                              <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
-                            ))}
+                            {getAvailableChemicals().map((c) => {
+                              const qty = getChemicalQuantity(c.id)
+                              return (
+                                <SelectItem key={c.id} value={String(c.id)}>
+                                  {c.name} ({qty} {c.measurement_unit})
+                                </SelectItem>
+                              )
+                            })}
                           </SelectContent>
                         </Select>
                       </td>
