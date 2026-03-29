@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -45,6 +45,7 @@ const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requ
 const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
+const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -184,15 +185,17 @@ export function ChemicalDashboard() {
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
-      let chemicalQuery = supabase.from("chemicals").select("*", { count: "exact", head: true }).eq("active", true)
+      // Count chemicals: for consistency with the display list, count from chemical_stock (which has the actual stock records)
+      // This ensures the count matches what's displayed in the chemical list
+      let chemicalQuery = supabase
+        .from("chemical_stock")
+        .select("distinct chemical_id", { count: "exact", head: true })
+      
       if (isLocationRestricted && user?.location_id) {
-        chemicalQuery = supabase
-          .from("chemical_stock")
-          .select("chemical_id", { count: "exact", head: true })
-          .eq("location_id", user.location_id)
-          .gt("current_stock", 0)
+        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
       } else if (!isCentralKeeper) {
-        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "id")
+        // For location-filtered users, apply filter to location_id
+        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
       }
 
       const chemicalResult = await chemicalQuery
@@ -542,6 +545,10 @@ export function ChemicalDashboard() {
                         <TabsTrigger value="backup" className="text-xs md:text-sm py-2">
                           Backup
                         </TabsTrigger>
+                        <TabsTrigger value="audit-logs" className="text-xs md:text-sm py-2">
+                          <Shield className="h-3 w-3 mr-1" />
+                          Audit Logs
+                        </TabsTrigger>
                       </>
                     )}
                   </>
@@ -597,7 +604,7 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Inventory — read-only for HO Executive */}
+                  {/* Inventory �� read-only for HO Executive */}
                   {(isKeeperRole() || isHeadOfficeExecutive()) && (
                     <TabsContent value="inventory" className="mt-0 space-y-4">
                       <InventoryModule />
@@ -808,6 +815,21 @@ export function ChemicalDashboard() {
 
                       <TabsContent value="backup" className="mt-0 space-y-4">
                         <DatabaseBackup />
+                      </TabsContent>
+
+                      <TabsContent value="audit-logs" className="mt-0 space-y-4">
+                        <Card className="shadow-sm border-gray-200">
+                          <CardHeader>
+                            <CardTitle className="flex items-center gap-2">
+                              <Shield className="h-5 w-5 text-primary" />
+                              Audit Logs
+                            </CardTitle>
+                            <CardDescription>System activity log and user actions tracking</CardDescription>
+                          </CardHeader>
+                          <CardContent>
+                            <AuditTrailViewer />
+                          </CardContent>
+                        </Card>
                       </TabsContent>
                     </>
                   )}

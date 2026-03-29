@@ -16,10 +16,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Calendar } from "@/components/ui/calendar"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { format } from "date-fns"
-import { CalendarIcon, Search, Eye, Download, Filter, Shield, Activity, AlertTriangle } from "lucide-react"
+import { Search, Eye, Download, Filter, Shield, Activity, AlertTriangle } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuditLogger } from "@/lib/audit-logger"
 import { usePermissions } from "@/lib/permissions"
@@ -254,51 +252,26 @@ export function AuditTrailViewer() {
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-2">
                 <Label>Start Date</Label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn(
-                        "justify-start text-left font-normal",
-                        !filters.startDate && "text-muted-foreground",
-                      )}
-                    >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {filters.startDate ? format(filters.startDate, "PPP") : "Select date"}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0">
-                    <Calendar
-                      mode="single"
-                      selected={filters.startDate}
-                      onSelect={(date) => handleFilterChange("startDate", date)}
-                      initialFocus
-                    />
-                  </PopoverContent>
-                </Popover>
+                <Input
+                  type="date"
+                  value={filters.startDate ? format(filters.startDate, "yyyy-MM-dd") : ""}
+                  onChange={(e) =>
+                    handleFilterChange("startDate", e.target.value ? new Date(e.target.value) : undefined)
+                  }
+                  className="h-10"
+                />
               </div>
 
               <div className="space-y-2">
                 <Label>End Date</Label>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      className={cn("justify-start text-left font-normal", !filters.endDate && "text-muted-foreground")}
-                    >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      {filters.endDate ? format(filters.endDate, "PPP") : "Select date"}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0">
-                    <Calendar
-                      mode="single"
-                      selected={filters.endDate}
-                      onSelect={(date) => handleFilterChange("endDate", date)}
-                      initialFocus
-                    />
-                  </PopoverContent>
-                </Popover>
+                <Input
+                  type="date"
+                  value={filters.endDate ? format(filters.endDate, "yyyy-MM-dd") : ""}
+                  onChange={(e) =>
+                    handleFilterChange("endDate", e.target.value ? new Date(e.target.value) : undefined)
+                  }
+                  className="h-10"
+                />
               </div>
 
               <div className="space-y-2">
