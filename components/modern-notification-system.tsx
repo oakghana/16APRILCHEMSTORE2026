@@ -1,0 +1,473 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Bell, Loader2, CheckCircle2, AlertTriangle, Info, Clock, User, ArrowRight, MessageCircle, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
+
+interface Notification {
+  id: number
+  user_id: number
+  type: 'requisition_approval' | 'batch_inspection' | 'issuance_confirmation' | 'stock_alert' | 'system'
+  title: string
+  message: string
+  action_link?: string
+  priority: 'low' | 'medium' | 'high'
+  is_read: boolean
+  is_acknowledged: boolean
+  created_at: string
+  related_id?: number
+  related_table?: string
+}
+
+export function ModernNotificationSystem() {
+  const supabase = createClient()
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [user, setUser] = useState<any>(null)
+  const [selectedNotification, setSelectedNotification] = useState<Notification | null>(null)
+  const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false)
+  const [isMarkingRead, setIsMarkingRead] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'unread' | 'unacknowledged'>('all')
+
+  useEffect(() => {
+    fetchUser()
+    fetchNotifications()
+    
+    // Set up real-time subscription
+    const subscription = supabase
+      .channel('notifications')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
+        setNotifications(prev => [payload.new as Notification, ...prev])
+      })
+      .subscribe()
+
+    return () => {
+      subscription.unsubscribe()
+    }
+  }, [])
+
+  const fetchUser = async () => {
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      if (authUser?.email) {
+        const { data } = await supabase
+          .from('qcc_users')
+          .select('*')
+          .eq('email', authUser.email)
+          .single()
+        setUser(data)
+      }
+    } catch (error) {
+      console.error('Error fetching user:', error)
+    }
+  }
+
+  const fetchNotifications = async () => {
+    try {
+      setIsLoading(true)
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      
+      if (!authUser?.id) return
+
+      const { data, error } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('user_id', authUser.id)
+        .order('created_at', { ascending: false })
+        .limit(50)
+
+      if (error) throw error
+      setNotifications(data || [])
+    } catch (error) {
+      console.error('Error fetching notifications:', error)
+      toast.error('Failed to load notifications')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleMarkAsRead = async (notificationId: number) => {
+    try {
+      setIsMarkingRead(true)
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('id', notificationId)
+
+      if (error) throw error
+
+      setNotifications(prev =>
+        prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n)
+      )
+      toast.success('Notification marked as read')
+    } catch (error) {
+      console.error('Error marking notification as read:', error)
+      toast.error('Failed to mark notification as read')
+    } finally {
+      setIsMarkingRead(false)
+    }
+  }
+
+  const handleAcknowledge = async (notificationId: number) => {
+    try {
+      setIsMarkingRead(true)
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_acknowledged: true, is_read: true })
+        .eq('id', notificationId)
+
+      if (error) throw error
+
+      setNotifications(prev =>
+        prev.map(n => n.id === notificationId ? { ...n, is_acknowledged: true, is_read: true } : n)
+      )
+      toast.success('Notification acknowledged')
+    } catch (error) {
+      console.error('Error acknowledging notification:', error)
+      toast.error('Failed to acknowledge notification')
+    } finally {
+      setIsMarkingRead(false)
+    }
+  }
+
+  const handleDelete = async (notificationId: number) => {
+    try {
+      const { error } = await supabase
+        .from('notifications')
+        .delete()
+        .eq('id', notificationId)
+
+      if (error) throw error
+
+      setNotifications(prev => prev.filter(n => n.id !== notificationId))
+      toast.success('Notification deleted')
+    } catch (error) {
+      console.error('Error deleting notification:', error)
+      toast.error('Failed to delete notification')
+    }
+  }
+
+  const handleMarkAllAsRead = async () => {
+    try {
+      const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id)
+      if (unreadIds.length === 0) {
+        toast.info('All notifications are already read')
+        return
+      }
+
+      const { error } = await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .in('id', unreadIds)
+
+      if (error) throw error
+
+      setNotifications(prev =>
+        prev.map(n => unreadIds.includes(n.id) ? { ...n, is_read: true } : n)
+      )
+      toast.success('All notifications marked as read')
+    } catch (error) {
+      console.error('Error marking all as read:', error)
+      toast.error('Failed to mark all as read')
+    }
+  }
+
+  const getNotificationIcon = (type: string) => {
+    switch (type) {
+      case 'requisition_approval':
+        return <CheckCircle2 className="h-5 w-5 text-blue-500" />
+      case 'batch_inspection':
+        return <AlertTriangle className="h-5 w-5 text-amber-500" />
+      case 'issuance_confirmation':
+        return <CheckCircle2 className="h-5 w-5 text-green-500" />
+      case 'stock_alert':
+        return <AlertTriangle className="h-5 w-5 text-red-500" />
+      default:
+        return <Info className="h-5 w-5 text-gray-500" />
+    }
+  }
+
+  const getPriorityBadge = (priority: string) => {
+    const priorityConfig: Record<string, string> = {
+      'high': 'bg-red-100 text-red-800',
+      'medium': 'bg-yellow-100 text-yellow-800',
+      'low': 'bg-green-100 text-green-800',
+    }
+    return <Badge className={priorityConfig[priority] || 'bg-gray-100'}>{priority}</Badge>
+  }
+
+  const getTypeLabel = (type: string) => {
+    const typeConfig: Record<string, string> = {
+      'requisition_approval': 'Requisition Approval',
+      'batch_inspection': 'Batch Inspection',
+      'issuance_confirmation': 'Issuance Confirmation',
+      'stock_alert': 'Stock Alert',
+      'system': 'System',
+    }
+    return typeConfig[type] || type
+  }
+
+  const filteredNotifications = notifications.filter(n => {
+    if (filter === 'unread') return !n.is_read
+    if (filter === 'unacknowledged') return !n.is_acknowledged
+    return true
+  })
+
+  const unreadCount = notifications.filter(n => !n.is_read).length
+  const unacknowledgedCount = notifications.filter(n => !n.is_acknowledged).length
+
+  if (isLoading) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header Card */}
+      <Card className="border-0 shadow-sm bg-gradient-to-r from-blue-50 to-indigo-50">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Bell className="h-5 w-5" />
+                Notification Center
+              </CardTitle>
+              <CardDescription>
+                Manage your notifications and acknowledgments
+              </CardDescription>
+            </div>
+            <div className="text-right space-y-1">
+              <div className="text-2xl font-bold text-blue-600">{unreadCount}</div>
+              <p className="text-xs text-muted-foreground">Unread</p>
+            </div>
+          </div>
+        </CardHeader>
+      </Card>
+
+      {/* Notification Tabs and Controls */}
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg">Notifications</CardTitle>
+            {unreadCount > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleMarkAllAsRead}
+              >
+                Mark all as read
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+
+        <Tabs defaultValue={filter} onValueChange={(val) => setFilter(val as any)} className="w-full">
+          <div className="px-6 border-b">
+            <TabsList className="bg-transparent border-b-0 p-0 h-auto w-full justify-start">
+              <TabsTrigger 
+                value="all" 
+                className="text-sm border-b-2 border-transparent data-[state=active]:border-primary rounded-none py-3"
+              >
+                All
+                <Badge variant="secondary" className="ml-2">{notifications.length}</Badge>
+              </TabsTrigger>
+              <TabsTrigger 
+                value="unread"
+                className="text-sm border-b-2 border-transparent data-[state=active]:border-primary rounded-none py-3"
+              >
+                Unread
+                <Badge variant="secondary" className="ml-2">{unreadCount}</Badge>
+              </TabsTrigger>
+              <TabsTrigger 
+                value="unacknowledged"
+                className="text-sm border-b-2 border-transparent data-[state=active]:border-primary rounded-none py-3"
+              >
+                Awaiting Action
+                <Badge variant="secondary" className="ml-2">{unacknowledgedCount}</Badge>
+              </TabsTrigger>
+            </TabsList>
+          </div>
+
+          <ScrollArea className="h-96">
+            <div className="p-6 space-y-3">
+              {filteredNotifications.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-12 text-center">
+                  <Bell className="h-12 w-12 text-muted-foreground/30 mb-3" />
+                  <p className="text-muted-foreground">No notifications to display</p>
+                </div>
+              ) : (
+                filteredNotifications.map(notification => (
+                  <div
+                    key={notification.id}
+                    className={`p-4 rounded-lg border-2 transition-all ${
+                      notification.is_read
+                        ? 'bg-background border-border'
+                        : 'bg-blue-50 border-blue-200'
+                    } ${!notification.is_acknowledged ? 'ring-2 ring-amber-300' : ''}`}
+                  >
+                    <div className="flex gap-3">
+                      {/* Icon */}
+                      <div className="flex-shrink-0 pt-0.5">
+                        {getNotificationIcon(notification.type)}
+                      </div>
+
+                      {/* Content */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1">
+                            <h3 className="font-semibold text-sm">{notification.title}</h3>
+                            <p className="text-sm text-muted-foreground mt-0.5 line-clamp-2">
+                              {notification.message}
+                            </p>
+                          </div>
+                          <div className="flex-shrink-0 flex gap-1">
+                            {getPriorityBadge(notification.priority)}
+                            {!notification.is_read && (
+                              <Badge className="bg-blue-500 text-white">New</Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Metadata */}
+                        <div className="flex items-center gap-2 mt-3 text-xs text-muted-foreground">
+                          <Clock className="h-3 w-3" />
+                          <span>{new Date(notification.created_at).toLocaleString()}</span>
+                          <span>•</span>
+                          <span>{getTypeLabel(notification.type)}</span>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex gap-2 mt-3">
+                          {notification.action_link && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="gap-1"
+                              asChild
+                            >
+                              <a href={notification.action_link}>
+                                <ArrowRight className="h-3 w-3" />
+                                View
+                              </a>
+                            </Button>
+                          )}
+
+                          {!notification.is_read && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleMarkAsRead(notification.id)}
+                              disabled={isMarkingRead}
+                            >
+                              Mark read
+                            </Button>
+                          )}
+
+                          {!notification.is_acknowledged && (
+                            <Button
+                              size="sm"
+                              onClick={() => handleAcknowledge(notification.id)}
+                              disabled={isMarkingRead}
+                              className="gap-1"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Acknowledge
+                            </Button>
+                          )}
+
+                          <Dialog>
+                            <DialogTrigger asChild>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => setSelectedNotification(notification)}
+                              >
+                                <MessageCircle className="h-3 w-3" />
+                              </Button>
+                            </DialogTrigger>
+                            <DialogContent>
+                              <DialogHeader>
+                                <DialogTitle>{notification.title}</DialogTitle>
+                                <DialogDescription>
+                                  {getTypeLabel(notification.type)} • {new Date(notification.created_at).toLocaleString()}
+                                </DialogDescription>
+                              </DialogHeader>
+                              <div className="space-y-4">
+                                <p className="text-sm">{notification.message}</p>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-semibold">Priority:</span>
+                                  {getPriorityBadge(notification.priority)}
+                                </div>
+                                {notification.related_id && (
+                                  <div className="text-xs text-muted-foreground">
+                                    Related ID: {notification.related_id}
+                                  </div>
+                                )}
+                              </div>
+                            </DialogContent>
+                          </Dialog>
+
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDelete(notification.id)}
+                            className="text-destructive hover:text-destructive"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </ScrollArea>
+        </Tabs>
+      </Card>
+
+      {/* Notification Statistics */}
+      {notifications.length > 0 && (
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card className="shadow-sm">
+            <CardContent className="pt-6">
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-muted-foreground">Total Notifications</p>
+                <p className="text-3xl font-bold">{notifications.length}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="shadow-sm">
+            <CardContent className="pt-6">
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-muted-foreground">Unread</p>
+                <p className="text-3xl font-bold text-blue-600">{unreadCount}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="shadow-sm">
+            <CardContent className="pt-6">
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-muted-foreground">Awaiting Acknowledgment</p>
+                <p className="text-3xl font-bold text-amber-600">{unacknowledgedCount}</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}

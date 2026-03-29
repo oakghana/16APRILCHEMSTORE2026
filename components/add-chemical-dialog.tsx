@@ -309,171 +309,158 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
           </form>
         )}
 
-        {/* Step 2 — Per-Location Stock Levels */}
+        {/* Step 2 — Location Type Stock Level Defaults */}
         {step === STEP_STOCK && (
           <div className="flex flex-col gap-4 overflow-hidden pt-2">
-            {/* Global default panel */}
-            <div className="rounded-lg border bg-muted/30 p-3 shrink-0">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-primary shrink-0" />
-                  <span className="text-sm font-medium">Apply default to locations:</span>
+            {/* Header */}
+            <div className="rounded-lg border bg-gradient-to-r from-green-50 to-emerald-50 p-4 shrink-0">
+              <div className="flex items-center gap-3 mb-2">
+                <Globe className="h-5 w-5 text-green-600" />
+                <h3 className="font-semibold text-green-900">Set Stock Level Defaults by Location Type</h3>
+              </div>
+              <p className="text-sm text-green-800">
+                Define minimum and maximum stock levels for each location type. These defaults will be applied to all locations of that type.
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <Badge variant={totalConfigured === 3 ? "default" : "secondary"} className="text-xs">
+                  {totalConfigured}/3 location types configured
+                </Badge>
+              </div>
+            </div>
+
+            {/* Stock level defaults by location type */}
+            <div className="space-y-4 overflow-y-auto flex-1 pr-1">
+              <div className="rounded-lg border bg-white p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <Label className="text-sm font-semibold">Central (Head Office)</Label>
+                    <p className="text-xs text-muted-foreground">Applied to all Central/HO locations</p>
+                  </div>
+                  <Badge variant="outline" className="text-xs bg-green-50 text-green-700 border-green-200">Central</Badge>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Default Min</Label>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="central-min" className="text-xs font-medium">Minimum Stock <span className="text-destructive">*</span></Label>
                     <Input
+                      id="central-min"
                       type="number"
                       min="0"
                       step="0.01"
-                      value={defaultMin}
-                      onChange={(e) => setDefaultMin(e.target.value)}
-                      placeholder="e.g. 50"
-                      className="w-28 h-8 text-sm"
+                      value={locationDefaults.Central.minimum_stock}
+                      onChange={(e) => updateLocationDefault("Central", "minimum_stock", e.target.value)}
+                      placeholder="e.g. 100"
+                      className="h-8 text-sm"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">Default Max</Label>
+                  <div className="space-y-2">
+                    <Label htmlFor="central-max" className="text-xs font-medium">Maximum Stock <span className="text-destructive">*</span></Label>
                     <Input
+                      id="central-max"
                       type="number"
                       min="1"
                       step="0.01"
-                      value={defaultMax}
-                      onChange={(e) => setDefaultMax(e.target.value)}
-                      placeholder="e.g. 500"
-                      className="w-28 h-8 text-sm"
+                      value={locationDefaults.Central.maximum_stock}
+                      onChange={(e) => updateLocationDefault("Central", "maximum_stock", e.target.value)}
+                      placeholder="e.g. 1000"
+                      className="h-8 text-sm"
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="mt-5"
-                    onClick={applyDefaultToAll}
-                  >
-                    Apply to All
-                  </Button>
                 </div>
-                <div className="ml-auto flex items-center gap-2 mt-auto">
-                  <Badge variant={configuredLocations === totalLocations ? "default" : "secondary"} className="text-xs">
-                    {configuredLocations}/{totalLocations} locations configured
-                  </Badge>
+              </div>
+
+              <div className="rounded-lg border bg-white p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <Label className="text-sm font-semibold">Regional</Label>
+                    <p className="text-xs text-muted-foreground">Applied to all Regional store locations</p>
+                  </div>
+                  <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">Regional</Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="regional-min" className="text-xs font-medium">Minimum Stock <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="regional-min"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={locationDefaults.Regional.minimum_stock}
+                      onChange={(e) => updateLocationDefault("Regional", "minimum_stock", e.target.value)}
+                      placeholder="e.g. 50"
+                      className="h-8 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="regional-max" className="text-xs font-medium">Maximum Stock <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="regional-max"
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={locationDefaults.Regional.maximum_stock}
+                      onChange={(e) => updateLocationDefault("Regional", "maximum_stock", e.target.value)}
+                      placeholder="e.g. 500"
+                      className="h-8 text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-white p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <Label className="text-sm font-semibold">District</Label>
+                    <p className="text-xs text-muted-foreground">Applied to all District office locations</p>
+                  </div>
+                  <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">District</Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="district-min" className="text-xs font-medium">Minimum Stock <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="district-min"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={locationDefaults.District.minimum_stock}
+                      onChange={(e) => updateLocationDefault("District", "minimum_stock", e.target.value)}
+                      placeholder="e.g. 25"
+                      className="h-8 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="district-max" className="text-xs font-medium">Maximum Stock <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="district-max"
+                      type="number"
+                      min="1"
+                      step="0.01"
+                      value={locationDefaults.District.maximum_stock}
+                      onChange={(e) => updateLocationDefault("District", "maximum_stock", e.target.value)}
+                      placeholder="e.g. 250"
+                      className="h-8 text-sm"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Per-region accordion */}
-            {loading ? (
-              <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
-                Loading locations...
-              </div>
-            ) : (
-              <div className="overflow-y-auto flex-1 space-y-2 pr-1">
-                {regionGroups.map((rg) => {
-                  const regionConfigured = rg.locations.filter((l) => l.minimum_stock && l.maximum_stock).length
-                  return (
-                    <div key={rg.region_id} className="rounded-lg border">
-                      {/* Region header */}
-                      <button
-                        type="button"
-                        onClick={() => toggleRegion(rg.region_id)}
-                        className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-muted/50 transition-colors rounded-t-lg"
-                      >
-                        <div className="flex items-center gap-2">
-                          {rg.expanded ? (
-                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                          )}
-                          <MapPin className="h-3.5 w-3.5 text-primary" />
-                          <span className="text-sm font-semibold">{rg.region_name}</span>
-                          <Badge variant="outline" className="text-xs font-normal">
-                            {rg.locations.length} locations
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge
-                            variant={regionConfigured === rg.locations.length ? "default" : "secondary"}
-                            className="text-xs"
-                          >
-                            {regionConfigured}/{rg.locations.length}
-                          </Badge>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="text-xs h-7 px-2"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              applyDefaultToRegion(rg.region_id)
-                            }}
-                          >
-                            Apply default
-                          </Button>
-                        </div>
-                      </button>
-
-                      {/* Location rows */}
-                      {rg.expanded && (
-                        <div className="border-t">
-                          <div className="grid grid-cols-[1fr_120px_120px] gap-0 px-4 py-1.5 bg-muted/20 text-xs text-muted-foreground font-medium">
-                            <span>Location</span>
-                            <span className="text-center">Min Stock <span className="text-destructive">*</span></span>
-                            <span className="text-center">Max Stock <span className="text-destructive">*</span></span>
-                          </div>
-                          {rg.locations.map((loc, idx) => (
-                            <div
-                              key={loc.location_id}
-                              className={`grid grid-cols-[1fr_120px_120px] gap-2 items-center px-4 py-2 ${
-                                idx < rg.locations.length - 1 ? "border-b border-border/50" : ""
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <p className="text-sm font-medium truncate">{loc.location_name}</p>
-                                <p className="text-xs text-muted-foreground">{loc.location_type}</p>
-                              </div>
-                              <Input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={loc.minimum_stock}
-                                onChange={(e) =>
-                                  updateLocationStock(loc.location_id, "minimum_stock", e.target.value)
-                                }
-                                placeholder="Min"
-                                className={`h-8 text-sm text-center ${
-                                  !loc.minimum_stock ? "border-amber-400/60 bg-amber-50/30" : ""
-                                }`}
-                              />
-                              <Input
-                                type="number"
-                                min="1"
-                                step="0.01"
-                                value={loc.maximum_stock}
-                                onChange={(e) =>
-                                  updateLocationStock(loc.location_id, "maximum_stock", e.target.value)
-                                }
-                                placeholder="Max"
-                                className={`h-8 text-sm text-center ${
-                                  !loc.maximum_stock ? "border-amber-400/60 bg-amber-50/30" : ""
-                                }`}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-
-            <DialogFooter className="gap-2 pt-2 shrink-0 border-t">
-              <Button type="button" variant="outline" onClick={() => setStep(STEP_DETAILS)} disabled={saving}>
-                Back
+            {/* Buttons */}
+            <DialogFooter className="gap-2 pt-4 shrink-0 border-t">
+              <Button 
+                type="button" 
+                variant="outline" 
+                onClick={() => setStep(STEP_DETAILS)}
+              >
+                Back: Edit Details
               </Button>
-              <Button type="button" onClick={handleSave} disabled={saving || loading}>
-                {saving ? "Saving..." : "Save Chemical"}
+              <Button 
+                onClick={handleSave} 
+                disabled={saving || totalConfigured < 3}
+                className="gap-2"
+              >
+                {saving && <div className="h-4 w-4 animate-spin rounded-full border-2 border-background border-t-foreground" />}
+                {saving ? "Creating Chemical..." : "Create Chemical"}
               </Button>
             </DialogFooter>
           </div>
