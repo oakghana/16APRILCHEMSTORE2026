@@ -33,7 +33,7 @@ export function StorekeeperIssuanceDashboard() {
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
     ledger_folio: '',
-    rate: '',
+    itemRates: {} as Record<number, number>, // Per-item rates indexed by requisition_item ID
     notes: '',
   })
 
@@ -70,7 +70,26 @@ export function StorekeeperIssuanceDashboard() {
         .order('created_at', { ascending: false })
 
       if (appError) throw appError
-      setPendingRequisitions(approved || [])
+      
+      // Fetch unit prices from chemical_stock for each item
+      const enrichedApproved = await Promise.all(approved.map(async (req: any) => {
+        const enrichedItems = await Promise.all(req.requisition_items.map(async (item: any) => {
+          const { data: stock } = await supabase
+            .from('chemical_stock')
+            .select('unit_price')
+            .eq('chemical_id', item.chemical_id)
+            .eq('location_id', user?.location_id || 1)
+            .single()
+          
+          return {
+            ...item,
+            unit_price: stock?.unit_price || 0,
+          }
+        }))
+        return { ...req, requisition_items: enrichedItems }
+      }))
+      
+      setPendingRequisitions(enrichedApproved || [])
 
       // Fetch already issued requisitions
       const { data: issued, error: issError } = await supabase
@@ -97,7 +116,12 @@ export function StorekeeperIssuanceDashboard() {
   const handleIssueClick = (requisition: any) => {
     setSelectedRequisition(requisition)
     setIsIssueDialogOpen(true)
-    setIssueFormData({ batch_number: '', ledger_folio: '', rate: '', notes: '' })
+    // Initialize per-item rates with prices from chemical_stock
+    const itemRates: Record<number, number> = {}
+    requisition.requisition_items.forEach((item: any) => {
+      itemRates[item.id] = item.unit_price || 0
+    })
+    setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
   }
 
   const handleGenerateVoucher = async () => {
@@ -116,12 +140,13 @@ export function StorekeeperIssuanceDashboard() {
 
       const voucherNumber = `QCC-SL-${String((count || 0) + 1).padStart(7, '0')}`
 
-      // Calculate totals
+      // Calculate totals using per-item rates
       let totalAmountGhc = 0
       let totalAmountGp = 0
 
       selectedRequisition.requisition_items.forEach((item: any) => {
-        const itemTotal = (parseFloat(issueFormData.rate) || 0) * (item.quantity_figures || 0)
+        const itemRate = issueFormData.itemRates[item.id] || 0
+        const itemTotal = itemRate * (item.quantity_figures || 0)
         totalAmountGhc += Math.floor(itemTotal)
         totalAmountGp += (itemTotal % 1) * 100
       })
@@ -186,12 +211,13 @@ export function StorekeeperIssuanceDashboard() {
       // Table content
       pdf.setFont(undefined, 'normal')
       selectedRequisition.requisition_items.forEach((item: any) => {
-        const itemAmount = (parseFloat(issueFormData.rate) || 0) * (item.quantity_figures || 0)
+        const itemRate = issueFormData.itemRates[item.id] || 0
+        const itemAmount = itemRate * (item.quantity_figures || 0)
         pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
         pdf.text(item.chemicals?.measurement_unit || '', 50, yPosition)
         pdf.text(item.chemicals?.chemical_name?.substring(0, 40) || '', 75, yPosition)
         pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
-        pdf.text((parseFloat(issueFormData.rate) || 0).toFixed(2), 155, yPosition)
+        pdf.text(itemRate.toFixed(2), 155, yPosition)
         pdf.text(itemAmount.toFixed(2), 180, yPosition)
         yPosition += 6
         if (yPosition > pageHeight - 30) {
@@ -407,17 +433,37 @@ export function StorekeeperIssuanceDashboard() {
                       placeholder="Enter ledger folio"
                     />
                   </div>
+                </div>
 
-                  <div>
-                    <Label htmlFor="rate">Unit Rate (GH₵)</Label>
-                    <Input
-                      id="rate"
-                      type="number"
-                      step="0.01"
-                      value={issueFormData.rate}
-                      onChange={e => setIssueFormData({ ...issueFormData, rate: e.target.value })}
-                      placeholder="0.00"
-                    />
+                {/* Per-Item Unit Rates */}
+                <div className="space-y-3">
+                  <Label className="text-base font-semibold">Unit Rates by Chemical (GH₵)</Label>
+                  <div className="space-y-2 max-h-48 overflow-y-auto border rounded p-3 bg-muted/50">
+                    {selectedRequisition.requisition_items?.map((item: any) => (
+                      <div key={item.id} className="flex items-center gap-2">
+                        <span className="text-sm flex-1 min-w-0">
+                          <span className="font-medium">{item.chemicals?.name}</span>
+                          <span className="text-xs text-muted-foreground ml-1">
+                            ({item.quantity_figures} {item.chemicals?.measurement_unit})
+                          </span>
+                        </span>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={issueFormData.itemRates[item.id] || ''}
+                          onChange={e => setIssueFormData({
+                            ...issueFormData,
+                            itemRates: {
+                              ...issueFormData.itemRates,
+                              [item.id]: parseFloat(e.target.value) || 0
+                            }
+                          })}
+                          placeholder="0.00"
+                          className="w-24 text-sm"
+                        />
+                      </div>
+                    ))}
                   </div>
                 </div>
 
