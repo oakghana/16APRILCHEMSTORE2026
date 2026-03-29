@@ -108,11 +108,14 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
 
   const handleSave = async () => {
     // Double-check all required fields before saving
-    if (!formData.name.trim()) {
+    const trimmedName = formData.name.trim()
+    const trimmedUnit = formData.measurement_unit.trim()
+    
+    if (!trimmedName) {
       return toast.error("Chemical name is required")
     }
-    if (!formData.measurement_unit) {
-      return toast.error("Measurement unit is required")
+    if (!trimmedUnit) {
+      return toast.error("Measurement unit is required - please go back and select one")
     }
 
     // Validate all location types have min/max
@@ -141,8 +144,8 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
 
       // Log values for debugging
       console.log("[v0] Creating chemical with:", {
-        name: formData.name.trim(),
-        measurement_unit: formData.measurement_unit,
+        name: trimmedName,
+        measurement_unit: trimmedUnit,
         description: formData.description.trim(),
         safety_notes: formData.safety_notes.trim(),
       })
@@ -152,9 +155,9 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
         .from("chemicals")
         .insert([
           {
-            name: formData.name.trim(),
+            name: trimmedName,
             description: formData.description.trim(),
-            measurement_unit: formData.measurement_unit.trim(),
+            measurement_unit: trimmedUnit,
             safety_notes: formData.safety_notes.trim(),
             active: true,
           },
