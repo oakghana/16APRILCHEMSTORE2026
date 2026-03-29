@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { formatCurrency } from "@/lib/utils/currency"
 import { toast } from "sonner"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -276,6 +277,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const supabase = createClient()
     setLoading(true)
     try {
+      console.log("[v0] Loading records - isHOUser:", isHOUser(), "userRole:", userRole, "userLocationId:", userLocationId)
+      
       // Build base queries
       let issuanceQuery = supabase
         .from("chemical_issuances")
@@ -286,18 +289,24 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, quantity_received, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units as quantity_received, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
         .order("created_at", { ascending: false })
         .limit(100)
 
       // Non-HO users only see their own location's data
       if (!isHOUser() && userLocationId) {
+        console.log("[v0] Filtering - non-HO user, location:", userLocationId)
         issuanceQuery = issuanceQuery.eq("from_location_id", userLocationId)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
+      } else {
+        console.log("[v0] HO user - showing all receipts")
       }
 
       const [issuanceRes, receiptRes] = await Promise.all([issuanceQuery, receiptQuery])
 
+      console.log("[v0] issuance result:", { error: issuanceRes.error, count: issuanceRes.data?.length })
+      console.log("[v0] receipt result:", { error: receiptRes.error, count: receiptRes.data?.length, samples: receiptRes.data?.slice(0, 2) })
+      
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
 
@@ -306,7 +315,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     } finally {
       setLoading(false)
     }
-  }, [isHOUser, userLocationId])
+  }, [isHOUser, userLocationId, userRole])
 
   useEffect(() => {
     loadReferenceData()
@@ -447,31 +456,58 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!receiptSupplierId) { toast.error("Select a supplier"); return }
     if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
 
+    console.log("[v0] Receipt submit - locationId:", receiptLocationId, "supplierId:", receiptSupplierId, "items:", activeRows.length)
+
     setSubmitting(true)
     const supabase = createClient()
 
     try {
+      // Use user from useAuth hook that's already loaded
+      if (!user?.id) {
+        throw new Error("User session not available. Please refresh and try again.")
+      }
+
+      console.log("[v0] Receipt save - using user ID from hook:", user.id)
+
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
         location_id: receiptLocationId,
         supplier_id: receiptSupplierId,
-        quantity_received: r.quantity,
+        number_of_units: r.quantity,
         unit_price: r.rate,
         batch_number: receiptBatchNumber,
         expiry_date: receiptExpiryDate || null,
         receipt_date: receiptDate,
         notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
+        received_by: user.id,
       }))
 
+      console.log("[v0] Inserting receipts:", inserts)
+      
       const { error } = await supabase.from("chemical_receipts").insert(inserts)
       if (error) throw error
 
+      // Also create transaction records for audit trail
+      const transactionInserts = activeRows.map((r) => ({
+        chemical_id: r.chemical_id,
+        location_id: receiptLocationId,
+        user_id: user.id,
+        type: "receipt",
+        quantity: r.quantity,
+        remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
+      }))
+
+      const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
+      if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
+
+      console.log("[v0] Receipt saved successfully, reloading records...")
       toast.success("Store Receipt Voucher saved successfully")
       setShowReceiptDialog(false)
       resetReceiptForm()
-      loadRecords()
+      await loadRecords()
     } catch (err: any) {
+      console.error("[v0] Receipt save error:", err)
       toast.error(err.message || "Failed to save receipt")
     } finally {
       setSubmitting(false)
@@ -690,17 +726,23 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {receipts.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
-                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell>{r.quantity_received}</TableCell>
-                        <TableCell>{r.unit_price?.toFixed(2) ?? "—"}</TableCell>
-                        <TableCell>{r.unit_price && r.quantity_received ? (r.unit_price * r.quantity_received).toFixed(2) : "—"}</TableCell>
-                        <TableCell>{r.receipt_date}</TableCell>
-                        <TableCell>{r.expiry_date || "—"}</TableCell>
-                      </TableRow>
-                    ))}
+                    {receipts.map((r: any) => {
+                      const qty = r.quantity_received || r.number_of_units || 0
+                      const price = r.unit_price || 0
+                      const total = qty * price
+                      console.log("[v0] Receipt row:", { qty, price, total, r: r.id })
+                      return (
+                        <TableRow key={r.id}>
+                          <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
+                          <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                          <TableCell>{qty}</TableCell>
+                          <TableCell>{formatCurrency(price)}</TableCell>
+                          <TableCell>{formatCurrency(total)}</TableCell>
+                          <TableCell>{r.receipt_date || "—"}</TableCell>
+                          <TableCell>{r.expiry_date || "—"}</TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               )}
@@ -758,7 +800,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
-          ══════════════════════════════════════��═════════════ */}
+          ════════════════��═════════════════════���═���═══════════ */}
       <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
@@ -1148,10 +1190,15 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock" />
+                            className="h-8 text-xs text-right"
+                            placeholder="0.00"
+                            step="0.01"
+                            min="0"
+                            type="number"
+                            title="Enter the unit price for this chemical" />
                         </td>
-                        <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
-                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
+                        <td className="p-1 text-right pr-3 text-sm font-medium">{formatCurrency((row.amount_cedis || 0) + ((row.amount_pesewas || 0) / 100), false)}</td>
+                        <td className="p-1 text-right pr-3 text-sm text-muted-foreground"></td>
                         <td className="p-1"><Input placeholder="Head" className="h-8 text-xs text-center" /></td>
                         <td className="p-1"><Input placeholder="Item" className="h-8 text-xs text-center" /></td>
                       </tr>
@@ -1160,8 +1207,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                   <tfoot>
                     <tr className="border-t bg-muted/30">
                       <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
-                      <td className="p-2 text-right font-bold">{grandTotal(receiptRows).cedis}</td>
-                      <td className="p-2 text-right font-bold">{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</td>
+                      <td className="p-2 text-right font-bold">{formatCurrency(grandTotal(receiptRows).cedis + (grandTotal(receiptRows).pesewas / 100), false)}</td>
+                      <td className="p-2 text-right font-bold"></td>
                       <td colSpan={1}></td>
                     </tr>
                   </tfoot>
@@ -1182,7 +1229,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               </div>
               <div className="flex items-end">
                 <p className="text-sm text-muted-foreground">
-                  Total: <span className="font-bold text-foreground">GH¢ {grandTotal(receiptRows).cedis}.{String(grandTotal(receiptRows).pesewas).padStart(2, "0")}</span>
+                  Total: <span className="font-bold text-foreground">{formatCurrency(grandTotal(receiptRows).cedis + (grandTotal(receiptRows).pesewas / 100))}</span>
                 </p>
               </div>
             </div>

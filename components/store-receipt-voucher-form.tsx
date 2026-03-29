@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
+import { formatCurrency } from '@/lib/utils/currency';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer } from 'lucide-react';
@@ -359,7 +360,7 @@ export function StoreReceiptVoucherFormComponent() {
                 ))}
                 <tr className="font-semibold bg-gray-50">
                   <td colSpan={4} className="border border-gray-300 p-2 text-right">Total:</td>
-                  <td className="border border-gray-300 p-2">{calculateTotal().toFixed(2)}</td>
+                  <td className="border border-gray-300 p-2">{formatCurrency(calculateTotal(), false)}</td>
                   <td colSpan={2} className="border border-gray-300 p-2"></td>
                 </tr>
               </tbody>
