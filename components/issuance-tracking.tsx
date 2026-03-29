@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2 } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X } from "lucide-react"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -62,6 +62,7 @@ interface IssuanceRecord {
   confirmed: boolean
   authorization_status: string
   created_at: string
+  is_deactivated: boolean
   chemicals?: { name: string; measurement_unit: string }
 }
 
@@ -143,6 +144,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [showReceiptDialog, setShowReceiptDialog] = useState(false)
   const [showReturnDialog, setShowReturnDialog] = useState(false)
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
+  const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
 
   // ── Issuance form state ──
   const [sivNumber, setSivNumber] = useState("")
@@ -215,13 +217,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     
     // HO users see all locations' stock; others see only their location
     if (!isHOUser() && userLocationId) {
-      console.log("[v0] Loading stock for location:", userLocationId, "user role:", userRole)
       stockQuery = stockQuery.eq("location_id", userLocationId)
-    } else {
-      console.log("[v0] Loading all stock - isHO:", isHOUser())
     }
     const stockRes = await stockQuery
-    console.log("[v0] Stock loaded - count:", stockRes.data?.length, "isHO:", isHOUser(), "userLoc:", userLocationId)
 
     // Suppliers
     const suppRes = await supabase
@@ -251,7 +249,6 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
     if (chemRes.data) setChemicals(chemRes.data)
     if (stockRes.data) {
-      console.log("[v0] Chemical stocks loaded:", stockRes.data)
       setChemicalStocks(stockRes.data as any)
     }
     if (suppRes.data) setSuppliers(suppRes.data as any)
@@ -339,7 +336,6 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       relevantStocks = relevantStocks.filter(s => s.location_id === userLocationId)
     }
     const quantity = relevantStocks.reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
-    console.log("[v0] getChemicalQuantity - chemicalId:", chemicalId, "isHO:", isHOUser(), "userLoc:", userLocationId, "relevantStocks:", relevantStocks.length, "quantity:", quantity)
     return quantity
   }
 
@@ -479,6 +475,74 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
 
+  // ── Delete Issuance (Soft Delete) ──
+  const deleteIssuance = async (issuanceId: number, issuedBy: number) => {
+    // Check if user is the one who created it or is admin
+    if (user?.id !== issuedBy && !isHOUser()) {
+      toast.error("You can only delete your own issuances")
+      return
+    }
+
+    if (!confirm("Are you sure you want to delete this issuance? This action cannot be undone.")) {
+      return
+    }
+
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("chemical_issuances")
+        .update({ is_deactivated: true })
+        .eq("id", issuanceId)
+
+      if (error) throw error
+      toast.success("Issuance deleted successfully")
+      loadRecords()
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete issuance")
+    }
+  }
+
+  // ── Edit Issuance ──
+  const editIssuance = (issuance: IssuanceRecord) => {
+    // Check if user is the one who created it
+    if (user?.id !== issuance.issued_by && !isHOUser()) {
+      toast.error("You can only edit your own issuances")
+      return
+    }
+
+    // Check if not yet confirmed
+    if (issuance.confirmed) {
+      toast.error("Cannot edit confirmed issuances")
+      return
+    }
+
+    // Load issuance data into form for editing
+    setEditingIssuanceId(issuance.id)
+    setVoucherNo(issuance.requisition_number)
+    setDepartmentName("")
+    setStationName("")
+    setSelectOfficer(String(issuance.issued_to))
+    setSelectDestination(String(issuance.to_location_id || ""))
+    setIssuingLocation(String(issuance.from_location_id))
+    setPurpose(issuance.purpose)
+    setNotes(issuance.notes)
+
+    // Load voucher rows
+    setVoucherRows([
+      {
+        chemical_id: issuance.chemical_id,
+        quantity: issuance.number_of_units,
+        unit_type: issuance.unit_type,
+        rate: issuance.unit_price || 0,
+        ledger_folio: "",
+        amount_cedis: 0,
+        amount_pesewas: 0,
+      },
+    ])
+
+    setShowIssueDialog(true)
+  }
+
   const statusBadge = (confirmed: boolean) =>
     confirmed
       ? <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
@@ -542,7 +606,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                       <TableHead>Total (GH¢)</TableHead>
                       <TableHead>Date</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead></TableHead>
+                      <TableHead className="text-center">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -555,10 +619,26 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <TableCell>{r.total_cost != null ? r.total_cost.toFixed(2) : "—"}</TableCell>
                         <TableCell>{r.issuance_date}</TableCell>
                         <TableCell>{statusBadge(r.confirmed)}</TableCell>
-                        <TableCell>
-                          <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)}>
+                        <TableCell className="text-center flex gap-1 justify-center">
+                          <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)} title="View details">
                             <Eye className="h-4 w-4" />
                           </Button>
+                          {!r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
+                            <Button variant="ghost" size="sm" onClick={() => editIssuance(r)} title="Edit issuance">
+                              <Package className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {user?.id === r.issued_by || isHOUser() && (
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              onClick={() => deleteIssuance(r.id, r.issued_by)}
+                              className="text-red-500 hover:text-red-700"
+                              title="Delete issuance"
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
