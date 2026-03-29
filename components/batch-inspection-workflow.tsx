@@ -49,16 +49,11 @@ export function BatchInspectionWorkflow() {
   const fetchUser = async () => {
     try {
       const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const { data } = await supabase
-          .from('qcc_users')
-          .select('*, user_roles(name)')
-          .eq('email', authUser.email)
-          .single()
-        setUser(data)
+      if (authUser?.id) {
+        setUser({ id: authUser.id, email: authUser.email })
       }
     } catch (error) {
-      console.error('Error fetching user:', error)
+      console.error('[v0] Error fetching user:', error)
     }
   }
 
@@ -66,35 +61,18 @@ export function BatchInspectionWorkflow() {
     try {
       setIsLoading(true)
       
-      // Get current user to determine location
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      const { data: currentUser } = await supabase
-        .from('qcc_users')
-        .select('*, qcc_locations(id, name, type)')
-        .eq('email', authUser?.email)
-        .single()
-
-      // Only fetch inspections for head office that haven't been inspected
+      // Fetch uninspected batches for head office (no user lookup needed for batches list)
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
-        .select(`
-          *,
-          chemical_receipt_transactions(
-            id,
-            location_id,
-            qcc_locations(id, name, type)
-          )
-        `)
-        .eq('chemical_receipt_transactions.qcc_locations.type', 'Central')
+        .select('*')
         .is('inspection_status', null)
-        .or('inspection_status.eq.Pending,inspection_status.eq.In Progress')
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      console.log("[v0] Fetched uninspected head office batches:", data)
+      console.log("[v0] Fetched uninspected batches:", data)
       setBatches(data || [])
     } catch (error) {
-      console.error('Error fetching batches:', error)
+      console.error('[v0] Error fetching batches:', error)
       toast.error('Failed to load batch inspections')
     } finally {
       setIsLoading(false)
