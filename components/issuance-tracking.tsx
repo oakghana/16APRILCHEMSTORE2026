@@ -312,8 +312,17 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   }, [loadReferenceData, loadRecords])
 
   // ── Auto-populate rate when chemical selected in voucher row ──
-  const getStockForChemical = (chemId: number): ChemicalStock | undefined =>
-    chemicalStocks.find((s) => s.chemical_id === chemId)
+  const getStockForChemical = (chemId: number): ChemicalStock | undefined => {
+    // Get stock for user's current location first, then fall back to any available stock
+    let relevantStocks = chemicalStocks.filter((s) => s.chemical_id === chemId)
+    if (!isHOUser() && userLocationId) {
+      // For non-HO users: try to get from their location first
+      const locStock = relevantStocks.find(s => s.location_id === userLocationId)
+      if (locStock) return locStock
+    }
+    // Fall back to first available stock
+    return relevantStocks[0]
+  }
 
   const getAvailableChemicals = () => {
     return chemicals

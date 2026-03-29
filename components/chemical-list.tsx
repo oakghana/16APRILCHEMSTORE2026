@@ -123,31 +123,87 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
     }
   }
 
-  // For non-staff: fetch all chemicals as before
+  // For non-staff: fetch all chemicals with stock assigned to user's location/region
   const loadChemicals = useCallback(async () => {
     if (!user) return
     try {
       setLoading(true)
       const supabase = createClient()
-      let query = supabase.from("chemicals").select("*").eq("active", true).order("name")
-      query = dataFilter.applyLocationFilter(query, "id")
-      if (searchTerm) {
-        query = query.ilike("name", `%${searchTerm}%`)
+      
+      let locationIds: number[] = []
+      
+      // Get location IDs based on user's role and region/location
+      if (user.role?.includes("Regional")) {
+        // Regional managers/keepers see all chemicals in their region
+        if (user.region_id) {
+          const { data: regionLocs } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("region_id", user.region_id)
+          locationIds = (regionLocs || []).map(l => l.id)
+        }
+      } else if (user.role?.includes("District") || user.role?.includes("Manager")) {
+        // District managers/keepers/officers see only their location chemicals
+        if (user.location_id) {
+          locationIds = [user.location_id]
+        }
+      } else if (user.role?.includes("Central") || user.role?.includes("Head Office")) {
+        // Central/HO staff see all chemicals - no filter needed
+        locationIds = [] // Empty means all
+      } else {
+        // Default to user's location
+        if (user.location_id) {
+          locationIds = [user.location_id]
+        }
       }
-      const { data, error } = await query
+      
+      // Query chemical_stock with chemical details
+      let query = supabase
+        .from("chemical_stock")
+        .select("*, chemicals(*)")
+        .gt("current_stock", 0)  // Only show chemicals with stock > 0
+      
+      // Apply location filter if we have specific locations
+      if (locationIds.length > 0) {
+        query = query.in("location_id", locationIds)
+      }
+      
+      // Search filter
+      if (searchTerm) {
+        query = query.ilike("chemicals.name", `%${searchTerm}%`)
+      }
+      
+      query = query.order("chemicals.name")
+      const { data: stockData, error } = await query
+      
       if (error) {
-        console.error("Error loading chemicals:", error)
+        console.error("[v0] Error loading chemicals with stock:", error)
         toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
         return
       }
-      setChemicals(data || [])
+      
+      // Extract unique chemicals from stock data
+      const uniqueChemicals = new Map<number, any>()
+      (stockData || []).forEach(stock => {
+        if (stock.chemicals && !uniqueChemicals.has(stock.chemicals.id)) {
+          uniqueChemicals.set(stock.chemicals.id, {
+            ...stock.chemicals,
+            current_stock: stock.current_stock,
+            unit_price: stock.unit_price,
+            location_id: stock.location_id
+          })
+        }
+      })
+      
+      setChemicals(Array.from(uniqueChemicals.values()))
+      console.log("[v0] Loaded", uniqueChemicals.size, "chemicals for", user.role, "from", locationIds.length, "locations")
     } catch (error) {
-      console.error("Error loading chemicals:", error)
+      console.error("[v0] Error loading chemicals:", error)
       toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
     } finally {
       setLoading(false)
     }
-  }, [user, dataFilter, searchTerm])
+  }, [user, searchTerm])
 
   const loadDeactivatedChemicals = useCallback(async () => {
     if (!user) return
