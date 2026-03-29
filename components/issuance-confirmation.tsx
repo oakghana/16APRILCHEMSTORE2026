@@ -87,7 +87,7 @@ export function IssuanceConfirmation() {
       const supabase = createClient()
 
       // Load issuances where current user is the recipient and status is pending
-      const { data: issuances, error } = await supabase
+      let query = supabase
         .from("chemical_issuances")
         .select(`
           id,
@@ -107,6 +107,13 @@ export function IssuanceConfirmation() {
         `)
         .eq("issued_to", user.id)
         .eq("confirmed", false)
+      
+      // Add location filter: only see issuances for their location (if not admin)
+      if ((user as any).location_id && !(user as any).user_roles?.name?.includes("Admin")) {
+        query = query.eq("to_location_id", (user as any).location_id)
+      }
+      
+      const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
 
       console.log("[v0] Pending issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
@@ -166,7 +173,7 @@ export function IssuanceConfirmation() {
       const supabase = createClient()
 
       // Load issuances sent by current user
-      const { data: issuances, error } = await supabase
+      let query = supabase
         .from("chemical_issuances")
         .select(`
           id,
@@ -181,6 +188,13 @@ export function IssuanceConfirmation() {
           created_at
         `)
         .eq("issued_by", user.id)
+      
+      // Add location filter: only see issuances from their location (if not admin)
+      if ((user as any).location_id && !(user as any).user_roles?.name?.includes("Admin")) {
+        query = query.eq("from_location_id", (user as any).location_id)
+      }
+      
+      const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
 
       console.log("[v0] Sent issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
