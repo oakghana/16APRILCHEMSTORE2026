@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
+import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
 import { useAuth } from "@/lib/auth"
 import { useMessageDelivery } from "@/lib/hooks/use-message-delivery"
 import { Loader2, AlertTriangle } from 'lucide-react'
@@ -15,6 +16,7 @@ export default function HomePage() {
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [showOnboarding, setShowOnboarding] = useState(false)
   
   // Load messages when user is authenticated
   useMessageDelivery(user)
@@ -114,9 +116,42 @@ export default function HomePage() {
     return null // Will redirect to login
   }
 
+  // Check if first login based on first_login flag or last_login being recent
+  useEffect(() => {
+    if (user && mounted && !loading) {
+      // Show onboarding if hasnt seen it (you can track this in user profile)
+      const hasSeenOnboarding = localStorage.getItem(`onboarded-${user.id}`)
+      if (!hasSeenOnboarding) {
+        setShowOnboarding(true)
+      }
+    }
+  }, [user, mounted, loading])
+
+  const handleOnboardingComplete = () => {
+    if (user) {
+      localStorage.setItem(`onboarded-${user.id}`, 'true')
+    }
+    setShowOnboarding(false)
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <ChemicalDashboard />
+      
+      {/* Onboarding workflow dialog on first login */}
+      <UserOnboardingWorkflow
+        open={showOnboarding}
+        onOpenChange={(open) => {
+          if (!open) {
+            handleOnboardingComplete()
+          } else {
+            setShowOnboarding(open)
+          }
+        }}
+        userRole={user?.user_roles?.name || "Unknown"}
+        userLocation={user?.location_id ? `Location ${user.location_id}` : "Central Store"}
+        locationRegion={user?.region_id ? `Region ${user.region_id}` : "National"}
+      />
     </div>
   )
 }
