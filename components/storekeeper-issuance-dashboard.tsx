@@ -1,0 +1,451 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
+import { toast } from 'sonner'
+import jsPDF from 'jspdf'
+
+export function StorekeeperIssuanceDashboard() {
+  const supabase = createClient()
+  const [user, setUser] = useState<any>(null)
+  const [pendingRequisitions, setPendingRequisitions] = useState<any[]>([])
+  const [issuedRequisitions, setIssuedRequisitions] = useState<any[]>([])
+  const [selectedRequisition, setSelectedRequisition] = useState<any>(null)
+  const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(false)
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
+
+  const [issueFormData, setIssueFormData] = useState({
+    batch_number: '',
+    ledger_folio: '',
+    rate: '',
+    notes: '',
+  })
+
+  useEffect(() => {
+    fetchUser()
+    fetchRequisitions()
+  }, [])
+
+  const fetchUser = async () => {
+    const { data: { user: authUser } } = await supabase.auth.getUser()
+    if (authUser?.email) {
+      const { data: userData } = await supabase
+        .from('qcc_users')
+        .select('*')
+        .eq('email', authUser.email)
+        .single()
+      setUser(userData)
+    }
+  }
+
+  const fetchRequisitions = async () => {
+    try {
+      // Fetch approved requisitions ready for issuance
+      const { data: approved, error: appError } = await supabase
+        .from('chemical_requisitions')
+        .select(`
+          *,
+          requisition_items(
+            *,
+            chemicals(chemical_name, measurement_unit)
+          )
+        `)
+        .eq('status', 'approved')
+        .order('created_at', { ascending: false })
+
+      if (appError) throw appError
+      setPendingRequisitions(approved || [])
+
+      // Fetch already issued requisitions
+      const { data: issued, error: issError } = await supabase
+        .from('chemical_requisitions')
+        .select(`
+          *,
+          requisition_items(
+            *,
+            chemicals(chemical_name, measurement_unit)
+          )
+        `)
+        .eq('status', 'issued')
+        .order('created_at', { ascending: false })
+        .limit(10)
+
+      if (issError) throw issError
+      setIssuedRequisitions(issued || [])
+    } catch (err) {
+      toast.error('Failed to fetch requisitions')
+      console.error(err)
+    }
+  }
+
+  const handleIssueClick = (requisition: any) => {
+    setSelectedRequisition(requisition)
+    setIsIssueDialogOpen(true)
+    setIssueFormData({ batch_number: '', ledger_folio: '', rate: '', notes: '' })
+  }
+
+  const handleGenerateVoucher = async () => {
+    if (!selectedRequisition || !issueFormData.batch_number) {
+      toast.error('Please fill in batch number')
+      return
+    }
+
+    setIsGeneratingPDF(true)
+
+    try {
+      // Generate voucher number
+      const { count } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id', { count: 'exact' })
+
+      const voucherNumber = `QCC-SL-${String((count || 0) + 1).padStart(7, '0')}`
+
+      // Calculate totals
+      let totalAmountGhc = 0
+      let totalAmountGp = 0
+
+      selectedRequisition.requisition_items.forEach((item: any) => {
+        const itemTotal = (parseFloat(issueFormData.rate) || 0) * (item.quantity_figures || 0)
+        totalAmountGhc += Math.floor(itemTotal)
+        totalAmountGp += (itemTotal % 1) * 100
+      })
+
+      // Create voucher in database
+      const { data: voucher, error: vError } = await supabase
+        .from('store_issue_vouchers_new')
+        .insert([
+          {
+            voucher_number: voucherNumber,
+            requisition_id: selectedRequisition.id,
+            location_id: user?.location_id || 1,
+            department: selectedRequisition.department,
+            issue_to: selectedRequisition.officer_name,
+            issued_by: user?.id,
+            issued_at: new Date().toISOString(),
+            total_amount_ghc: totalAmountGhc,
+            total_amount_gp: totalAmountGp,
+          },
+        ])
+        .select()
+        .single()
+
+      if (vError) throw vError
+
+      // Generate PDF
+      const pdf = new jsPDF()
+      const pageWidth = pdf.internal.pageSize.getWidth()
+      const pageHeight = pdf.internal.pageSize.getHeight()
+      let yPosition = 20
+
+      // Header
+      pdf.setFontSize(14)
+      pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
+      yPosition += 8
+      pdf.setFontSize(12)
+      pdf.text('STORE ISSUE VOUCHER (ALLOCATED STORE)', pageWidth / 2, yPosition, { align: 'center' })
+      yPosition += 10
+
+      // Voucher details
+      pdf.setFontSize(10)
+      pdf.text(`QCC SL No. ${voucherNumber}`, pageWidth - 30, 20)
+      pdf.text(`DEPARTMENT: ${selectedRequisition.department}`, 20, yPosition)
+      yPosition += 6
+      pdf.text(`STATION: ${selectedRequisition.officer_rank}`, 20, yPosition)
+      yPosition += 6
+      pdf.text(`Issue To: ${selectedRequisition.officer_name}`, 20, yPosition)
+      yPosition += 6
+      pdf.text(`Date Issued: ${new Date().toLocaleDateString()}`, 20, yPosition)
+      yPosition += 12
+
+      // Table headers
+      pdf.setFont(undefined, 'bold')
+      pdf.text('Quantity', 20, yPosition)
+      pdf.text('Unit', 50, yPosition)
+      pdf.text('Article', 75, yPosition)
+      pdf.text('Ledger Folio', 130, yPosition)
+      pdf.text('Rate', 155, yPosition)
+      pdf.text('Amount GH₵', 180, yPosition)
+      yPosition += 8
+
+      // Table content
+      pdf.setFont(undefined, 'normal')
+      selectedRequisition.requisition_items.forEach((item: any) => {
+        const itemAmount = (parseFloat(issueFormData.rate) || 0) * (item.quantity_figures || 0)
+        pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
+        pdf.text(item.chemicals?.measurement_unit || '', 50, yPosition)
+        pdf.text(item.chemicals?.chemical_name?.substring(0, 40) || '', 75, yPosition)
+        pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
+        pdf.text((parseFloat(issueFormData.rate) || 0).toFixed(2), 155, yPosition)
+        pdf.text(itemAmount.toFixed(2), 180, yPosition)
+        yPosition += 6
+        if (yPosition > pageHeight - 30) {
+          pdf.addPage()
+          yPosition = 20
+        }
+      })
+
+      // Totals
+      yPosition += 6
+      pdf.setFont(undefined, 'bold')
+      pdf.text(`TOTAL: GH₵ ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`, 180, yPosition, { align: 'right' })
+
+      // Signatures
+      yPosition = pageHeight - 40
+      pdf.setFont(undefined, 'normal')
+      pdf.text('_________________________', 20, yPosition)
+      pdf.text('Storekeeper Signature', 20, yPosition + 4)
+
+      pdf.text('_________________________', 120, yPosition)
+      pdf.text('Receiving Officer Signature', 120, yPosition + 4)
+
+      pdf.text('Store Form 4', pageWidth / 2, pageHeight - 8, { align: 'center' })
+
+      // Save PDF and update record
+      const pdfBlob = pdf.output('blob')
+      const fileName = `${voucherNumber}.pdf`
+
+      // In a real app, upload to storage
+      // For now, just mark as generated
+      await supabase
+        .from('store_issue_vouchers_new')
+        .update({ pdf_url: `vouchers/${fileName}` })
+        .eq('id', voucher.id)
+
+      // Update requisition status
+      await supabase
+        .from('chemical_requisitions')
+        .update({ status: 'issued' })
+        .eq('id', selectedRequisition.id)
+
+      // Download PDF
+      const url = window.URL.createObjectURL(pdfBlob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = fileName
+      link.click()
+
+      toast.success('Voucher generated and requisition marked as issued')
+      setIsIssueDialogOpen(false)
+      fetchRequisitions()
+    } catch (err) {
+      toast.error('Failed to generate voucher')
+      console.error(err)
+    } finally {
+      setIsGeneratingPDF(false)
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-2xl font-bold">Storekeeper Issuance Dashboard</h2>
+        <p className="text-sm text-muted-foreground">Issue approved chemical requisitions and generate vouchers</p>
+      </div>
+
+      <Tabs defaultValue="pending" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="pending">
+            Pending Issuances
+            <Badge variant="secondary" className="ml-2">
+              {pendingRequisitions.length}
+            </Badge>
+          </TabsTrigger>
+          <TabsTrigger value="issued">
+            Issued
+            <Badge variant="secondary" className="ml-2">
+              {issuedRequisitions.length}
+            </Badge>
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Pending Requisitions */}
+        <TabsContent value="pending" className="space-y-4">
+          {pendingRequisitions.length === 0 ? (
+            <Alert>
+              <AlertDescription>No pending requisitions to issue</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="grid gap-4">
+              {pendingRequisitions.map(req => (
+                <Card key={req.id}>
+                  <CardHeader>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                        <CardDescription>
+                          Officer: {req.officer_name} • Department: {req.department}
+                        </CardDescription>
+                      </div>
+                      <Badge>Approved</Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {/* Items List */}
+                    <div className="space-y-2">
+                      <p className="font-medium text-sm">Items:</p>
+                      {req.requisition_items?.map((item: any, idx: number) => (
+                        <div key={idx} className="text-sm p-2 bg-muted rounded flex justify-between">
+                          <span>{item.chemicals?.chemical_name}</span>
+                          <span className="font-semibold">
+                            {item.quantity_figures} {item.chemicals?.measurement_unit}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {req.notes && (
+                      <div className="text-sm p-2 bg-blue-50 border border-blue-200 rounded">
+                        <p className="font-medium">Notes:</p>
+                        <p>{req.notes}</p>
+                      </div>
+                    )}
+
+                    <Button
+                      onClick={() => handleIssueClick(req)}
+                      className="w-full gap-2"
+                    >
+                      <FileText className="h-4 w-4" />
+                      Issue & Generate Voucher
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Issued Requisitions */}
+        <TabsContent value="issued" className="space-y-4">
+          {issuedRequisitions.length === 0 ? (
+            <Alert>
+              <AlertDescription>No issued requisitions yet</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="grid gap-4">
+              {issuedRequisitions.map(req => (
+                <Card key={req.id} className="opacity-75">
+                  <CardHeader>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                        <CardDescription>
+                          Officer: {req.officer_name} • Department: {req.department}
+                        </CardDescription>
+                      </div>
+                      <Badge className="gap-1">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Issued
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground">
+                      Issued: {new Date(req.updated_at).toLocaleDateString()}
+                    </p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      {/* Issue Dialog */}
+      <Dialog open={isIssueDialogOpen} onOpenChange={setIsIssueDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Issue Chemical Requisition</DialogTitle>
+            <DialogDescription>
+              Complete issuance details for {selectedRequisition?.requisition_number}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedRequisition && (
+            <div className="space-y-6">
+              {/* Auto-populated fields */}
+              <div className="p-4 bg-muted rounded-lg space-y-2">
+                <p className="text-sm"><span className="font-semibold">Officer:</span> {selectedRequisition.officer_name}</p>
+                <p className="text-sm"><span className="font-semibold">Department:</span> {selectedRequisition.department}</p>
+                <p className="text-sm"><span className="font-semibold">Items:</span> {selectedRequisition.requisition_items?.length}</p>
+              </div>
+
+              {/* Issuance Details */}
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="batch_number">Batch Number *</Label>
+                  <Input
+                    id="batch_number"
+                    value={issueFormData.batch_number}
+                    onChange={e => setIssueFormData({ ...issueFormData, batch_number: e.target.value })}
+                    placeholder="Enter batch number"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="ledger_folio">Ledger Folio</Label>
+                    <Input
+                      id="ledger_folio"
+                      value={issueFormData.ledger_folio}
+                      onChange={e => setIssueFormData({ ...issueFormData, ledger_folio: e.target.value })}
+                      placeholder="Enter ledger folio"
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="rate">Unit Rate (GH₵)</Label>
+                    <Input
+                      id="rate"
+                      type="number"
+                      step="0.01"
+                      value={issueFormData.rate}
+                      onChange={e => setIssueFormData({ ...issueFormData, rate: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="notes">Additional Notes</Label>
+                  <Input
+                    id="notes"
+                    value={issueFormData.notes}
+                    onChange={e => setIssueFormData({ ...issueFormData, notes: e.target.value })}
+                    placeholder="Any notes for this issuance"
+                  />
+                </div>
+              </div>
+
+              <Button
+                onClick={handleGenerateVoucher}
+                disabled={isGeneratingPDF}
+                size="lg"
+                className="w-full gap-2"
+              >
+                {isGeneratingPDF && <Loader2 className="h-4 w-4 animate-spin" />}
+                <Download className="h-4 w-4" />
+                Generate & Issue Voucher
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
