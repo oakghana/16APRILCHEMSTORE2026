@@ -162,12 +162,13 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   // ── Receipt form state (Store Receipt Voucher) ──
   const [receiptVoucherNo, setReceiptVoucherNo] = useState("")
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().split("T")[0])
-  const [receiptFromSource, setReceiptFromSource] = useState("")
+  const [receiptSupplierId, setReceiptSupplierId] = useState<number | null>(null)
   const [receiptAccountRef, setReceiptAccountRef] = useState("")
   const [receiptPid, setReceiptPid] = useState("")
   const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
   const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
+  const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
 
   // ── Material Return form state ──
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
@@ -199,9 +200,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const supabase = createClient()
 
     // Chemicals and own stock
-    const [chemRes, stockRes] = await Promise.all([
+    const [chemRes, stockRes, suppRes] = await Promise.all([
       supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true).order("name"),
       supabase.from("chemical_stock").select("chemical_id, unit_price, current_stock, unit_type"),
+      supabase.from("suppliers").select("id, name").eq("active", true).eq("is_deactivated", false).order("name"),
     ])
 
     // Locations: HO users see all; others see only their region's locations
@@ -224,6 +226,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
     if (chemRes.data) setChemicals(chemRes.data)
     if (stockRes.data) setChemicalStocks(stockRes.data)
+    if (suppRes.data) setSuppliers(suppRes.data as any)
     if (locRes.data) setLocations(locRes.data as any)
     if (userRes.data) setUsers(userRes.data as any)
   }, [user, isHOUser, userRole, userLocationId, userRegionId])
@@ -291,12 +294,18 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const updated = rows.map((row, i) => {
       if (i !== index) return row
       const newRow = { ...row, [field]: value }
-      // Auto-populate rate and unit_type from stock
+      // Auto-populate rate and unit_type from stock when chemical selected
       if (field === "chemical_id" && value) {
         const stock = getStockForChemical(Number(value))
         if (stock) {
           newRow.rate = stock.unit_price ?? 0
           newRow.unit_type = stock.unit_type ?? ""
+        } else {
+          // If no stock found, get unit from chemical master
+          const chemical = chemicals.find(c => c.id === Number(value))
+          if (chemical) {
+            newRow.unit_type = chemical.measurement_unit ?? ""
+          }
         }
       }
       // Recompute amount
@@ -377,6 +386,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const activeRows = receiptRows.filter((r) => r.chemical_id && r.quantity > 0)
     if (!activeRows.length) { toast.error("Add at least one item"); return }
     if (!receiptLocationId) { toast.error("Select receiving location"); return }
+    if (!receiptSupplierId) { toast.error("Select a supplier"); return }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -385,11 +395,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
         location_id: receiptLocationId,
+        supplier_id: receiptSupplierId,
         quantity_received: r.quantity,
         unit_price: r.rate,
         batch_number: receiptVoucherNo,
         receipt_date: receiptDate,
-        notes: `From: ${receiptFromSource}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+        notes: `A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
         is_deactivated: false,
       }))
 
@@ -408,7 +419,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   }
 
   const resetReceiptForm = () => {
-    setReceiptVoucherNo(""); setReceiptFromSource(""); setReceiptAccountRef(""); setReceiptPid("")
+    setReceiptVoucherNo(""); setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
     setReceiptLocationId(null); setReceiptStorekeeperSig("")
     setReceiptRows([emptyRow(), emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
@@ -746,7 +757,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                         <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "rate", Number(e.target.value))}
-                            className="h-8 text-xs text-right" readOnly={row.chemical_id != null} />
+                            className="h-8 text-xs text-right" title="Auto-populated from chemical stock, edit to override" />
                         </td>
                         <td className="p-1 text-right pr-3 text-sm font-medium">{row.amount_cedis || 0}</td>
                         <td className="p-1 text-right pr-3 text-sm text-muted-foreground">{String(row.amount_pesewas || 0).padStart(2, "0")}</td>
@@ -844,11 +855,20 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               </div>
             </div>
 
-            {/* Row 3: From Source + Location */}
+            {/* Row 3: Supplier + Location */}
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source)</Label>
-                <Input placeholder="Supplier or source name" value={receiptFromSource} onChange={(e) => setReceiptFromSource(e.target.value)} className="mt-1" />
+                <Select value={receiptSupplierId ? String(receiptSupplierId) : ""} onValueChange={(v) => setReceiptSupplierId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select supplier" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {suppliers.map((s) => (
+                      <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location</Label>
