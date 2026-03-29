@@ -215,9 +215,13 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     
     // HO users see all locations' stock; others see only their location
     if (!isHOUser() && userLocationId) {
+      console.log("[v0] Loading stock for location:", userLocationId, "user role:", userRole)
       stockQuery = stockQuery.eq("location_id", userLocationId)
+    } else {
+      console.log("[v0] Loading all stock - isHO:", isHOUser())
     }
     const stockRes = await stockQuery
+    console.log("[v0] Stock loaded - count:", stockRes.data?.length, "isHO:", isHOUser(), "userLoc:", userLocationId)
 
     // Suppliers
     const suppRes = await supabase
@@ -334,7 +338,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     if (!isHOUser() && userLocationId) {
       relevantStocks = relevantStocks.filter(s => s.location_id === userLocationId)
     }
-    return relevantStocks.reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
+    const quantity = relevantStocks.reduce((sum, s) => sum + (s.current_stock ?? 0), 0)
+    console.log("[v0] getChemicalQuantity - chemicalId:", chemicalId, "isHO:", isHOUser(), "userLoc:", userLocationId, "relevantStocks:", relevantStocks.length, "quantity:", quantity)
+    return quantity
   }
 
   const updateVoucherRow = (rows: VoucherRow[], setRows: (r: VoucherRow[]) => void, index: number, field: keyof VoucherRow, value: any) => {
