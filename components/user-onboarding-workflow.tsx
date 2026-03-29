@@ -32,7 +32,7 @@ const ROLE_WORKFLOWS: Record<string, any> = {
     badgeColor: "bg-blue-100 text-blue-800",
     sections: [
       {
-        title: "1. Requesting Chemicals (အခ)",
+        title: "1. Requesting Chemicals",
         icon: "📋",
         steps: [
           "Visit the 'Requisitions' tab in your dashboard",
@@ -450,7 +450,7 @@ export function UserOnboardingWorkflow({
           <div className="flex gap-2">
             <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-sm">
-              <p className="font-semibold text-amber-900">QCC CHEMICAL STORE COMMITTEE GUIDELINES:</p>
+              <p className="font-semibold text-amber-900">QCC CHEMSTORE USAGE GUIDELINE:</p>
               <p className="text-amber-800 mt-1">
                 All requisitions follow QCC protocols. Ensure all signatories are present, approvals are documented, and
                 batches are inspected by all required departments before issuance. Compliance with this workflow protects
