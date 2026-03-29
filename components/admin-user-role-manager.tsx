@@ -86,8 +86,17 @@ export function AdminUserRoleManager() {
       setMessage({ type: 'success', text: 'User role updated successfully' })
       setTimeout(() => setMessage(null), 3000)
 
-      // Refresh users
-      await fetchUsers()
+      // Update local state immediately with the new role
+      setUsers((prevUsers) =>
+        prevUsers.map((user) =>
+          user.id === userId
+            ? {
+                ...user,
+                user_roles: AVAILABLE_ROLES.find((r) => r.id === roleId),
+              }
+            : user
+        )
+      )
     } catch (error) {
       console.error('Error updating user role:', error)
       setMessage({ type: 'error', text: 'Failed to update user role' })

@@ -135,13 +135,17 @@ export function RoleManagement() {
         countMap[u.role_id] = (countMap[u.role_id] || 0) + 1
       })
 
+      console.log("[v0] Loaded roles:", rolesData)
+
       setRoles(
         (rolesData || []).map((r) => ({
           ...r,
+          permissions: r.permissions && typeof r.permissions === 'object' ? r.permissions : {},
           user_count: countMap[r.id] || 0,
         }))
       )
     } catch (err: any) {
+      console.error("[v0] Error loading roles:", err)
       toast.error("Failed to load roles: " + (err?.message || "Unknown error"))
     } finally {
       setLoading(false)
@@ -164,8 +168,9 @@ export function RoleManagement() {
       name: role.name,
       description: role.description || "",
       active: role.active,
-      permissions: role.permissions || {},
+      permissions: role.permissions && Object.keys(role.permissions).length > 0 ? role.permissions : {},
     })
+    console.log("[v0] Opening edit dialog for role:", role.name, "permissions:", role.permissions)
     setShowDialog(true)
   }
 
@@ -200,19 +205,37 @@ export function RoleManagement() {
         updated_at: new Date().toISOString(),
       }
 
+      console.log("[v0] Saving role with payload:", payload)
+
       if (editingRole) {
         const { error } = await supabase.from("user_roles").update(payload).eq("id", editingRole.id)
         if (error) throw error
         toast.success(`Role "${formData.name}" updated successfully.`)
+        
+        // Update local state immediately
+        setRoles((prevRoles) =>
+          prevRoles.map((r) =>
+            r.id === editingRole.id
+              ? { ...r, ...payload, updated_at: payload.updated_at }
+              : r
+          )
+        )
       } else {
-        const { error } = await supabase.from("user_roles").insert([{ ...payload, created_at: new Date().toISOString() }])
+        const { data, error } = await supabase.from("user_roles").insert([{ ...payload, created_at: new Date().toISOString() }]).select()
         if (error) throw error
         toast.success(`Role "${formData.name}" created successfully.`)
+        
+        // Add new role to local state
+        if (data && data[0]) {
+          setRoles((prevRoles) => [...prevRoles, { ...data[0], user_count: 0 }])
+        }
       }
 
       setShowDialog(false)
-      loadRoles()
+      // No need to reload if we've updated state, but do it anyway to ensure sync
+      setTimeout(() => loadRoles(), 500)
     } catch (err: any) {
+      console.error("[v0] Error saving role:", err)
       toast.error("Failed to save role: " + (err?.message || "Unknown error"))
     } finally {
       setSaving(false)
