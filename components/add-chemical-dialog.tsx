@@ -303,13 +303,21 @@ export function AddChemicalDialog({ open, onOpenChange, onSuccess }: AddChemical
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Liters">Liters (L)</SelectItem>
-                    <SelectItem value="Kilograms">Kilograms (Kg)</SelectItem>
-                    <SelectItem value="Cans">Cans</SelectItem>
-                    <SelectItem value="Bags">Bags</SelectItem>
-                    <SelectItem value="Units">Units</SelectItem>
-                    <SelectItem value="Bottles">Bottles</SelectItem>
+                    <SelectItem value="Kg">Kilograms (Kg)</SelectItem>
+                    <SelectItem value="Grams">Grams (g)</SelectItem>
+                    <SelectItem value="Milliliters">Milliliters (mL)</SelectItem>
                     <SelectItem value="Gallons">Gallons</SelectItem>
-                    <SelectItem value="Tons">Metric Tons</SelectItem>
+                    <SelectItem value="Tonnes">Metric Tonnes</SelectItem>
+                    <SelectItem value="Units">Units</SelectItem>
+                    <SelectItem value="Pieces">Pieces</SelectItem>
+                    <SelectItem value="Bottles">Bottles</SelectItem>
+                    <SelectItem value="Cans">Cans</SelectItem>
+                    <SelectItem value="Drums">Drums</SelectItem>
+                    <SelectItem value="Bags">Bags</SelectItem>
+                    <SelectItem value="Boxes">Boxes</SelectItem>
+                    <SelectItem value="Packs">Packs</SelectItem>
+                    <SelectItem value="Sachets">Sachets</SelectItem>
+                    <SelectItem value="Cartons">Cartons</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
