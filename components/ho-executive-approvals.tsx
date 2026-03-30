@@ -34,7 +34,6 @@ import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { format } from "date-fns"
-import { toast } from "sonner"
 
 interface WorkflowRequest {
   id: number
