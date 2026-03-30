@@ -130,6 +130,8 @@ export function HOExecutiveApprovals() {
   const [storekeeperRequests, setStorekeeperRequests] = useState<StorekeeperRequest[]>([])
   // Direct chemical_requisitions — loaded in parallel for roles that need them
   const [directRequisitions, setDirectRequisitions] = useState<any[]>([])
+  // My approved requests (for HO Executive to track their approvals sent to next step)
+  const [myApprovedRequests, setMyApprovedRequests] = useState<any[]>([])
   
   // Action states
   const [selectedRequest, setSelectedRequest] = useState<WorkflowRequest | AuthorizationRequest | StorekeeperRequest | null>(null)
@@ -154,6 +156,8 @@ export function HOExecutiveApprovals() {
   const [authItemsPerPage, setAuthItemsPerPage] = useState(10)
   const [skPage, setSkPage] = useState(1)
   const [skItemsPerPage, setSkItemsPerPage] = useState(10)
+  const [myApprovedPage, setMyApprovedPage] = useState(1)
+  const [myApprovedItemsPerPage, setMyApprovedItemsPerPage] = useState(10)
 
   // Pagination helper function
   const paginateData = (data: any[], page: number, itemsPerPage: number) => {
@@ -282,6 +286,37 @@ export function HOExecutiveApprovals() {
             requester_role: r.requester?.user_roles?.name || "Unknown",
             location_name: r.location?.name || "Unknown",
             region_name: r.location?.name || "Unknown",
+            _source: "chemical_requisitions",
+          })))
+        }
+      }
+
+      // Load "My Approved" requests for HO Executive — requisitions they approved that are now with the next step
+      if (user?.user_roles?.name === "Head Office Executive") {
+        const { data: myApproved, error: myApprovedError } = await supabase
+          .from('chemical_requisitions')
+          .select(`
+            *,
+            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
+            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
+            requisition_items(
+              id, item_number, description, quantity_figures, quantity_words,
+              unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+              chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+            )
+          `)
+          .eq('executive_id', user.id) // Approved by this executive
+          .order('executive_approved_at', { ascending: false })
+        
+        if (myApprovedError) {
+          console.error('[v0] Error loading my approved requests:', myApprovedError)
+        } else {
+          setMyApprovedRequests((myApproved || []).map((r: any) => ({
+            ...r,
+            requester_name: r.requester?.full_name || "Unknown",
+            requester_role: r.requester?.user_roles?.name || "Unknown",
+            location_name: r.location?.name || "Unknown",
+            region_name: r.location?.qcc_regions?.name || "Unknown",
             _source: "chemical_requisitions",
           })))
         }
@@ -819,7 +854,7 @@ export function HOExecutiveApprovals() {
 
       {/* Request Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className={`grid w-full ${user?.user_roles?.name === "Head Office Executive" ? "grid-cols-4" : "grid-cols-3"}`}>
           <TabsTrigger value="workflow" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
             Workflow Requests
@@ -827,6 +862,15 @@ export function HOExecutiveApprovals() {
               <Badge variant="destructive" className="ml-1">{stats.pendingWorkflow}</Badge>
             )}
           </TabsTrigger>
+          {user?.user_roles?.name === "Head Office Executive" && (
+            <TabsTrigger value="myapproved" className="gap-2">
+              <CheckCircle2 className="h-4 w-4" />
+              My Approved
+              {myApprovedRequests.length > 0 && (
+                <Badge variant="secondary" className="ml-1">{myApprovedRequests.length}</Badge>
+              )}
+            </TabsTrigger>
+          )}
           <TabsTrigger value="authorization" className="gap-2">
             <Package className="h-4 w-4" />
             Authorizations
@@ -911,6 +955,18 @@ export function HOExecutiveApprovals() {
                           (ur === "Head Office Executive" && isHOFlow && !execDone &&
                             (hodDone || (req.request_details as any)?.needs_hod === false || (req.request_details as any)?.needs_hod === undefined)) ||
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
+                        
+                        // Debug logging for Account Head
+                        if (ur === "Head Office Account Head" && isDirect) {
+                          console.log('[v0] Account Head check for req', (req as any).requisition_number, {
+                            isHOFlow,
+                            execDone,
+                            executive_id: (req as any).executive_id,
+                            account_head_id: (req as any).account_head_id,
+                            head_office_account_head_approval: req.head_office_account_head_approval,
+                            myApprovalPending
+                          })
+                        }
 
                         const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
                         return (
@@ -1266,6 +1322,131 @@ export function HOExecutiveApprovals() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* My Approved Tab - For HO Executive to track their approvals */}
+        {user?.user_roles?.name === "Head Office Executive" && (
+          <TabsContent value="myapproved" className="mt-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-lg">My Approved Requests</CardTitle>
+                <CardDescription>
+                  Requisitions you have approved that are now pending with Account Head or Central Store Keeper
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {myApprovedRequests.length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <CheckCircle2 className="h-12 w-12 mx-auto mb-2 opacity-50" />
+                    <p>No approved requests yet</p>
+                  </div>
+                ) : (
+                  <ScrollArea className="h-[400px]">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Requisition</TableHead>
+                          <TableHead>Requester</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Your Approval</TableHead>
+                          <TableHead>Current Status</TableHead>
+                          <TableHead>Next Approver</TableHead>
+                          <TableHead>Pending Since</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(() => {
+                          const { paginatedData } = paginateData(myApprovedRequests, myApprovedPage, myApprovedItemsPerPage)
+                          return paginatedData.map((req: any) => {
+                            // Determine next approver
+                            const accountHeadDone = !!req.account_head_id
+                            const cskDone = req.status?.toLowerCase() === 'issued'
+                            let nextApprover = "Account Head"
+                            let pendingSince = req.executive_approved_at
+                            
+                            if (accountHeadDone && !cskDone) {
+                              nextApprover = "Central Store Keeper"
+                              pendingSince = req.account_head_approved_at
+                            } else if (cskDone) {
+                              nextApprover = "Completed"
+                            }
+                            
+                            // Calculate time pending
+                            const pendingTime = pendingSince ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / (1000 * 60 * 60)) : 0
+                            const isOverdue = pendingTime > 24 // More than 24 hours
+                            
+                            return (
+                              <TableRow key={req.id} className={isOverdue && nextApprover !== "Completed" ? "bg-red-50" : ""}>
+                                <TableCell>
+                                  <span className="font-mono text-sm font-medium">{req.requisition_number}</span>
+                                  <p className="text-xs text-muted-foreground">{req.department}</p>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-2">
+                                    <User className="h-4 w-4 text-muted-foreground" />
+                                    <span className="font-medium">{req.requester_name}</span>
+                                  </div>
+                                  <span className="text-xs text-muted-foreground">{req.requester_role}</span>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-1">
+                                    <MapPin className="h-3 w-3 text-muted-foreground" />
+                                    {req.location_name}
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  <div className="flex items-center gap-1 text-green-600">
+                                    <CheckCircle2 className="h-4 w-4" />
+                                    <span className="text-xs">{req.executive_approved_at ? format(new Date(req.executive_approved_at), "MMM d, HH:mm") : "Approved"}</span>
+                                  </div>
+                                </TableCell>
+                                <TableCell>
+                                  {getStatusBadge(req.status || "pending")}
+                                </TableCell>
+                                <TableCell>
+                                  {nextApprover === "Completed" ? (
+                                    <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
+                                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                                      Issued
+                                    </Badge>
+                                  ) : (
+                                    <div className={`flex items-center gap-1 ${isOverdue ? "text-red-600 font-medium" : "text-amber-600"}`}>
+                                      {isOverdue && <AlertTriangle className="h-4 w-4" />}
+                                      <span>{nextApprover}</span>
+                                    </div>
+                                  )}
+                                </TableCell>
+                                <TableCell>
+                                  {nextApprover !== "Completed" && pendingSince && (
+                                    <div className={`text-xs ${isOverdue ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
+                                      {pendingTime}h pending
+                                      {isOverdue && <span className="block text-red-500">Overdue!</span>}
+                                    </div>
+                                  )}
+                                </TableCell>
+                              </TableRow>
+                            )
+                          })
+                        })()}
+                      </TableBody>
+                    </Table>
+                  </ScrollArea>
+                )}
+                {myApprovedRequests.length > myApprovedItemsPerPage && (
+                  <div className="mt-4">
+                    <PaginationControls
+                      currentPage={myApprovedPage}
+                      totalPages={Math.ceil(myApprovedRequests.length / myApprovedItemsPerPage)}
+                      onPageChange={setMyApprovedPage}
+                      itemsPerPage={myApprovedItemsPerPage}
+                      onItemsPerPageChange={setMyApprovedItemsPerPage}
+                      totalItems={myApprovedRequests.length}
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
       </Tabs>
 
       {/* Read-only View Details Dialog */}
