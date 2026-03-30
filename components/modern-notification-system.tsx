@@ -129,7 +129,6 @@ export function ModernNotificationSystem() {
       setIsLoading(false)
     }
   }
-  }
 
   const handleMarkAsRead = async (notification: Notification) => {
     try {
