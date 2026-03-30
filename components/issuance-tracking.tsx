@@ -53,6 +53,7 @@ interface IssuanceRecord {
   issued_by: number
   issued_to: number
   requisition_number: string
+  waybill_number?: string
   number_of_units: number
   unit_type: string
   unit_price: number | null
@@ -72,7 +73,7 @@ interface ReceiptRecord {
   chemical_id: number
   location_id: number
   supplier_id?: number
-  quantity_received: number
+  number_of_units: number
   unit_price: number
   batch_number: string
   expiry_date: string
@@ -280,14 +281,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       // Build base queries
       let issuanceQuery = supabase
         .from("chemical_issuances")
-        .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit)")
+        .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, waybill_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit)")
         .eq("is_deactivated", false)
         .order("created_at", { ascending: false })
         .limit(100)
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, number_of_units as quantity_received, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
         .order("created_at", { ascending: false })
         .limit(100)
 
@@ -542,22 +543,22 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       return
     }
 
-    // Check if not yet confirmed
+    // Check if not yet confirmed (inspection not complete)
     if (issuance.confirmed) {
-      toast.error("Cannot edit confirmed issuances")
+      toast.error("Cannot edit confirmed issuances — inspection is already complete")
       return
     }
 
     // Load issuance data into form for editing
     setEditingIssuanceId(issuance.id)
-    setVoucherNo(issuance.requisition_number)
-    setDepartmentName("")
-    setStationName("")
-    setSelectOfficer(String(issuance.issued_to))
-    setSelectDestination(String(issuance.to_location_id || ""))
-    setIssuingLocation(String(issuance.from_location_id))
-    setPurpose(issuance.purpose)
-    setNotes(issuance.notes)
+    setSivNumber(issuance.requisition_number || "")
+    setDepartment(issuance.purpose || "")
+    setStation("")
+    setIssueTo(String(issuance.issued_to || ""))
+    setToLocationId(issuance.to_location_id ?? null)
+    setFromLocationId(issuance.from_location_id ?? null)
+    setIssueDate(issuance.issuance_date || new Date().toISOString().split("T")[0])
+    setRequisitionNo(issuance.requisition_number || "")
 
     // Load voucher rows
     setVoucherRows([
@@ -712,7 +713,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                   </TableHeader>
                   <TableBody>
                     {receipts.map((r: any) => {
-                      const qty = r.quantity_received || r.number_of_units || 0
+                      const qty = r.number_of_units || 0
                       const price = r.unit_price || 0
                       const total = qty * price
                       return (
