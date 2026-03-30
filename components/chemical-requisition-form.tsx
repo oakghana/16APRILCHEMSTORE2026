@@ -182,10 +182,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   }
 
   // ── Approval workflow routing ─────────────────────────────────────────
-  // Rules (agreed workflow):
-  //   - District / Region → Regional Store Keeper approves first, then HO Executive
-  //   - Head Office users → HO Executive approves first, then HO Account Head
-  //   - All paths end at the central storekeeper for issuance
+  // Agreed approval chains:
+  //   REGION:   RM (Regional Manager) → Regional Store Keeper
+  //   DISTRICT: District Officer → District Store Keeper
+  //   HO (non-Accounts staff):  HOD → HO Executive → HO Account Head → HO CSK issues
+  //   HO (Accounts/CSK staff):  HO Executive → HO Account Head → HO CSK issues (skip HOD)
   const routeApprovals = async (requisitionId: number, locationId: number) => {
     try {
       const { data: locData } = await supabase
@@ -196,65 +197,111 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
 
       const locType = locData?.type || ''
 
-      if (locType === 'district' || locType === 'region') {
-        // Step 1 — Regional Store Keeper (same location)
-        const { data: regionalSK } = await supabase
-          .from('qcc_users')
-          .select('id')
-          .eq('location_id', locationId)
-          .in('role_id', [
-            // look up role id for Regional Store Keeper
-          ])
-          .maybeSingle()
+      if (locType === 'region') {
+        // ── REGIONAL FLOW: RM first → Regional Store Keeper second ──────────
+        // Create workflow entry
+        await supabase.from('request_and_approval_workflow').insert({
+          request_type: 'regional_requisition',
+          requester_id: user?.id,
+          requester_role: user?.user_roles?.name || '',
+          requester_location_id: locationId,
+          location_type: 'region',
+          request_details: { requisition_id: requisitionId },
+          status: 'pending',
+        })
 
-        // Route to any user with Regional Store Keeper role at any location
+        // Step 1 — Regional Manager (same region)
+        const { data: rmRole } = await supabase
+          .from('user_roles').select('id')
+          .eq('name', 'Regional Manager').maybeSingle()
+        if (rmRole) {
+          const { data: rmUser } = await supabase
+            .from('qcc_users').select('id')
+            .eq('role_id', rmRole.id)
+            .eq('location_id', locationId)
+            .maybeSingle()
+          if (rmUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: rmUser.id,
+              approval_type: 'regional_manager',
+              status: 'pending',
+            })
+          }
+        }
+
+        // Step 2 — Regional Store Keeper (same location, waits for RM)
         const { data: rskRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Regional Store Keeper')
-          .maybeSingle()
-
+          .from('user_roles').select('id')
+          .eq('name', 'Regional Store Keeper').maybeSingle()
         if (rskRole) {
           const { data: rskUser } = await supabase
-            .from('qcc_users')
-            .select('id')
+            .from('qcc_users').select('id')
             .eq('role_id', rskRole.id)
             .eq('location_id', locationId)
             .maybeSingle()
-
           if (rskUser) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: rskUser.id,
               approval_type: 'regional_storekeeper',
-              status: 'pending',
+              status: 'waiting', // waits for RM to approve first
             })
           }
         }
 
-        // Step 2 — HO Executive
-        const { data: hoExRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Head Office Executive')
-          .maybeSingle()
+      } else if (locType === 'district') {
+        // ── DISTRICT FLOW: District Officer first → District Store Keeper second
+        await supabase.from('request_and_approval_workflow').insert({
+          request_type: 'district_requisition',
+          requester_id: user?.id,
+          requester_role: user?.user_roles?.name || '',
+          requester_location_id: locationId,
+          location_type: 'district',
+          request_details: { requisition_id: requisitionId },
+          status: 'pending',
+        })
 
-        if (hoExRole) {
-          const { data: hoExUser } = await supabase
-            .from('qcc_users')
-            .select('id')
-            .eq('role_id', hoExRole.id)
+        // Step 1 — District Officer (same location)
+        const { data: doRole } = await supabase
+          .from('user_roles').select('id')
+          .eq('name', 'District Officer').maybeSingle()
+        if (doRole) {
+          const { data: doUser } = await supabase
+            .from('qcc_users').select('id')
+            .eq('role_id', doRole.id)
+            .eq('location_id', locationId)
             .maybeSingle()
-
-          if (hoExUser) {
+          if (doUser) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
-              approver_id: hoExUser.id,
-              approval_type: 'executive',
+              approver_id: doUser.id,
+              approval_type: 'district_officer',
               status: 'pending',
             })
           }
         }
+
+        // Step 2 — District Store Keeper (same location, waits for District Officer)
+        const { data: dskRole } = await supabase
+          .from('user_roles').select('id')
+          .eq('name', 'District Store Keeper').maybeSingle()
+        if (dskRole) {
+          const { data: dskUser } = await supabase
+            .from('qcc_users').select('id')
+            .eq('role_id', dskRole.id)
+            .eq('location_id', locationId)
+            .maybeSingle()
+          if (dskUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: dskUser.id,
+              approval_type: 'district_storekeeper',
+              status: 'waiting', // waits for District Officer to approve first
+            })
+          }
+        }
+
       } else {
         // ── Head Office path ────────────────────────────────────────────────
         // Rules:
@@ -653,6 +700,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-2 text-sm">
+                {/* Step 1 — always: submit */}
                 <div className="flex items-start gap-2">
                   <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">1</div>
                   <div>
@@ -660,56 +708,101 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     <p className="text-xs text-muted-foreground">Requisition created with status "Pending"</p>
                   </div>
                 </div>
-                {/* For HO staff, show 3 approval steps; for district/regional, show 2 */}
-                {user?.user_roles?.name && ['Head Office Staff', 'Head Office Head of Department'].includes(user.user_roles.name) ? (
+
+                {/* REGIONAL flow */}
+                {user?.location_type === 'region' || user?.qcc_locations?.type === 'region' ? (
                   <>
                     <div className="flex items-start gap-2">
                       <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
                       <div>
-                        <p className="font-medium">HO Head of Department</p>
-                        <p className="text-xs text-muted-foreground">Department head reviews and approves</p>
+                        <p className="font-medium">Regional Manager</p>
+                        <p className="text-xs text-muted-foreground">RM reviews and approves first</p>
                       </div>
                     </div>
                     <div className="flex items-start gap-2">
                       <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
                       <div>
-                        <p className="font-medium">HO Executive approval</p>
-                        <p className="text-xs text-muted-foreground">Head Office Executive reviews HOD-approved requests</p>
+                        <p className="font-medium">Regional Store Keeper</p>
+                        <p className="text-xs text-muted-foreground">Issues stock after RM approval</p>
+                      </div>
+                    </div>
+                  </>
+                /* DISTRICT flow */
+                ) : user?.location_type === 'district' || user?.qcc_locations?.type === 'district' ? (
+                  <>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                      <div>
+                        <p className="font-medium">District Officer</p>
+                        <p className="text-xs text-muted-foreground">District Officer reviews and approves first</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
+                      <div>
+                        <p className="font-medium">District Store Keeper</p>
+                        <p className="text-xs text-muted-foreground">Issues stock after District Officer approval</p>
+                      </div>
+                    </div>
+                  </>
+                /* HO non-Accounts flow */
+                ) : user?.department && ['accounts', 'finance', 'accounts department'].includes(user.department.toLowerCase()) ? (
+                  <>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                      <div>
+                        <p className="font-medium">HO Executive</p>
+                        <p className="text-xs text-muted-foreground">Accounts dept — skips HOD, goes directly to Executive</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
+                      <div>
+                        <p className="font-medium">HO Account Head</p>
+                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
                       </div>
                     </div>
                     <div className="flex items-start gap-2">
                       <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
                       <div>
-                        <p className="font-medium">Account Head review</p>
-                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
+                        <p className="font-medium">HO Central Store Keeper</p>
+                        <p className="text-xs text-muted-foreground">Issues stock after all approvals</p>
                       </div>
                     </div>
                   </>
                 ) : (
+                  /* HO general staff (non-Accounts) — full HOD chain */
                   <>
                     <div className="flex items-start gap-2">
                       <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
                       <div>
-                        <p className="font-medium">Regional / Executive approval</p>
-                        <p className="text-xs text-muted-foreground">Regional SK (districts) or HO Executive (HO)</p>
+                        <p className="font-medium">HO Head of Department</p>
+                        <p className="text-xs text-muted-foreground">HOD reviews and approves before Executive</p>
                       </div>
                     </div>
                     <div className="flex items-start gap-2">
                       <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
                       <div>
-                        <p className="font-medium">Account Head review</p>
-                        <p className="text-xs text-muted-foreground">Final financial authorization at HO</p>
+                        <p className="font-medium">HO Executive</p>
+                        <p className="text-xs text-muted-foreground">Reviews after HOD signs off</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
+                      <div>
+                        <p className="font-medium">HO Account Head</p>
+                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">5</div>
+                      <div>
+                        <p className="font-medium">HO Central Store Keeper</p>
+                        <p className="text-xs text-muted-foreground">Issues stock after all approvals</p>
                       </div>
                     </div>
                   </>
                 )}
-                <div className="flex items-start gap-2">
-                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">{user?.user_roles?.name && ['Head Office Staff', 'Head Office Head of Department'].includes(user.user_roles.name) ? '5' : '4'}</div>
-                  <div>
-                    <p className="font-medium">Issuance by Central Store Keeper</p>
-                    <p className="text-xs text-muted-foreground">Stock issued against approved requisition</p>
-                  </div>
-                </div>
               </div>
             </CardContent>
           </Card>

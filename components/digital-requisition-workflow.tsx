@@ -170,7 +170,39 @@ export function DigitalRequisitionWorkflow() {
 
       // Role-specific columns on chemical_requisitions
       let updateData: Record<string, any> = {}
-      if (roleName === 'Head Office Head of Department') {
+      if (roleName === 'Regional Manager') {
+        updateData = {
+          regional_manager_id: user?.id,
+          regional_manager_approval: approve ? 'approved' : 'rejected',
+          regional_manager_approved_at: now,
+          regional_manager_remarks: approvalRemarks,
+        }
+        if (!approve) updateData.status = 'Rejected'
+      } else if (roleName === 'Regional Store Keeper') {
+        updateData = {
+          regional_store_keeper_id: user?.id,
+          regional_store_keeper_approval: approve ? 'approved' : 'rejected',
+          regional_store_keeper_approved_at: now,
+          regional_store_keeper_remarks: approvalRemarks,
+          status: approve ? 'Approved' : 'Rejected',
+        }
+      } else if (roleName === 'District Officer') {
+        updateData = {
+          district_officer_id: user?.id,
+          district_officer_approval: approve ? 'approved' : 'rejected',
+          district_officer_approved_at: now,
+          district_officer_remarks: approvalRemarks,
+        }
+        if (!approve) updateData.status = 'Rejected'
+      } else if (roleName === 'District Store Keeper') {
+        updateData = {
+          district_store_keeper_id: user?.id,
+          district_store_keeper_approval: approve ? 'approved' : 'rejected',
+          district_store_keeper_approved_at: now,
+          district_store_keeper_remarks: approvalRemarks,
+          status: approve ? 'Approved' : 'Rejected',
+        }
+      } else if (roleName === 'Head Office Head of Department') {
         updateData = {
           hod_id: user?.id,
           hod_approval: approve ? 'approved' : 'rejected',
@@ -228,12 +260,51 @@ export function DigitalRequisitionWorkflow() {
   }
 
   const getApprovalFlow = () => {
-    return [
-      { step: 1, role: 'Store Keeper', icon: '📋' },
-      { step: 2, role: 'HO Head of Department', icon: '🏢' },
-      { step: 3, role: 'HO Executive', icon: '🔄' },
-      { step: 4, role: 'HO Account Head', icon: '✓' },
-    ]
+    const locType = (user as any)?.qcc_locations?.type || (user as any)?.location_type || ''
+    const dept = ((user as any)?.department || '').toLowerCase()
+    const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
+    const isHOCSK = user?.user_roles?.name === 'Head Office Central Stores Keeper'
+
+    if (locType === 'region') {
+      return [
+        { step: 1, role: 'You submit', icon: '📋' },
+        { step: 2, role: 'Regional Manager', icon: '✔' },
+        { step: 3, role: 'Regional Store Keeper', icon: '🏬' },
+      ]
+    } else if (locType === 'district') {
+      return [
+        { step: 1, role: 'You submit', icon: '📋' },
+        { step: 2, role: 'District Officer', icon: '✔' },
+        { step: 3, role: 'District Store Keeper', icon: '🏬' },
+      ]
+    } else if (isAccountsDept || isHOCSK) {
+      return [
+        { step: 1, role: 'You submit', icon: '📋' },
+        { step: 2, role: 'HO Executive', icon: '✔' },
+        { step: 3, role: 'HO Account Head', icon: '✔' },
+        { step: 4, role: 'HO Central SK', icon: '🏬' },
+      ]
+    } else {
+      return [
+        { step: 1, role: 'You submit', icon: '📋' },
+        { step: 2, role: 'HO Head of Dept', icon: '✔' },
+        { step: 3, role: 'HO Executive', icon: '✔' },
+        { step: 4, role: 'HO Account Head', icon: '✔' },
+        { step: 5, role: 'HO Central SK', icon: '🏬' },
+      ]
+    }
+  }
+
+  const getApprovalSubtitle = () => {
+    const locType = (user as any)?.qcc_locations?.type || (user as any)?.location_type || ''
+    const dept = ((user as any)?.department || '').toLowerCase()
+    const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
+    const isHOCSK = user?.user_roles?.name === 'Head Office Central Stores Keeper'
+
+    if (locType === 'region') return 'RM → Regional Store Keeper approval chain'
+    if (locType === 'district') return 'District Officer → District Store Keeper approval chain'
+    if (isAccountsDept || isHOCSK) return 'HO Executive → Account Head → HO Central SK'
+    return 'HOD → HO Executive → Account Head → HO Central SK'
   }
 
   if (isLoading) {
@@ -257,7 +328,7 @@ export function DigitalRequisitionWorkflow() {
                 Digital Requisition Workflow
               </CardTitle>
               <CardDescription>
-                SK → HO Head of Department → HO Executive → Account Head approval chain
+                {getApprovalSubtitle()}
               </CardDescription>
             </div>
             {user?.user_roles?.name !== "Head Office Executive" && user?.user_roles?.name !== "Head Office Account Head" && user?.user_roles?.name !== "Head Office Head of Department" && (
@@ -374,6 +445,9 @@ export function DigitalRequisitionWorkflow() {
 
                   {[
                     'Regional Manager',
+                    'Regional Store Keeper',
+                    'District Officer',
+                    'District Store Keeper',
                     'Head Office Head of Department',
                     'Head Office Executive',
                     'Head Office Account Head',

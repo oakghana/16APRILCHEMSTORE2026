@@ -36,13 +36,30 @@ interface WorkflowRequest {
   id: number
   request_type: string
   status: string
+  location_type: string | null
   requester_id: number
   requester_role: string
   requester_location_id: number
   request_details: Record<string, unknown>
+  // Regional flow
   regional_manager_approval: string | null
   regional_manager_notes: string | null
   regional_manager_approved_at: string | null
+  regional_manager_id: number | null
+  regional_store_keeper_approval: string | null
+  regional_store_keeper_notes: string | null
+  regional_store_keeper_approved_at: string | null
+  regional_store_keeper_id: number | null
+  // District flow
+  district_officer_approval: string | null
+  district_officer_notes: string | null
+  district_officer_approved_at: string | null
+  district_officer_id: number | null
+  district_store_keeper_approval: string | null
+  district_store_keeper_notes: string | null
+  district_store_keeper_approved_at: string | null
+  district_store_keeper_id: number | null
+  // HO flow
   hod_id: number | null
   hod_approval: string | null
   hod_notes: string | null
@@ -50,6 +67,11 @@ interface WorkflowRequest {
   head_office_executive_approval: string | null
   head_office_executive_notes: string | null
   head_office_executive_approved_at: string | null
+  head_office_executive_id: number | null
+  head_office_account_head_approval: string | null
+  head_office_account_head_notes: string | null
+  head_office_account_head_approved_at: string | null
+  head_office_account_head_id: number | null
   created_at: string
   updated_at: string
   // Joined fields
@@ -128,10 +150,12 @@ export function HOExecutiveApprovals() {
       // Determine user role for filtering
       const userRole = user?.user_roles?.name
       const isRegionalManager = userRole === "Regional Manager"
+      const isRegionalSK = userRole === "Regional Store Keeper"
+      const isDistrictOfficer = userRole === "District Officer"
+      const isDistrictSK = userRole === "District Store Keeper"
       const isHOHOD = userRole === "Head Office Head of Department"
       const isHOExecutive = userRole === "Head Office Executive"
       const isHOAccountHead = userRole === "Head Office Account Head"
-      const userRegionId = user?.qcc_regions?.id
       const userLocationId = user?.location_id
 
       // Load workflow requests (transfers, requisition approvals, etc.)
@@ -145,11 +169,32 @@ export function HOExecutiveApprovals() {
         .order("created_at", { ascending: false })
 
       // Filter based on user role
-      if (isRegionalManager && userRegionId) {
-        // Regional Manager sees requisitions from their region that are "pending" (not yet approved)
+      if (isRegionalManager && userLocationId) {
+        // Regional Manager sees regional_requisition requests from their location with no RM approval yet
         workflowQuery = workflowQuery
-          .eq("location:qcc_regions.id", userRegionId)
-          .or("regional_manager_approval.is.null")
+          .eq("request_type", "regional_requisition")
+          .eq("requester_location_id", userLocationId)
+          .is("regional_manager_approval", null)
+      } else if (isRegionalSK && userLocationId) {
+        // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
+        workflowQuery = workflowQuery
+          .eq("request_type", "regional_requisition")
+          .eq("requester_location_id", userLocationId)
+          .eq("regional_manager_approval", "approved")
+          .is("regional_store_keeper_approval", null)
+      } else if (isDistrictOfficer && userLocationId) {
+        // District Officer sees district_requisition requests from their location with no DO approval yet
+        workflowQuery = workflowQuery
+          .eq("request_type", "district_requisition")
+          .eq("requester_location_id", userLocationId)
+          .is("district_officer_approval", null)
+      } else if (isDistrictSK && userLocationId) {
+        // District Store Keeper sees District Officer-approved requests not yet processed
+        workflowQuery = workflowQuery
+          .eq("request_type", "district_requisition")
+          .eq("requester_location_id", userLocationId)
+          .eq("district_officer_approval", "approved")
+          .is("district_store_keeper_approval", null)
       } else if (isHOHOD) {
         // HO Head of Department sees only HO staff requisitions that require HOD approval
         // (needs_hod = true in request_details — excludes Accounts dept and HO CSK submissions)
@@ -239,6 +284,12 @@ export function HOExecutiveApprovals() {
       let pendingWf = 0
       if (isRegionalManager) {
         pendingWf = (workflows || []).filter(w => !w.regional_manager_approval).length
+      } else if (isRegionalSK) {
+        pendingWf = (workflows || []).filter(w => w.regional_manager_approval === "approved" && !w.regional_store_keeper_approval).length
+      } else if (isDistrictOfficer) {
+        pendingWf = (workflows || []).filter(w => !w.district_officer_approval).length
+      } else if (isDistrictSK) {
+        pendingWf = (workflows || []).filter(w => w.district_officer_approval === "approved" && !w.district_store_keeper_approval).length
       } else if (isHOHOD) {
         pendingWf = (workflows || []).filter(w => !w.hod_approval).length
       } else if (isHOExecutive) {
@@ -259,6 +310,12 @@ export function HOExecutiveApprovals() {
         ...(workflows || []).filter(w => {
           if (isRegionalManager) {
             return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "approved"
+          } else if (isRegionalSK) {
+            return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "approved"
+          } else if (isDistrictOfficer) {
+            return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "approved"
+          } else if (isDistrictSK) {
+            return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "approved"
           } else if (isHOHOD) {
             return w.hod_approved_at?.startsWith(today) && w.hod_approval === "approved"
           } else if (isHOExecutive) {
@@ -275,6 +332,12 @@ export function HOExecutiveApprovals() {
         ...(workflows || []).filter(w => {
           if (isRegionalManager) {
             return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "rejected"
+          } else if (isRegionalSK) {
+            return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "rejected"
+          } else if (isDistrictOfficer) {
+            return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "rejected"
+          } else if (isDistrictSK) {
+            return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "rejected"
           } else if (isHOHOD) {
             return w.hod_approved_at?.startsWith(today) && w.hod_approval === "rejected"
           } else if (isHOExecutive) {
@@ -337,6 +400,36 @@ export function HOExecutiveApprovals() {
             regional_manager_id: user.id,
             updated_at: now
           }
+          if (!isApproval) updateData.status = "rejected"
+        } else if (userRole === "Regional Store Keeper") {
+          updateData = {
+            regional_store_keeper_approval: isApproval ? "approved" : "rejected",
+            regional_store_keeper_notes: actionNotes,
+            regional_store_keeper_approved_at: now,
+            regional_store_keeper_id: user.id,
+            updated_at: now
+          }
+          // Regional SK is the final step — mark fully approved or rejected
+          updateData.status = isApproval ? "approved" : "rejected"
+        } else if (userRole === "District Officer") {
+          updateData = {
+            district_officer_approval: isApproval ? "approved" : "rejected",
+            district_officer_notes: actionNotes,
+            district_officer_approved_at: now,
+            district_officer_id: user.id,
+            updated_at: now
+          }
+          if (!isApproval) updateData.status = "rejected"
+        } else if (userRole === "District Store Keeper") {
+          updateData = {
+            district_store_keeper_approval: isApproval ? "approved" : "rejected",
+            district_store_keeper_notes: actionNotes,
+            district_store_keeper_approved_at: now,
+            district_store_keeper_id: user.id,
+            updated_at: now
+          }
+          // District SK is the final step — mark fully approved or rejected
+          updateData.status = isApproval ? "approved" : "rejected"
         } else if (userRole === "Head Office Head of Department") {
           updateData = {
             hod_approval: isApproval ? "approved" : "rejected",
@@ -662,13 +755,20 @@ export function HOExecutiveApprovals() {
                     <TableBody>
                       {filteredWorkflows.map((req) => {
                         const needsHod = (req.request_details as any)?.needs_hod !== false
-                        const userRole = user?.user_roles?.name
+                        const ur = user?.user_roles?.name
+                        const isRegionalFlow = req.request_type === "regional_requisition"
+                        const isDistrictFlow = req.request_type === "district_requisition"
+                        const isHOFlow = req.request_type === "ho_staff_requisition"
+
                         // Determine if THIS user's approval step is still pending
                         const myApprovalPending =
-                          (userRole === "Head Office Head of Department" && !req.hod_approval) ||
-                          (userRole === "Head Office Executive" && !req.head_office_executive_approval) ||
-                          (userRole === "Head Office Account Head" && !(req as any).head_office_account_head_approval) ||
-                          (userRole === "Regional Manager" && !req.regional_manager_approval)
+                          (ur === "Regional Manager" && isRegionalFlow && !req.regional_manager_approval) ||
+                          (ur === "Regional Store Keeper" && isRegionalFlow && req.regional_manager_approval === "approved" && !req.regional_store_keeper_approval) ||
+                          (ur === "District Officer" && isDistrictFlow && !req.district_officer_approval) ||
+                          (ur === "District Store Keeper" && isDistrictFlow && req.district_officer_approval === "approved" && !req.district_store_keeper_approval) ||
+                          (ur === "Head Office Head of Department" && isHOFlow && !req.hod_approval) ||
+                          (ur === "Head Office Executive" && isHOFlow && !req.head_office_executive_approval) ||
+                          (ur === "Head Office Account Head" && isHOFlow && !req.head_office_account_head_approval)
 
                         return (
                         <TableRow key={req.id}>
@@ -687,26 +787,28 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell>{req.region_name}</TableCell>
-                          {/* Approval Path column — shows mini step indicators */}
+                          {/* Approval Path column — dynamic step badges per flow type */}
                           <TableCell>
                             <div className="flex items-center gap-1 flex-wrap">
-                              {needsHod && (
-                                <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
-                                  req.hod_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
-                                  req.hod_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
-                                  "bg-amber-50 text-amber-700 border-amber-200"
-                                }`}>HOD</span>
+                              {isRegionalFlow ? (
+                                <>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.regional_manager_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.regional_manager_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>RM</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.regional_store_keeper_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.regional_store_keeper_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>RSK</span>
+                                </>
+                              ) : isDistrictFlow ? (
+                                <>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_officer_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_officer_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_store_keeper_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_store_keeper_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DSK</span>
+                                </>
+                              ) : (
+                                <>
+                                  {needsHod && (
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.hod_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.hod_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>HOD</span>
+                                  )}
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.head_office_executive_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.head_office_executive_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Exec</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.head_office_account_head_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.head_office_account_head_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Accts</span>
+                                </>
                               )}
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
-                                req.head_office_executive_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
-                                req.head_office_executive_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
-                                "bg-amber-50 text-amber-700 border-amber-200"
-                              }`}>Exec</span>
-                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
-                                (req as any).head_office_account_head_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
-                                (req as any).head_office_account_head_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
-                                "bg-amber-50 text-amber-700 border-amber-200"
-                              }`}>Accts</span>
                             </div>
                           </TableCell>
                           <TableCell>{getStatusBadge(req.status)}</TableCell>
