@@ -25,7 +25,8 @@ import {
   MapPin,
   Calendar,
   User,
-  Building2
+  Building2,
+  Eye
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -132,6 +133,7 @@ export function HOExecutiveApprovals() {
   const [actionType, setActionType] = useState<"approve" | "reject" | null>(null)
   const [actionNotes, setActionNotes] = useState("")
   const [isProcessing, setIsProcessing] = useState(false)
+  const [viewDetailRequest, setViewDetailRequest] = useState<any | null>(null)
 
   // Stats
   const [stats, setStats] = useState({
@@ -242,8 +244,13 @@ export function HOExecutiveApprovals() {
           .from("chemical_requisitions")
           .select(`
             *,
-            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department),
-            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name))
+            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department, phone, employee_id),
+            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
+            requisition_items(
+              id, item_number, description, quantity_figures, quantity_words,
+              unit_rate, amount_ghc, works_order_no, stock_on_hand,
+              chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+            )
           `)
           .order("created_at", { ascending: false })
 
@@ -925,32 +932,42 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            {myApprovalPending && (
-                              <div className="flex justify-end gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-green-600 border-green-200 hover:bg-green-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("approve")
-                                  }}
-                                >
-                                  <CheckCircle2 className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-red-600 border-red-200 hover:bg-red-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("reject")
-                                  }}
-                                >
-                                  <XCircle className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            )}
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="View full details"
+                                onClick={() => setViewDetailRequest(req)}
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              {myApprovalPending && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-green-600 border-green-200 hover:bg-green-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("approve")
+                                    }}
+                                  >
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-red-600 border-red-200 hover:bg-red-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("reject")
+                                    }}
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                         )
@@ -1029,32 +1046,42 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            {req.status === "pending" && (
-                              <div className="flex justify-end gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-green-600 border-green-200 hover:bg-green-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("approve")
-                                  }}
-                                >
-                                  <CheckCircle2 className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-red-600 border-red-200 hover:bg-red-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("reject")
-                                  }}
-                                >
-                                  <XCircle className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            )}
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="View full details"
+                                onClick={() => setViewDetailRequest(req)}
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              {req.status === "pending" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-green-600 border-green-200 hover:bg-green-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("approve")
+                                    }}
+                                  >
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-red-600 border-red-200 hover:bg-red-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("reject")
+                                    }}
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1133,32 +1160,42 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            {req.status === "pending" && (
-                              <div className="flex justify-end gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-green-600 border-green-200 hover:bg-green-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("approve")
-                                  }}
-                                >
-                                  <CheckCircle2 className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-red-600 border-red-200 hover:bg-red-50"
-                                  onClick={() => {
-                                    setSelectedRequest(req)
-                                    setActionType("reject")
-                                  }}
-                                >
-                                  <XCircle className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            )}
+                            <div className="flex justify-end gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="View full details"
+                                onClick={() => setViewDetailRequest(req)}
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              {req.status === "pending" && (
+                                <>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-green-600 border-green-200 hover:bg-green-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("approve")
+                                    }}
+                                  >
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-red-600 border-red-200 hover:bg-red-50"
+                                    onClick={() => {
+                                      setSelectedRequest(req)
+                                      setActionType("reject")
+                                    }}
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1171,13 +1208,196 @@ export function HOExecutiveApprovals() {
         </TabsContent>
       </Tabs>
 
+      {/* Read-only View Details Dialog */}
+      <Dialog open={!!viewDetailRequest} onOpenChange={() => setViewDetailRequest(null)}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FileText className="h-5 w-5" />
+              Requisition Details
+            </DialogTitle>
+            <DialogDescription>
+              Full details of the selected requisition request
+            </DialogDescription>
+          </DialogHeader>
+
+          {viewDetailRequest && (
+            <div className="space-y-4 text-sm">
+              {/* Header info */}
+              <div className="flex items-start justify-between gap-4 pb-3 border-b">
+                <div>
+                  {viewDetailRequest.requisition_number && (
+                    <p className="font-mono text-xs text-muted-foreground mb-1">{viewDetailRequest.requisition_number}</p>
+                  )}
+                  <p className="font-semibold text-base">
+                    {viewDetailRequest.department || viewDetailRequest.chemical_name || "Request Details"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Submitted: {new Date(viewDetailRequest.created_at).toLocaleString('en-GB', {
+                      day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                    })}
+                  </p>
+                </div>
+                {getStatusBadge(viewDetailRequest.status || "pending")}
+              </div>
+
+              {/* Requester / Location */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Requested by</p>
+                  <p className="font-medium">{viewDetailRequest.requester_name || "Unknown"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {viewDetailRequest.requester?.user_roles?.name || viewDetailRequest.requester_role || ""}
+                  </p>
+                  {viewDetailRequest.requester?.department && (
+                    <p className="text-xs text-muted-foreground">Dept: {viewDetailRequest.requester.department}</p>
+                  )}
+                  {viewDetailRequest.requester?.employee_id && (
+                    <p className="text-xs text-muted-foreground">ID: {viewDetailRequest.requester.employee_id}</p>
+                  )}
+                  {viewDetailRequest.requester?.phone && (
+                    <p className="text-xs text-muted-foreground">Phone: {viewDetailRequest.requester.phone}</p>
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Location</p>
+                  <p className="font-medium">{viewDetailRequest.location_name || "Unknown"}</p>
+                  {viewDetailRequest.region_name && (
+                    <p className="text-xs text-muted-foreground">{viewDetailRequest.region_name} Region</p>
+                  )}
+                  {viewDetailRequest.location?.type && (
+                    <p className="text-xs text-muted-foreground capitalize">{viewDetailRequest.location.type.replace('_', ' ')}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Purpose */}
+              {viewDetailRequest.purpose && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Purpose</p>
+                  <p className="text-sm leading-relaxed">{viewDetailRequest.purpose}</p>
+                </div>
+              )}
+
+              {/* Notes */}
+              {viewDetailRequest.notes && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Notes</p>
+                  <p className="text-sm leading-relaxed">{viewDetailRequest.notes}</p>
+                </div>
+              )}
+
+              {/* Chemical items table */}
+              {viewDetailRequest.requisition_items?.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    Chemicals Requested ({viewDetailRequest.requisition_items.length} item{viewDetailRequest.requisition_items.length !== 1 ? 's' : ''})
+                  </p>
+                  <div className="border rounded-md overflow-hidden">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/60">
+                        <tr>
+                          <th className="text-left p-2 font-medium">#</th>
+                          <th className="text-left p-2 font-medium">Chemical</th>
+                          <th className="text-right p-2 font-medium">Qty</th>
+                          <th className="text-left p-2 font-medium">Unit</th>
+                          <th className="text-right p-2 font-medium">Stock on Hand</th>
+                          <th className="text-right p-2 font-medium">Amount (GHS)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {viewDetailRequest.requisition_items.map((item: any, idx: number) => (
+                          <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
+                            <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
+                            <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                            <td className="p-2 text-right">{item.quantity_figures}</td>
+                            <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
+                            <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
+                            <td className="p-2 text-right">{item.amount_ghc != null ? Number(item.amount_ghc).toFixed(2) : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Single chemical (authorization request) */}
+              {viewDetailRequest.chemical_name && !viewDetailRequest.requisition_items && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Chemical</p>
+                    <p className="font-medium">{viewDetailRequest.chemical_name}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Quantity</p>
+                    <p className="font-medium">{viewDetailRequest.quantity} {viewDetailRequest.unit_type}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Storekeeper reason */}
+              {viewDetailRequest.reason && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Reason</p>
+                  <p className="text-sm leading-relaxed">{viewDetailRequest.reason}</p>
+                </div>
+              )}
+
+              {/* Approval trail */}
+              <div className="space-y-2 pt-2 border-t">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Approval Trail</p>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {viewDetailRequest.hod_approval && (
+                    <div className="flex items-center justify-between p-2 rounded border bg-background">
+                      <span className="text-muted-foreground">HOD</span>
+                      <span className={viewDetailRequest.hod_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                        {viewDetailRequest.hod_approval}
+                      </span>
+                    </div>
+                  )}
+                  {viewDetailRequest.regional_manager_approval && (
+                    <div className="flex items-center justify-between p-2 rounded border bg-background">
+                      <span className="text-muted-foreground">Regional Manager</span>
+                      <span className={viewDetailRequest.regional_manager_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                        {viewDetailRequest.regional_manager_approval}
+                      </span>
+                    </div>
+                  )}
+                  {viewDetailRequest.district_officer_approval && (
+                    <div className="flex items-center justify-between p-2 rounded border bg-background">
+                      <span className="text-muted-foreground">District Officer</span>
+                      <span className={viewDetailRequest.district_officer_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                        {viewDetailRequest.district_officer_approval}
+                      </span>
+                    </div>
+                  )}
+                  {viewDetailRequest.head_office_executive_approval && (
+                    <div className="flex items-center justify-between p-2 rounded border bg-background">
+                      <span className="text-muted-foreground">HO Executive</span>
+                      <span className={viewDetailRequest.head_office_executive_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                        {viewDetailRequest.head_office_executive_approval}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setViewDetailRequest(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Approval/Rejection Dialog */}
       <Dialog open={!!selectedRequest && !!actionType} onOpenChange={() => {
         setSelectedRequest(null)
         setActionType(null)
         setActionNotes("")
       }}>
-        <DialogContent>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {actionType === "approve" ? (
@@ -1193,16 +1413,127 @@ export function HOExecutiveApprovals() {
               )}
             </DialogTitle>
             <DialogDescription>
-              {actionType === "approve" 
-                ? "Are you sure you want to approve this request? This action will be recorded."
-                : "Please provide a reason for rejecting this request."
-              }
+              Review the full requisition details below before taking action.
             </DialogDescription>
           </DialogHeader>
+
+          {/* Full requisition detail panel */}
+          {selectedRequest && (
+            <div className="space-y-4 border rounded-lg p-4 bg-muted/30 text-sm">
+              {/* Header info */}
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  {(selectedRequest as any).requisition_number && (
+                    <p className="font-mono text-xs text-muted-foreground">{(selectedRequest as any).requisition_number}</p>
+                  )}
+                  <p className="font-semibold text-base">
+                    {(selectedRequest as any).department || (selectedRequest as any).chemical_name || "Request Details"}
+                  </p>
+                </div>
+                {getStatusBadge((selectedRequest as any).status || "pending")}
+              </div>
+
+              {/* Requester / Location grid */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Requested by</p>
+                  <p className="font-medium">{(selectedRequest as any).requester_name || "Unknown"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {(selectedRequest as any).requester?.user_roles?.name || (selectedRequest as any).requester_role || ""}
+                  </p>
+                  {(selectedRequest as any).requester?.employee_id && (
+                    <p className="text-xs text-muted-foreground">ID: {(selectedRequest as any).requester.employee_id}</p>
+                  )}
+                  {(selectedRequest as any).requester?.phone && (
+                    <p className="text-xs text-muted-foreground">Phone: {(selectedRequest as any).requester.phone}</p>
+                  )}
+                </div>
+                <div className="space-y-0.5">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Location</p>
+                  <p className="font-medium">{(selectedRequest as any).location_name || "Unknown"}</p>
+                  {(selectedRequest as any).region_name && (
+                    <p className="text-xs text-muted-foreground">{(selectedRequest as any).region_name} Region</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Purpose */}
+              {(selectedRequest as any).purpose && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Purpose</p>
+                  <p>{(selectedRequest as any).purpose}</p>
+                </div>
+              )}
+
+              {/* Notes (for authorization/storekeeper requests) */}
+              {(selectedRequest as any).notes && !(selectedRequest as any).purpose && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Notes</p>
+                  <p>{(selectedRequest as any).notes}</p>
+                </div>
+              )}
+
+              {/* Chemical items table (for chemical_requisitions) */}
+              {(selectedRequest as any).requisition_items?.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    Chemicals Requested ({(selectedRequest as any).requisition_items.length} item{(selectedRequest as any).requisition_items.length !== 1 ? 's' : ''})
+                  </p>
+                  <div className="border rounded-md overflow-hidden bg-background">
+                    <table className="w-full text-xs">
+                      <thead className="bg-muted/60">
+                        <tr>
+                          <th className="text-left p-2 font-medium">#</th>
+                          <th className="text-left p-2 font-medium">Chemical</th>
+                          <th className="text-right p-2 font-medium">Qty</th>
+                          <th className="text-left p-2 font-medium">Unit</th>
+                          <th className="text-right p-2 font-medium">Stock on Hand</th>
+                          <th className="text-right p-2 font-medium">Amount (GHS)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(selectedRequest as any).requisition_items.map((item: any, idx: number) => (
+                          <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
+                            <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
+                            <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                            <td className="p-2 text-right">{item.quantity_figures}</td>
+                            <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
+                            <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
+                            <td className="p-2 text-right">{item.amount_ghc != null ? Number(item.amount_ghc).toFixed(2) : '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Single chemical (for authorization requests) */}
+              {(selectedRequest as any).chemical_name && !(selectedRequest as any).requisition_items && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Chemical</p>
+                    <p className="font-medium">{(selectedRequest as any).chemical_name}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Quantity</p>
+                    <p className="font-medium">{(selectedRequest as any).quantity} {(selectedRequest as any).unit_type}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Submission date */}
+              <p className="text-xs text-muted-foreground">
+                Submitted: {new Date((selectedRequest as any).created_at).toLocaleString('en-GB', {
+                  day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                })}
+              </p>
+            </div>
+          )}
           
-          <div className="space-y-4 py-4">
+          <div className="space-y-4 pt-2">
             <Textarea
-              placeholder={actionType === "approve" ? "Optional notes..." : "Reason for rejection (required)"}
+              placeholder={actionType === "approve" ? "Optional approval notes..." : "Reason for rejection (required)"}
               value={actionNotes}
               onChange={(e) => setActionNotes(e.target.value)}
               rows={3}

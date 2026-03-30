@@ -105,8 +105,13 @@ export function DigitalRequisitionWorkflow() {
         .from('chemical_requisitions')
         .select(`
           *,
-          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department),
-          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type)
+          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department, phone, employee_id),
+          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
+          requisition_items(
+            id, item_number, description, quantity_figures, quantity_words,
+            unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+            chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+          )
         `)
         .order('created_at', { ascending: false })
 
@@ -487,17 +492,109 @@ export function DigitalRequisitionWorkflow() {
             </Alert>
           ) : (
             requisitions.filter(r => r.status === 'Submitted').map((req) => (
-              <Card key={req.id} className="hover:shadow-md transition-shadow">
-                <CardContent className="pt-6 space-y-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold text-lg">{req.requisition_number}</h3>
+              <Card key={req.id} className="hover:shadow-md transition-shadow border">
+                <CardContent className="pt-5 space-y-4">
+                  {/* Header row */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-semibold text-base">{req.requisition_number}</h3>
+                        {getStatusBadge(req.status)}
+                      </div>
                       <p className="text-sm text-muted-foreground">{req.department}</p>
-                      <p className="text-sm mt-2 line-clamp-2">{req.purpose}</p>
                     </div>
-                    {getStatusBadge(req.status)}
+                    <p className="text-xs text-muted-foreground shrink-0">
+                      {new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    </p>
                   </div>
 
+                  {/* Requester & Location info */}
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Requested by</p>
+                      <p className="font-medium">{(req as any).requester?.full_name || 'Unknown'}</p>
+                      <p className="text-xs text-muted-foreground">{(req as any).requester?.user_roles?.name}</p>
+                      {(req as any).requester?.employee_id && (
+                        <p className="text-xs text-muted-foreground">ID: {(req as any).requester.employee_id}</p>
+                      )}
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Location</p>
+                      <p className="font-medium">{(req as any).location?.name || 'Unknown'}</p>
+                      {(req as any).location?.qcc_regions?.name && (
+                        <p className="text-xs text-muted-foreground">{(req as any).location.qcc_regions.name} Region</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Purpose */}
+                  {req.purpose && (
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Purpose</p>
+                      <p className="text-sm">{req.purpose}</p>
+                    </div>
+                  )}
+
+                  {/* Items table */}
+                  {(req as any).requisition_items?.length > 0 ? (
+                    <div className="space-y-1">
+                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                        Chemicals Requested ({(req as any).requisition_items.length} item{(req as any).requisition_items.length !== 1 ? 's' : ''})
+                      </p>
+                      <div className="border rounded-md overflow-hidden">
+                        <table className="w-full text-xs">
+                          <thead className="bg-muted/60">
+                            <tr>
+                              <th className="text-left p-2 font-medium">#</th>
+                              <th className="text-left p-2 font-medium">Chemical</th>
+                              <th className="text-right p-2 font-medium">Qty</th>
+                              <th className="text-left p-2 font-medium">Unit</th>
+                              <th className="text-right p-2 font-medium">Stock on Hand</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(req as any).requisition_items.map((item: any, idx: number) => (
+                              <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
+                                <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
+                                <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                                <td className="p-2 text-right">{item.quantity_figures}</td>
+                                <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
+                                <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground italic">No items listed on this requisition.</p>
+                  )}
+
+                  {/* Approval chain status */}
+                  <div className="space-y-1">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Approval Progress</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(req as any).hod_id || (req as any).hod_approval ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">HOD Approved</span>
+                      ) : (req as any).location?.type === 'head_office' || !(req as any).location?.type ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Awaiting HOD</span>
+                      ) : null}
+                      {(req as any).regional_manager_id && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">RM Approved</span>
+                      )}
+                      {(req as any).district_officer_id && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">DO Approved</span>
+                      )}
+                      {(req as any).executive_id ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Executive Approved</span>
+                      ) : null}
+                      {(req as any).account_head_id ? (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Account Head Approved</span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  {/* Approver action panel */}
                   {[
                     'Regional Manager',
                     'Regional Store Keeper',
@@ -507,22 +604,22 @@ export function DigitalRequisitionWorkflow() {
                     'Head Office Executive',
                     'Head Office Account Head',
                   ].includes(user?.user_roles?.name) ? (
-                    <div className="space-y-3">
-                      <div className="text-xs text-muted-foreground font-medium">
-                        Approving as: <span className="text-foreground">{user?.user_roles?.name}</span>
-                      </div>
+                    <div className="space-y-3 pt-2 border-t">
+                      <p className="text-xs text-muted-foreground">
+                        Approving as: <span className="font-medium text-foreground">{user?.user_roles?.name}</span>
+                      </p>
                       <Textarea
-                        placeholder="Add remarks or comments..."
+                        placeholder="Add remarks or comments for this decision..."
                         value={approvalRemarks}
                         onChange={(e) => setApprovalRemarks(e.target.value)}
-                        className="min-h-16"
+                        className="min-h-16 text-sm"
                       />
                       <div className="flex gap-2">
                         <Button
                           variant="outline"
                           onClick={() => handleApproveRequisition(req.id, false)}
                           disabled={isSubmitting}
-                          className="flex-1"
+                          className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
                         >
                           Reject
                         </Button>
@@ -536,8 +633,8 @@ export function DigitalRequisitionWorkflow() {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-2 p-3 bg-blue-50 rounded">
-                      <Clock className="h-4 w-4 text-blue-600" />
+                    <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-md border border-blue-100">
+                      <Clock className="h-4 w-4 text-blue-600 shrink-0" />
                       <span className="text-sm text-blue-700">Awaiting approval from designated approver</span>
                     </div>
                   )}
