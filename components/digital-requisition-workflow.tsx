@@ -77,10 +77,13 @@ export function DigitalRequisitionWorkflow() {
   }, [])
 
   // Bottleneck notifications
+  useEffect(() => {
+    if (!user || requisitions.length === 0) return
+
+    const checkBottlenecks = () => {
       requisitions.forEach(req => {
         const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
         if (bottleneck && bottleneck.delayHours >= 6) {
-          // Only toast if we haven't shown this recently (simulate by checking every 5 mins for 6h+ delays)
           const message = formatBottleneckMessage(bottleneck)
           if (bottleneck.isOverSLA) {
             toast.error(message, {
@@ -411,7 +414,7 @@ export function DigitalRequisitionWorkflow() {
         { step: 1, role: 'You submit', icon: '📋' },
         { step: 2, role: 'HO Head of Dept', icon: '✔' },
         { step: 3, role: 'HO Executive', icon: '✔' },
-        { step: 4, role: 'HO Account Head', icon: '✔' },
+        { step: 4, role: 'HO Account Head', icon: '���' },
         { step: 5, role: 'HO Central SK', icon: '🏬' },
       ]
     }
