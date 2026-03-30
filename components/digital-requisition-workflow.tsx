@@ -174,20 +174,10 @@ export function DigitalRequisitionWorkflow() {
           query = query.is('hod_id', null)
         }
       } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees:
-        // 1. All HO location requisitions awaiting executive approval (including Store Keeper submissions that skip HOD)
-        // 2. Greater Accra Regional requisitions awaiting executive approval
-        const { data: hoLocations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .in('name', ['Head Office', 'Greater Accra'])
-
-        if (hoLocations && hoLocations.length > 0) {
-          const locationIds = hoLocations.map((l) => l.id)
-          query = query.in('location_id', locationIds).is('executive_id', null)
-        } else {
-          query = query.is('executive_id', null)
-        }
+        // HO Executive sees ALL pending requisitions where executive has not yet acted.
+        // This covers: HO staff, HO Store Keepers (bypass HOD), and Greater Accra Regional users.
+        // No location filter — executive sees all that reach them, regardless of origin location.
+        query = query.is('executive_id', null).in('status', ['pending', 'Pending'])
       } else if (roleName === 'Head Office Account Head') {
         // Account Head sees exec-approved requisitions awaiting account head sign-off
         query = query.not('executive_id', 'is', null).is('account_head_id', null)

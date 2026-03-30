@@ -275,17 +275,9 @@ export function HOExecutiveApprovals() {
           .order("created_at", { ascending: false })
 
         if (isHOExecutive) {
-          // Executive sees ALL HO + Greater Accra requisitions awaiting executive sign-off.
-          // This includes store keeper submissions that legitimately bypass HOD.
-          const { data: hoLocs } = await supabase
-            .from("qcc_locations")
-            .select("id")
-            .in("name", ["Head Office", "Greater Accra"])
-          if (hoLocs && hoLocs.length > 0) {
-            reqQuery = reqQuery.in("location_id", hoLocs.map((l) => l.id)).is("executive_id", null)
-          } else {
-            reqQuery = reqQuery.is("executive_id", null)
-          }
+          // HO Executive sees ALL pending requisitions where executive hasn't acted yet.
+          // Covers HO staff, Store Keepers (bypass HOD), and Greater Accra users.
+          reqQuery = reqQuery.is("executive_id", null).in("status", ["pending", "Pending"])
         } else if (isHOHOD) {
           // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
           // (store keepers are Accounts dept and bypass HOD)
