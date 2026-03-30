@@ -121,8 +121,16 @@ export function HOExecutiveApprovals() {
     const supabase = createClient()
     
     try {
-      // Load workflow requests (transfers, etc.)
-      const { data: workflows, error: wfError } = await supabase
+      // Determine user role for filtering
+      const userRole = user?.user_roles?.name
+      const isRegionalManager = userRole === "Regional Manager"
+      const isHOExecutive = userRole === "Head Office Executive"
+      const isHOAccountHead = userRole === "Head Office Account Head"
+      const userRegionId = user?.qcc_regions?.id
+      const userLocationId = user?.location_id
+
+      // Load workflow requests (transfers, requisition approvals, etc.)
+      let workflowQuery = supabase
         .from("request_and_approval_workflow")
         .select(`
           *,
@@ -130,6 +138,27 @@ export function HOExecutiveApprovals() {
           location:qcc_locations!request_and_approval_workflow_requester_location_id_fkey(name, qcc_regions(name))
         `)
         .order("created_at", { ascending: false })
+
+      // Filter based on user role
+      if (isRegionalManager && userRegionId) {
+        // Regional Manager sees requisitions from their region that are "pending" (not yet approved)
+        workflowQuery = workflowQuery
+          .eq("location:qcc_regions.id", userRegionId)
+          .or("regional_manager_approval.is.null")
+      } else if (isHOExecutive) {
+        // HO Executive sees:
+        // 1. Regional manager approved requests waiting for HO Executive approval
+        // 2. HO pending requests not yet sent to Account Head
+        workflowQuery = workflowQuery
+          .or(`regional_manager_approval.eq.approved,head_office_executive_approval.is.null`)
+      } else if (isHOAccountHead) {
+        // HO Account Head sees requests approved by HO Executive that need Account Head approval
+        workflowQuery = workflowQuery
+          .eq("head_office_executive_approval", "approved")
+          .is("head_office_account_head_approval", null)
+      }
+      
+      const { data: workflows, error: wfError } = await workflowQuery
       
       if (wfError) {
         console.error("[v0] Error loading workflow requests:", wfError)
@@ -143,7 +172,7 @@ export function HOExecutiveApprovals() {
         setWorkflowRequests(mappedWorkflows)
       }
 
-      // Load authorization requests
+      // Load authorization requests (for keepers)
       const { data: authReqs, error: authError } = await supabase
         .from("authorization_requests")
         .select(`
@@ -190,20 +219,48 @@ export function HOExecutiveApprovals() {
 
       // Calculate stats
       const today = new Date().toISOString().split("T")[0]
-      const pendingWf = (workflows || []).filter(w => 
-        w.status === "pending" || 
-        (w.regional_manager_approval === "approved" && !w.head_office_executive_approval)
-      ).length
+      
+      let pendingWf = 0
+      if (isRegionalManager) {
+        pendingWf = (workflows || []).filter(w => !w.regional_manager_approval).length
+      } else if (isHOExecutive) {
+        pendingWf = (workflows || []).filter(w => 
+          w.regional_manager_approval === "approved" && !w.head_office_executive_approval
+        ).length
+      } else if (isHOAccountHead) {
+        pendingWf = (workflows || []).filter(w =>
+          w.head_office_executive_approval === "approved" && !w.head_office_account_head_approval
+        ).length
+      }
+      
       const pendingAuth = (authReqs || []).filter(a => a.status === "pending").length
       const pendingSk = (skReqs || []).filter(s => s.status === "pending").length
       
       const approvedToday = [
-        ...(workflows || []).filter(w => w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "approved"),
+        ...(workflows || []).filter(w => {
+          if (isRegionalManager) {
+            return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "approved"
+          } else if (isHOExecutive) {
+            return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "approved"
+          } else if (isHOAccountHead) {
+            return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "approved"
+          }
+          return false
+        }),
         ...(authReqs || []).filter(a => a.status === "approved" && a.created_at?.startsWith(today))
       ].length
       
       const rejectedToday = [
-        ...(workflows || []).filter(w => w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "rejected"),
+        ...(workflows || []).filter(w => {
+          if (isRegionalManager) {
+            return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "rejected"
+          } else if (isHOExecutive) {
+            return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "rejected"
+          } else if (isHOAccountHead) {
+            return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "rejected"
+          }
+          return false
+        }),
         ...(authReqs || []).filter(a => a.status === "rejected" && a.created_at?.startsWith(today))
       ].length
 
@@ -242,20 +299,47 @@ export function HOExecutiveApprovals() {
     try {
       const isApproval = actionType === "approve"
       const now = new Date().toISOString()
+      const userRole = user?.user_roles?.name
 
       // Determine request type and update accordingly
       if ("request_type" in selectedRequest && "head_office_executive_approval" in selectedRequest) {
-        // Workflow request
-        const { error } = await supabase
-          .from("request_and_approval_workflow")
-          .update({
+        // Workflow request - determine which role's approval field to update
+        let updateData: Record<string, any> = {}
+        
+        if (userRole === "Regional Manager") {
+          updateData = {
+            regional_manager_approval: isApproval ? "approved" : "rejected",
+            regional_manager_notes: actionNotes,
+            regional_manager_approved_at: now,
+            regional_manager_id: user.id,
+            updated_at: now
+          }
+        } else if (userRole === "Head Office Executive") {
+          updateData = {
             head_office_executive_approval: isApproval ? "approved" : "rejected",
             head_office_executive_notes: actionNotes,
             head_office_executive_approved_at: now,
             head_office_executive_id: user.id,
-            status: isApproval ? "approved" : "rejected",
             updated_at: now
-          })
+          }
+        } else if (userRole === "Head Office Account Head") {
+          updateData = {
+            head_office_account_head_approval: isApproval ? "approved" : "rejected",
+            head_office_account_head_notes: actionNotes,
+            head_office_account_head_approved_at: now,
+            head_office_account_head_id: user.id,
+            updated_at: now
+          }
+          
+          // If both Executive and Account Head approved, mark requisition as ready for issuance
+          if (isApproval && selectedRequest.head_office_executive_approval === "approved") {
+            updateData.status = "approved"
+          }
+        }
+        
+        const { error } = await supabase
+          .from("request_and_approval_workflow")
+          .update(updateData)
           .eq("id", selectedRequest.id)
         
         if (error) throw error

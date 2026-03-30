@@ -151,10 +151,30 @@ export function ChemicalDashboard() {
     )
   }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper])
 
-  // Inventory & Analytics tabs: only HO Central Keeper and HO Executive (not Regional/District keepers)
   const canSeeInventoryTab = useCallback(() => {
     return isHOCentralKeeper() || isHeadOfficeExecutive()
   }, [isHOCentralKeeper, isHeadOfficeExecutive])
+
+  const isHeadOfficeAccountHead = useCallback(() => {
+    return user?.user_roles?.name === "Head Office Account Head"
+  }, [user?.user_roles?.name])
+
+  const isRegionalManager = useCallback(() => {
+    return user?.user_roles?.name === "Regional Manager"
+  }, [user?.user_roles?.name])
+
+  const canSeeApprovalTab = useCallback(() => {
+    // Regional Managers, HO Executive, HO Account Heads can see approval tab
+    return isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()
+  }, [isRegionalManager, isHeadOfficeExecutive, isHeadOfficeAccountHead])
+
+  const shouldRemoveInventoryFromKeepers = useCallback(() => {
+    // Regional/District Store Keepers should NOT see inventory tab
+    return (
+      user?.user_roles?.name === "Regional Store Keeper" ||
+      user?.user_roles?.name === "District Store Keeper"
+    )
+  }, [user?.user_roles?.name])
 
   useEffect(() => {
     loadDashboardStats()
@@ -421,21 +441,21 @@ export function ChemicalDashboard() {
                 ) : (
                   <>
                     {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
-                    {!isAdmin() && (
+                    {!isAdmin() && !shouldRemoveInventoryFromKeepers() && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
                     )}
 
-                    {/* Issuance — Keepers, Regional/District store users, HO Executive */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
+                    {/* Issuance — Keepers, Regional/District store users, HO Executive, HO Account Head */}
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
                         Issuance
                       </TabsTrigger>
                     )}
 
-                    {/* Confirmations — Keepers, Regional/District store users, HO Executive (approval tab) */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
+                    {/* Confirmations — Keepers, Regional/District store users, HO Executive, HO Account Head */}
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
@@ -450,7 +470,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — HO Central Keeper + HO Executive only (NOT for Regional/District keepers) */}
+                    {/* Inventory (HO only) — HO Central Keeper + HO Executive only (NOT for Regional/District keepers) */}
                     {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
                         Inventory
@@ -478,9 +498,9 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Approvals — HO Executive nationwide approval hub */}
-                    {!isAdmin() && isHeadOfficeExecutive() && (
-                      <TabsTrigger value="approvals" className="text-xs md:text-sm py-2">
+                    {/* Approval Tab — Regional Manager, HO Executive, HO Account Head ONLY */}
+                    {!isAdmin() && canSeeApprovalTab() && (
+                      <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Approvals
                       </TabsTrigger>
@@ -500,22 +520,22 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — All staff */}
-                    {!isAdmin() && (
+                    {/* Chemical Requisitions — All staff and keepers (NOT for HO Executive or HO Account Head) */}
+                    {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
                       </TabsTrigger>
                     )}
 
-                    {/* Digital Requisition Workflow — Regional Manager & HO Executive */}
-                    {!isAdmin() && (user?.user_roles?.name === "Regional Manager" || isHeadOfficeExecutive()) && (
+                    {/* Digital Requisition Workflow — Regional Manager & HO Executive (NOT HO Account Head) */}
+                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
                       <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                         Approval Workflow
                       </TabsTrigger>
                     )}
 
-                    {/* Storekeeper Issuance Dashboard — Keepers only */}
-                    {isKeeper() && (
+                    {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
+                    {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
                         Issue Chemicals
                       </TabsTrigger>
@@ -583,10 +603,99 @@ export function ChemicalDashboard() {
                     />
                   </TabsContent>
 
-                  {/* Issuance — read-only for HO Executive */}
-                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
+                  {/* Issuance — read-only for HO Executive and HO Account Head */}
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
-                      <IssuanceTracking readOnly={isHeadOfficeExecutive()} />
+                      <IssuanceTracking readOnly={isHeadOfficeExecutive() || isHeadOfficeAccountHead()} />
+                    </TabsContent>
+                  )}
+
+                  {/* Confirmations — NOT for HO Executive or HO Account Head */}
+                  {(isKeeperRole() || isRegionalOrDistrictStoreUser()) && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    <TabsContent value="confirmations" className="mt-0 space-y-4">
+                      <IssuanceConfirmation />
+                    </TabsContent>
+                  )}
+
+                  {/* Transfers — HO Executive can approve here (writable approval tab) */}
+                  {canSeeTransfersTab() && (
+                    <TabsContent value="transfers" className="mt-0 space-y-4">
+                      <StockTransfer />
+                    </TabsContent>
+                  )}
+
+                  {/* Inventory — read-only for HO Executive */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="inventory" className="mt-0 space-y-4">
+                      <InventoryModule />
+                    </TabsContent>
+                  )}
+
+                  {/* Analytics — read-only for HO Executive */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="analytics" className="mt-0 space-y-4">
+                      <AnalyticsDashboard />
+                    </TabsContent>
+                  )}
+
+                  {/* Reports & Allocations — Combined tab */}
+                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="reports-allocations" className="mt-0 space-y-4">
+                      <div className="space-y-6">
+                        {/* Reports Section */}
+                        <div>
+                          <h3 className="text-lg font-semibold mb-4">Reports</h3>
+                          <CustomReports />
+                        </div>
+                        {/* Allocations Section — Keepers only */}
+                        {isKeeperRole() && (
+                          <div>
+                            <h3 className="text-lg font-semibold mb-4">Chemical Allocations</h3>
+                            <ModernChemicalAllocation />
+                          </div>
+                        )}
+                      </div>
+                    </TabsContent>
+                  )}
+
+                  {/* Approval Tab — Regional Manager, HO Executive, HO Account Head */}
+                  {canSeeApprovalTab() && (
+                    <TabsContent value="approval" className="mt-0 space-y-4">
+                      <HOExecutiveApprovals />
+                    </TabsContent>
+                  )}
+
+                  {canSeeExpirationTab() && (
+                    <TabsContent value="expiration" className="mt-0 space-y-4">
+                      <ExpirationMonitoring />
+                    </TabsContent>
+                  )}
+
+                  {/* Batch Inspection Module */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                    <TabsContent value="batch-inspection" className="mt-0 space-y-4">
+                      <BatchInspectionRequest />
+                    </TabsContent>
+                  )}
+
+                  {/* Chemical Requisition Form — NOT for HO Executive or HO Account Head */}
+                  {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    <TabsContent value="requisitions" className="mt-0 space-y-4">
+                      <ChemicalRequisitionForm />
+                    </TabsContent>
+                  )}
+
+                  {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
+                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
+                    <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
+                      <DigitalRequisitionWorkflow />
+                    </TabsContent>
+                  )}
+
+                  {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
+                  {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
+                      <StorekeeperIssuanceDashboard />
                     </TabsContent>
                   )}
 
