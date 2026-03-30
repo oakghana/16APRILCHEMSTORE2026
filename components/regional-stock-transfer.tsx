@@ -73,15 +73,8 @@ interface RegionalStock {
 
 export function RegionalStockTransfer() {
   const { user } = useAuth()
-  const isHOViewOnlyInit =
-    user?.user_roles?.name === "Head Office Executive" ||
-    user?.user_roles?.name === "Head Office Central Stores Keeper"
-  const canApproveInit =
-    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
-    user?.user_roles?.name === "Admin"
-  const [activeTab, setActiveTab] = useState(
-    isHOViewOnlyInit ? "all-transfers" : canApproveInit ? "approve" : "create"
-  )
+  // Default to "stocks" tab — useEffect below will redirect to correct tab once user loads
+  const [activeTab, setActiveTab] = useState("stocks")
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<RegionalTransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<RegionalTransferRequest[]>([])
@@ -108,12 +101,25 @@ export function RegionalStockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
+  // Per spec: HO Central SK has READ-ONLY access on regional transfers (can see all, cannot initiate or approve)
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   // Per spec: Regional Manager (source), HO Executive, HO Accounts Head are approvers
   const canApprove = isRegionalManager || isHOExecutive || isHOAccountHead || isAdmin
-  // HO Central Keeper and HO Executive can view all transfers (read-only except their approval step)
+  // HO Central SK is strictly read-only on this tab
   const isHOViewOnly = isHOCentralKeeper
   const isHOApprover = isHOExecutive || isHOAccountHead || isAdmin
+
+  // Set the correct landing tab once user role is known
+  useEffect(() => {
+    if (!user) return
+    if (isHOCentralKeeper) {
+      setActiveTab("all-transfers")
+    } else if (canApprove && !isRegionalStoreKeeper) {
+      setActiveTab("approve")
+    } else if (isRegionalStoreKeeper) {
+      setActiveTab("create")
+    }
+  }, [user?.id])
 
   const availableStockForTransfer = transferForm.from_region_id && transferForm.chemical_id
     ? regionalStocks.find(
@@ -621,6 +627,44 @@ export function RegionalStockTransfer() {
     }
   }
 
+  const handleConfirmReceipt = async (request: RegionalTransferRequest) => {
+    if (!user) return
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Mark transfer as received
+      const { error: updateError } = await supabase
+        .from("stock_transfer_requests")
+        .update({ status: "received", received_by: user.id, received_at: new Date().toISOString() })
+        .eq("id", request.id)
+
+      if (updateError) throw updateError
+
+      // Update stock: increase destination region stock
+      const { error: stockError } = await supabase
+        .from("regional_stock_levels")
+        .upsert({
+          region_id: request.to_region_id,
+          chemical_id: request.chemical_id,
+          current_stock: request.quantity,
+          last_updated: new Date().toISOString(),
+        }, { onConflict: 'region_id,chemical_id', ignoreDuplicates: false })
+
+      if (stockError) {
+        console.error("Stock update error (non-fatal):", stockError)
+      }
+
+      toast.success(`Receipt confirmed: ${request.quantity} ${request.unit} of ${request.chemical_name} received into your store.`)
+      await Promise.all([loadTransferRequests(), loadRegionalStocks()])
+    } catch (error: any) {
+      console.error("Error confirming receipt:", error)
+      toast.error("Failed to confirm receipt")
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     const loadData = async () => {
       await Promise.all([
@@ -866,7 +910,7 @@ export function RegionalStockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {(isHOViewOnly || isAdmin) && (
+          {(isHOViewOnly || isAdmin || isRegionalStoreKeeper) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -976,7 +1020,7 @@ export function RegionalStockTransfer() {
           </TabsContent>
         )}
 
-        {(isHOViewOnly || isAdmin) && (
+        {(isHOViewOnly || isAdmin || isRegionalStoreKeeper) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (
@@ -987,39 +1031,66 @@ export function RegionalStockTransfer() {
                   </CardContent>
                 </Card>
               ) : (
-                transferRequests.map((request) => (
-                  <Card key={request.id} className="mb-3">
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <h4 className="font-semibold">{request.chemical_name}</h4>
-                            <Badge className={getStatusColor(request.status)}>
-                              <span className="mr-1">{getStatusIcon(request.status)}</span>
-                              {request.status}
-                            </Badge>
+                transferRequests.map((request) => {
+                  // Show "Confirm Receipt" only for the receiving region's SK on approved transfers
+                  const canReceive =
+                    isRegionalStoreKeeper &&
+                    request.status === 'approved' &&
+                    request.to_region_id === user?.region_id
+
+                  return (
+                    <Card
+                      key={request.id}
+                      className={`mb-3 transition-shadow ${canReceive ? 'border-green-300 shadow-sm hover:shadow-md cursor-pointer' : ''}`}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                              <h4 className="font-semibold">{request.chemical_name}</h4>
+                              <Badge className={getStatusColor(request.status)}>
+                                <span className="mr-1">{getStatusIcon(request.status)}</span>
+                                {request.status}
+                              </Badge>
+                            </div>
+                            <div className="text-sm text-muted-foreground space-y-1">
+                              <p>{request.from_region_name} → {request.to_region_name}</p>
+                              <p>Quantity: {request.quantity} {request.unit}</p>
+                              <p>Requested by: {request.requested_by_name}</p>
+                              <p>Reason: {request.reason}</p>
+                              {request.approved_by_name && (
+                                <p>Approved by: {request.approved_by_name}</p>
+                              )}
+                              {request.rejection_reason && (
+                                <p className="text-red-600">Rejection reason: {request.rejection_reason}</p>
+                              )}
+                              <p className="text-xs">
+                                {new Date(request.created_at).toLocaleDateString()}
+                              </p>
+                            </div>
                           </div>
-                          <div className="text-sm text-muted-foreground space-y-1">
-                            <p>{request.from_region_name} → {request.to_region_name}</p>
-                            <p>Quantity: {request.quantity} {request.unit}</p>
-                            <p>Requested by: {request.requested_by_name}</p>
-                            <p>Reason: {request.reason}</p>
-                            {request.approved_by_name && (
-                              <p>Approved by: {request.approved_by_name}</p>
-                            )}
-                            {request.rejection_reason && (
-                              <p className="text-red-600">Rejection reason: {request.rejection_reason}</p>
-                            )}
-                            <p className="text-xs">
-                              {new Date(request.created_at).toLocaleDateString()}
-                            </p>
-                          </div>
+                          {canReceive && (
+                            <div className="mt-3 pt-3 border-t border-green-200 flex items-center justify-between">
+                              <p className="text-xs text-green-700 font-medium">
+                                This transfer is approved and ready to receive into your store.
+                              </p>
+                              <Button
+                                size="sm"
+                                className="bg-green-600 hover:bg-green-700 gap-1"
+                                onClick={() => handleConfirmReceipt(request)}
+                                disabled={loading}
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                                Confirm Receipt
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                      </div>
                     </CardContent>
                   </Card>
-                ))
-              )}
+                )
+              })
+            )}
             </ScrollArea>
           </TabsContent>
         )}

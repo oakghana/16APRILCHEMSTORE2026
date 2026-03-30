@@ -80,10 +80,14 @@ export function StockTransfer() {
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
     user?.user_roles?.name === "Head Office Account Head"
   const canApproveInit =
-    user?.user_roles?.name === "District Store Keeper" ||
+    user?.user_roles?.name === "District Officer" ||
     user?.user_roles?.name === "Admin"
+  const isDistrictSKInit = user?.user_roles?.name === "District Store Keeper"
   const [activeTab, setActiveTab] = useState(
-    isHOViewOnlyInit ? "all-transfers" : canApproveInit ? "approve" : "create"
+    isHOViewOnlyInit ? "all-transfers"
+      : isDistrictSKInit ? "all-transfers"
+      : canApproveInit ? "approve"
+      : "create"
   )
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
@@ -553,6 +557,30 @@ export function StockTransfer() {
     }
   }
 
+  const handleConfirmDistrictReceipt = async (request: TransferRequest) => {
+    if (!user) return
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({ status: "received", received_by: user.id, received_at: new Date().toISOString() })
+        .eq("id", request.id)
+
+      if (error) throw error
+
+      toast.success(`Receipt confirmed: ${request.quantity} ${request.unit} of ${request.chemical_name} received.`)
+      loadTransferRequests()
+      loadDistrictStocks()
+    } catch (error: any) {
+      console.error("Error confirming district receipt:", error)
+      toast.error("Failed to confirm receipt")
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (user) {
       loadDistricts()
@@ -851,7 +879,7 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {(isHOViewOnly || isAdmin) && (
+          {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -863,7 +891,7 @@ export function StockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {(isHOViewOnly || isAdmin) && (
+        {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (
@@ -874,42 +902,68 @@ export function StockTransfer() {
                   </CardContent>
                 </Card>
               ) : (
-                transferRequests.map((request) => (
-                  <Card key={request.id} className="mb-3">
-                    <CardContent className="p-4">
-                      <div className="flex items-start justify-between">
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <Package className="h-4 w-4 text-primary" />
-                            <span className="font-semibold">{request.chemical_name}</span>
-                            {getStatusBadge(request.status)}
-                          </div>
-                          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
-                            <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
-                            <div><span className="font-medium">From:</span> {request.from_district_name}</div>
-                            <div><span className="font-medium">To:</span> {request.to_district_name}</div>
-                            <div><span className="font-medium">Requested By:</span> {request.requested_by_name}</div>
-                            <div><span className="font-medium">Date:</span> {new Date(request.created_at).toLocaleDateString()}</div>
-                            {request.approved_by_name && (
-                              <div><span className="font-medium">Approved By:</span> {request.approved_by_name}</div>
+                transferRequests.map((request) => {
+                  const canReceive =
+                    isDistrictStoreKeeper &&
+                    request.status === 'approved' &&
+                    request.to_district_id === user?.location_id
+
+                  return (
+                    <Card
+                      key={request.id}
+                      className={`mb-3 transition-shadow ${canReceive ? 'border-green-300 shadow-sm hover:shadow-md' : ''}`}
+                    >
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Package className="h-4 w-4 text-primary" />
+                              <span className="font-semibold">{request.chemical_name}</span>
+                              {getStatusBadge(request.status)}
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                              <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
+                              <div><span className="font-medium">From:</span> {request.from_district_name}</div>
+                              <div><span className="font-medium">To:</span> {request.to_district_name}</div>
+                              <div><span className="font-medium">Requested By:</span> {request.requested_by_name}</div>
+                              <div><span className="font-medium">Date:</span> {new Date(request.created_at).toLocaleDateString()}</div>
+                              {request.approved_by_name && (
+                                <div><span className="font-medium">Approved By:</span> {request.approved_by_name}</div>
+                              )}
+                            </div>
+                            {request.reason && (
+                              <div className="mt-2 text-sm">
+                                <span className="font-medium text-muted-foreground">Reason:</span> {request.reason}
+                              </div>
+                            )}
+                            {request.rejection_reason && (
+                              <div className="mt-2 p-2 bg-red-50 rounded text-sm">
+                                <span className="font-medium text-red-700">Rejection:</span>{" "}
+                                <span className="text-red-600">{request.rejection_reason}</span>
+                              </div>
+                            )}
+                            {canReceive && (
+                              <div className="mt-3 pt-3 border-t border-green-200 flex items-center justify-between">
+                                <p className="text-xs text-green-700 font-medium">
+                                  This transfer is approved and ready to receive into your district store.
+                                </p>
+                                <Button
+                                  size="sm"
+                                  className="bg-green-600 hover:bg-green-700 gap-1"
+                                  onClick={() => handleConfirmDistrictReceipt(request)}
+                                  disabled={loading}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" />
+                                  Confirm Receipt
+                                </Button>
+                              </div>
                             )}
                           </div>
-                          {request.reason && (
-                            <div className="mt-2 text-sm">
-                              <span className="font-medium text-muted-foreground">Reason:</span> {request.reason}
-                            </div>
-                          )}
-                          {request.rejection_reason && (
-                            <div className="mt-2 p-2 bg-red-50 rounded text-sm">
-                              <span className="font-medium text-red-700">Rejection:</span>{" "}
-                              <span className="text-red-600">{request.rejection_reason}</span>
-                            </div>
-                          )}
                         </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))
+                      </CardContent>
+                    </Card>
+                  )
+                })
               )}
             </ScrollArea>
           </TabsContent>

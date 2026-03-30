@@ -1,0 +1,35 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+// Service-role bypasses RLS — safe since this is a server route
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+
+export async function GET(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url)
+    const userId = searchParams.get('userId')
+    const roleHOTracker = searchParams.get('hoTracker') === 'true'
+
+    let query = supabaseAdmin
+      .from('chemical_requisitions')
+      .select('requisition_number, status, created_at, department, officer_name, location_id, requested_by')
+      .order('created_at', { ascending: false })
+      .limit(20)
+
+    // Non-HO roles only see their own requisitions
+    if (!roleHOTracker && userId) {
+      query = query.eq('requested_by', parseInt(userId, 10))
+    }
+
+    const { data, error } = await query
+    if (error) throw error
+
+    return NextResponse.json(data || [])
+  } catch (error: any) {
+    console.error('[requisitions/list] Error:', error)
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+}

@@ -41,11 +41,29 @@ export function ModernNotificationSystem() {
     fetchUser()
     fetchNotifications()
     
-    // Set up real-time subscription
+    // Set up real-time subscription for both notification tables
     const subscription = supabase
-      .channel('notifications')
+      .channel('all-notifications')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
         setNotifications(prev => [payload.new as Notification, ...prev])
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'authorization_notifications' }, (payload: any) => {
+        const n = payload.new
+        const normalized: Notification = {
+          id: n.id,
+          user_id: n.user_id,
+          type: (n.type === 'inspection_pending' ? 'batch_inspection' : n.type) as Notification['type'],
+          title: n.title,
+          message: n.description || n.title,
+          action_link: n.action_url,
+          priority: 'medium',
+          is_read: n.read,
+          is_acknowledged: n.read,
+          created_at: n.created_at,
+          related_id: n.related_request_id,
+          related_table: 'inspection_requests',
+        }
+        setNotifications(prev => [normalized, ...prev])
       })
       .subscribe()
 
@@ -79,7 +97,31 @@ export function ModernNotificationSystem() {
         .limit(50)
 
       if (error) throw error
-      setNotifications(data || [])
+
+      // Also fetch inspection/action notifications from authorization_notifications (uses integer user_id)
+      // Use a raw fetch to avoid TypeScript strict table name checking
+      const authRes = await fetch(`/api/notifications/auth?userId=${currentUser.id}`)
+      const authNotifs = authRes.ok ? await authRes.json() : []
+
+      // Merge and normalize auth notifications into the same shape
+      const normalizedAuthNotifs: Notification[] = (authNotifs || []).map((n: any) => ({
+        id: n.id,
+        user_id: n.user_id,
+        type: (n.type === 'inspection_pending' ? 'batch_inspection' : n.type) as Notification['type'],
+        title: n.title,
+        message: n.description || n.title,
+        action_link: n.action_url,
+        priority: 'medium' as const,
+        is_read: n.read,
+        is_acknowledged: n.read,
+        created_at: n.created_at,
+        related_id: n.related_request_id,
+        related_table: 'inspection_requests',
+      }))
+
+      setNotifications([...(data || []), ...normalizedAuthNotifs].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      ))
     } catch (error) {
       console.error('Error fetching notifications:', error)
       toast.error('Failed to load notifications')
@@ -88,18 +130,27 @@ export function ModernNotificationSystem() {
     }
   }
 
-  const handleMarkAsRead = async (notificationId: number) => {
+  const handleMarkAsRead = async (notification: Notification) => {
     try {
       setIsMarkingRead(true)
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('id', notificationId)
+      const isAuthNotif = notification.related_table === 'inspection_requests'
 
-      if (error) throw error
+      if (isAuthNotif) {
+        await fetch('/api/notifications/auth/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: [notification.id] }),
+        })
+      } else {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('id', notification.id)
+        if (error) throw error
+      }
 
       setNotifications(prev =>
-        prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n)
+        prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n)
       )
       toast.success('Notification marked as read')
     } catch (error) {
@@ -151,21 +202,30 @@ export function ModernNotificationSystem() {
 
   const handleMarkAllAsRead = async () => {
     try {
-      const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id)
-      if (unreadIds.length === 0) {
+      const unreadNotifs = notifications.filter(n => !n.is_read)
+      if (unreadNotifs.length === 0) {
         toast.info('All notifications are already read')
         return
       }
 
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .in('id', unreadIds)
+      // Split by source table
+      const standardIds = unreadNotifs.filter(n => n.related_table !== 'inspection_requests').map(n => n.id)
+      const authIds = unreadNotifs.filter(n => n.related_table === 'inspection_requests').map(n => n.id)
 
-      if (error) throw error
+      if (standardIds.length > 0) {
+        await supabase.from('notifications').update({ is_read: true }).in('id', standardIds)
+      }
+      if (authIds.length > 0) {
+        await fetch('/api/notifications/auth/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: authIds }),
+        })
+      }
 
+      const allUnreadIds = unreadNotifs.map(n => n.id)
       setNotifications(prev =>
-        prev.map(n => unreadIds.includes(n.id) ? { ...n, is_read: true } : n)
+        prev.map(n => allUnreadIds.includes(n.id) ? { ...n, is_read: true } : n)
       )
       toast.success('All notifications marked as read')
     } catch (error) {
@@ -363,7 +423,7 @@ export function ModernNotificationSystem() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleMarkAsRead(notification.id)}
+                              onClick={() => handleMarkAsRead(notification)}
                               disabled={isMarkingRead}
                             >
                               Mark read

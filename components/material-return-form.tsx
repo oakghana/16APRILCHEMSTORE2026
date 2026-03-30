@@ -12,9 +12,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
-import { Plus, Trash2, Printer } from 'lucide-react';
+import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw } from 'lucide-react';
 
 interface ReturnItem {
   id?: string;
@@ -52,10 +55,61 @@ export function MaterialReturnFormComponent() {
 
   const [loading, setLoading] = useState(false);
   const [formNumber, setFormNumber] = useState('');
+  const [returnsList, setReturnsList] = useState<any[]>([]);
+  const [activeTab, setActiveTab] = useState('list');
 
   useEffect(() => {
     generateFormNumber();
+    loadReturns();
   }, []);
+
+  const loadReturns = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('material_returns')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      setReturnsList(data || []);
+    } catch (error) {
+      console.error('Error loading material returns:', error);
+    }
+  };
+
+  const handleProcessReturn = async (returnRecord: any) => {
+    try {
+      setLoading(true);
+      const stored = localStorage.getItem('qcc_user');
+      const user = stored ? JSON.parse(stored) : null;
+      const { error } = await supabase
+        .from('material_returns')
+        .update({ status: 'processed', processed_by: user?.id, processed_at: new Date().toISOString() })
+        .eq('id', returnRecord.id);
+      if (error) throw error;
+      toast({ title: 'Success', description: `Return ${returnRecord.form_number} has been processed.` });
+      loadReturns();
+    } catch (error: any) {
+      toast({ title: 'Error', description: 'Failed to process return.', variant: 'destructive' });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'approved':
+        return <Badge className="bg-green-100 text-green-800 gap-1"><CheckCircle2 className="h-3 w-3" />Approved</Badge>;
+      case 'submitted':
+        return <Badge className="bg-blue-100 text-blue-800 gap-1"><Clock className="h-3 w-3" />Submitted</Badge>;
+      case 'processed':
+        return <Badge className="bg-purple-100 text-purple-800 gap-1"><CheckCircle2 className="h-3 w-3" />Processed</Badge>;
+      case 'rejected':
+        return <Badge className="bg-red-100 text-red-800 gap-1"><XCircle className="h-3 w-3" />Rejected</Badge>;
+      default:
+        return <Badge variant="outline">{status}</Badge>;
+    }
+  };
 
   const generateFormNumber = async () => {
     try {
@@ -178,7 +232,77 @@ export function MaterialReturnFormComponent() {
 
   return (
     <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
-      <Card className="print:border-0 print:shadow-none">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="print:hidden mb-4">
+        <TabsList>
+          <TabsTrigger value="list">
+            <ClipboardList className="h-4 w-4 mr-2" />
+            Returns List
+          </TabsTrigger>
+          <TabsTrigger value="new">
+            <Plus className="h-4 w-4 mr-2" />
+            New Return
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="list" className="mt-4">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-semibold">Material Returns</h3>
+            <Button variant="outline" size="sm" onClick={loadReturns} disabled={loading}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </div>
+          <ScrollArea className="h-[500px]">
+            {returnsList.length === 0 ? (
+              <Card>
+                <CardContent className="p-8 text-center">
+                  <ClipboardList className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                  <p className="text-muted-foreground">No material returns found</p>
+                </CardContent>
+              </Card>
+            ) : (
+              returnsList.map((ret) => {
+                const canProcess = ret.status === 'approved';
+                return (
+                  <Card
+                    key={ret.id}
+                    className={`mb-3 transition-shadow ${canProcess ? 'border-green-300 shadow-sm hover:shadow-md' : ''}`}
+                  >
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span className="font-semibold text-sm">{ret.form_number}</span>
+                            {getStatusBadge(ret.status)}
+                          </div>
+                          <div className="text-sm text-muted-foreground space-y-0.5">
+                            <p>From: {ret.from_location || '—'}</p>
+                            <p>Date: {ret.date_created ? new Date(ret.date_created).toLocaleDateString() : '—'}</p>
+                            {ret.receiving_officer && <p>Receiving Officer: {ret.receiving_officer}</p>}
+                          </div>
+                        </div>
+                        {canProcess && (
+                          <Button
+                            size="sm"
+                            className="bg-green-600 hover:bg-green-700 gap-1 shrink-0"
+                            onClick={() => handleProcessReturn(ret)}
+                            disabled={loading}
+                          >
+                            <CheckCircle2 className="h-4 w-4" />
+                            Process Return
+                          </Button>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
+          </ScrollArea>
+        </TabsContent>
+
+        <TabsContent value="new" className="mt-0">
+          <Card className="print:border-0 print:shadow-none">
         {/* Print Header */}
         <div className="p-6 border-b text-center print:p-4">
           <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL DIVISION</h2>
@@ -350,7 +474,9 @@ export function MaterialReturnFormComponent() {
             </Button>
           </div>
         </form>
-      </Card>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -103,12 +103,11 @@ async function getRegionalLocationId(client: any, regionId: number) {
   return data?.id || null
 }
 
-async function insertApprovalStep(client: any, requisitionId: number, approverId: number, approvalType: string, stepOrder: number) {
+async function insertApprovalStep(client: any, requisitionId: number, approverId: number, approvalType: string, _stepOrder: number) {
   await client.from('approval_queue').insert({
     requisition_id: requisitionId,
     approver_id: approverId,
     approval_type: approvalType,
-    step_order: stepOrder,
     status: 'pending',
   })
   // Also send notification to approver

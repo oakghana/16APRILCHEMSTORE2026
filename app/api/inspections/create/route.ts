@@ -63,19 +63,22 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Per spec: notify HO Executive (first approver) and HO Accounts Head (second approver)
-    // Also notify the entire inspection team (all HO Store Keeper / HO Accounts Head users)
-    const notifyRoles = [
-      'Head Office Executive',        // first approver
-      'Head Office Account Head',     // second approver
-      'Head Office Central Stores Keeper', // initiator role — also notified
+    // Notify all relevant roles about the new batch inspection request
+    // authorization_notifications uses integer user_id matching qcc_users.id
+    const notifyRoleNames = [
+      'Head Office Executive',
+      'Head Office Account Head',
+      'Audit',
+      'Procurement',
+      'Security',
+      'User Department',
     ]
 
-    for (const roleName of notifyRoles) {
+    for (const roleName of notifyRoleNames) {
       const { data: role } = await supabaseAdmin
         .from('user_roles')
         .select('id')
-        .ilike('name', `%${roleName.replace('Head Office ', '')}%`)
+        .eq('name', roleName)
         .maybeSingle()
 
       if (role) {
@@ -83,17 +86,18 @@ export async function POST(req: NextRequest) {
           .from('qcc_users')
           .select('id')
           .eq('role_id', role.id)
-          .eq('active', true)
+          .eq('status', 'active')
 
         for (const u of roleUsers || []) {
-          if (u.id === userId) continue // skip self-notification for initiator
-          await supabaseAdmin.from('notifications').insert({
-            recipient_id: u.id,
-            notification_type_id: 'inspection_created',
-            title: 'Batch Inspection Created',
-            message: `A new batch inspection (${requestNumber}) has been created and requires your involvement. Please review the inspection batches on your dashboard.`,
-            severity: 'INFO',
-            data: { inspection_id: inspectionRequest.id, request_number: requestNumber },
+          if (u.id === userId) continue // skip self-notification
+          await supabaseAdmin.from('authorization_notifications').insert({
+            user_id: u.id,
+            type: 'inspection_pending',
+            title: 'Batch Inspection Request Pending Your Action',
+            description: `Inspection ${requestNumber} has been created and requires your department's participation. Please open the Batch Inspection tab on your dashboard to review and confirm.`,
+            action_url: '/dashboard?tab=batch-inspection',
+            read: false,
+            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
           })
         }
       }
