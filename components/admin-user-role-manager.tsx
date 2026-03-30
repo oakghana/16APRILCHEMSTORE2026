@@ -25,22 +25,12 @@ interface UserRole {
   description: string
 }
 
-const AVAILABLE_ROLES = [
-  { id: 1, name: 'Admin', description: 'Full system access' },
-  { id: 2, name: 'Head Office Authority', description: 'Approve regional requests' },
-  { id: 3, name: 'Regional Manager', description: 'Approve district requests' },
-  { id: 4, name: 'Officer in Charge', description: 'Create requests and view all' },
-  { id: 5, name: 'Staff', description: 'Create and view own requests' },
-  { id: 6, name: 'District Staff', description: 'District level staff' },
-  { id: 7, name: 'Regional Staff', description: 'Regional level staff' },
-  { id: 8, name: 'Head Office Staff', description: 'Head office level staff' },
-]
-
 export function AdminUserRoleManager() {
   const permissions = usePermissions()
   const supabase = createClient()
 
   const [users, setUsers] = useState<User[]>([])
+  const [roles, setRoles] = useState<UserRole[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [updating, setUpdating] = useState<number | null>(null)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
@@ -51,22 +41,34 @@ export function AdminUserRoleManager() {
   }
 
   useEffect(() => {
-    fetchUsers()
+    fetchUsersAndRoles()
   }, [])
 
-  const fetchUsers = async () => {
+  const fetchUsersAndRoles = async () => {
     try {
       setIsLoading(true)
-      const { data, error } = await supabase
+      
+      // Fetch active users with their current roles
+      const { data: usersData, error: usersError } = await supabase
         .from('qcc_users')
         .select('id, email, user_roles(id, name), location_id')
         .order('email', { ascending: true })
 
-      if (error) throw error
-      setUsers(data || [])
+      if (usersError) throw usersError
+      setUsers(usersData || [])
+
+      // Fetch all active roles from the database
+      const { data: rolesData, error: rolesError } = await supabase
+        .from('user_roles')
+        .select('id, name, description')
+        .eq('active', true)
+        .order('name', { ascending: true })
+
+      if (rolesError) throw rolesError
+      setRoles(rolesData || [])
     } catch (error) {
-      console.error('Error fetching users:', error)
-      setMessage({ type: 'error', text: 'Failed to load users' })
+      console.error('Error fetching users and roles:', error)
+      setMessage({ type: 'error', text: 'Failed to load users and roles' })
     } finally {
       setIsLoading(false)
     }
@@ -86,13 +88,14 @@ export function AdminUserRoleManager() {
       setMessage({ type: 'success', text: 'User role updated successfully' })
       setTimeout(() => setMessage(null), 3000)
 
-      // Update local state immediately with the new role
+      // Update local state with the new role from database
+      const updatedRole = roles.find((r) => r.id === roleId)
       setUsers((prevUsers) =>
         prevUsers.map((user) =>
           user.id === userId
             ? {
                 ...user,
-                user_roles: AVAILABLE_ROLES.find((r) => r.id === roleId),
+                user_roles: updatedRole || user.user_roles,
               }
             : user
         )
@@ -150,7 +153,7 @@ export function AdminUserRoleManager() {
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {AVAILABLE_ROLES.map((role) => (
+                      {roles.map((role) => (
                         <SelectItem key={role.id} value={role.id.toString()}>
                           {role.name}
                         </SelectItem>
@@ -171,12 +174,18 @@ export function AdminUserRoleManager() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {AVAILABLE_ROLES.map((role) => (
-              <div key={role.id} className="p-3 border rounded-lg">
-                <p className="font-medium">{role.name}</p>
-                <p className="text-sm text-gray-600">{role.description}</p>
-                {role.name === 'Head Office Authority' && (
-                  <p className="text-xs text-blue-600 mt-1">✓ Can approve regional requests</p>
+            {roles.length === 0 ? (
+              <p className="text-center text-gray-500 py-4">No active roles available</p>
+            ) : (
+              roles.map((role) => (
+                <div key={role.id} className="p-3 border rounded-lg">
+                  <p className="font-medium">{role.name}</p>
+                  <p className="text-sm text-gray-600">{role.description || 'No description'}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </CardContent>
                 )}
                 {role.name === 'Regional Manager' && (
                   <p className="text-xs text-blue-600 mt-1">✓ Can approve district requests</p>
