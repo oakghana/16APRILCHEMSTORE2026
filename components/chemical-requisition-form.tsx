@@ -48,17 +48,33 @@ export function ChemicalRequisitionForm() {
   }, [])
 
   const fetchUser = async () => {
-    const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (authUser?.email) {
-      const { data: userData } = await supabase
-        .from('qcc_users')
-        .select('*')
-        .eq('email', authUser.email)
-        .single()
-      setUser(userData)
-      if (userData) {
-        setFormData(prev => ({ ...prev, department: userData.department || '' }))
+    try {
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      if (authUser?.email) {
+        const { data: userData, error } = await supabase
+          .from('qcc_users')
+          .select('*')
+          .eq('email', authUser.email)
+          .single()
+        
+        if (error) {
+          console.error('User lookup error:', error)
+          // If user doesn't exist in qcc_users table, use auth user info
+          setUser({
+            id: authUser.id,
+            email: authUser.email,
+            department: 'Unknown',
+            location_id: 1,
+          })
+        } else {
+          setUser(userData)
+          if (userData) {
+            setFormData(prev => ({ ...prev, department: userData.department || '' }))
+          }
+        }
       }
+    } catch (err) {
+      console.error('Auth error:', err)
     }
   }
 
