@@ -95,6 +95,20 @@ export default function HomePage() {
     setShowOnboarding(false)
   }
 
+  const handleDisableForMonth = () => {
+    if (user) {
+      // Set last shown to now — it will reappear after 30 days
+      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
+      // Clear never-show so the 30-day logic still applies
+      localStorage.removeItem(`onboarding-never-show-${user.id}`)
+    }
+    setShowOnboarding(false)
+  }
+
+  const handleReshowOnboarding = () => {
+    setShowOnboarding(true)
+  }
+
   // Show loading screen while initializing
   if (!mounted || loading) {
     return (
@@ -150,7 +164,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <ChemicalDashboard />
+      <ChemicalDashboard onShowWorkflowGuide={handleReshowOnboarding} />
       
       {/* Onboarding workflow dialog - first login + monthly reminder */}
       <UserOnboardingWorkflow
@@ -163,6 +177,7 @@ export default function HomePage() {
           }
         }}
         onNeverShowAgain={handleNeverShowAgain}
+        onDisableForMonth={handleDisableForMonth}
         userRole={user?.user_roles?.name || "Unknown"}
         userLocation={user?.qcc_locations?.name || user?.location_id ? `Location ${user.location_id}` : "Central Store"}
         locationRegion={user?.qcc_regions?.name || user?.region_id ? `Region ${user.region_id}` : "National"}

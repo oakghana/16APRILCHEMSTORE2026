@@ -321,41 +321,34 @@ export class PermissionChecker {
     return this.user?.user_roles?.name === "Research Lab Staff"
   }
 
-  // Check if user is Research Supervisor
-  isResearchSupervisor(): boolean {
-    return this.user?.user_roles?.name === "Research Supervisor"
-  }
-
   // Check if user can access research lab dashboard
   canAccessResearchLabDashboard(): boolean {
     if (!this.user) return false
-    return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+    return ["Research Lab Staff", "Admin"].includes(this.user.user_roles.name)
   }
 
   // Check if user can allocate chemicals to research lab staff
   canAllocateChemicals(): boolean {
     if (!this.user) return false
-    return ["Admin", "Head Office Central Stores Keeper", "Research Supervisor"].includes(
-      this.user.user_roles.name,
-    )
+    return ["Admin", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
   }
 
   // Check if user can approve chemical usage
   canApproveUsage(): boolean {
     if (!this.user) return false
-    return ["Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+    return ["Admin", "Head Office Executive"].includes(this.user.user_roles.name)
   }
 
   // Check if user can track their own chemical usage
   canTrackChemicalUsage(): boolean {
     if (!this.user) return false
-    return ["Research Lab Staff", "Research Supervisor", "Admin"].includes(this.user.user_roles.name)
+    return ["Research Lab Staff", "Admin"].includes(this.user.user_roles.name)
   }
 
-  // Head Office Authority: can approve regional requests
+  // Regional Manager: can approve district/regional requests
   canApproveRegionalRequests(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Authority" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Head Office Executive" || this.user.user_roles.name === "Admin"
   }
 
   // Regional Manager: can approve district requests
@@ -364,17 +357,17 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
   }
 
-  // Officer in Charge: can create requests and view all
+  // All staff/officer roles can create requests
   canCreateRequests(): boolean {
     if (!this.user) return false
-    const creatorRoles = ["Officer in Charge", "Staff", "District Staff", "Regional Staff", "Head Office Staff", "Admin"]
+    const creatorRoles = ["District Staff", "Regional Staff", "Head Office Staff", "District Officer", "Admin", "Research Lab Staff"]
     return creatorRoles.includes(this.user.user_roles.name)
   }
 
   // Can view all requests based on role
   canViewAllRequests(): boolean {
     if (!this.user) return false
-    const viewerRoles = ["Admin", "Head Office Authority", "Regional Manager", "Officer in Charge"]
+    const viewerRoles = ["Admin", "Head Office Executive", "Regional Manager"]
     return viewerRoles.includes(this.user.user_roles.name)
   }
 
@@ -414,7 +407,7 @@ export class PermissionChecker {
 
   canProcessAsStorekeep(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
   }
 
   canViewRequestStatus(): boolean {
@@ -423,40 +416,40 @@ export class PermissionChecker {
       "District Officer",
       "Regional Manager",
       "Head Office Executive",
-      "Head Office Central Storekeeper",
+      "Head Office Central Stores Keeper",
       "Admin"
     ]
     return requestViewerRoles.includes(this.user.user_roles.name)
   }
 
-  // Inspection ONLY at Head Office Central Storekeeper level
+  // Inspection ONLY at Head Office Central Stores Keeper level
   canPerformInspection(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Central Storekeeper" || this.user.user_roles.name === "Admin"
+    return this.user.user_roles.name === "Head Office Central Stores Keeper" || this.user.user_roles.name === "Admin"
   }
 
   // Digital Forms permissions
   canCreateDigitalForms(): boolean {
     if (!this.user) return false
-    const creatorRoles = ["District Officer", "Regional Manager", "Head Office Executive", "Head Office Central Storekeeper", "Staff", "Admin"]
+    const creatorRoles = ["District Officer", "Regional Manager", "Head Office Executive", "Head Office Central Stores Keeper", "Admin"]
     return creatorRoles.includes(this.user.user_roles.name)
   }
 
   canApproveDigitalForms(): boolean {
     if (!this.user) return false
-    const approverRoles = ["Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "Admin"]
+    const approverRoles = ["Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive", "Admin"]
     return approverRoles.includes(this.user.user_roles.name)
   }
 
   canViewAllDigitalForms(): boolean {
     if (!this.user) return false
-    const viewerRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive"]
+    const viewerRoles = ["Admin", "Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive"]
     return viewerRoles.includes(this.user.user_roles.name)
   }
 
   canAccessDigitalFormsDashboard(): boolean {
     if (!this.user) return false
-    const dashboardRoles = ["Admin", "Head Office Central Storekeeper", "Regional Manager", "Head Office Executive", "District Officer"]
+    const dashboardRoles = ["Admin", "Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive", "District Officer"]
     return dashboardRoles.includes(this.user.user_roles.name)
   }
 
