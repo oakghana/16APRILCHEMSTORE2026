@@ -68,10 +68,15 @@ export function DigitalRequisitionWorkflow() {
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
   const [itemsPerPage, setItemsPerPage] = useState(10)
-  useEffect(() => {
-    if (!user || requisitions.length === 0) return
 
-    const checkBottlenecks = () => {
+  // Initial load on component mount
+  useEffect(() => {
+    fetchUser()
+    fetchRequisitions()
+    fetchChemicals()
+  }, [])
+
+  // Bottleneck notifications
       requisitions.forEach(req => {
         const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
         if (bottleneck && bottleneck.delayHours >= 6) {
@@ -155,8 +160,8 @@ export function DigitalRequisitionWorkflow() {
         // HOD sees HO requisitions not yet HOD-approved
         query = query.is('hod_id', null)
       } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees HO requisitions where executive hasn't acted yet
-        query = query.is('executive_id', null)
+        // HO Executive sees HO requisitions where HOD has approved but executive hasn't acted yet
+        query = query.not('hod_id', 'is', null).is('executive_id', null)
       } else if (roleName === 'Head Office Account Head') {
         // Account Head sees exec-approved requisitions awaiting account head sign-off
         query = query.not('executive_id', 'is', null).is('account_head_id', null)
