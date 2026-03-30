@@ -62,25 +62,32 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
     }
   }
 
+  const markAsRead = async (msg: BroadcastMessage) => {
+    if (msg.is_read) return
+    try {
+      await fetch("/api/broadcasts/mark-read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messageId: msg.id,
+          recipientId: currentUser?.id,
+        }),
+      })
+      const now = new Date().toISOString()
+      setReceivedMessages(prev =>
+        prev.map(m => m.id === msg.id ? { ...m, is_read: true, read_at: now } : m)
+      )
+      setSelectedMessage(prev => prev?.id === msg.id ? { ...prev, is_read: true, read_at: now } : prev)
+    } catch (e) {
+      console.error("Failed to mark read:", e)
+    }
+  }
+
   const handleSelect = async (msg: BroadcastMessage) => {
     setSelectedMessage(msg)
-    // Mark as read if unread
+    // Auto-mark as read when the user opens the message
     if (!msg.is_read) {
-      try {
-        await fetch("/api/broadcasts/mark-read", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ broadcast_id: msg.id }),
-        })
-        setReceivedMessages(prev =>
-          prev.map(m => m.id === msg.id ? { ...m, is_read: true, read_at: new Date().toISOString() } : m)
-        )
-        if (selectedMessage?.id === msg.id) {
-          setSelectedMessage({ ...msg, is_read: true })
-        }
-      } catch (e) {
-        console.error("Failed to mark read:", e)
-      }
+      await markAsRead(msg)
     }
   }
 
@@ -227,6 +234,32 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
               <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">
                 {selectedMessage.content}
               </p>
+
+              {/* Acknowledgment footer — inbox only */}
+              {tab === "inbox" && (
+                <div className="mt-6 pt-4 border-t border-border">
+                  {selectedMessage.is_read ? (
+                    <div className="flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-lg px-4 py-2.5">
+                      <CheckCheck className="h-4 w-4 shrink-0" />
+                      <span className="font-medium">Acknowledged</span>
+                      {selectedMessage.read_at && (
+                        <span className="text-green-600 text-xs ml-auto">
+                          {formatDistanceToNow(new Date(selectedMessage.read_at), { addSuffix: true })}
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <Button
+                      onClick={() => markAsRead(selectedMessage)}
+                      className="flex items-center gap-2 bg-primary hover:bg-primary/90"
+                      size="sm"
+                    >
+                      <CheckCheck className="h-4 w-4" />
+                      Mark as Read / Acknowledge
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Delivery stats for sent messages */}
