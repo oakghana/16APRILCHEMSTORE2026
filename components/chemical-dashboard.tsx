@@ -80,6 +80,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [theme, setTheme] = useState<"light" | "dark">("light")
   const [activeTab, setActiveTab] = useState<string>("")
   const [preselectedRequisitionId, setPreselectedRequisitionId] = useState<number | undefined>(undefined)
+  const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
 
   const isKeeperRole = useCallback(() => {
     return (
@@ -620,7 +621,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* Issuance — read-only for HO Executive and HO Account Head */}
                   {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
-                      <IssuanceTracking readOnly={isHeadOfficeExecutive() || isHeadOfficeAccountHead()} />
+                      <IssuanceTracking
+                        readOnly={isHeadOfficeExecutive() || isHeadOfficeAccountHead()}
+                        prePopulateRequisition={prePopulateIssuanceRequisition}
+                        onPrePopulateConsumed={() => setPrePopulateIssuanceRequisition(null)}
+                      />
                     </TabsContent>
                   )}
 
@@ -707,7 +712,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
                   {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                     <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
-                      <StorekeeperIssuanceDashboard preselectedRequisitionId={preselectedRequisitionId} />
+                      <StorekeeperIssuanceDashboard
+                        preselectedRequisitionId={preselectedRequisitionId}
+                        onStartIssuance={(req) => {
+                          setPrePopulateIssuanceRequisition(req)
+                          setActiveTab("issuance")
+                        }}
+                      />
                     </TabsContent>
                   )}
 

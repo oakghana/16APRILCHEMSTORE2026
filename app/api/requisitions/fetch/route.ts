@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
         requisition_items(
           id, item_number, description, quantity_figures, quantity_words,
           unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
-          chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+          chemical_id,
+          chemical:chemicals!requisition_items_chemical_id_fkey(id, name, measurement_unit)
         )
       `)
       .order('created_at', { ascending: false })
