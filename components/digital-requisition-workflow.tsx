@@ -76,32 +76,29 @@ export function DigitalRequisitionWorkflow() {
     fetchChemicals()
   }, [])
 
-  // Bottleneck notifications
-  useEffect(() => {
-    if (!user || requisitions.length === 0) return
-
-    const checkBottlenecks = () => {
-      requisitions.forEach(req => {
-        const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
-        if (bottleneck && bottleneck.delayHours >= 6) {
-          const message = formatBottleneckMessage(bottleneck)
-          if (bottleneck.isOverSLA) {
-            toast.error(message, {
-              description: `Requisition ${req.requisition_number} is pending ${bottleneck.approverRole}'s approval`,
+  // Bottleneck notifications — check for delayed approvals
+  useEffect(
+    function bottleneckEffect() {
+      if (!user || requisitions.length === 0) return undefined
+      function runCheck() {
+        requisitions.forEach(function (req) {
+          const bn = detectApprovalBottleneck(req, user.user_roles?.name || '')
+          if (bn && bn.delayHours >= 6 && bn.isOverSLA) {
+            toast.error(formatBottleneckMessage(bn), {
+              description: 'Requisition ' + req.requisition_number + ' pending ' + bn.approverRole,
               duration: 6000,
             })
           }
-        }
-      })
-    }
-
-    // Initial check on load
-    checkBottlenecks()
-
-    // Periodic check every 5 minutes
-    const interval = setInterval(checkBottlenecks, 5 * 60 * 1000)
-    return () => clearInterval(interval)
-  }, [requisitions, user])
+        })
+      }
+      runCheck()
+      const timerId = setInterval(runCheck, 5 * 60 * 1000)
+      return function cleanup() {
+        clearInterval(timerId)
+      }
+    },
+    [requisitions, user]
+  )
 
   // Re-fetch requisitions every 2 minutes to catch status updates
   useEffect(() => {

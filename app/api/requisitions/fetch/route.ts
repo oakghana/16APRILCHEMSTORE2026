@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
     } else if (roleName === 'Head Office Executive') {
       // HO Executive sees ALL requisitions where executive has not yet acted.
       // Covers: HO staff (after HOD), HO Store Keepers (bypass HOD), Greater Accra users.
+      console.log('[v0] HO Executive fetch — filtering executive_id IS NULL')
       query = query.is('executive_id', null)
 
     } else if (roleName === 'Head Office Account Head') {
@@ -85,6 +86,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
+    console.log('[v0] requisitions/fetch result:', { roleName, count: data?.length, ids: data?.map((r: any) => r.id) })
     return NextResponse.json({ requisitions: data || [] })
   } catch (err: any) {
     console.error('[v0] requisitions/fetch exception:', err)
