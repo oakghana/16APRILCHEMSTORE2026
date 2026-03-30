@@ -1091,7 +1091,7 @@ export function RegionalStockTransfer() {
                   </Card>
                 )
               })
-              )}
+            )}
             </ScrollArea>
           </TabsContent>
         )}
