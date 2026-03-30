@@ -33,7 +33,11 @@ interface ChemicalWithStock {
   stock: number // stock at user's location
 }
 
-export function ChemicalRequisitionForm() {
+interface ChemicalRequisitionFormProps {
+  onStartIssuance?: (requisitionId?: number) => void
+}
+
+export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisitionFormProps = {}) {
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
   const [chemicals, setChemicals] = useState<ChemicalWithStock[]>([])
@@ -679,19 +683,39 @@ export function ChemicalRequisitionForm() {
                 <p className="text-sm text-muted-foreground">No requisitions yet</p>
               ) : (
                 <div className="space-y-2">
-                  {requisitions.map((req: any) => (
-                    <div key={req.requisition_number} className="flex items-center justify-between py-2 border-b last:border-0">
-                      <div>
-                        <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
-                        </p>
+                  {requisitions.map((req: any) => {
+                    const isApproved = req.status === 'approved'
+                    const canIssue = user?.user_roles?.name && [
+                      'Head Office Central Stores Keeper',
+                      'District Store Keeper',
+                      'Regional Store Keeper',
+                    ].includes(user.user_roles.name)
+                    
+                    return (
+                      <div
+                        key={req.requisition_number}
+                        className={`py-2 border-b last:border-0 ${isApproved && canIssue ? 'hover:bg-accent/30 rounded px-2 -mx-2 cursor-pointer transition-colors' : ''}`}
+                        onClick={isApproved && canIssue && onStartIssuance ? () => onStartIssuance(req.id) : undefined}
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex-1">
+                            <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
+                            </p>
+                          </div>
+                          <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
+                            {req.status}
+                          </Badge>
+                        </div>
+                        {isApproved && canIssue && (
+                          <p className="text-xs text-primary font-medium mt-1">
+                            → Click to start chemical issuance
+                          </p>
+                        )}
                       </div>
-                      <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
-                        {req.status}
-                      </Badge>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </CardContent>

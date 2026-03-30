@@ -21,7 +21,11 @@ import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import jsPDF from 'jspdf'
 
-export function StorekeeperIssuanceDashboard() {
+interface StorekeeperIssuanceDashboardProps {
+  preselectedRequisitionId?: number
+}
+
+export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: StorekeeperIssuanceDashboardProps = {}) {
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
   const [pendingRequisitions, setPendingRequisitions] = useState<any[]>([])
@@ -42,6 +46,16 @@ export function StorekeeperIssuanceDashboard() {
     fetchUser()
     fetchRequisitions()
   }, [])
+
+  // Auto-open dialog for preselected requisition
+  useEffect(() => {
+    if (preselectedRequisitionId && pendingRequisitions.length > 0) {
+      const req = pendingRequisitions.find((r: any) => r.id === preselectedRequisitionId)
+      if (req) {
+        handleIssueClick(req)
+      }
+    }
+  }, [preselectedRequisitionId, pendingRequisitions])
 
   const fetchUser = () => {
     const stored = localStorage.getItem('qcc_user')

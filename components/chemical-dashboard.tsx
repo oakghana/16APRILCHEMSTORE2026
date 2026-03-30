@@ -77,6 +77,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [showAddDialog, setShowAddDialog] = useState(false)
   const [showProfileDialog, setShowProfileDialog] = useState(false)
   const [theme, setTheme] = useState<"light" | "dark">("light")
+  const [activeTab, setActiveTab] = useState<string>("")
+  const [preselectedRequisitionId, setPreselectedRequisitionId] = useState<number | undefined>(undefined)
 
   const isKeeperRole = useCallback(() => {
     return (
@@ -430,7 +432,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Modules & Content */}
         <Card className="shadow-sm border-border bg-card">
-          <Tabs defaultValue={isAdmin() ? "expiration" : "stock"} className="w-full">
+          <Tabs value={activeTab || (isAdmin() ? "expiration" : "issuance")} onValueChange={setActiveTab} className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
@@ -506,13 +508,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Receipts Tab — HO Account Head AND HO Central Stores Keeper */}
-                    {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
-                      <TabsTrigger value="receipts" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Receipts
-                      </TabsTrigger>
-                    )}
+                    {/* Receipts tab removed — Issuance tab covers the same functionality */}
 
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
@@ -670,12 +666,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Receipts Tab — HO Account Head AND HO Central Stores Keeper */}
-                  {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
-                    <TabsContent value="receipts" className="mt-0 space-y-4">
-                      <IssuanceTracking />
-                    </TabsContent>
-                  )}
+                  {/* Receipts tab removed — Issuance tab covers the same data */}
 
                   {canSeeExpirationTab() && (
                     <TabsContent value="expiration" className="mt-0 space-y-4">
@@ -693,7 +684,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* Chemical Requisition Form — NOT for HO Executive or HO Account Head */}
                   {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
-                      <ChemicalRequisitionForm />
+                      <ChemicalRequisitionForm onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("storekeeper-issuance") }} />
                     </TabsContent>
                   )}
 
@@ -707,7 +698,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
                   {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                     <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
-                      <StorekeeperIssuanceDashboard />
+                      <StorekeeperIssuanceDashboard preselectedRequisitionId={preselectedRequisitionId} />
                     </TabsContent>
                   )}
 

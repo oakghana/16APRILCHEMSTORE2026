@@ -17,7 +17,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle2, AlertTriangle, Plus } from 'lucide-react'
+import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User } from 'lucide-react'
 import { toast } from 'sonner'
 
 export function BatchInspectionRequest() {
@@ -181,16 +181,54 @@ export function BatchInspectionRequest() {
               <p className="text-sm text-muted-foreground">No inspections yet</p>
             ) : (
               inspections.map(inspection => (
-                <div key={inspection.id} className="flex items-center justify-between p-3 border rounded-lg">
-                  <div>
-                    <p className="font-medium">{inspection.request_number}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(inspection.created_at).toLocaleDateString()}
-                    </p>
+                <div key={inspection.id} className="p-3 border rounded-lg space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">{inspection.request_number}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(inspection.created_at).toLocaleDateString()}
+                      </p>
+                    </div>
+                    <Badge variant={inspection.status === 'completed' ? 'default' : inspection.status === 'pending' ? 'secondary' : 'outline'}>
+                      {inspection.status}
+                    </Badge>
                   </div>
-                  <Badge variant={inspection.status === 'completed' ? 'default' : 'secondary'}>
-                    {inspection.status}
-                  </Badge>
+
+                  {/* Next actor info for pending inspections */}
+                  {inspection.status === 'pending' && inspection.next_actor && (
+                    <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-2 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
+                        <User className="h-3 w-3" />
+                        Awaiting action from: {inspection.next_actor.name} ({inspection.next_actor.role})
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        {inspection.next_actor.phone && (
+                          <a
+                            href={`tel:${inspection.next_actor.phone}`}
+                            className="flex items-center gap-1 text-xs text-primary hover:underline"
+                          >
+                            <Phone className="h-3 w-3" />
+                            {inspection.next_actor.phone}
+                          </a>
+                        )}
+                        {inspection.next_actor.email && (
+                          <a
+                            href={`mailto:${inspection.next_actor.email}`}
+                            className="flex items-center gap-1 text-xs text-primary hover:underline"
+                          >
+                            <Mail className="h-3 w-3" />
+                            {inspection.next_actor.email}
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {inspection.status === 'pending' && !inspection.next_actor && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      Awaiting HO Central Stores Keeper to initiate inspection
+                    </p>
+                  )}
                 </div>
               ))
             )}

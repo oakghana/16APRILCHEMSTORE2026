@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
-import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck } from "lucide-react"
+import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck, ShieldCheck } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -92,6 +92,7 @@ const LOOKUP_TABLES = [
   { name: "qcc_locations", label: "Locations", icon: Building2, statusField: "active", activeValue: true, inactiveValue: false },
   { name: "chemicals", label: "Chemicals", icon: Droplet, statusField: "active", activeValue: true, inactiveValue: false },
   { name: "suppliers", label: "Suppliers", icon: Truck, statusField: "active", activeValue: true, inactiveValue: false },
+  { name: "user_roles", label: "Roles", icon: ShieldCheck, statusField: "active", activeValue: true, inactiveValue: false },
 ]
 
 interface LookupItem {
@@ -423,7 +424,7 @@ export function DatabaseBackup() {
             <div>
               <CardTitle className="text-base font-semibold text-foreground">Lookup Data Management</CardTitle>
               <CardDescription className="text-muted-foreground">
-                Toggle status for users, regions, locations, chemicals, and suppliers.
+                Toggle status for users, regions, locations, chemicals, suppliers, and roles.
               </CardDescription>
             </div>
           </div>
