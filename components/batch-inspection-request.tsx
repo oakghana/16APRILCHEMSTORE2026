@@ -50,8 +50,26 @@ export function BatchInspectionRequest() {
 
   const fetchBatches = async () => {
     try {
-      // Query chemical_stock for available batches (chemicals with stock at locations)
-      const { data, error } = await supabase
+      // First get the Nsawam Stores location ID (Head Office / Central Store only)
+      const { data: nsawamLoc } = await supabase
+        .from('qcc_locations')
+        .select('id')
+        .ilike('name', '%Nsawam%')
+        .maybeSingle()
+
+      // Also get any location flagged as head_office or central type
+      const { data: hoLocs } = await supabase
+        .from('qcc_locations')
+        .select('id')
+        .in('type', ['head_office', 'central', 'ho'])
+
+      const allowedLocationIds = [
+        ...(nsawamLoc ? [nsawamLoc.id] : []),
+        ...(hoLocs?.map((l: any) => l.id) || []),
+      ]
+
+      // If we found HO locations, filter to them only; otherwise fall back to all
+      let query = supabase
         .from('chemical_stock')
         .select(`
           id,
@@ -64,6 +82,11 @@ export function BatchInspectionRequest() {
         .gt('current_stock', 0)
         .order('chemical_id', { ascending: true })
 
+      if (allowedLocationIds.length > 0) {
+        query = query.in('location_id', allowedLocationIds)
+      }
+
+      const { data, error } = await query
       if (error) throw error
       setBatches(data || [])
     } catch (err) {
@@ -107,56 +130,29 @@ export function BatchInspectionRequest() {
     setIsLoading(true)
 
     try {
-      const userId = user.id
-      const locationId = user.location_id || 1
+      // Use server API route with service-role key to bypass RLS
+      const response = await fetch('/api/inspections/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          locationId: user.location_id || 1,
+          notes,
+          selectedStockIds: selectedBatches,
+        }),
+      })
 
-      // Generate inspection request number
-      const { count } = await supabase
-        .from('inspection_requests')
-        .select('id', { count: 'exact', head: true })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Failed to create inspection request')
 
-      const requestNumber = `INS-${new Date().toISOString().split('T')[0]}-${String((count || 0) + 1).padStart(4, '0')}`
-
-      // Create inspection request
-      const { data: inspectionRequest, error: reqError } = await supabase
-        .from('inspection_requests')
-        .insert([
-          {
-            request_number: requestNumber,
-            location_id: locationId,
-            initiated_by: userId,
-            scheduled_date: new Date().toISOString().split('T')[0],
-            status: 'pending',
-            notes: notes,
-          },
-        ])
-        .select()
-        .single()
-
-      if (reqError) throw reqError
-
-      // Lock all selected batches and link to inspection
-      for (const batchId of selectedBatches) {
-        const { error: batchError } = await supabase
-          .from('inspection_batches')
-          .update({
-            is_locked: true,
-            locked_at: new Date().toISOString(),
-            inspection_id: inspectionRequest.id,
-          })
-          .eq('id', batchId)
-
-        if (batchError) throw batchError
-      }
-
-      toast.success(`Inspection request ${requestNumber} created. ${selectedBatches.length} batch(es) locked.`)
+      toast.success(`Inspection ${result.request_number} created. ${selectedBatches.length} batch(es) locked.`)
       setIsOpen(false)
       setSelectedBatches([])
       setNotes('')
       fetchBatches()
       fetchInspections()
-    } catch (err) {
-      toast.error('Failed to create inspection request')
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to create inspection request')
       console.error(err)
     } finally {
       setIsLoading(false)

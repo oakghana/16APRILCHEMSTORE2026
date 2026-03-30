@@ -18,8 +18,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "User ID or email required" }, { status: 400 })
     }
 
-    console.log("[v0] Fetching broadcasts for user:", userId || userEmail)
-
     // Get current user
     let currentUser: any = null
     if (userId) {
@@ -39,11 +37,8 @@ export async function GET(request: NextRequest) {
     }
 
     if (!currentUser) {
-      console.log("[v0] User not found")
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
-
-    console.log("[v0] Current user found:", currentUser.id)
 
     // Get all broadcast_recipients entries for this user
     const { data: recipientEntries, error: recipientError } = await supabaseAdmin
@@ -68,11 +63,8 @@ export async function GET(request: NextRequest) {
       .order("created_at", { ascending: false })
 
     if (recipientError) {
-      console.log("[v0] Error fetching recipient entries:", recipientError)
       throw recipientError
     }
-
-    console.log("[v0] Found", recipientEntries?.length || 0, "broadcast recipient entries")
 
     // Transform the data to include sender info
     let receivedBroadcasts = []
@@ -117,11 +109,8 @@ export async function GET(request: NextRequest) {
       .order("created_at", { ascending: false })
 
     if (sentError) {
-      console.log("[v0] Error fetching sent broadcasts:", sentError)
       throw sentError
     }
-
-    console.log("[v0] Found", sentBroadcasts?.length || 0, "sent broadcasts")
 
     // Calculate read statistics for sent broadcasts
     const sentWithStats = (sentBroadcasts || []).map((msg: any) => {
@@ -137,8 +126,6 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    console.log("[v0] Returning", receivedBroadcasts.length, "received and", sentWithStats.length, "sent broadcasts")
-
     return NextResponse.json({
       success: true,
       current_user: currentUser,
@@ -146,7 +133,6 @@ export async function GET(request: NextRequest) {
       sent_broadcasts: sentWithStats,
     })
   } catch (error: any) {
-    console.error("[v0] Fetch broadcasts error:", error)
     return NextResponse.json({ 
       error: error?.message || "Failed to fetch broadcasts" 
     }, { status: 500 })

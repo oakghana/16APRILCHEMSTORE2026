@@ -1,13 +1,13 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Bell, CheckCircle, Clock, Users } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { formatDistanceToNow } from "date-fns"
+import { Bell, Send, CheckCheck, Clock, X, RefreshCw, Users } from "lucide-react"
+import { cn } from "@/lib/utils"
 
 interface BroadcastMessage {
   id: string
@@ -16,18 +16,10 @@ interface BroadcastMessage {
   priority: string
   sender_id: number
   sender_name?: string
-  sender_role?: string
   created_at: string
   is_read?: boolean
   read_at?: string | null
-  broadcast_recipients?: Array<{
-    id: string
-    is_read: boolean
-    read_at: string | null
-  }>
-  qcc_users?: {
-    full_name: string
-  }
+  broadcast_recipients?: Array<{ id: string; is_read: boolean; read_at: string | null }>
   read_count?: number
   total_recipients?: number
   read_percentage?: number
@@ -37,265 +29,253 @@ interface BroadcastMessagesProps {
   currentUser: any
 }
 
+const PRIORITY_CONFIG: Record<string, { label: string; cls: string; dot: string }> = {
+  urgent: { label: "Urgent",  cls: "bg-red-50 text-red-700 border-red-200",     dot: "bg-red-500" },
+  high:   { label: "High",    cls: "bg-orange-50 text-orange-700 border-orange-200", dot: "bg-orange-500" },
+  medium: { label: "Medium",  cls: "bg-blue-50 text-blue-700 border-blue-200",   dot: "bg-blue-500" },
+  low:    { label: "Low",     cls: "bg-green-50 text-green-700 border-green-200", dot: "bg-green-500" },
+}
+
 export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
   const [receivedMessages, setReceivedMessages] = useState<BroadcastMessage[]>([])
   const [sentMessages, setSentMessages] = useState<BroadcastMessage[]>([])
   const [loading, setLoading] = useState(false)
   const [selectedMessage, setSelectedMessage] = useState<BroadcastMessage | null>(null)
-  const [tab, setTab] = useState("inbox")
+  const [tab, setTab] = useState<"inbox" | "sent">("inbox")
 
   useEffect(() => {
-    if (currentUser?.id) {
-      loadBroadcasts()
-    }
-  }, [])  // Remove currentUser dependency to prevent infinite loops
+    if (currentUser?.id) loadBroadcasts()
+  }, [currentUser?.id])
 
   const loadBroadcasts = async () => {
-    if (!currentUser || !currentUser.id) {
-      console.log("[v0] No current user to load broadcasts for")
-      return
-    }
-    
+    if (!currentUser?.id) return
     setLoading(true)
     try {
-      const response = await fetch(`/api/broadcasts/get?userId=${currentUser.id}`)
-      const data = await response.json()
-
-      if (data.received_broadcasts) {
-        setReceivedMessages(data.received_broadcasts)
-      }
-      
-      if (data.sent_broadcasts) {
-        setSentMessages(data.sent_broadcasts)
-      }
-    } catch (error) {
-      console.error("[v0] Failed to load broadcasts:", error)
+      const res = await fetch(`/api/broadcasts/get?userId=${currentUser.id}`)
+      const data = await res.json()
+      if (data.received_broadcasts) setReceivedMessages(data.received_broadcasts)
+      if (data.sent_broadcasts)     setSentMessages(data.sent_broadcasts)
+    } catch (e) {
+      console.error("Failed to load broadcasts:", e)
     } finally {
       setLoading(false)
     }
   }
 
-  // Auto-mark message as read when selected
-  const handleMessageSelect = async (msg: BroadcastMessage) => {
+  const handleSelect = async (msg: BroadcastMessage) => {
     setSelectedMessage(msg)
-    
-    // Mark as read if not already read
+    // Mark as read if unread
     if (!msg.is_read) {
       try {
-        await fetch(`/api/broadcasts/mark-read`, {
+        await fetch("/api/broadcasts/mark-read", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ broadcast_id: msg.id })
+          body: JSON.stringify({ broadcast_id: msg.id }),
         })
-        
-        // Update local state
-        setReceivedMessages(prev => 
+        setReceivedMessages(prev =>
           prev.map(m => m.id === msg.id ? { ...m, is_read: true, read_at: new Date().toISOString() } : m)
         )
-      } catch (error) {
-        console.error("[v0] Failed to mark broadcast as read:", error)
+        if (selectedMessage?.id === msg.id) {
+          setSelectedMessage({ ...msg, is_read: true })
+        }
+      } catch (e) {
+        console.error("Failed to mark read:", e)
       }
     }
   }
 
-  const getPriorityBadgeStyle = (priority: string) => {
-    switch (priority) {
-      case "urgent":
-        return "bg-red-100 text-red-800 dark:bg-red-950/30 dark:text-red-300"
-      case "high":
-        return "bg-orange-100 text-orange-800 dark:bg-orange-950/30 dark:text-orange-300"
-      case "medium":
-        return "bg-blue-100 text-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
-      case "low":
-        return "bg-green-100 text-green-800 dark:bg-green-950/30 dark:text-green-300"
-      default:
-        return "bg-gray-100 text-gray-800"
-    }
-  }
+  const unreadCount = receivedMessages.filter(m => !m.is_read).length
+  const activeList = tab === "inbox" ? receivedMessages : sentMessages
 
-  const getReadStats = (msg: BroadcastMessage) => {
-    if (msg.read_count !== undefined && msg.total_recipients !== undefined) {
-      return { read: msg.read_count, total: msg.total_recipients }
-    }
-    if (!msg.broadcast_recipients) return { read: 0, total: 0 }
-    const total = msg.broadcast_recipients.length
-    const read = msg.broadcast_recipients.filter((r) => r.is_read).length
-    return { read, total }
-  }
+  const pCfg = (p: string) => PRIORITY_CONFIG[p] || PRIORITY_CONFIG.low
 
   return (
-    <div className="space-y-4">
-      <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="inbox" className="gap-2">
+    <div className="flex h-[calc(100vh-260px)] min-h-[480px] border border-border rounded-xl overflow-hidden bg-background shadow-sm">
+      {/* ── Left panel: message list ── */}
+      <div className="w-80 flex-shrink-0 border-r border-border flex flex-col">
+        {/* Tab bar */}
+        <div className="flex border-b border-border">
+          <button
+            onClick={() => { setTab("inbox"); setSelectedMessage(null) }}
+            className={cn(
+              "flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors",
+              tab === "inbox"
+                ? "border-b-2 border-primary text-primary bg-primary/5"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
             <Bell className="h-4 w-4" />
-            Inbox ({receivedMessages.length})
-          </TabsTrigger>
-          <TabsTrigger value="sent" className="gap-2">
-            <Users className="h-4 w-4" />
+            Inbox
+            {unreadCount > 0 && (
+              <span className="bg-primary text-primary-foreground text-xs rounded-full px-1.5 py-0.5 leading-none font-bold">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => { setTab("sent"); setSelectedMessage(null) }}
+            className={cn(
+              "flex-1 flex items-center justify-center gap-2 py-3 text-sm font-medium transition-colors",
+              tab === "sent"
+                ? "border-b-2 border-primary text-primary bg-primary/5"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Send className="h-4 w-4" />
             Sent ({sentMessages.length})
-          </TabsTrigger>
-        </TabsList>
+          </button>
+        </div>
 
-        {/* Received Messages */}
-        <TabsContent value="inbox" className="space-y-4">
-          {receivedMessages.length > 0 ? (
-            <div className="space-y-3">
-              {receivedMessages.map((msg) => (
-                <Card
+        {/* Refresh */}
+        <div className="px-3 py-2 border-b border-border flex items-center justify-between">
+          <span className="text-xs text-muted-foreground">
+            {tab === "inbox" ? `${receivedMessages.length} message${receivedMessages.length !== 1 ? "s" : ""}` : `${sentMessages.length} sent`}
+          </span>
+          <Button variant="ghost" size="sm" onClick={loadBroadcasts} disabled={loading} className="h-7 w-7 p-0">
+            <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          </Button>
+        </div>
+
+        {/* List */}
+        <div className="flex-1 overflow-y-auto">
+          {activeList.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground py-12">
+              {tab === "inbox" ? <Bell className="h-10 w-10 opacity-20" /> : <Send className="h-10 w-10 opacity-20" />}
+              <p className="text-sm">{tab === "inbox" ? "No messages" : "Nothing sent yet"}</p>
+            </div>
+          ) : (
+            activeList.map((msg) => {
+              const cfg = pCfg(msg.priority)
+              const isSelected = selectedMessage?.id === msg.id
+              const isUnread = tab === "inbox" && !msg.is_read
+              return (
+                <button
                   key={msg.id}
-                  className="cursor-pointer hover:shadow-md transition-shadow"
-                  onClick={() => handleMessageSelect(msg)}
+                  onClick={() => handleSelect(msg)}
+                  className={cn(
+                    "w-full text-left px-4 py-3 border-b border-border/50 transition-colors hover:bg-muted/50",
+                    isSelected && "bg-primary/8 border-l-2 border-l-primary",
+                    isUnread && !isSelected && "bg-blue-50/40"
+                  )}
                 >
-                  <CardHeader className="pb-3">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <CardTitle className="text-base truncate">{msg.title}</CardTitle>
-                          <Badge className={getPriorityBadgeStyle(msg.priority)}>
-                            {msg.priority}
-                          </Badge>
-                        </div>
-                        <CardDescription className="text-xs">
-                          From {msg.qcc_users?.full_name} • {formatDistanceToNow(new Date(msg.created_at), { addSuffix: true })}
-                        </CardDescription>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground line-clamp-2">{msg.content}</p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          ) : (
-            <Card>
-              <CardContent className="pt-12 text-center text-muted-foreground">
-                <Bell className="h-12 w-12 mx-auto mb-4 opacity-20" />
-                <p>No broadcast messages yet</p>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-
-        {/* Sent Messages */}
-        <TabsContent value="sent" className="space-y-4">
-          {sentMessages.length > 0 ? (
-            <div className="space-y-3">
-              {sentMessages.map((msg) => {
-                const stats = getReadStats(msg)
-                const readPercentage = msg.read_percentage || (stats.total > 0 ? (stats.read / stats.total) * 100 : 0)
-                return (
-                  <Card
-                    key={msg.id}
-                    className="cursor-pointer hover:shadow-md transition-shadow"
-                    onClick={() => setSelectedMessage(msg)}
-                  >
-                    <CardHeader className="pb-3">
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1">
-                            <CardTitle className="text-base truncate">{msg.title}</CardTitle>
-                            <Badge className={getPriorityBadgeStyle(msg.priority)}>
-                              {msg.priority}
-                            </Badge>
-                          </div>
-                          <CardDescription className="text-xs">
-                            Sent {formatDistanceToNow(new Date(msg.created_at), { addSuffix: true })}
-                          </CardDescription>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <p className="text-sm text-muted-foreground line-clamp-2">{msg.content}</p>
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Read Status</span>
-                          <span className="font-medium">
-                            {msg.read_count || stats.read} of {msg.total_recipients || stats.total} read
-                          </span>
-                        </div>
-                        <Progress value={readPercentage} className="h-2" />
-                      </div>
-                    </CardContent>
-                  </Card>
-                )
-              })}
-            </div>
-          ) : (
-            <Card>
-              <CardContent className="pt-12 text-center text-muted-foreground">
-                <Users className="h-12 w-12 mx-auto mb-4 opacity-20" />
-                <p>No sent messages yet</p>
-              </CardContent>
-            </Card>
-          )}
-        </TabsContent>
-      </Tabs>
-
-      {/* Message Detail View */}
-      {selectedMessage && (
-        <Card className="border-primary/50 bg-primary/5">
-          <CardHeader>
-            <div className="flex items-start justify-between">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-2">
-                  <CardTitle>{selectedMessage.title}</CardTitle>
-                  <Badge className={getPriorityBadgeStyle(selectedMessage.priority)}>
-                    {selectedMessage.priority}
-                  </Badge>
-                </div>
-                <CardDescription>
-                  {selectedMessage.sender_id === currentUser?.id
-                    ? "Your message"
-                    : `From ${selectedMessage.qcc_users?.full_name}`}
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="whitespace-pre-wrap text-sm">{selectedMessage.content}</p>
-
-            {selectedMessage.sender_id === currentUser?.id && (
-              <div className="border-t pt-4 space-y-3">
-                <h4 className="font-semibold text-sm">Delivery Statistics</h4>
-                {selectedMessage.broadcast_recipients && selectedMessage.broadcast_recipients.length > 0 ? (
-                  <>
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-2">
-                          <CheckCircle className="h-4 w-4 text-green-600" />
-                          Read
+                  <div className="flex items-start gap-2">
+                    {isUnread && (
+                      <span className="mt-1.5 w-2 h-2 rounded-full bg-primary flex-shrink-0" />
+                    )}
+                    {!isUnread && tab === "inbox" && (
+                      <span className="mt-1.5 w-2 h-2 rounded-full flex-shrink-0" />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                        <span className={cn("text-sm font-medium truncate", isUnread ? "text-foreground" : "text-muted-foreground")}>
+                          {msg.title}
                         </span>
-                        <span className="font-medium">
-                          {selectedMessage.broadcast_recipients.filter((r) => r.is_read).length} /{" "}
-                          {selectedMessage.broadcast_recipients.length}
-                        </span>
+                        <span className={cn("w-2 h-2 rounded-full flex-shrink-0", cfg.dot)} title={cfg.label} />
                       </div>
-                      <Progress
-                        value={
-                          (selectedMessage.broadcast_recipients.filter((r) => r.is_read).length /
-                            selectedMessage.broadcast_recipients.length) *
-                          100
-                        }
-                        className="h-2"
-                      />
-                    </div>
-                    <div className="text-xs text-muted-foreground pt-2">
-                      <p>
-                        {selectedMessage.broadcast_recipients.filter((r) => r.is_read).length} of{" "}
-                        {selectedMessage.broadcast_recipients.length} recipients have read this message
+                      <p className="text-xs text-muted-foreground truncate mb-1">
+                        {tab === "inbox"
+                          ? `From ${msg.sender_name ?? "Unknown"}`
+                          : `${msg.read_count ?? 0}/${msg.total_recipients ?? 0} read`}
+                      </p>
+                      <p className="text-xs text-muted-foreground/70">
+                        {formatDistanceToNow(new Date(msg.created_at), { addSuffix: true })}
                       </p>
                     </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">No delivery data available</p>
-                )}
+                  </div>
+                </button>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      {/* ── Right panel: message detail ── */}
+      <div className="flex-1 flex flex-col overflow-hidden">
+        {selectedMessage ? (
+          <>
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap mb-1">
+                  <h2 className="text-lg font-semibold leading-tight">{selectedMessage.title}</h2>
+                  <Badge
+                    variant="outline"
+                    className={cn("text-xs font-medium", pCfg(selectedMessage.priority).cls)}
+                  >
+                    {pCfg(selectedMessage.priority).label}
+                  </Badge>
+                  {tab === "inbox" && selectedMessage.is_read && (
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <CheckCheck className="h-3.5 w-3.5 text-green-600" />
+                      Read
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {tab === "inbox"
+                    ? `From ${selectedMessage.sender_name ?? "Unknown"} · ${formatDistanceToNow(new Date(selectedMessage.created_at), { addSuffix: true })}`
+                    : `Sent ${formatDistanceToNow(new Date(selectedMessage.created_at), { addSuffix: true })}`}
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" className="h-8 w-8 p-0 flex-shrink-0" onClick={() => setSelectedMessage(null)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">
+                {selectedMessage.content}
+              </p>
+            </div>
+
+            {/* Delivery stats for sent messages */}
+            {tab === "sent" && (
+              <div className="px-6 py-4 border-t border-border bg-muted/30">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-3">
+                  Delivery Statistics
+                </h4>
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2 text-sm">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    <span className="font-medium">{selectedMessage.total_recipients ?? 0}</span>
+                    <span className="text-muted-foreground">recipients</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCheck className="h-4 w-4 text-green-600" />
+                    <span className="font-medium">{selectedMessage.read_count ?? 0}</span>
+                    <span className="text-muted-foreground">read</span>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
+                    <span>Read rate</span>
+                    <span>
+                      {selectedMessage.total_recipients
+                        ? Math.round(((selectedMessage.read_count ?? 0) / selectedMessage.total_recipients) * 100)
+                        : 0}%
+                    </span>
+                  </div>
+                  <Progress
+                    value={selectedMessage.total_recipients
+                      ? ((selectedMessage.read_count ?? 0) / selectedMessage.total_recipients) * 100
+                      : 0}
+                    className="h-1.5"
+                  />
+                </div>
               </div>
             )}
-          </CardContent>
-        </Card>
-      )}
+          </>
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
+            <Bell className="h-16 w-16 opacity-10" />
+            <p className="text-sm font-medium">Select a message to read</p>
+            <p className="text-xs opacity-60">
+              {unreadCount > 0 ? `You have ${unreadCount} unread message${unreadCount !== 1 ? "s" : ""}` : "All messages are read"}
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
