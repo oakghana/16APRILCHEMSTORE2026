@@ -275,9 +275,31 @@ export function HOExecutiveApprovals() {
           .order("created_at", { ascending: false })
 
         if (isHOExecutive) {
-          reqQuery = reqQuery.is("executive_id", null)
+          // Executive sees ALL HO + Greater Accra requisitions awaiting executive sign-off.
+          // This includes store keeper submissions that legitimately bypass HOD.
+          const { data: hoLocs } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .in("name", ["Head Office", "Greater Accra"])
+          if (hoLocs && hoLocs.length > 0) {
+            reqQuery = reqQuery.in("location_id", hoLocs.map((l) => l.id)).is("executive_id", null)
+          } else {
+            reqQuery = reqQuery.is("executive_id", null)
+          }
         } else if (isHOHOD) {
-          reqQuery = reqQuery.is("hod_id", null)
+          // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
+          // (store keepers are Accounts dept and bypass HOD)
+          const { data: skRole } = await supabase.from("user_roles").select("id").eq("name", "Head Office Central Stores Keeper").single()
+          if (skRole?.id) {
+            const { data: skUsers } = await supabase.from("qcc_users").select("id").eq("role_id", skRole.id)
+            const excludeIds = (skUsers || []).map((u: any) => u.id)
+            reqQuery = reqQuery.is("hod_id", null)
+            if (excludeIds.length > 0) {
+              reqQuery = reqQuery.not("requested_by", "in", `(${excludeIds.join(",")})`)
+            }
+          } else {
+            reqQuery = reqQuery.is("hod_id", null)
+          }
         } else if (isHOAccountHead) {
           reqQuery = reqQuery.not("executive_id", "is", null).is("account_head_id", null)
         } else if (isRegionalManager && userLocationId) {

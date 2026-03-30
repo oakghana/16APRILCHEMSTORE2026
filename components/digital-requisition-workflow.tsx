@@ -68,10 +68,15 @@ export function DigitalRequisitionWorkflow() {
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
   const [itemsPerPage, setItemsPerPage] = useState(10)
-  useEffect(() => {
-    if (!user || requisitions.length === 0) return
 
-    const checkBottlenecks = () => {
+  // Initial load on component mount
+  useEffect(() => {
+    fetchUser()
+    fetchRequisitions()
+    fetchChemicals()
+  }, [])
+
+  // Bottleneck notifications
       requisitions.forEach(req => {
         const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
         if (bottleneck && bottleneck.delayHours >= 6) {
@@ -152,11 +157,34 @@ export function DigitalRequisitionWorkflow() {
       } else if (roleName === 'District Store Keeper') {
         query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
       } else if (roleName === 'Head Office Head of Department') {
-        // HOD sees HO requisitions not yet HOD-approved
-        query = query.is('hod_id', null)
+        // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
+        // Store keepers are in Accounts dept and bypass HOD — go directly to Executive
+        const { data: skRole } = await supabase.from('user_roles').select('id').eq('name', 'Head Office Central Stores Keeper').single()
+        if (skRole?.id) {
+          const { data: skUserIds } = await supabase.from('qcc_users').select('id').eq('role_id', skRole.id)
+          const excludeIds = (skUserIds || []).map((u: any) => u.id)
+          query = query.is('hod_id', null)
+          if (excludeIds.length > 0) {
+            query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
+          }
+        } else {
+          query = query.is('hod_id', null)
+        }
       } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees HO requisitions where executive hasn't acted yet
-        query = query.is('executive_id', null)
+        // HO Executive sees:
+        // 1. All HO location requisitions awaiting executive approval (including Store Keeper submissions that skip HOD)
+        // 2. Greater Accra Regional requisitions awaiting executive approval
+        const { data: hoLocations } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .in('name', ['Head Office', 'Greater Accra'])
+
+        if (hoLocations && hoLocations.length > 0) {
+          const locationIds = hoLocations.map((l) => l.id)
+          query = query.in('location_id', locationIds).is('executive_id', null)
+        } else {
+          query = query.is('executive_id', null)
+        }
       } else if (roleName === 'Head Office Account Head') {
         // Account Head sees exec-approved requisitions awaiting account head sign-off
         query = query.not('executive_id', 'is', null).is('account_head_id', null)
