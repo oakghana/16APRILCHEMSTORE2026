@@ -177,9 +177,55 @@ export function StoreReceiptVoucherFormComponent() {
         if (itemsError) throw itemsError;
       }
 
+      // Per spec: receipt is self-approved — immediately add items to stock
+      for (const item of formData.items) {
+        if (!item.description || item.quantity <= 0) continue
+
+        // Try to find a matching chemical by description name
+        const { data: chemical } = await supabase
+          .from('chemicals')
+          .select('id')
+          .ilike('name', `%${item.description}%`)
+          .maybeSingle()
+
+        if (chemical && user.location_id) {
+          const { data: existingStock } = await supabase
+            .from('chemical_stock')
+            .select('id, current_stock')
+            .eq('chemical_id', chemical.id)
+            .eq('location_id', user.location_id)
+            .maybeSingle()
+
+          if (existingStock) {
+            await supabase
+              .from('chemical_stock')
+              .update({ current_stock: existingStock.current_stock + item.quantity })
+              .eq('id', existingStock.id)
+          } else {
+            await supabase.from('chemical_stock').insert({
+              chemical_id: chemical.id,
+              location_id: user.location_id,
+              current_stock: item.quantity,
+              minimum_stock: 0,
+              maximum_stock: 10000,
+            })
+          }
+        }
+      }
+
+      // Per spec: send notification to storekeeper (self) on save
+      await supabase.from('notifications').insert({
+        recipient_id: user.id,
+        notification_type_id: 'receipt_saved',
+        title: 'Receipt Voucher Saved',
+        message: `Store Receipt Voucher ${formData.voucher_number} has been saved and stock has been updated accordingly.`,
+        severity: 'INFO',
+        data: { voucher_id: insertedForm[0].id, voucher_number: formData.voucher_number },
+      })
+
       toast({
         title: 'Success',
-        description: `Store Receipt Voucher ${formData.voucher_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully!`,
+        description: `Store Receipt Voucher ${formData.voucher_number} saved. Stock has been updated.`,
       });
 
       generateFormNumber();
