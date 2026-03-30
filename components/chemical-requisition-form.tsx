@@ -700,7 +700,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
               <CardDescription>
                 {user?.qcc_locations ? getWorkflowSummary(
                   user.qcc_locations.type?.toUpperCase() as any || 'HO',
-                  user.department
+                  user.department,
+                  user.user_roles?.name
                 ) : 'How your requisition is routed'}
               </CardDescription>
             </CardHeader>
@@ -708,7 +709,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
               <div className="space-y-2 text-sm">
                 {user && user.qcc_locations && (() => {
                   const locationType = user.qcc_locations.type?.toUpperCase() as any || 'HO'
-                  const workflowSteps = getApprovalWorkflow(locationType, user.department)
+                  const workflowSteps = getApprovalWorkflow(locationType, user.department, user.user_roles?.name)
                   
                   return workflowSteps.map((step) => (
                     <div key={step.stepNumber} className="flex items-start gap-2">

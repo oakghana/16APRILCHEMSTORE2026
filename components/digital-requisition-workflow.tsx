@@ -157,23 +157,32 @@ export function DigitalRequisitionWorkflow() {
       } else if (roleName === 'District Store Keeper') {
         query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
       } else if (roleName === 'Head Office Head of Department') {
-        // HOD sees HO requisitions not yet HOD-approved
-        query = query.is('hod_id', null)
+        // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
+        // Store keepers are in Accounts dept and bypass HOD — go directly to Executive
+        const { data: skRole } = await supabase.from('user_roles').select('id').eq('name', 'Head Office Central Stores Keeper').single()
+        if (skRole?.id) {
+          const { data: skUserIds } = await supabase.from('qcc_users').select('id').eq('role_id', skRole.id)
+          const excludeIds = (skUserIds || []).map((u: any) => u.id)
+          query = query.is('hod_id', null)
+          if (excludeIds.length > 0) {
+            query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
+          }
+        } else {
+          query = query.is('hod_id', null)
+        }
       } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees all HO and Greater Accra Regional requisitions awaiting executive approval
-        // Fetch locations first for filtering
+        // HO Executive sees:
+        // 1. All HO location requisitions awaiting executive approval (including Store Keeper submissions that skip HOD)
+        // 2. Greater Accra Regional requisitions awaiting executive approval
         const { data: hoLocations } = await supabase
           .from('qcc_locations')
           .select('id')
           .in('name', ['Head Office', 'Greater Accra'])
-        
+
         if (hoLocations && hoLocations.length > 0) {
           const locationIds = hoLocations.map((l) => l.id)
-          // Show requisitions from HO/Greater Accra that either:
-          // 1. Haven't been acted on by executive yet (executive_id is null)
           query = query.in('location_id', locationIds).is('executive_id', null)
         } else {
-          // Fallback: show any requisition not yet reviewed by executive
           query = query.is('executive_id', null)
         }
       } else if (roleName === 'Head Office Account Head') {
@@ -191,12 +200,6 @@ export function DigitalRequisitionWorkflow() {
 
       const { data, error } = await query
       if (error) throw error
-      
-      console.log("[v0] HO Executive - Fetched requisitions for approval:", { 
-        count: data?.length || 0, 
-        roleName, 
-        hasData: !!data && data.length > 0 
-      })
       setRequisitions(data || [])
     } catch (error) {
       console.error('Error fetching requisitions:', error)

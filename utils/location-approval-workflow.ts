@@ -19,8 +19,21 @@ export type LocationType = 'HO' | 'Regional' | 'District'
  * @param department - User's department (checks if it's Accounts)
  * @returns Array of workflow steps specific to that location
  */
-export function getApprovalWorkflow(locationType: LocationType, department?: string): WorkflowStep[] {
-  const isAccountsDept = department?.toLowerCase().includes('account')
+// Roles that bypass HOD and go directly to HO Executive
+const STORE_KEEPER_ROLES = [
+  'head office central stores keeper',
+  'head office central store keeper',
+  'ho central store keeper',
+  'ho central stores keeper',
+]
+
+export function isStoreKeeperRole(role?: string): boolean {
+  return STORE_KEEPER_ROLES.includes((role || '').toLowerCase())
+}
+
+export function getApprovalWorkflow(locationType: LocationType, department?: string, role?: string): WorkflowStep[] {
+  // Store keepers and Accounts dept both bypass HOD — they go directly to HO Executive
+  const isAccountsDept = department?.toLowerCase().includes('account') || isStoreKeeperRole(role)
 
   if (locationType === 'HO') {
     if (isAccountsDept) {
@@ -174,8 +187,8 @@ export function getApprovalWorkflow(locationType: LocationType, department?: str
 /**
  * Get workflow summary based on location type
  */
-export function getWorkflowSummary(locationType: LocationType, department?: string): string {
-  const isAccountsDept = department?.toLowerCase().includes('account')
+export function getWorkflowSummary(locationType: LocationType, department?: string, role?: string): string {
+  const isAccountsDeptOrSK = department?.toLowerCase().includes('account') || isStoreKeeperRole(role)
 
   if (locationType === 'Regional') {
     return 'Regional approval workflow'
@@ -183,8 +196,8 @@ export function getWorkflowSummary(locationType: LocationType, department?: stri
   if (locationType === 'District') {
     return 'District approval workflow'
   }
-  if (isAccountsDept) {
-    return 'HO Accounts approval workflow'
+  if (isAccountsDeptOrSK) {
+    return 'HO direct-to-Executive workflow (no HOD step)'
   }
   return 'HO standard approval workflow'
 }
