@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw, Settings } from "lucide-react"
+import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw, Settings, TrendingDown, CheckCircle } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
@@ -52,6 +52,8 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
   const [chemicals, setChemicals] = useState<Chemical[]>([])
   const [deactivatedChemicals, setDeactivatedChemicals] = useState<Chemical[]>([])
   const [deactivatedLoading, setDeactivatedLoading] = useState(false)
+  const [stockLevels, setStockLevels] = useState<any[]>([])
+  const [stockLevelsLoading, setStockLevelsLoading] = useState(false)
   const [activeTab, setActiveTab] = useState("active")
   const [loading, setLoading] = useState(true)
   const [editDialog, setEditDialog] = useState(false)
@@ -76,6 +78,9 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
   useEffect(() => {
     if (activeTab === "deactivated" && !user?.user_roles.name.includes("Staff")) {
       loadDeactivatedChemicals()
+    }
+    if (activeTab === "stock-levels") {
+      loadStockLevels()
     }
   }, [activeTab, searchTerm, user])
 
@@ -233,6 +238,40 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       setDeactivatedLoading(false)
     }
   }, [user, searchTerm])
+
+  const loadStockLevels = useCallback(async () => {
+    try {
+      setStockLevelsLoading(true)
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemical_stock")
+        .select(`
+          id,
+          current_stock,
+          minimum_stock,
+          maximum_stock,
+          chemicals(name, measurement_unit),
+          qcc_locations(name, type)
+        `)
+        .order("current_stock", { ascending: true })
+      if (error) throw error
+      const rows = (data || []).map((row: any) => ({
+        id: row.id,
+        chemical_name: row.chemicals?.name || "Unknown",
+        unit: row.chemicals?.measurement_unit || "units",
+        location_name: row.qcc_locations?.name || "Unknown",
+        location_type: row.qcc_locations?.type || "",
+        current_stock: row.current_stock ?? 0,
+        minimum_stock: row.minimum_stock ?? 0,
+        maximum_stock: row.maximum_stock ?? null,
+      }))
+      setStockLevels(rows)
+    } catch (error) {
+      toast.error("Failed to load stock levels.")
+    } finally {
+      setStockLevelsLoading(false)
+    }
+  }, [])
 
   const handleView = useCallback((chemical: Chemical) => {
     setViewingChemical(chemical)
@@ -505,18 +544,22 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                   </CardDescription>
                 </div>
                 <div className="flex gap-2 flex-wrap">
-                  <PermissionGuard module="chemicals" action="manage_stock_levels">
-                    <ChemicalStockLevels />
-                  </PermissionGuard>
-                  <PermissionGuard module="chemicals" action="create">
-                    <Button
-                      onClick={() => setShowAddDialog && setShowAddDialog(true)}
-                      className="gap-2 bg-primary hover:bg-primary/90"
-                    >
-                      <Package className="h-4 w-4" />
-                      Add Chemical
-                    </Button>
-                  </PermissionGuard>
+                  {user?.user_roles?.name !== "Head Office Executive" && (
+                    <PermissionGuard module="chemicals" action="manage_stock_levels">
+                      <ChemicalStockLevels />
+                    </PermissionGuard>
+                  )}
+                  {user?.user_roles?.name !== "Head Office Executive" && (
+                    <PermissionGuard module="chemicals" action="create">
+                      <Button
+                        onClick={() => setShowAddDialog && setShowAddDialog(true)}
+                        className="gap-2 bg-primary hover:bg-primary/90"
+                      >
+                        <Package className="h-4 w-4" />
+                        Add Chemical
+                      </Button>
+                    </PermissionGuard>
+                  )}
                 </div>
               </div>
             </CardHeader>
@@ -533,6 +576,11 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                       <Badge variant="outline" className="ml-2 text-xs">{deactivatedChemicals.length}</Badge>
                     )}
                   </TabsTrigger>
+                  {(user?.user_roles?.name === "Head Office Executive" || user?.user_roles?.name === "Head Office Account Head") && (
+                    <TabsTrigger value="stock-levels">
+                      Stock Levels
+                    </TabsTrigger>
+                  )}
                 </TabsList>
 
                 <TabsContent value="active">
@@ -670,6 +718,76 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                     </div>
                   )}
                 </TabsContent>
+
+                {(user?.user_roles?.name === "Head Office Executive" || user?.user_roles?.name === "Head Office Account Head") && (
+                  <TabsContent value="stock-levels">
+                    {stockLevelsLoading ? (
+                      <div className="flex items-center justify-center py-8 text-muted-foreground">Loading stock levels...</div>
+                    ) : stockLevels.length === 0 ? (
+                      <div className="text-center py-12 bg-gradient-to-br from-background to-muted/20 rounded-lg border border-border/50">
+                        <Package className="h-16 w-16 text-muted-foreground mx-auto mb-4 opacity-40" />
+                        <h3 className="text-xl font-semibold mb-2">No Stock Data</h3>
+                        <p className="text-muted-foreground max-w-md mx-auto">No stock level data is available yet.</p>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Chemical</TableHead>
+                              <TableHead>Location</TableHead>
+                              <TableHead>Type</TableHead>
+                              <TableHead className="text-right">Current Stock</TableHead>
+                              <TableHead className="text-right">Min Stock</TableHead>
+                              <TableHead className="text-right">Max Stock</TableHead>
+                              <TableHead>Status</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {stockLevels.map((row) => {
+                              const isCritical = row.current_stock === 0
+                              const isLow = row.current_stock > 0 && row.minimum_stock > 0 && row.current_stock < row.minimum_stock
+                              const isOk = !isCritical && !isLow
+                              return (
+                                <TableRow key={row.id} className={isCritical ? "bg-red-50/50 dark:bg-red-950/10" : isLow ? "bg-amber-50/50 dark:bg-amber-950/10" : ""}>
+                                  <TableCell className="font-medium">{row.chemical_name}</TableCell>
+                                  <TableCell className="max-w-[160px] truncate">{row.location_name}</TableCell>
+                                  <TableCell>
+                                    <Badge variant="outline" className="text-xs">{row.location_type}</Badge>
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold">
+                                    {row.current_stock.toLocaleString()} {row.unit}
+                                  </TableCell>
+                                  <TableCell className="text-right text-muted-foreground">
+                                    {row.minimum_stock > 0 ? row.minimum_stock.toLocaleString() : "—"}
+                                  </TableCell>
+                                  <TableCell className="text-right text-muted-foreground">
+                                    {row.maximum_stock ? row.maximum_stock.toLocaleString() : "—"}
+                                  </TableCell>
+                                  <TableCell>
+                                    {isCritical ? (
+                                      <Badge variant="destructive" className="gap-1 text-xs">
+                                        <AlertTriangle className="h-3 w-3" /> Out of Stock
+                                      </Badge>
+                                    ) : isLow ? (
+                                      <Badge variant="outline" className="gap-1 text-xs text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-400 dark:bg-amber-950/30 dark:border-amber-800">
+                                        <TrendingDown className="h-3 w-3" /> Low Stock
+                                      </Badge>
+                                    ) : (
+                                      <Badge variant="outline" className="gap-1 text-xs text-green-700 bg-green-50 border-green-200 dark:text-green-400 dark:bg-green-950/30 dark:border-green-800">
+                                        <CheckCircle className="h-3 w-3" /> Adequate
+                                      </Badge>
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    )}
+                  </TabsContent>
+                )}
               </Tabs>
             </CardContent>
           </>

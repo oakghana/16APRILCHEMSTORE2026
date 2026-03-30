@@ -21,6 +21,7 @@ interface UserOnboardingProps {
   userLocation?: string
   locationRegion?: string
   onNeverShowAgain?: () => void
+  onDisableForMonth?: () => void
 }
 
 // Role-based workflows with Ghana localization
@@ -328,6 +329,8 @@ export function UserOnboardingWorkflow({
   userRole = "Unknown",
   userLocation = "Central Store",
   locationRegion = "National",
+  onNeverShowAgain,
+  onDisableForMonth,
 }: UserOnboardingProps) {
   const [expandedStep, setExpandedStep] = useState<number | null>(0)
   const workflow = ROLE_WORKFLOWS[userRole] || ROLE_WORKFLOWS["District Officer"]
@@ -460,11 +463,41 @@ export function UserOnboardingWorkflow({
           </div>
         </div>
 
-        <div className="flex justify-end gap-2 mt-6">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-          <Button onClick={() => onOpenChange(false)}>Start Working</Button>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-6 pt-4 border-t border-gray-100">
+          <div className="flex gap-2">
+            {onDisableForMonth && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  onDisableForMonth()
+                  onOpenChange(false)
+                }}
+              >
+                Disable for 1 month
+              </Button>
+            )}
+            {onNeverShowAgain && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => {
+                  onNeverShowAgain()
+                  onOpenChange(false)
+                }}
+              >
+                Never show again
+              </Button>
+            )}
+          </div>
+          <div className="flex gap-2 justify-end">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              Close
+            </Button>
+            <Button onClick={() => onOpenChange(false)}>Start Working</Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

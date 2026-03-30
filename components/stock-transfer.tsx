@@ -73,11 +73,16 @@ interface DistrictStock {
 
 export function StockTransfer() {
   const { user } = useAuth()
-  const isHOApproverInit = 
+  const isHOViewOnlyInit =
     user?.user_roles?.name === "Head Office Executive" ||
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+    user?.user_roles?.name === "Head Office Account Head"
+  const canApproveInit =
+    user?.user_roles?.name === "District Store Keeper" ||
     user?.user_roles?.name === "Admin"
-  const [activeTab, setActiveTab] = useState(isHOApproverInit ? "approve" : "create")
+  const [activeTab, setActiveTab] = useState(
+    isHOViewOnlyInit ? "all-transfers" : canApproveInit ? "approve" : "create"
+  )
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
@@ -104,8 +109,11 @@ export function StockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
-  const isHOApprover = isHOExecutive || isHOCentralKeeper || isAdmin
-  const canApprove = isDistrictStoreKeeper || isHOApprover
+  const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
+  // HO view-only: can see all transfers but cannot approve/reject
+  const isHOViewOnly = isHOExecutive || isHOCentralKeeper || isHOAccountHead
+  // Only District SK and Admin can actually approve/reject transfers
+  const canApprove = isDistrictStoreKeeper || isAdmin
 
   const loadDistricts = async () => {
     if (!user) return
@@ -209,8 +217,8 @@ export function StockTransfer() {
         .select("*")
         .order("created_at", { ascending: false })
 
-      if (isHOApprover) {
-        // HO roles see all transfers
+      if (isHOViewOnly || isAdmin) {
+        // HO view-only roles and Admin see all transfers
       } else if (isRegionalStoreKeeper) {
         query = query.eq("requested_by", user.id)
       } else if (isDistrictStoreKeeper) {
@@ -576,13 +584,13 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOApprover) {
+  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOViewOnly && !isAdmin) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers and Head Office approvers.
+            Stock transfers are only available to Regional and District Store Keepers and Head Office staff.
           </p>
         </CardContent>
       </Card>
@@ -597,9 +605,11 @@ export function StockTransfer() {
           <p className="text-muted-foreground">
             {isRegionalStoreKeeper
               ? "Transfer chemicals between districts in your region"
-              : isHOApprover
-              ? "Review and approve all pending inter-district transfer requests"
-              : "Approve or reject transfer requests for your district"}
+              : isHOViewOnly
+              ? "View all inter-regional and district transfer requests (read only)"
+              : canApprove
+              ? "Approve or reject transfer requests for your district"
+              : "View transfer requests"}
           </p>
         </div>
         <div className="flex gap-2">
@@ -802,7 +812,7 @@ export function StockTransfer() {
           {canApprove && (
             <TabsTrigger value="approve" className="relative">
               <Inbox className="h-4 w-4 mr-2" />
-              {isHOApprover ? "All Pending Requests" : "Pending Approval"}
+              Pending Approval
               {pendingApprovals.length > 0 && (
                 <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
                   {pendingApprovals.length}
@@ -810,7 +820,7 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {isHOApprover && (
+          {(isHOViewOnly || isAdmin) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -822,7 +832,7 @@ export function StockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {isHOApprover && (
+        {(isHOViewOnly || isAdmin) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (

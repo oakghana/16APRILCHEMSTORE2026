@@ -26,6 +26,10 @@ interface AnalyticsData {
   lowStockCount: number
   issuanceChange: number
   receiptChange: number
+  lowStockAlerts: Array<{ chemical: string; location: string; locationType: string; current: number; minimum: number; unit: string; shortfall: number }>
+  chemicalByRegionChart: Array<{ name: string; [key: string]: any }>
+  allChemicalNames: string[]
+  monthlyByChemical: Array<{ month: string; [key: string]: any }>
 }
 
 const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"]
@@ -43,7 +47,12 @@ export function AnalyticsDashboard() {
     lowStockCount: 0,
     issuanceChange: 0,
     receiptChange: 0,
+    lowStockAlerts: [],
+    chemicalByRegionChart: [],
+    allChemicalNames: [],
+    monthlyByChemical: [],
   })
+  const [selectedChemical, setSelectedChemical] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [selectedPeriod, setSelectedPeriod] = useState("6months")
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null)

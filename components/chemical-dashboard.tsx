@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -61,7 +61,7 @@ interface DashboardStats {
   totalLocations: number
 }
 
-export function ChemicalDashboard() {
+export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide?: () => void }) {
   const router = useRouter()
   const { user, logout } = useAuth()
   const { hasPermission, dataFilter, isAdmin, isKeeper, isStaff, canAccessAssignedChemicals, canAccessStockLevels } =
@@ -147,9 +147,10 @@ export function ChemicalDashboard() {
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "District Store Keeper" ||
       isHeadOfficeExecutive() ||
-      isHOCentralKeeper()
+      isHOCentralKeeper() ||
+      isHeadOfficeAccountHead()
     )
-  }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper])
+  }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper, isHeadOfficeAccountHead])
 
   const canSeeInventoryTab = useCallback(() => {
     return isHOCentralKeeper() || isHeadOfficeExecutive()
@@ -301,6 +302,17 @@ export function ChemicalDashboard() {
 
           {/* Right actions */}
           <div className="flex items-center gap-1 md:gap-2 flex-shrink-0">
+            {onShowWorkflowGuide && (
+              <Button
+                size="icon"
+                variant="ghost"
+                onClick={onShowWorkflowGuide}
+                title="How To — Workflow Guide"
+                className="h-7 w-7 md:h-8 md:w-8"
+              >
+                <HelpCircle className="h-4 w-4" />
+              </Button>
+            )}
             <Button 
               size="icon" 
               variant="ghost" 
