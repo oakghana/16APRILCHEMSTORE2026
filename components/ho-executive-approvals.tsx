@@ -29,11 +29,12 @@ import {
   Eye,
   AlertCircle
 } from "lucide-react"
-import { toast } from "sonner"
+import { toast as toastNotification } from "sonner"
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { format } from "date-fns"
+import { PaginationControls } from "@/components/pagination-controls"
 
 interface WorkflowRequest {
   id: number
@@ -145,6 +146,23 @@ export function HOExecutiveApprovals() {
     approvedToday: 0,
     rejectedToday: 0
   })
+
+  // Pagination states for each tab
+  const [workflowPage, setWorkflowPage] = useState(1)
+  const [workflowItemsPerPage, setWorkflowItemsPerPage] = useState(10)
+  const [authPage, setAuthPage] = useState(1)
+  const [authItemsPerPage, setAuthItemsPerPage] = useState(10)
+  const [skPage, setSkPage] = useState(1)
+  const [skItemsPerPage, setSkItemsPerPage] = useState(10)
+
+  // Pagination helper function
+  const paginateData = (data: any[], page: number, itemsPerPage: number) => {
+    const totalPages = Math.ceil(data.length / itemsPerPage)
+    const startIdx = (page - 1) * itemsPerPage
+    const endIdx = startIdx + itemsPerPage
+    const paginatedData = data.slice(startIdx, endIdx)
+    return { paginatedData, totalPages, startIdx, endIdx }
+  }
 
   const loadAllRequests = useCallback(async () => {
     if (!user) return
@@ -425,7 +443,7 @@ export function HOExecutiveApprovals() {
 
     } catch (err) {
       console.error("[v0] Error loading requests:", err)
-      toast.error("Failed to load requests")
+      toastNotification.error("Failed to load requests")
     } finally {
       setIsLoading(false)
       setIsRefreshing(false)
@@ -456,7 +474,7 @@ export function HOExecutiveApprovals() {
         .filter(({ bottleneck }) => bottleneck.isOverSLA)
         .slice(0, 1) // Show one at a time to avoid spam
         .forEach(({ req, bottleneck }) => {
-          toast.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
+          toastNotification.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
             description: `Pending for ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`,
             duration: 8000,
             icon: <AlertCircle className="h-4 w-4" />
@@ -594,7 +612,7 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toast.success(`Authorization ${isApproval ? "approved" : "rejected"} successfully`)
+        toastNotification.success(`Authorization ${isApproval ? "approved" : "rejected"} successfully`)
         
       } else if ("storekeeper_id" in selectedRequest) {
         // Storekeeper request
@@ -620,7 +638,7 @@ export function HOExecutiveApprovals() {
       
     } catch (err) {
       console.error("[v0] Error processing request:", err)
-      toast.error("Failed to process request")
+      toastNotification.error("Failed to process request")
     } finally {
       setIsProcessing(false)
     }
