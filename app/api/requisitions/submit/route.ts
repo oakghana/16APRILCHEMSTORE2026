@@ -53,8 +53,8 @@ export async function POST(req: NextRequest) {
       if (itemError) throw itemError
     }
 
-    // 4. Route approvals via approval_queue
-    await routeApprovals(supabaseAdmin, requisition.id, header.location_id)
+    // 4. Route approvals via approval_queue — pass userId so we can look up submitter's role
+    await routeApprovals(supabaseAdmin, requisition.id, header.location_id, userId)
 
     return NextResponse.json({ 
       success: true, 
@@ -122,20 +122,56 @@ async function insertApprovalStep(client: any, requisitionId: number, approverId
   })
 }
 
-async function routeApprovals(client: any, requisitionId: number, locationId: number) {
+async function routeApprovals(client: any, requisitionId: number, locationId: number, submitterId: number) {
   try {
-    const { data: locData } = await client
-      .from('qcc_locations')
-      .select('type')
-      .eq('id', locationId)
+    // Look up the submitter's role to determine which approval chain to use
+    const { data: submitterData } = await client
+      .from('qcc_users')
+      .select('role_id, user_roles(name)')
+      .eq('id', submitterId)
       .maybeSingle()
 
-    const locType = locData?.type || ''
-    const isHO = ['head_office', 'central', 'ho'].includes(locType)
+    const submitterRole: string = submitterData?.user_roles?.name || ''
 
-    if (!isHO) {
-      // Non-HO path:
-      // Step 1 → Regional Manager (at the region of this district)
+    const isDistrictInitiator = ['District Staff', 'District Store Keeper', 'District Officer', 'Officer in Charge'].some(r => submitterRole.includes(r.split(' ').pop()!) || submitterRole === r)
+    const isRegionalInitiator = ['Regional Staff', 'Regional Store Keeper', 'Regional Manager'].some(r => submitterRole === r)
+    const isHOInitiator = ['Head Office Staff', 'Head Office Central Stores Keeper', 'Head Office Executive', 'Head Office Authority', 'Head Office Account Head'].some(r => submitterRole === r)
+
+    if (isDistrictInitiator) {
+      // Chain 1: Regional Manager (source region) → Regional SK → District Officer → District SK → HO Executive → HO Accounts Head → HO Central SK
+      const regionId = await getRegionForLocation(client, locationId)
+      const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
+
+      // Step 1 → Regional Manager
+      const rmUsers = regionalLocationId
+        ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
+        : await getUsersByRole(client, 'Regional Manager')
+      for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
+
+      // Step 2 → Regional Store Keeper
+      const rskUsers = regionalLocationId
+        ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
+        : []
+      for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
+
+      // Step 3 → District Officer
+      const doUsers = await getUsersByRole(client, 'District Officer', locationId)
+      for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 3)
+
+      // Step 4 → District Store Keeper
+      const dskUsers = await getUsersByRole(client, 'District Store Keeper', locationId)
+      for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 4)
+
+      // Steps 5-7 → HO chain
+      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
+      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 5)
+      const ahUsers = await getUsersByRole(client, 'Accounts Head')
+      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 6)
+      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
+      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 7)
+
+    } else if (isRegionalInitiator) {
+      // Chain 2: Regional Manager → Regional SK → HO Executive → HO Accounts Head → HO Central SK
       const regionId = await getRegionForLocation(client, locationId)
       const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
 
@@ -144,27 +180,27 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
         : await getUsersByRole(client, 'Regional Manager')
       for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
 
-      // Step 2 → District Officer (at the submitter's district)
-      const doUsers = await getUsersByRole(client, 'District Officer', locationId)
-      for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 2)
+      const rskUsers = regionalLocationId
+        ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
+        : []
+      for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
 
-      // Step 3 → District Store Keeper (at the submitter's district)
-      const dskUsers = await getUsersByRole(client, 'District Store Keeper', locationId)
-      for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 3)
+      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
+      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 3)
+      const ahUsers = await getUsersByRole(client, 'Accounts Head')
+      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 4)
+      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
+      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 5)
+
+    } else {
+      // Chain 3 (HO Initiator or unknown): HO Executive → HO Accounts Head → HO Central SK
+      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
+      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 1)
+      const ahUsers = await getUsersByRole(client, 'Accounts Head')
+      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 2)
+      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
+      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 3)
     }
-
-    // HO path (and continuation for all):
-    // Step 1 (HO) / Step 4 (non-HO) → HO Executive
-    const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
-    for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', isHO ? 1 : 4)
-
-    // Step 2 (HO) / Step 5 (non-HO) → HO Accounts Head
-    const ahUsers = await getUsersByRole(client, 'Accounts Head')
-    for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', isHO ? 2 : 5)
-
-    // Step 3 (HO) / Step 6 (non-HO) → HO Central Store Keeper
-    const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
-    for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', isHO ? 3 : 6)
 
   } catch (err) {
     console.error('[routeApprovals] Non-critical error:', err)

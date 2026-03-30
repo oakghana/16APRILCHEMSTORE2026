@@ -112,11 +112,11 @@ export class PermissionChecker {
     // Fallback to legacy permission structure for backward compatibility
     switch (tabKey) {
       case "analytics":
-        return ["Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
       case "reports":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
       case "approvals":
-        return this.user.user_roles.name === "Head Office Executive"
+        return ["Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
       case "issuance":
         return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
       default:
@@ -346,9 +346,10 @@ export class PermissionChecker {
   }
 
   // Regional Manager: can approve district/regional requests
+  // "Head Office Authority" is treated as an alias for "Head Office Executive"
   canApproveRegionalRequests(): boolean {
     if (!this.user) return false
-    return this.user.user_roles.name === "Head Office Executive" || this.user.user_roles.name === "Admin"
+    return ["Head Office Executive", "Head Office Authority", "Admin"].includes(this.user.user_roles.name)
   }
 
   // Regional Manager: can approve district requests

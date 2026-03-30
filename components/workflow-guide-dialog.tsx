@@ -118,31 +118,35 @@ function RolePill({ name, variant = "default" }: { name: string; variant?: "init
 const SUMMARY_ROWS = [
   {
     workflow: "Chemical Requisition",
-    initiators: ["District SK", "Regional SK", "District Staff", "Regional Staff", "HO Staff"],
-    approvers: ["Regional Manager → District Officer → District SK", "HO Executive → HO Accounts Head → HO Central SK"],
+    initiators: ["District Staff / District SK", "Regional Staff / Regional SK", "HO Staff / HO Central SK"],
+    approvers: [
+      "1. Regional Manager (source) → Regional SK",
+      "2. District Officer → District SK",
+      "3. HO Executive → HO Accounts Head → HO Central SK",
+    ],
     stock: "none",
-    notification: "At every stage",
+    notification: "At every approval stage",
   },
   {
     workflow: "District Transfer",
     initiators: ["District Store Keeper"],
     approvers: ["District Officer (source district)"],
     stock: "deduct",
-    notification: "Approval & rejection",
+    notification: "Both approval and rejection",
   },
   {
     workflow: "Regional Transfer",
     initiators: ["Regional Store Keeper"],
-    approvers: ["Regional Manager → HO Executive → HO Accounts Head"],
+    approvers: ["Regional Manager (source) → HO Executive → HO Accounts Head"],
     stock: "deduct",
-    notification: "All approval stages",
+    notification: "At all approval stages",
   },
   {
     workflow: "Batch Inspection",
     initiators: ["HO Store Keeper", "HO Accounts Head"],
     approvers: ["HO Executive → HO Accounts Head"],
     stock: "none",
-    notification: "Entire inspection team on creation",
+    notification: "Entire inspection team notified on creation",
   },
   {
     workflow: "Issuance",
@@ -210,7 +214,15 @@ function OverviewSection() {
                     {row.initiators.map((r) => <RolePill key={r} name={r} variant="initiator" />)}
                   </div>
                 </td>
-                <td className="px-4 py-3 text-xs text-muted-foreground">{row.approvers.join(" / ")}</td>
+                <td className="px-4 py-3 text-xs text-muted-foreground">
+                  {Array.isArray(row.approvers) && row.approvers.length > 1 ? (
+                    <ol className="list-decimal list-inside space-y-0.5">
+                      {row.approvers.map((a, i) => <li key={i}>{a}</li>)}
+                    </ol>
+                  ) : (
+                    Array.isArray(row.approvers) ? row.approvers[0] : row.approvers
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <StockBadge direction={row.stock as any} />
                 </td>
@@ -232,16 +244,28 @@ function RequisitionSection() {
       <div>
         <h2 className="text-xl font-semibold text-foreground mb-1">Chemical Requisition</h2>
         <p className="text-sm text-muted-foreground leading-relaxed">
-          Used to request chemicals from a store. The approval chain depends on where the requester is located — district/regional units follow a different chain to HO-based staff.
+          Used to request chemicals from a store. The approval chain has three paths depending on whether the requester is District-based, Regional-based, or Head Office-based.
         </p>
       </div>
 
       <div className="rounded-lg border border-border divide-y divide-border">
         <InfoRow label="Who can initiate">
-          <div className="flex flex-wrap gap-1">
-            {["District Store Keeper", "Regional Store Keeper", "District Staff", "Regional Staff", "Head Office Staff"].map(r => (
-              <RolePill key={r} name={r} variant="initiator" />
-            ))}
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1 items-center">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Chain 1:</span>
+              <RolePill name="District Staff" variant="initiator" />
+              <RolePill name="District Store Keeper" variant="initiator" />
+            </div>
+            <div className="flex flex-wrap gap-1 items-center">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Chain 2:</span>
+              <RolePill name="Regional Staff" variant="initiator" />
+              <RolePill name="Regional Store Keeper" variant="initiator" />
+            </div>
+            <div className="flex flex-wrap gap-1 items-center">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Chain 3:</span>
+              <RolePill name="Head Office Staff" variant="initiator" />
+              <RolePill name="HO Central Store Keeper" variant="initiator" />
+            </div>
           </div>
         </InfoRow>
         <InfoRow label="Stock change">
@@ -254,17 +278,27 @@ function RequisitionSection() {
       </div>
 
       <div className="space-y-4">
-        <SectionTitle>Approval Chain — District / Regional Requester</SectionTitle>
-        <StepChain steps={["Regional Manager (source region)", "District Officer (source district)", "District Store Keeper (source district)"]} />
+        <SectionTitle>Chain 1 — District Requester</SectionTitle>
+        <StepChain steps={["Regional Manager (source region)", "Regional SK (source region)", "District Officer (source district)", "District SK (source district)", "HO Executive", "HO Accounts Head", "HO Central SK"]} />
         <p className="text-xs text-muted-foreground">
-          The Regional Manager for the source region reviews first, then the District Officer, then the District Store Keeper issues the chemical.
+          District Staff or District SK requisitions travel up through the Regional Manager, then down to the District Officer and District SK, before reaching HO for final sign-off.
         </p>
       </div>
 
-      <Separator />
+      <div className="h-px bg-border" />
 
       <div className="space-y-4">
-        <SectionTitle>Approval Chain — Head Office Requester</SectionTitle>
+        <SectionTitle>Chain 2 — Regional Requester</SectionTitle>
+        <StepChain steps={["Regional Manager (source region)", "Regional SK (source region)", "HO Executive", "HO Accounts Head", "HO Central SK"]} />
+        <p className="text-xs text-muted-foreground">
+          Regional Staff or Regional SK requisitions skip the district layer and go from Regional Manager directly to HO for approval.
+        </p>
+      </div>
+
+      <div className="h-px bg-border" />
+
+      <div className="space-y-4">
+        <SectionTitle>Chain 3 — Head Office Requester</SectionTitle>
         <StepChain steps={["HO Executive", "HO Accounts Head", "HO Central Store Keeper"]} />
         <p className="text-xs text-muted-foreground">
           HO-based staff bypass the regional chain and go directly to HO Executive, then Accounts Head, then HO Central Store Keeper for final issuance.
