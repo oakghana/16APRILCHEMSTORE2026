@@ -256,85 +256,80 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           }
         }
       } else {
-        // Head Office path — HOD first, then HO Executive, then Account Head
-        // Step 1: HO Head of Department
-        const { data: hodRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Head Office Head of Department')
-          .maybeSingle()
+        // ── Head Office path ────────────────────────────────────────────────
+        // Rules:
+        //   - HO Central Store Keeper submitting → HO Executive → Account Head (no HOD step)
+        //   - HO Accounts-dept staff → HO Executive → Account Head (skip HOD)
+        //   - All other HO staff → HOD → HO Executive → Account Head
+        const requesterRole = user?.user_roles?.name || ''
+        const requesterDept = (user?.department || '').toLowerCase()
+        const isHOCentralStoreKeeper = requesterRole === 'Head Office Central Stores Keeper'
+        const isAccountsDept = requesterDept === 'accounts' || requesterDept === 'finance' || requesterDept === 'accounts department'
+        const needsHOD = !isHOCentralStoreKeeper && !isAccountsDept
 
-        if (hodRole) {
-          const { data: hodUser } = await supabase
-            .from('qcc_users')
-            .select('id')
-            .eq('role_id', hodRole.id)
-            .maybeSingle()
-
-          if (hodUser) {
-            await supabase.from('approval_queue').insert({
-              requisition_id: requisitionId,
-              approver_id: hodUser.id,
-              approval_type: 'hod',
-              status: 'pending',
-            })
-          }
-        }
-
-        // Also create a workflow entry in request_and_approval_workflow for HOD
+        // Create the workflow entry — request_type reflects the routing
         await supabase.from('request_and_approval_workflow').insert({
           request_type: 'ho_staff_requisition',
           requester_id: user?.id,
-          requester_role: user?.user_roles?.name || 'Head Office Staff',
+          requester_role: requesterRole,
           requester_location_id: locationId,
-          request_details: { requisition_id: requisitionId },
+          request_details: { requisition_id: requisitionId, needs_hod: needsHOD },
           status: 'pending',
         })
 
-        // Step 2: HO Executive
-        const { data: hoExRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Head Office Executive')
-          .maybeSingle()
+        if (needsHOD) {
+          // Step 1: HO Head of Department
+          const { data: hodRole } = await supabase
+            .from('user_roles').select('id')
+            .eq('name', 'Head Office Head of Department').maybeSingle()
+          if (hodRole) {
+            const { data: hodUser } = await supabase
+              .from('qcc_users').select('id')
+              .eq('role_id', hodRole.id).maybeSingle()
+            if (hodUser) {
+              await supabase.from('approval_queue').insert({
+                requisition_id: requisitionId,
+                approver_id: hodUser.id,
+                approval_type: 'hod',
+                status: 'pending',
+              })
+            }
+          }
+        }
 
+        // Step 2: HO Executive (pending if HOD needed, else pending immediately)
+        const { data: hoExRole } = await supabase
+          .from('user_roles').select('id')
+          .eq('name', 'Head Office Executive').maybeSingle()
         if (hoExRole) {
           const { data: hoExUser } = await supabase
-            .from('qcc_users')
-            .select('id')
-            .eq('role_id', hoExRole.id)
-            .maybeSingle()
-
+            .from('qcc_users').select('id')
+            .eq('role_id', hoExRole.id).maybeSingle()
           if (hoExUser) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: hoExUser.id,
               approval_type: 'executive',
-              status: 'waiting', // waiting until HOD approves
+              // If no HOD step, HO Executive is first approver (pending); else waits for HOD
+              status: needsHOD ? 'waiting' : 'pending',
             })
           }
         }
 
-        // Step 3: HO Account Head
+        // Step 3: HO Account Head — always last for HO path
         const { data: ahRole } = await supabase
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Head Office Account Head')
-          .maybeSingle()
-
+          .from('user_roles').select('id')
+          .eq('name', 'Head Office Account Head').maybeSingle()
         if (ahRole) {
           const { data: ahUser } = await supabase
-            .from('qcc_users')
-            .select('id')
-            .eq('role_id', ahRole.id)
-            .maybeSingle()
-
+            .from('qcc_users').select('id')
+            .eq('role_id', ahRole.id).maybeSingle()
           if (ahUser) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: ahUser.id,
               approval_type: 'account_head',
-              status: 'waiting', // waiting until HOD + Executive approve
+              status: 'waiting', // always waits for upstream approvals
             })
           }
         }

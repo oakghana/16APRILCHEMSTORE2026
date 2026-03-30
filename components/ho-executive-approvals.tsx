@@ -151,17 +151,21 @@ export function HOExecutiveApprovals() {
           .eq("location:qcc_regions.id", userRegionId)
           .or("regional_manager_approval.is.null")
       } else if (isHOHOD) {
-        // HO Head of Department sees HO staff requisitions not yet reviewed by HOD
-        // These are from request_type = 'ho_staff_requisition' with hod_approval null
+        // HO Head of Department sees only HO staff requisitions that require HOD approval
+        // (needs_hod = true in request_details — excludes Accounts dept and HO CSK submissions)
         workflowQuery = workflowQuery
           .eq("request_type", "ho_staff_requisition")
           .is("hod_approval", null)
+          .eq("request_details->>needs_hod", "true")
       } else if (isHOExecutive) {
-        // HO Executive sees requisitions approved by HO HOD, waiting for Executive approval
+        // HO Executive sees:
+        //  1. HOD-approved requests (non-Accounts dept staff who went through HOD)
+        //  2. Requests that skipped HOD (Accounts dept / HO CSK) where needs_hod=false
+        // In both cases head_office_executive_approval must still be null
         workflowQuery = workflowQuery
           .eq("request_type", "ho_staff_requisition")
-          .eq("hod_approval", "approved")
           .is("head_office_executive_approval", null)
+          .or("hod_approval.eq.approved,request_details->>needs_hod.eq.false")
       } else if (isHOAccountHead) {
         // HO Account Head sees requests approved by HO Executive that need Account Head approval
         workflowQuery = workflowQuery
@@ -238,8 +242,9 @@ export function HOExecutiveApprovals() {
       } else if (isHOHOD) {
         pendingWf = (workflows || []).filter(w => !w.hod_approval).length
       } else if (isHOExecutive) {
-        pendingWf = (workflows || []).filter(w => 
-          w.hod_approval === "approved" && !w.head_office_executive_approval
+        pendingWf = (workflows || []).filter(w =>
+          !w.head_office_executive_approval &&
+          (w.hod_approval === "approved" || (w.request_details as any)?.needs_hod === false)
         ).length
       } else if (isHOAccountHead) {
         pendingWf = (workflows || []).filter(w =>
@@ -481,8 +486,20 @@ export function HOExecutiveApprovals() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Nationwide Approvals</h2>
-          <p className="text-muted-foreground">Review and approve requests from all locations across the country</p>
+          <h2 className="text-2xl font-bold tracking-tight">
+            {user?.user_roles?.name === "Head Office Head of Department" ? "Department Requisition Approvals"
+              : user?.user_roles?.name === "Head Office Account Head" ? "Final Requisition Approvals"
+              : "Nationwide Approvals"}
+          </h2>
+          <p className="text-muted-foreground">
+            {user?.user_roles?.name === "Head Office Head of Department"
+              ? "Review and approve HO staff requisitions from your department before they reach the HO Executive"
+              : user?.user_roles?.name === "Head Office Account Head"
+              ? "Final financial approval for HO requisitions already cleared by the HO Executive"
+              : user?.user_roles?.name === "Head Office Executive"
+              ? "Review HO requisitions approved by HOD (or bypassing HOD for Accounts dept) before Account Head sign-off"
+              : "Review and approve requests from all locations across the country"}
+          </p>
         </div>
         <Button onClick={handleRefresh} disabled={isRefreshing} variant="outline" className="gap-2">
           <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
@@ -636,14 +653,24 @@ export function HOExecutiveApprovals() {
                         <TableHead>Requester</TableHead>
                         <TableHead>Location</TableHead>
                         <TableHead>Region</TableHead>
-                        <TableHead>RM Approval</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>Approval Path</TableHead>
+                        <TableHead>Overall Status</TableHead>
                         <TableHead>Date</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredWorkflows.map((req) => (
+                      {filteredWorkflows.map((req) => {
+                        const needsHod = (req.request_details as any)?.needs_hod !== false
+                        const userRole = user?.user_roles?.name
+                        // Determine if THIS user's approval step is still pending
+                        const myApprovalPending =
+                          (userRole === "Head Office Head of Department" && !req.hod_approval) ||
+                          (userRole === "Head Office Executive" && !req.head_office_executive_approval) ||
+                          (userRole === "Head Office Account Head" && !(req as any).head_office_account_head_approval) ||
+                          (userRole === "Regional Manager" && !req.regional_manager_approval)
+
+                        return (
                         <TableRow key={req.id}>
                           <TableCell>{getRequestTypeBadge(req.request_type)}</TableCell>
                           <TableCell>
@@ -660,8 +687,29 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell>{req.region_name}</TableCell>
-                          <TableCell>{getStatusBadge(req.regional_manager_approval || "pending")}</TableCell>
-                          <TableCell>{getStatusBadge(req.head_office_executive_approval || req.status)}</TableCell>
+                          {/* Approval Path column — shows mini step indicators */}
+                          <TableCell>
+                            <div className="flex items-center gap-1 flex-wrap">
+                              {needsHod && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
+                                  req.hod_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
+                                  req.hod_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
+                                  "bg-amber-50 text-amber-700 border-amber-200"
+                                }`}>HOD</span>
+                              )}
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
+                                req.head_office_executive_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
+                                req.head_office_executive_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
+                                "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}>Exec</span>
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${
+                                (req as any).head_office_account_head_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" :
+                                (req as any).head_office_account_head_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
+                                "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}>Accts</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{getStatusBadge(req.status)}</TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1 text-sm text-muted-foreground">
                               <Calendar className="h-3 w-3" />
@@ -669,7 +717,7 @@ export function HOExecutiveApprovals() {
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
-                            {(!req.head_office_executive_approval || req.head_office_executive_approval === "pending") && (
+                            {myApprovalPending && (
                               <div className="flex justify-end gap-2">
                                 <Button
                                   size="sm"
@@ -697,7 +745,8 @@ export function HOExecutiveApprovals() {
                             )}
                           </TableCell>
                         </TableRow>
-                      ))}
+                        )
+                      })}
                     </TableBody>
                   </Table>
                 </ScrollArea>
