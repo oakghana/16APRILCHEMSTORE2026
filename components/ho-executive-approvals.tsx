@@ -26,8 +26,11 @@ import {
   Calendar,
   User,
   Building2,
-  Eye
+  Eye,
+  AlertCircle
 } from "lucide-react"
+import { toast } from "sonner"
+import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { format } from "date-fns"
@@ -432,6 +435,50 @@ export function HOExecutiveApprovals() {
 
   useEffect(() => {
     loadAllRequests()
+  }, [loadAllRequests])
+
+  // Periodic bottleneck notifications for approvers
+  useEffect(() => {
+    if (!user) return
+
+    const checkBottlenecks = () => {
+      const allRequests = [...workflowRequests, ...directRequisitions]
+      const bottleneckRequests: any[] = []
+
+      allRequests.forEach(req => {
+        const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
+        if (bottleneck) {
+          bottleneckRequests.push({ req, bottleneck })
+        }
+      })
+
+      // Show toast only for requests over SLA
+      bottleneckRequests
+        .filter(({ bottleneck }) => bottleneck.isOverSLA)
+        .slice(0, 1) // Show one at a time to avoid spam
+        .forEach(({ req, bottleneck }) => {
+          toast.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
+            description: `Pending for ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`,
+            duration: 8000,
+            icon: <AlertCircle className="h-4 w-4" />
+          })
+        })
+    }
+
+    // Initial check on load
+    checkBottlenecks()
+
+    // Periodic check every 10 minutes
+    const interval = setInterval(checkBottlenecks, 10 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [workflowRequests, directRequisitions, user])
+
+  // Re-fetch requests every 3 minutes to catch updates
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadAllRequests()
+    }, 3 * 60 * 1000)
+    return () => clearInterval(interval)
   }, [loadAllRequests])
 
   const handleRefresh = () => {

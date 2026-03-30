@@ -12,8 +12,9 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User, AlertCircle, TrendingUp } from 'lucide-react'
 import { toast } from 'sonner'
+import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from '@/utils/approval-bottleneck'
 
 interface RequisitionItem {
   chemical_id: number
@@ -63,19 +64,40 @@ export function DigitalRequisitionWorkflow() {
 
   const [approvalRemarks, setApprovalRemarks] = useState('')
 
+  // Periodic bottleneck notifications for approvers
   useEffect(() => {
-    // fetch user first, then requisitions (fetchRequisitions reads from localStorage directly so order is fine)
-    fetchUser()
-    fetchRequisitions()
-    fetchChemicals()
-  }, [])
+    if (!user || requisitions.length === 0) return
 
-  // Re-fetch requisitions when user state updates (handles async user resolution)
-  useEffect(() => {
-    if (user) {
-      fetchRequisitions()
+    const checkBottlenecks = () => {
+      requisitions.forEach(req => {
+        const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
+        if (bottleneck && bottleneck.delayHours >= 6) {
+          // Only toast if we haven't shown this recently (simulate by checking every 5 mins for 6h+ delays)
+          const message = formatBottleneckMessage(bottleneck)
+          if (bottleneck.isOverSLA) {
+            toast.error(message, {
+              description: `Requisition ${req.requisition_number} is pending ${bottleneck.approverRole}'s approval`,
+              duration: 6000,
+              icon: <AlertCircle className="h-4 w-4" />
+            })
+          }
+        }
+      })
     }
-  }, [user?.id])
+
+    // Initial check on load
+    checkBottlenecks()
+
+    // Periodic check every 5 minutes
+    const interval = setInterval(checkBottlenecks, 5 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [requisitions, user])
+
+  // Re-fetch requisitions every 2 minutes to catch status updates
+  useEffect(() => {
+    const interval = setInterval(fetchRequisitions, 2 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [])
 
   const fetchUser = () => {
     try {
@@ -593,6 +615,28 @@ export function DigitalRequisitionWorkflow() {
                       ) : null}
                     </div>
                   </div>
+
+                  {/* Bottleneck Detection Badge */}
+                  {(() => {
+                    const bottleneck = detectApprovalBottleneck(req, user?.user_roles?.name || '')
+                    if (!bottleneck) return null
+                    
+                    return (
+                      <Alert className={bottleneck.isOverSLA ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50'}>
+                        <div className="flex items-start gap-2">
+                          {bottleneck.isOverSLA ? (
+                            <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                          )}
+                          <AlertDescription className={bottleneck.isOverSLA ? 'text-red-700' : 'text-amber-700'}>
+                            <span className="font-medium">{formatBottleneckMessage(bottleneck)}</span>
+                            {bottleneck.isOverSLA && <span className="ml-2 text-xs font-semibold">SLA EXCEEDED</span>}
+                          </AlertDescription>
+                        </div>
+                      </Alert>
+                    )
+                  })()}
 
                   {/* Approver action panel */}
                   {[

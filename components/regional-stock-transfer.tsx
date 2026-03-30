@@ -1086,8 +1086,7 @@ export function RegionalStockTransfer() {
                             </div>
                           )}
                         </div>
-                      </CardContent>
-                  </Card>
+                      </Card>
                 )
               })
             )}
