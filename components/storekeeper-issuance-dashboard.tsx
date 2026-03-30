@@ -65,26 +65,54 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
   const fetchRequisitions = async () => {
     try {
       console.log('[v0] Fetching approved requisitions for storekeeper issuance...')
-      // Fetch approved requisitions ready for issuance
-      const { data: approved, error: appError } = await supabase
-        .from('chemical_requisitions')
-        .select(`
-          *,
-          requisition_items(
-            *,
-            chemicals(id, name, measurement_unit)
-          )
-        `)
-        .eq('status', 'approved')
-        .order('created_at', { ascending: false })
+      
+      let currentUser: any = null
+      try {
+        const stored = localStorage.getItem('qcc_user')
+        if (stored) currentUser = JSON.parse(stored)
+      } catch {}
 
-      console.log('[v0] Approved requisitions fetch result:', { count: approved?.length || 0, error: appError })
+      if (!currentUser?.id) {
+        setPendingRequisitions([])
+        return
+      }
+
+      // Use API endpoint (bypasses RLS with service role) to fetch all approved requisitions
+      const res = await fetch('/api/requisitions/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roleName: 'Head Office Central Stores Keeper',
+          userId: currentUser.id,
+          locationId: currentUser.location_id,
+          department: currentUser.department || '',
+        }),
+      })
+
+      const json = await res.json()
+      console.log('[v0] API fetch result:', { count: json.requisitions?.length || 0, error: res.ok ? null : json.error })
       
-      if (appError) throw appError
-      
-      // Fetch unit prices from chemical_stock for each item
-      const enrichedApproved = await Promise.all((approved || []).map(async (req: any) => {
-        const enrichedItems = await Promise.all(req.requisition_items.map(async (item: any) => {
+      if (!res.ok) throw new Error(json.error || 'Failed to fetch requisitions')
+
+      // The API returns requisitions - fetch full details for each one
+      const enrichedApproved = await Promise.all((json.requisitions || []).map(async (req: any) => {
+        // Fetch full requisition details with items
+        const { data: fullReq } = await supabase
+          .from('chemical_requisitions')
+          .select(`
+            *,
+            requisition_items(
+              *,
+              chemicals(id, name, measurement_unit)
+            )
+          `)
+          .eq('id', req.id)
+          .single()
+
+        if (!fullReq) return req
+
+        // Fetch unit prices from chemical_stock for each item
+        const enrichedItems = await Promise.all(fullReq.requisition_items.map(async (item: any) => {
           const { data: stock } = await supabase
             .from('chemical_stock')
             .select('unit_price')
@@ -97,9 +125,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
             unit_price: stock?.unit_price || 0,
           }
         }))
-        return { ...req, requisition_items: enrichedItems }
+        
+        return { ...fullReq, requisition_items: enrichedItems }
       }))
-      
+
       console.log('[v0] Enriched approved requisitions:', enrichedApproved.length)
       setPendingRequisitions(enrichedApproved || [])
 
