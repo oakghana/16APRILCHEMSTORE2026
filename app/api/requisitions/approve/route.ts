@@ -20,72 +20,69 @@ export async function POST(request: Request) {
     // Build role-specific update data
     let updateData: Record<string, any> = {}
 
+    // Based on actual database schema - only use columns that exist
+    // Columns available: *_id (integer), *_approved_at (timestamp), *_remarks (text)
+    // NO *_approval text columns exist!
+
     if (roleName === 'Regional Manager') {
       updateData = {
         regional_manager_id: userId,
-        regional_manager_approval: approve ? 'approved' : 'rejected',
         regional_manager_approved_at: now,
         regional_manager_remarks: remarks || null,
       }
-      if (!approve) updateData.status = 'Rejected'
+      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Regional Store Keeper') {
       updateData = {
         regional_store_keeper_id: userId,
-        regional_store_keeper_approval: approve ? 'approved' : 'rejected',
         regional_store_keeper_approved_at: now,
         regional_store_keeper_remarks: remarks || null,
-        status: approve ? 'Approved' : 'Rejected',
+        status: approve ? 'approved' : 'rejected',
       }
     } else if (roleName === 'District Officer') {
       updateData = {
         district_officer_id: userId,
-        district_officer_approval: approve ? 'approved' : 'rejected',
         district_officer_approved_at: now,
         district_officer_remarks: remarks || null,
       }
-      if (!approve) updateData.status = 'Rejected'
+      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'District Store Keeper') {
       updateData = {
         district_store_keeper_id: userId,
-        district_store_keeper_approval: approve ? 'approved' : 'rejected',
         district_store_keeper_approved_at: now,
         district_store_keeper_remarks: remarks || null,
-        status: approve ? 'Approved' : 'Rejected',
+        status: approve ? 'approved' : 'rejected',
       }
     } else if (roleName === 'Head Office Head of Department') {
       updateData = {
         hod_id: userId,
-        hod_approval: approve ? 'approved' : 'rejected',
         hod_approved_at: now,
         hod_remarks: remarks || null,
       }
-      if (!approve) updateData.status = 'Rejected'
+      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Head Office Executive') {
+      // executive_id, executive_approved_at, executive_remarks exist
       updateData = {
         executive_id: userId,
-        executive_approval: approve ? 'approved' : 'rejected',
         executive_approved_at: now,
         executive_remarks: remarks || null,
       }
-      if (!approve) updateData.status = 'Rejected'
+      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Head Office Account Head') {
       updateData = {
         account_head_id: userId,
-        account_head_approval: approve ? 'approved' : 'rejected',
         account_head_approved_at: now,
         account_head_remarks: remarks || null,
       }
-      if (!approve) updateData.status = 'Rejected'
+      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Head Office Central Stores Keeper') {
+      // Note: there's no central_store_keeper columns in the schema
+      // Using status field for final approval
       updateData = {
-        central_store_keeper_id: userId,
-        central_store_keeper_processed_at: now,
-        central_store_keeper_remarks: remarks || null,
-        status: approve ? 'Approved' : 'Rejected',
+        status: approve ? 'issued' : 'rejected',
       }
     } else {
       // Fallback for unknown roles
-      updateData = { status: approve ? 'Approved' : 'Rejected' }
+      updateData = { status: approve ? 'approved' : 'rejected' }
     }
 
     console.log('[v0] Approving requisition:', { requisitionId, roleName, approve, updateData })
