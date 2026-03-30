@@ -24,12 +24,13 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+// Table names must match exact Supabase table names in the public schema
 const BACKUP_TABLES = [
   { name: "chemicals", label: "Chemicals" },
   { name: "chemical_issuances", label: "Issuances" },
   { name: "chemical_receipts", label: "Receipts" },
   { name: "chemical_usage", label: "Usage Records" },
-  { name: "chemical_inventory", label: "Inventory" },
+  { name: "chemical_stock", label: "Inventory" },        // table: chemical_stock (not chemical_inventory)
   { name: "qcc_users", label: "Users" },
   { name: "qcc_locations", label: "Locations" },
   { name: "user_roles", label: "Roles" },
