@@ -54,17 +54,10 @@ export function ModernNotificationSystem() {
     }
   }, [])
 
-  const fetchUser = async () => {
+  const fetchUser = () => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const { data } = await supabase
-          .from('qcc_users')
-          .select('*')
-          .eq('email', authUser.email)
-          .single()
-        setUser(data)
-      }
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) setUser(JSON.parse(stored))
     } catch (error) {
       console.error('Error fetching user:', error)
     }
@@ -73,14 +66,15 @@ export function ModernNotificationSystem() {
   const fetchNotifications = async () => {
     try {
       setIsLoading(true)
-      const { data: { user: authUser } } = await supabase.auth.getUser()
+      const stored = localStorage.getItem('qcc_user')
+      const currentUser = stored ? JSON.parse(stored) : null
       
-      if (!authUser?.id) return
+      if (!currentUser?.id) return
 
       const { data, error } = await supabase
         .from('notifications')
         .select('*')
-        .eq('user_id', authUser.id)
+        .eq('user_id', currentUser.id)
         .order('created_at', { ascending: false })
         .limit(50)
 

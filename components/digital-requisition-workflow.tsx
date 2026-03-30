@@ -69,17 +69,10 @@ export function DigitalRequisitionWorkflow() {
     fetchChemicals()
   }, [])
 
-  const fetchUser = async () => {
+  const fetchUser = () => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const { data } = await supabase
-          .from('qcc_users')
-          .select('*, user_roles(name)')
-          .eq('email', authUser.email)
-          .single()
-        setUser(data)
-      }
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) setUser(JSON.parse(stored))
     } catch (error) {
       console.error('Error fetching user:', error)
     }

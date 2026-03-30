@@ -398,6 +398,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     const activeRows = voucherRows.filter((r) => r.chemical_id && r.quantity > 0)
     if (!activeRows.length) { toast.error("Add at least one article"); return }
     if (!fromLocationId) { toast.error("Select issuing location"); return }
+    if (!requisitionNo || requisitionNo.trim() === "") { toast.error("Requisition No. is mandatory"); return }
+    if (!issueTo) { toast.error("Select an officer to issue to"); return }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -408,11 +410,11 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       // Insert one issuance per row (linked by waybill/requisition)
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
-        from_location_id: fromLocationId,
-        to_location_id: toLocationId,
+        from_location_id: fromLocationId,  // Always the user's location
+        to_location_id: toLocationId,      // Auto-populated from selected officer's location
         issued_by: user?.id,
         issued_to: Number(issueTo) || null,
-        requisition_number: requisitionNo,
+        requisition_number: requisitionNo, // Now mandatory
         waybill_number: sivNumber,
         number_of_units: r.quantity,
         unit_type: r.unit_type,
@@ -606,13 +608,15 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       toast.error("Only the Head Office Central Stores Keeper can edit receipts")
       return
     }
+    // Always use Nsawam Stores location
+    const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
     setEditingReceiptId(receipt.id)
     setReceiptVoucherNo(receipt.batch_number || "")
     setReceiptDate(receipt.receipt_date || new Date().toISOString().split("T")[0])
     setReceiptBatchNumber(receipt.batch_number || "")
     setReceiptExpiryDate(receipt.expiry_date || "")
     setReceiptSupplierId(receipt.supplier_id ?? null)
-    setReceiptLocationId(receipt.location_id ?? null)
+    setReceiptLocationId(nsawamLocation?.id ?? null)
     setReceiptRows([
       {
         chemical_id: receipt.chemical_id,
@@ -625,7 +629,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       },
     ])
     setShowReceiptDialog(true)
-  }, [isHOCentralKeeper])
+  }, [isHOCentralKeeper, locations])
 
   const statusBadge = (confirmed: boolean) =>
     confirmed
@@ -649,7 +653,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               <Plus className="h-4 w-4 mr-1" /> New Issue Voucher
             </Button>
             {canCreateReceipt() && (
-              <Button size="sm" variant="outline" onClick={() => setShowReceiptDialog(true)}>
+              <Button size="sm" variant="outline" onClick={() => {
+                // Find and set Nsawam Stores location automatically
+                const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
+                setReceiptLocationId(nsawamLocation?.id ?? null)
+                resetReceiptForm()
+                setEditingReceiptId(null)
+                setShowReceiptDialog(true)
+              }}>
                 <FileText className="h-4 w-4 mr-1" /> New Receipt Voucher
               </Button>
             )}
@@ -906,7 +917,17 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Issue To</Label>
-                <Select value={issueTo} onValueChange={setIssueTo}>
+                <Select 
+                  value={issueTo} 
+                  onValueChange={(userId) => {
+                    setIssueTo(userId)
+                    // Auto-populate destination with the selected user's location
+                    const selectedUser = users.find(u => String(u.id) === userId)
+                    if (selectedUser?.location_id) {
+                      setToLocationId(selectedUser.location_id)
+                    }
+                  }}
+                >
                   <SelectTrigger className="mt-1">
                     <SelectValue placeholder="Select officer" />
                   </SelectTrigger>
@@ -918,46 +939,38 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Requisition No.</Label>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Requisition No. *</Label>
                 <Input placeholder="Requisition number" value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} className="mt-1" />
               </div>
             </div>
 
-            {/* Row 4: From Location + To Location */}
+            {/* Row 4: From Location (read-only) + To Location (auto-populated) */}
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Issuing Location (From)</Label>
-                {isHOUser() ? (
-                  <Select value={fromLocationId ? String(fromLocationId) : ""} onValueChange={(v) => setFromLocationId(Number(v))}>
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Select location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations.map((l) => (
-                        <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    className="mt-1 bg-muted"
-                    value={locations.find((l) => l.id === fromLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
-                    readOnly
-                  />
-                )}
+                <Input
+                  className="mt-1 bg-muted cursor-not-allowed"
+                  value={locations.find((l) => l.id === fromLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
+                  readOnly
+                  disabled
+                  title="Issuing location is automatically set to your current location"
+                />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Destination (To)</Label>
-                <Select value={toLocationId ? String(toLocationId) : ""} onValueChange={(v) => setToLocationId(Number(v))}>
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select destination (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locations.map((l) => (
-                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Input
+                  className="mt-1 bg-muted cursor-not-allowed"
+                  value={
+                    issueTo 
+                      ? (users.find(u => String(u.id) === issueTo)?.qcc_locations?.name || 
+                         locations.find(l => l.id === toLocationId)?.name || 
+                         "Select Issue To first")
+                      : "Select Issue To first"
+                  }
+                  readOnly
+                  disabled
+                  title="Destination is automatically set based on the selected officer's location"
+                />
               </div>
             </div>
 
@@ -1149,7 +1162,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             {/* Row 3: Supplier + Location */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source)</Label>
+                <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source) *</Label>
                 <Select value={receiptSupplierId ? String(receiptSupplierId) : ""} onValueChange={(v) => setReceiptSupplierId(Number(v))}>
                   <SelectTrigger className="mt-1">
                     <SelectValue placeholder="Select supplier" />
@@ -1162,25 +1175,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location</Label>
-                {isHOUser() ? (
-                  <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Select location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations.map((l) => (
-                        <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    className="mt-1 bg-muted"
-                    value={locations.find((l) => l.id === receiptLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
-                    readOnly
-                  />
-                )}
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location (Nsawam Stores)</Label>
+                <Input
+                  className="mt-1 bg-muted cursor-not-allowed"
+                  value="Nsawam Stores"
+                  readOnly
+                  disabled
+                  title="All receipts are received at Nsawam Stores"
+                />
               </div>
             </div>
 

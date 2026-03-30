@@ -43,16 +43,9 @@ export function StorekeeperIssuanceDashboard() {
     fetchRequisitions()
   }, [])
 
-  const fetchUser = async () => {
-    const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (authUser?.email) {
-      const { data: userData } = await supabase
-        .from('qcc_users')
-        .select('*')
-        .eq('email', authUser.email)
-        .single()
-      setUser(userData)
-    }
+  const fetchUser = () => {
+    const stored = localStorage.getItem('qcc_user')
+    if (stored) setUser(JSON.parse(stored))
   }
 
   const fetchRequisitions = async () => {

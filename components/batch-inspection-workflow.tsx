@@ -46,11 +46,12 @@ export function BatchInspectionWorkflow() {
     fetchBatches()
   }, [])
 
-  const fetchUser = async () => {
+  const fetchUser = () => {
+    // The app uses custom localStorage-based auth (not Supabase Auth)
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.id) {
-        setUser({ id: authUser.id, email: authUser.email })
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) {
+        setUser(JSON.parse(stored))
       }
     } catch (error) {
       console.error('[v0] Error fetching user:', error)
@@ -69,7 +70,6 @@ export function BatchInspectionWorkflow() {
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      console.log("[v0] Fetched uninspected batches:", data)
       setBatches(data || [])
     } catch (error) {
       console.error('[v0] Error fetching batches:', error)

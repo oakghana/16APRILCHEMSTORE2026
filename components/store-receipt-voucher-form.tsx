@@ -136,7 +136,8 @@ export function StoreReceiptVoucherFormComponent() {
     setLoading(true);
 
     try {
-      const { data: user } = await supabase.auth.getUser();
+      const stored = localStorage.getItem('qcc_user')
+      const user = stored ? JSON.parse(stored) : null
       if (!user) throw new Error('User not found');
 
       const { data: insertedForm, error: formError } = await supabase
