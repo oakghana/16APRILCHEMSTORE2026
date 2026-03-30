@@ -454,8 +454,8 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Confirmations — Keepers, Regional/District store users, HO Executive, HO Account Head */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
+                    {/* Confirmations — Keepers, Regional/District store users ONLY (NOT HO Executive or HO Account Head) */}
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser()) && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
@@ -470,12 +470,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory (HO only) — HO Central Keeper + HO Executive only (NOT for Regional/District keepers) */}
-                    {!isAdmin() && canSeeInventoryTab() && (
-                      <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
-                        Inventory
-                      </TabsTrigger>
-                    )}
+                    {/* Inventory (HO only) — REMOVED: Now merged with chemicals-inventory tab */}
 
                     {/* Analytics — HO Central Keeper + HO Executive only */}
                     {!isAdmin() && canSeeInventoryTab() && (
@@ -520,7 +515,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — All staff and keepers (NOT for HO Executive or HO Account Head) */}
+                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive or HO Account Head) */}
                     {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
@@ -699,12 +694,6 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — HO Executive can approve here (writable approval tab) */}
-                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
-                    <TabsContent value="confirmations" className="mt-0 space-y-4">
-                      <IssuanceConfirmation />
-                    </TabsContent>
-                  )}
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab() && (
