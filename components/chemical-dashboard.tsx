@@ -205,19 +205,17 @@ export function ChemicalDashboard() {
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
-      // Count chemicals: for consistency with the display list, count from chemical_stock (which has the actual stock records)
-      // This ensures the count matches what's displayed in the chemical list
+      // Count unique chemicals from chemical_receipts table (actual receipts in system)
       let chemicalQuery = supabase
-        .from("chemical_stock")
-        .select("distinct chemical_id", { count: "exact", head: true })
+        .from("chemical_receipts")
+        .select("chemical_id", { count: "exact", head: true })
       
       if (isLocationRestricted && user?.location_id) {
         chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
       } else if (!isCentralKeeper) {
-        // For location-filtered users, apply filter to location_id
         chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
       }
-
+      
       const chemicalResult = await chemicalQuery
       const { count: chemicalCount } = chemicalResult
 
@@ -269,7 +267,7 @@ export function ChemicalDashboard() {
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
     }
-  }, [user, dataFilter])
+  }, [user, dataFilter, isKeeperRole])
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -454,8 +452,8 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Confirmations — Keepers, Regional/District store users, HO Executive, HO Account Head */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
+                    {/* Confirmations — Keepers, Regional/District store users ONLY (NOT HO Executive or HO Account Head) */}
+                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser()) && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
@@ -470,12 +468,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory (HO only) — HO Central Keeper + HO Executive only (NOT for Regional/District keepers) */}
-                    {!isAdmin() && canSeeInventoryTab() && (
-                      <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
-                        Inventory
-                      </TabsTrigger>
-                    )}
+                    {/* Inventory (HO only) — REMOVED: Now merged with chemicals-inventory tab */}
 
                     {/* Analytics — HO Central Keeper + HO Executive only */}
                     {!isAdmin() && canSeeInventoryTab() && (
@@ -506,6 +499,14 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
+                    {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                      <TabsTrigger value="receipts" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Receipts
+                      </TabsTrigger>
+                    )}
+
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
@@ -520,7 +521,7 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — All staff and keepers (NOT for HO Executive or HO Account Head) */}
+                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive or HO Account Head) */}
                     {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
@@ -665,6 +666,13 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
+                  {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
+                  {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                    <TabsContent value="receipts" className="mt-0 space-y-4">
+                      <ExpirationMonitoring />
+                    </TabsContent>
+                  )}
+
                   {canSeeExpirationTab() && (
                     <TabsContent value="expiration" className="mt-0 space-y-4">
                       <ExpirationMonitoring />
@@ -699,12 +707,6 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — HO Executive can approve here (writable approval tab) */}
-                  {(isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive()) && (
-                    <TabsContent value="confirmations" className="mt-0 space-y-4">
-                      <IssuanceConfirmation />
-                    </TabsContent>
-                  )}
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab() && (

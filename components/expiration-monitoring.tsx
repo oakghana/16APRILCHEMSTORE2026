@@ -7,11 +7,13 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
-import { AlertTriangle, Calendar, Clock, Search, Filter, Download, Package } from "lucide-react"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { AlertTriangle, Calendar, Clock, Search, Filter, Download, Package, Edit2, Loader2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { formatCurrency } from "@/lib/utils/currency"
 import { usePermissions } from "@/lib/permissions"
-import { showErrorToast } from "@/lib/toast-notifications"
+import { useAuth } from "@/lib/auth"
+import { showErrorToast, showSuccessToast } from "@/lib/toast-notifications"
 
 interface ExpiringChemical {
   id: number
@@ -44,6 +46,7 @@ interface ExpirationStats {
 
 export function ExpirationMonitoring() {
   const { dataFilter } = usePermissions()
+  const { user } = useAuth()
   const [expiringChemicals, setExpiringChemicals] = useState<ExpiringChemical[]>([])
   const [filteredChemicals, setFilteredChemicals] = useState<ExpiringChemical[]>([])
   const [stats, setStats] = useState<ExpirationStats>({
@@ -56,6 +59,11 @@ export function ExpirationMonitoring() {
   const [searchTerm, setSearchTerm] = useState("")
   const [filterPeriod, setFilterPeriod] = useState("all")
   const [loading, setLoading] = useState(true)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editData, setEditData] = useState<Partial<ExpiringChemical> | null>(null)
+  const [savingEdit, setSavingEdit] = useState(false)
+
+  const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
 
   useEffect(() => {
     loadExpiringChemicals()
@@ -147,10 +155,56 @@ export function ExpirationMonitoring() {
     }
   }
 
+  const openEditModal = (chemical: ExpiringChemical) => {
+    setEditingId(chemical.id)
+    setEditData({
+      ...chemical,
+    })
+  }
+
+  const saveEdit = async () => {
+    if (!editData || !editingId) return
+
+    try {
+      setSavingEdit(true)
+      const supabase = createClient()
+
+      const updateData: any = {
+        expiry_date: editData.expiry_date,
+        number_of_units: editData.number_of_units,
+        unit_weight: editData.unit_weight,
+        total_weight: editData.total_weight,
+        unit_price: editData.unit_price,
+        total_cost: editData.total_cost,
+        batch_number: editData.batch_number,
+        notes: editData.notes,
+      }
+
+      const { error } = await supabase
+        .from("chemical_receipts")
+        .update(updateData)
+        .eq("id", editingId)
+
+      if (error) throw error
+
+      // Update local state
+      setExpiringChemicals(expiringChemicals.map(item => 
+        item.id === editingId ? { ...item, ...editData } : item
+      ))
+
+      setEditingId(null)
+      setEditData(null)
+      showSuccessToast.operationSuccessful("Receipt updated successfully")
+    } catch (error) {
+      console.error("Error updating receipt:", error)
+      showErrorToast.operationFailed("Failed to update receipt")
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   const filterChemicals = () => {
     let filtered = expiringChemicals
-
-    // Apply search filter
     if (searchTerm) {
       filtered = filtered.filter(
         (item) =>
@@ -425,6 +479,7 @@ export function ExpirationMonitoring() {
                     <TableHead>Expiry Date</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Received By</TableHead>
+                    {isHOCentralKeeper && <TableHead>Actions</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
