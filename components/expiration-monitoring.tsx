@@ -118,8 +118,15 @@ export function ExpirationMonitoring() {
         const timeDiff = expiryDate.getTime() - today.getTime()
         const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24))
 
+        // Compute value: prefer stored total_cost if non-zero, otherwise calculate from unit_price * number_of_units
+        const computedValue =
+          item.total_cost && item.total_cost > 0
+            ? item.total_cost
+            : (item.unit_price || 0) * (item.number_of_units || 0)
+
         return {
           ...item,
+          total_cost: computedValue,
           chemicals: chemicalsMap.get(item.chemical_id) || { name: "Unknown Chemical", measurement_unit: "" },
           suppliers: suppliersMap.get(item.supplier_id) || { name: "Unknown Supplier" },
           qcc_locations: locationsMap.get(item.location_id) || { name: "Unknown Location" },
@@ -137,6 +144,7 @@ export function ExpirationMonitoring() {
       const expiring30 = processedData.filter((item) => item.days_until_expiry >= 0 && item.days_until_expiry <= 30)
       const expiring90 = processedData.filter((item) => item.days_until_expiry >= 0 && item.days_until_expiry <= 90)
 
+      // At-risk value = sum of all items expiring within 90 days OR already expired
       const totalValue = processedData
         .filter((item) => item.days_until_expiry <= 90)
         .reduce((sum, item) => sum + (item.total_cost || 0), 0)

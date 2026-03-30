@@ -55,22 +55,18 @@ export function ChemicalRequisitionForm() {
           .from('qcc_users')
           .select('*')
           .eq('email', authUser.email)
-          .single()
-        
+          .maybeSingle()
+
         if (error) {
           console.error('User lookup error:', error)
-          // If user doesn't exist in qcc_users table, use auth user info
-          setUser({
-            id: authUser.id,
-            email: authUser.email,
-            department: 'Unknown',
-            location_id: 1,
-          })
-        } else {
+        }
+
+        if (userData) {
           setUser(userData)
-          if (userData) {
-            setFormData(prev => ({ ...prev, department: userData.department || '' }))
-          }
+          setFormData(prev => ({ ...prev, department: userData.department || '' }))
+        } else {
+          // Fallback: store auth email so we can re-query at submit time
+          setUser({ id: null, email: authUser.email, location_id: 1, department: '' })
         }
       }
     } catch (err) {
@@ -150,17 +146,34 @@ export function ChemicalRequisitionForm() {
     }
 
     if (!user) {
-      toast.error('User not authenticated')
+      toast.error('User not authenticated. Please refresh and try again.')
       return
     }
 
     setIsSubmitting(true)
 
     try {
+      // Resolve user ID at submit time in case fetchUser used fallback
+      let resolvedUser = { ...user }
+      if (!resolvedUser.id && resolvedUser.email) {
+        const { data: dbUser } = await supabase
+          .from('qcc_users')
+          .select('id, location_id, department')
+          .eq('email', resolvedUser.email)
+          .maybeSingle()
+        if (dbUser) {
+          resolvedUser = { ...resolvedUser, ...dbUser }
+        } else {
+          toast.error('Your user account was not found in the system. Please contact the administrator.')
+          setIsSubmitting(false)
+          return
+        }
+      }
+
       // Generate requisition number
       const { count } = await supabase
         .from('chemical_requisitions')
-        .select('id', { count: 'exact' })
+        .select('id', { count: 'exact', head: true })
 
       const requisitionNumber = `QC-REQ-${String((count || 0) + 1).padStart(5, '0')}`
 
@@ -170,9 +183,9 @@ export function ChemicalRequisitionForm() {
         .insert([
           {
             requisition_number: requisitionNumber,
-            location_id: user.location_id || 1,
+            location_id: resolvedUser.location_id || 1,
             department: formData.department,
-            requested_by: user.id,
+            requested_by: resolvedUser.id,
             purpose: formData.purpose,
             target_store_id: formData.purpose === 'another_store' ? formData.target_store_id : null,
             officer_name: formData.officer_name,
@@ -208,8 +221,8 @@ export function ChemicalRequisitionForm() {
       const { data: locData } = await supabase
         .from('qcc_locations')
         .select('type')
-        .eq('id', user.location_id)
-        .single()
+        .eq('id', resolvedUser.location_id)
+        .maybeSingle()
 
       if (locData?.type === 'region' || locData?.type === 'district') {
         // Route to regional manager
@@ -217,8 +230,8 @@ export function ChemicalRequisitionForm() {
           .from('qcc_users')
           .select('id')
           .eq('role', 'Regional Manager')
-          .eq('location_id', user.location_id)
-          .single()
+          .eq('location_id', resolvedUser.location_id)
+          .maybeSingle()
 
         if (regionalManager) {
           await supabase
@@ -238,7 +251,7 @@ export function ChemicalRequisitionForm() {
           .from('qcc_users')
           .select('id')
           .eq('role', 'HO Executive')
-          .single()
+          .maybeSingle()
 
         if (executive) {
           await supabase
@@ -256,7 +269,7 @@ export function ChemicalRequisitionForm() {
 
       toast.success(`Requisition ${requisitionNumber} submitted successfully!`)
       setFormData({
-        department: user.department || '',
+        department: resolvedUser.department || '',
         purpose: 'immediate_use',
         target_store_id: '',
         officer_name: '',
