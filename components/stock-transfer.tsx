@@ -36,10 +36,12 @@ import {
   Send,
   Inbox,
   Building2,
+  Globe,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
+import { RegionalStockTransfer } from "./regional-stock-transfer"
 
 interface TransferRequest {
   id: number
@@ -598,7 +600,24 @@ export function StockTransfer() {
   }
 
   return (
-    <div className="space-y-4">
+    <Tabs defaultValue="district" className="w-full">
+      <TabsList>
+        <TabsTrigger value="district">
+          <Building2 className="h-4 w-4 mr-2" />
+          District Stocks
+        </TabsTrigger>
+        {/* Regional Stocks tab — visible to Regional Store Keepers, HO Central Keeper, and HO Executive */}
+        {(isRegionalStoreKeeper || user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "Head Office Executive" || isAdmin) && (
+          <TabsTrigger value="regional">
+            <Globe className="h-4 w-4 mr-2" />
+            Regional Stocks
+          </TabsTrigger>
+        )}
+      </TabsList>
+
+      {/* District Transfers Tab */}
+      <TabsContent value="district" className="mt-4">
+        <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold">Stock Transfers</h2>
@@ -1176,6 +1195,15 @@ export function StockTransfer() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+        </div>
+      </TabsContent>
+
+      {/* Regional Transfers Tab */}
+      {(isRegionalStoreKeeper || user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "Head Office Executive" || isAdmin) && (
+        <TabsContent value="regional" className="mt-4">
+          <RegionalStockTransfer />
+        </TabsContent>
+      )}
+    </Tabs>
   )
 }
