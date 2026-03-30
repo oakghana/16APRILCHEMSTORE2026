@@ -205,11 +205,16 @@ export function ChemicalDashboard() {
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
-      // Count chemicals from the chemicals table (not chemical_stock) to get unique chemicals
+      // Count unique chemicals from chemical_receipts table (actual receipts in system)
       let chemicalQuery = supabase
-        .from("chemicals")
-        .select("id", { count: "exact", head: true })
-        .eq("active", true)
+        .from("chemical_receipts")
+        .select("chemical_id", { count: "exact", head: true })
+      
+      if (isLocationRestricted && user?.location_id) {
+        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
+      } else if (!isCentralKeeper) {
+        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
+      }
       
       const chemicalResult = await chemicalQuery
       const { count: chemicalCount } = chemicalResult
@@ -494,8 +499,8 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
-                    {/* Receipts Tab — HO Executive, HO Account Head, HO Central Store Keeper */}
-                    {!isAdmin() && (isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                    {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
+                    {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
                       <TabsTrigger value="receipts" className="text-xs md:text-sm py-2">
                         <Package className="h-3 w-3 mr-1" />
                         Receipts
@@ -661,8 +666,8 @@ export function ChemicalDashboard() {
                     </TabsContent>
                   )}
 
-                  {/* Receipts Tab — HO Executive, HO Account Head, HO Central Store Keeper */}
-                  {!isAdmin() && (isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                  {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
+                  {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
                     <TabsContent value="receipts" className="mt-0 space-y-4">
                       <ExpirationMonitoring />
                     </TabsContent>
