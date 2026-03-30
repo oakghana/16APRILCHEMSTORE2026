@@ -101,13 +101,13 @@ export function RegionalStockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // Per spec: HO Central SK has READ-ONLY access on regional transfers (can see all, cannot initiate or approve)
+  // Per spec: HO Central SK, HO Executive, and HO Account Head have READ-ONLY access on regional transfers
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
-  // Per spec: Regional Manager (source), HO Executive, HO Accounts Head are approvers
-  const canApprove = isRegionalManager || isHOExecutive || isHOAccountHead || isAdmin
-  // HO Central SK is strictly read-only on this tab
-  const isHOViewOnly = isHOCentralKeeper
-  const isHOApprover = isHOExecutive || isHOAccountHead || isAdmin
+  // Per spec: Regional Manager (source) + Admin can approve; HO Executive and Account Head can view but NOT initiate transfers
+  const canApprove = isRegionalManager || isAdmin
+  // HO Central SK, HO Executive, HO Account Head are all view-only on this tab
+  const isHOViewOnly = isHOCentralKeeper || isHOExecutive || isHOAccountHead
+  const isHOApprover = isAdmin
 
   // Set the correct landing tab once user role is known
   useEffect(() => {
