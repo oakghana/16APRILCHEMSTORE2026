@@ -113,6 +113,28 @@ export function BatchInspectionRequest() {
     )
   }
 
+  const handleConfirmDepartment = async (inspection: any, department: string) => {
+    if (!user) return
+    try {
+      const response = await fetch('/api/inspections/confirm-department', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inspectionId: inspection.id,
+          userId: user.id,
+          department,
+          remarks: `${department} confirms physical inspection of batches in ${inspection.request_number}`,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Failed to confirm')
+      toast.success(`${department} inspection confirmed for ${inspection.request_number}`)
+      fetchInspections()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to confirm department inspection')
+    }
+  }
+
   const handleCreateInspection = async () => {
     if (selectedBatches.length === 0) {
       toast.error('Please select at least one batch')
@@ -225,28 +247,55 @@ export function BatchInspectionRequest() {
                       <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-2 space-y-1">
                         <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
                           <User className="h-3 w-3" />
-                          Awaiting action from: {inspection.next_actor.name} ({inspection.next_actor.role})
+                          {inspection.next_actor.role === 'Inspection Team'
+                            ? `Awaiting inspection team confirmation`
+                            : `Awaiting: ${inspection.next_actor.name} (${inspection.next_actor.role})`}
                         </div>
-                        <div className="flex flex-wrap gap-3">
-                          {inspection.next_actor.phone && (
-                            <a
-                              href={`tel:${inspection.next_actor.phone}`}
-                              className="flex items-center gap-1 text-xs text-primary hover:underline"
-                            >
-                              <Phone className="h-3 w-3" />
-                              {inspection.next_actor.phone}
-                            </a>
-                          )}
-                          {inspection.next_actor.email && (
-                            <a
-                              href={`mailto:${inspection.next_actor.email}`}
-                              className="flex items-center gap-1 text-xs text-primary hover:underline"
-                            >
-                              <Mail className="h-3 w-3" />
-                              {inspection.next_actor.email}
-                            </a>
-                          )}
-                        </div>
+                        {/* Show pending departments */}
+                        {inspection.next_actor.departments_pending?.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {inspection.next_actor.departments_pending.map((dept: string) => (
+                              <span key={dept} className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300">
+                                {dept}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {/* Show confirmed departments */}
+                        {inspection.confirmed_departments?.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {inspection.confirmed_departments.map((dept: string) => (
+                              <span key={dept} className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full border border-green-300">
+                                {dept} confirmed
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {inspection.next_actor.phone && (
+                          <a href={`tel:${inspection.next_actor.phone}`} className="flex items-center gap-1 text-xs text-primary hover:underline mt-1">
+                            <Phone className="h-3 w-3" />
+                            {inspection.next_actor.phone}
+                          </a>
+                        )}
+                        {inspection.next_actor.email && (
+                          <a href={`mailto:${inspection.next_actor.email}`} className="flex items-center gap-1 text-xs text-primary hover:underline">
+                            <Mail className="h-3 w-3" />
+                            {inspection.next_actor.email}
+                          </a>
+                        )}
+                        {/* Confirm My Department button for inspection team members */}
+                        {inspection.next_actor.role === 'Inspection Team' &&
+                          inspection.next_actor.departments_pending?.includes(user?.user_roles?.name) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2 border-amber-400 text-amber-800 hover:bg-amber-100 gap-1"
+                            onClick={() => handleConfirmDepartment(inspection, user?.user_roles?.name)}
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            Confirm {user?.user_roles?.name} Inspection
+                          </Button>
+                        )}
                       </div>
                     )}
 
