@@ -1,0 +1,974 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
+import { ScrollArea } from "@/components/ui/scroll-area"
+import {
+  ArrowRightLeft,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Package,
+  AlertTriangle,
+  RefreshCw,
+  Send,
+  Inbox,
+  Globe,
+} from "lucide-react"
+import { createClient } from "@/lib/supabase/client"
+import { toast } from "sonner"
+import { useAuth } from "@/lib/auth"
+
+interface RegionalTransferRequest {
+  id: number
+  chemical_id: number
+  chemical_name: string
+  from_region_id: number
+  from_region_name: string
+  to_region_id: number
+  to_region_name: string
+  quantity: number
+  unit: string
+  reason: string
+  status: "pending" | "approved" | "rejected"
+  requested_by: number
+  requested_by_name: string
+  approved_by: number | null
+  approved_by_name: string | null
+  rejection_reason: string | null
+  created_at: string
+  approved_at: string | null
+}
+
+interface RegionalStock {
+  region_id: number
+  region_name: string
+  chemical_id: number
+  chemical_name: string
+  current_stock: number
+  unit: string
+}
+
+export function RegionalStockTransfer() {
+  const { user } = useAuth()
+  const isHOViewOnlyInit =
+    user?.user_roles?.name === "Head Office Executive" ||
+    user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const canApproveInit =
+    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+    user?.user_roles?.name === "Admin"
+  const [activeTab, setActiveTab] = useState(
+    isHOViewOnlyInit ? "all-transfers" : canApproveInit ? "approve" : "create"
+  )
+  const [loading, setLoading] = useState(false)
+  const [transferRequests, setTransferRequests] = useState<RegionalTransferRequest[]>([])
+  const [pendingApprovals, setPendingApprovals] = useState<RegionalTransferRequest[]>([])
+  const [regionalStocks, setRegionalStocks] = useState<RegionalStock[]>([])
+  const [regions, setRegions] = useState<{ id: number; name: string }[]>([])
+  const [chemicals, setChemicals] = useState<{ id: number; name: string; measurement_unit: string }[]>([])
+
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [approveDialogOpen, setApproveDialogOpen] = useState(false)
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
+  const [selectedRequest, setSelectedRequest] = useState<RegionalTransferRequest | null>(null)
+  const [rejectionReason, setRejectionReason] = useState("")
+
+  const [transferForm, setTransferForm] = useState({
+    from_region_id: "",
+    to_region_id: "",
+    chemical_id: "",
+    quantity: "",
+    reason: "",
+  })
+
+  const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
+  const isAdmin = user?.user_roles?.name === "Admin"
+  const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isHOViewOnly = isHOExecutive || isHOCentralKeeper
+  const canApprove = isHOCentralKeeper || isAdmin
+  const isHOApprover = isHOCentralKeeper || isAdmin
+
+  const availableStockForTransfer = transferForm.from_region_id && transferForm.chemical_id
+    ? regionalStocks.find(
+        (s) =>
+          s.region_id === parseInt(transferForm.from_region_id) &&
+          s.chemical_id === parseInt(transferForm.chemical_id)
+      )?.current_stock || 0
+    : 0
+
+  const loadRegions = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      let query = supabase
+        .from("qcc_regions")
+        .select("id, name")
+        .eq("active", true)
+
+      const { data, error } = await query
+
+      if (error) throw error
+      setRegions(data || [])
+    } catch (error: any) {
+      console.error("Error loading regions:", error)
+    }
+  }
+
+  const loadChemicals = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("chemicals")
+        .select("id, name, measurement_unit")
+        .eq("active", true)
+
+      if (error) throw error
+      setChemicals(data || [])
+    } catch (error: any) {
+      console.error("Error loading chemicals:", error)
+    }
+  }
+
+  const loadRegionalStocks = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      // Get stock levels aggregated by region
+      const { data: stockData, error } = await supabase
+        .from("chemical_stock")
+        .select(`
+          id,
+          chemical_id,
+          location_id,
+          current_stock,
+          chemicals(name, measurement_unit),
+          qcc_locations(name, region_id, type)
+        `)
+        .gt("current_stock", 0)
+
+      if (error) throw error
+
+      // Aggregate stocks by region
+      const regionStockMap = new Map<string, RegionalStock>()
+
+      ;(stockData || []).forEach((stock: any) => {
+        if (!stock.qcc_locations?.region_id) return
+
+        const key = `${stock.qcc_locations.region_id}_${stock.chemical_id}`
+        const existing = regionStockMap.get(key)
+
+        if (existing) {
+          existing.current_stock += stock.current_stock
+        } else {
+          regionStockMap.set(key, {
+            region_id: stock.qcc_locations.region_id,
+            region_name: "", // Will fill in below
+            chemical_id: stock.chemical_id,
+            chemical_name: stock.chemicals?.name || "Unknown",
+            current_stock: stock.current_stock,
+            unit: stock.chemicals?.measurement_unit || "units",
+          })
+        }
+      })
+
+      // Get region names
+      const { data: regionsData, error: regionsError } = await supabase
+        .from("qcc_regions")
+        .select("id, name")
+
+      if (regionsError) throw regionsError
+
+      const regionMap = new Map(regionsData?.map(r => [r.id, r.name]) || [])
+
+      const finalStocks = Array.from(regionStockMap.values()).map(stock => ({
+        ...stock,
+        region_name: regionMap.get(stock.region_id) || "Unknown",
+      }))
+
+      setRegionalStocks(finalStocks)
+    } catch (error: any) {
+      console.error("Error loading regional stocks:", error)
+    }
+  }
+
+  const loadTransferRequests = async () => {
+    if (!user) return
+
+    try {
+      const supabase = createClient()
+
+      let query = supabase
+        .from("stock_transfer_requests")
+        .select("*")
+        .order("created_at", { ascending: false })
+
+      if (isHOViewOnly || isAdmin) {
+        // HO view-only roles and Admin see all transfers
+      } else if (isRegionalStoreKeeper) {
+        query = query.eq("requested_by", user.id)
+      }
+
+      const { data, error } = await query
+
+      if (error) throw error
+
+      // Enrich with related data
+      const [chemicalsRes, regionsRes, usersRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_regions").select("id, name"),
+        supabase.from("qcc_users").select("id, full_name"),
+      ])
+
+      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
+      const regionsMap = new Map(regionsRes.data?.map(r => [r.id, r.name]) || [])
+      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
+
+      // Filter only regional transfers (where from/to are regions, not districts)
+      const enrichedRequests: RegionalTransferRequest[] = (data || [])
+        .filter(req => req.from_district_id === null || req.from_district_id === undefined) // Regional transfers don't use district_id
+        .map(req => ({
+          id: req.id,
+          chemical_id: req.chemical_id,
+          chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
+          from_region_id: req.from_region_id || 0,
+          from_region_name: regionsMap.get(req.from_region_id)?.name || "Unknown",
+          to_region_id: req.to_region_id || 0,
+          to_region_name: regionsMap.get(req.to_region_id)?.name || "Unknown",
+          quantity: req.quantity,
+          unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
+          reason: req.reason,
+          status: req.status,
+          requested_by: req.requested_by,
+          requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
+          approved_by: req.approved_by,
+          approved_by_name: req.approved_by ? usersMap.get(req.approved_by)?.full_name || "Unknown" : null,
+          rejection_reason: req.rejection_reason,
+          created_at: req.created_at,
+          approved_at: req.approved_at,
+        }))
+
+      setTransferRequests(enrichedRequests)
+    } catch (error: any) {
+      console.error("Error loading transfer requests:", error)
+    }
+  }
+
+  const loadPendingApprovals = async () => {
+    if (!user || !canApprove) return
+
+    try {
+      const supabase = createClient()
+
+      let pendingQuery = supabase
+        .from("stock_transfer_requests")
+        .select("*")
+        .eq("status", "pending")
+        .is("from_district_id", null) // Only regional transfers
+        .order("created_at", { ascending: false })
+
+      const { data, error } = await pendingQuery
+
+      if (error) throw error
+
+      // Enrich with related data
+      const [chemicalsRes, regionsRes, usersRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit"),
+        supabase.from("qcc_regions").select("id, name"),
+        supabase.from("qcc_users").select("id, full_name"),
+      ])
+
+      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
+      const regionsMap = new Map(regionsRes.data?.map(r => [r.id, r.name]) || [])
+      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
+
+      const enrichedRequests: RegionalTransferRequest[] = (data || []).map(req => ({
+        id: req.id,
+        chemical_id: req.chemical_id,
+        chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
+        from_region_id: req.from_region_id || 0,
+        from_region_name: regionsMap.get(req.from_region_id)?.name || "Unknown",
+        to_region_id: req.to_region_id || 0,
+        to_region_name: regionsMap.get(req.to_region_id)?.name || "Unknown",
+        quantity: req.quantity,
+        unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
+        reason: req.reason,
+        status: req.status,
+        requested_by: req.requested_by,
+        requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
+        approved_by: null,
+        approved_by_name: null,
+        rejection_reason: null,
+        created_at: req.created_at,
+        approved_at: null,
+      }))
+
+      setPendingApprovals(enrichedRequests)
+    } catch (error: any) {
+      console.error("Error loading pending approvals:", error)
+    }
+  }
+
+  const handleCreateTransfer = async () => {
+    if (!user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Validate stock availability
+      const fromStock = regionalStocks.find(
+        s => s.region_id === parseInt(transferForm.from_region_id) &&
+             s.chemical_id === parseInt(transferForm.chemical_id)
+      )
+
+      if (!fromStock || fromStock.current_stock < parseInt(transferForm.quantity)) {
+        toast.error("Insufficient stock in source region")
+        return
+      }
+
+      // Create transfer request with region fields
+      const { data, error } = await supabase
+        .from("stock_transfer_requests")
+        .insert({
+          chemical_id: parseInt(transferForm.chemical_id),
+          from_region_id: parseInt(transferForm.from_region_id),
+          to_region_id: parseInt(transferForm.to_region_id),
+          from_district_id: null, // Null for regional transfers
+          to_district_id: null,
+          quantity: parseInt(transferForm.quantity),
+          reason: transferForm.reason,
+          requested_by: user.id,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        })
+        .select()
+
+      if (error) throw error
+
+      toast.success("Transfer request created successfully")
+      setCreateDialogOpen(false)
+      setTransferForm({
+        from_region_id: "",
+        to_region_id: "",
+        chemical_id: "",
+        quantity: "",
+        reason: "",
+      })
+
+      // Reload data
+      await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
+    } catch (error: any) {
+      console.error("Error creating transfer:", error)
+      toast.error("Failed to create transfer request")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleApproveTransfer = async () => {
+    if (!selectedRequest || !user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          status: "approved",
+          approved_by: user.id,
+          approved_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (error) throw error
+
+      toast.success("Transfer request approved")
+      setApproveDialogOpen(false)
+      setSelectedRequest(null)
+
+      // Reload data
+      await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
+    } catch (error: any) {
+      console.error("Error approving transfer:", error)
+      toast.error("Failed to approve transfer")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleRejectTransfer = async () => {
+    if (!selectedRequest || !user || !rejectionReason) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          status: "rejected",
+          rejection_reason: rejectionReason,
+          approved_by: user.id,
+          approved_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (error) throw error
+
+      toast.success("Transfer request rejected")
+      setRejectDialogOpen(false)
+      setSelectedRequest(null)
+      setRejectionReason("")
+
+      // Reload data
+      await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
+    } catch (error: any) {
+      console.error("Error rejecting transfer:", error)
+      toast.error("Failed to reject transfer")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    const loadData = async () => {
+      await Promise.all([
+        loadRegions(),
+        loadChemicals(),
+        loadRegionalStocks(),
+        loadTransferRequests(),
+        loadPendingApprovals(),
+      ])
+    }
+    loadData()
+  }, [user])
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case "approved":
+        return "bg-green-100 text-green-800"
+      case "rejected":
+        return "bg-red-100 text-red-800"
+      case "pending":
+        return "bg-amber-100 text-amber-800"
+      default:
+        return "bg-gray-100 text-gray-800"
+    }
+  }
+
+  const getStatusIcon = (status: string) => {
+    switch (status) {
+      case "approved":
+        return <CheckCircle2 className="h-4 w-4" />
+      case "rejected":
+        return <XCircle className="h-4 w-4" />
+      case "pending":
+        return <Clock className="h-4 w-4" />
+      default:
+        return null
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold">Regional Stock Transfers</h2>
+          <p className="text-sm text-muted-foreground">
+            Transfer chemicals between regions
+          </p>
+        </div>
+        {(isRegionalStoreKeeper || canApprove) && !isHOViewOnly && (
+          <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="gap-2">
+                <ArrowRightLeft className="h-4 w-4" />
+                New Regional Transfer
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>Create Regional Transfer Request</DialogTitle>
+                <DialogDescription>
+                  Request to transfer chemicals between regions. The Head Office Central Store Keeper will review and approve.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label>From Region *</Label>
+                  <Select
+                    value={transferForm.from_region_id}
+                    onValueChange={(value) =>
+                      setTransferForm({ ...transferForm, from_region_id: value })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select source region" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {regions.map((region) => (
+                        <SelectItem
+                          key={region.id}
+                          value={region.id.toString()}
+                        >
+                          {region.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>To Region *</Label>
+                  <Select
+                    value={transferForm.to_region_id}
+                    onValueChange={(value) =>
+                      setTransferForm({ ...transferForm, to_region_id: value })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select destination region" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {regions
+                        .filter((r) => r.id.toString() !== transferForm.from_region_id)
+                        .map((region) => (
+                          <SelectItem
+                            key={region.id}
+                            value={region.id.toString()}
+                          >
+                            {region.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Chemical *</Label>
+                  <Select
+                    value={transferForm.chemical_id}
+                    onValueChange={(value) =>
+                      setTransferForm({ ...transferForm, chemical_id: value })
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select chemical" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {chemicals.map((chemical) => {
+                        const stock = regionalStocks.find(
+                          (s) =>
+                            s.region_id === parseInt(transferForm.from_region_id) &&
+                            s.chemical_id === chemical.id
+                        )
+                        return (
+                          <SelectItem
+                            key={chemical.id}
+                            value={chemical.id.toString()}
+                            disabled={!stock || stock.current_stock <= 0}
+                          >
+                            <div className="flex flex-col">
+                              <span>{chemical.name}</span>
+                              <span className="text-xs text-muted-foreground">
+                                Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                              </span>
+                            </div>
+                          </SelectItem>
+                        )
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Quantity *</Label>
+                  <Input
+                    type="number"
+                    value={transferForm.quantity}
+                    onChange={(e) =>
+                      setTransferForm({ ...transferForm, quantity: e.target.value })
+                    }
+                    placeholder="Enter quantity"
+                    max={availableStockForTransfer}
+                  />
+                  {transferForm.from_region_id && transferForm.chemical_id && (
+                    <p className="text-xs text-muted-foreground">
+                      Available: {availableStockForTransfer}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Reason *</Label>
+                  <Textarea
+                    value={transferForm.reason}
+                    onChange={(e) =>
+                      setTransferForm({ ...transferForm, reason: e.target.value })
+                    }
+                    placeholder="Explain why this regional transfer is needed"
+                    rows={3}
+                  />
+                </div>
+
+                <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-800">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4" />
+                    <span>
+                      The Head Office Central Store Keeper must approve this transfer before stock is moved.
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  onClick={handleCreateTransfer}
+                  disabled={
+                    loading ||
+                    !transferForm.from_region_id ||
+                    !transferForm.to_region_id ||
+                    !transferForm.chemical_id ||
+                    !transferForm.quantity ||
+                    !transferForm.reason
+                  }
+                >
+                  {loading ? "Creating..." : "Create Transfer Request"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
+      </div>
+
+      {canApprove && pendingApprovals.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <span className="font-medium text-amber-800">
+                {pendingApprovals.length} pending regional transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          {isRegionalStoreKeeper && (
+            <TabsTrigger value="create">
+              <Send className="h-4 w-4 mr-2" />
+              My Requests
+            </TabsTrigger>
+          )}
+          {canApprove && (
+            <TabsTrigger value="approve" className="relative">
+              <Inbox className="h-4 w-4 mr-2" />
+              Pending Approval
+              {pendingApprovals.length > 0 && (
+                <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
+                  {pendingApprovals.length}
+                </span>
+              )}
+            </TabsTrigger>
+          )}
+          {(isHOViewOnly || isAdmin) && (
+            <TabsTrigger value="all-transfers">
+              <ArrowRightLeft className="h-4 w-4 mr-2" />
+              All Transfers
+            </TabsTrigger>
+          )}
+          <TabsTrigger value="stocks">
+            <Globe className="h-4 w-4 mr-2" />
+            Regional Stocks
+          </TabsTrigger>
+        </TabsList>
+
+        {(isRegionalStoreKeeper || isAdmin) && (
+          <TabsContent value="create" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {transferRequests.filter(r => r.status !== "pending").length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <Send className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No transfer requests yet</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                transferRequests
+                  .filter(r => r.status !== "pending")
+                  .map((request) => (
+                    <Card key={request.id} className="mb-3">
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                              <h4 className="font-semibold">{request.chemical_name}</h4>
+                              <Badge className={getStatusColor(request.status)}>
+                                <span className="mr-1">{getStatusIcon(request.status)}</span>
+                                {request.status}
+                              </Badge>
+                            </div>
+                            <div className="text-sm text-muted-foreground space-y-1">
+                              <p>{request.from_region_name} → {request.to_region_name}</p>
+                              <p>Quantity: {request.quantity} {request.unit}</p>
+                              <p>Reason: {request.reason}</p>
+                              <p className="text-xs">
+                                {new Date(request.created_at).toLocaleDateString()}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        {canApprove && (
+          <TabsContent value="approve" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {pendingApprovals.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No pending transfers to approve</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                pendingApprovals.map((request) => (
+                  <Card key={request.id} className="mb-3 border-amber-200">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <h4 className="font-semibold mb-2">{request.chemical_name}</h4>
+                          <div className="text-sm text-muted-foreground space-y-1 mb-3">
+                            <p>{request.from_region_name} → {request.to_region_name}</p>
+                            <p>Quantity: {request.quantity} {request.unit}</p>
+                            <p>Requested by: {request.requested_by_name}</p>
+                            <p>Reason: {request.reason}</p>
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setSelectedRequest(request)
+                              setApproveDialogOpen(true)
+                            }}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setSelectedRequest(request)
+                              setRejectDialogOpen(true)
+                            }}
+                          >
+                            Reject
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        {(isHOViewOnly || isAdmin) && (
+          <TabsContent value="all-transfers" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {transferRequests.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No regional transfer requests found</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                transferRequests.map((request) => (
+                  <Card key={request.id} className="mb-3">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2 mb-2">
+                            <h4 className="font-semibold">{request.chemical_name}</h4>
+                            <Badge className={getStatusColor(request.status)}>
+                              <span className="mr-1">{getStatusIcon(request.status)}</span>
+                              {request.status}
+                            </Badge>
+                          </div>
+                          <div className="text-sm text-muted-foreground space-y-1">
+                            <p>{request.from_region_name} → {request.to_region_name}</p>
+                            <p>Quantity: {request.quantity} {request.unit}</p>
+                            <p>Requested by: {request.requested_by_name}</p>
+                            <p>Reason: {request.reason}</p>
+                            {request.approved_by_name && (
+                              <p>Approved by: {request.approved_by_name}</p>
+                            )}
+                            {request.rejection_reason && (
+                              <p className="text-red-600">Rejection reason: {request.rejection_reason}</p>
+                            )}
+                            <p className="text-xs">
+                              {new Date(request.created_at).toLocaleDateString()}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        <TabsContent value="stocks" className="mt-4">
+          <ScrollArea className="h-[500px]">
+            {regionalStocks.length === 0 ? (
+              <Card>
+                <CardContent className="p-8 text-center">
+                  <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                  <p className="text-muted-foreground">No regional stock data available</p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-2 pr-4">
+                {regionalStocks.map((stock, idx) => (
+                  <Card key={`${stock.region_id}_${stock.chemical_id}_${idx}`}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-semibold">{stock.chemical_name}</p>
+                          <p className="text-sm text-muted-foreground">{stock.region_name}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-lg font-bold">{stock.current_stock}</p>
+                          <p className="text-sm text-muted-foreground">{stock.unit}</p>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </ScrollArea>
+        </TabsContent>
+      </Tabs>
+
+      {/* Approve Dialog */}
+      <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Approve Transfer Request</DialogTitle>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-4">
+              <div>
+                <p className="font-semibold">{selectedRequest.chemical_name}</p>
+                <p className="text-sm text-muted-foreground">
+                  {selectedRequest.from_region_name} → {selectedRequest.to_region_name}
+                </p>
+              </div>
+              <div>
+                <p className="text-sm">Quantity: {selectedRequest.quantity} {selectedRequest.unit}</p>
+                <p className="text-sm">Requested by: {selectedRequest.requested_by_name}</p>
+                <p className="text-sm">Reason: {selectedRequest.reason}</p>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setApproveDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleApproveTransfer}
+              disabled={loading}
+              className="bg-green-600 hover:bg-green-700"
+            >
+              {loading ? "Approving..." : "Approve"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Dialog */}
+      <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reject Transfer Request</DialogTitle>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-4">
+              <div>
+                <p className="font-semibold">{selectedRequest.chemical_name}</p>
+                <p className="text-sm text-muted-foreground">
+                  {selectedRequest.from_region_name} → {selectedRequest.to_region_name}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label>Rejection Reason *</Label>
+                <Textarea
+                  value={rejectionReason}
+                  onChange={(e) => setRejectionReason(e.target.value)}
+                  placeholder="Explain why this transfer is being rejected"
+                  rows={3}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRejectDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleRejectTransfer}
+              disabled={loading || !rejectionReason}
+              variant="destructive"
+            >
+              {loading ? "Rejecting..." : "Reject"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}
