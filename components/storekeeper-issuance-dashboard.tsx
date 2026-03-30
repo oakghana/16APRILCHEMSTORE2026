@@ -64,6 +64,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
 
   const fetchRequisitions = async () => {
     try {
+      console.log('[v0] Fetching approved requisitions for storekeeper issuance...')
       // Fetch approved requisitions ready for issuance
       const { data: approved, error: appError } = await supabase
         .from('chemical_requisitions')
@@ -77,10 +78,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
         .eq('status', 'approved')
         .order('created_at', { ascending: false })
 
+      console.log('[v0] Approved requisitions fetch result:', { count: approved?.length || 0, error: appError })
+      
       if (appError) throw appError
       
       // Fetch unit prices from chemical_stock for each item
-      const enrichedApproved = await Promise.all(approved.map(async (req: any) => {
+      const enrichedApproved = await Promise.all((approved || []).map(async (req: any) => {
         const enrichedItems = await Promise.all(req.requisition_items.map(async (item: any) => {
           const { data: stock } = await supabase
             .from('chemical_stock')
@@ -97,6 +100,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
         return { ...req, requisition_items: enrichedItems }
       }))
       
+      console.log('[v0] Enriched approved requisitions:', enrichedApproved.length)
       setPendingRequisitions(enrichedApproved || [])
 
       // Fetch already issued requisitions
