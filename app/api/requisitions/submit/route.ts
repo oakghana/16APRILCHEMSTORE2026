@@ -67,6 +67,61 @@ export async function POST(req: NextRequest) {
   }
 }
 
+// Helper: find users by role name pattern and optional location
+async function getUsersByRole(client: any, roleNamePattern: string, locationId?: number) {
+  const { data: role } = await client
+    .from('user_roles')
+    .select('id')
+    .ilike('name', `%${roleNamePattern}%`)
+    .maybeSingle()
+  if (!role) return []
+
+  let query = client.from('qcc_users').select('id').eq('role_id', role.id).eq('active', true)
+  if (locationId) query = query.eq('location_id', locationId)
+  const { data } = await query
+  return data || []
+}
+
+// Helper: find the region_id for a given district location
+async function getRegionForLocation(client: any, locationId: number) {
+  const { data } = await client
+    .from('qcc_locations')
+    .select('region_id')
+    .eq('id', locationId)
+    .maybeSingle()
+  return data?.region_id || null
+}
+
+// Helper: find the regional office location for a region
+async function getRegionalLocationId(client: any, regionId: number) {
+  const { data } = await client
+    .from('qcc_locations')
+    .select('id')
+    .eq('region_id', regionId)
+    .in('type', ['regional', 'region'])
+    .maybeSingle()
+  return data?.id || null
+}
+
+async function insertApprovalStep(client: any, requisitionId: number, approverId: number, approvalType: string, stepOrder: number) {
+  await client.from('approval_queue').insert({
+    requisition_id: requisitionId,
+    approver_id: approverId,
+    approval_type: approvalType,
+    step_order: stepOrder,
+    status: 'pending',
+  })
+  // Also send notification to approver
+  await client.from('notifications').insert({
+    recipient_id: approverId,
+    title: 'Requisition Awaiting Your Approval',
+    message: `A chemical requisition requires your approval (${approvalType.replace(/_/g, ' ')}).`,
+    notification_type_id: 'requisition_approval',
+    severity: 'WARNING',
+    data: { requisition_id: requisitionId },
+  })
+}
+
 async function routeApprovals(client: any, requisitionId: number, locationId: number) {
   try {
     const { data: locData } = await client
@@ -76,82 +131,41 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
       .maybeSingle()
 
     const locType = locData?.type || ''
-    const isHO = locType === 'head_office' || locType === 'central' || locType === 'ho'
+    const isHO = ['head_office', 'central', 'ho'].includes(locType)
 
     if (!isHO) {
-      // District/Region: Regional Store Keeper → HO Executive
-      const { data: rskRole } = await client
-        .from('user_roles')
-        .select('id')
-        .ilike('name', '%Regional Store Keeper%')
-        .maybeSingle()
+      // Non-HO path:
+      // Step 1 → Regional Manager (at the region of this district)
+      const regionId = await getRegionForLocation(client, locationId)
+      const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
 
-      if (rskRole) {
-        const { data: rskUser } = await client
-          .from('qcc_users')
-          .select('id')
-          .eq('role_id', rskRole.id)
-          .eq('location_id', locationId)
-          .maybeSingle()
+      const rmUsers = regionalLocationId
+        ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
+        : await getUsersByRole(client, 'Regional Manager')
+      for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
 
-        if (rskUser) {
-          await client.from('approval_queue').insert({
-            requisition_id: requisitionId,
-            approver_id: rskUser.id,
-            approval_type: 'regional_storekeeper',
-            status: 'pending',
-          })
-        }
-      }
+      // Step 2 → District Officer (at the submitter's district)
+      const doUsers = await getUsersByRole(client, 'District Officer', locationId)
+      for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 2)
+
+      // Step 3 → District Store Keeper (at the submitter's district)
+      const dskUsers = await getUsersByRole(client, 'District Store Keeper', locationId)
+      for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 3)
     }
 
-    // All paths: HO Executive approval
-    const { data: hoExRole } = await client
-      .from('user_roles')
-      .select('id')
-      .ilike('name', '%Executive%')
-      .maybeSingle()
+    // HO path (and continuation for all):
+    // Step 1 (HO) / Step 4 (non-HO) → HO Executive
+    const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
+    for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', isHO ? 1 : 4)
 
-    if (hoExRole) {
-      const { data: hoExUser } = await client
-        .from('qcc_users')
-        .select('id')
-        .eq('role_id', hoExRole.id)
-        .maybeSingle()
+    // Step 2 (HO) / Step 5 (non-HO) → HO Accounts Head
+    const ahUsers = await getUsersByRole(client, 'Accounts Head')
+    for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', isHO ? 2 : 5)
 
-      if (hoExUser) {
-        await client.from('approval_queue').insert({
-          requisition_id: requisitionId,
-          approver_id: hoExUser.id,
-          approval_type: 'executive',
-          status: 'pending',
-        })
-      }
-    }
+    // Step 3 (HO) / Step 6 (non-HO) → HO Central Store Keeper
+    const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
+    for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', isHO ? 3 : 6)
 
-    // Account Head final approval
-    const { data: ahRole } = await client
-      .from('user_roles')
-      .select('id')
-      .ilike('name', '%Account Head%')
-      .maybeSingle()
-
-    if (ahRole) {
-      const { data: ahUser } = await client
-        .from('qcc_users')
-        .select('id')
-        .eq('role_id', ahRole.id)
-        .maybeSingle()
-
-      if (ahUser) {
-        await client.from('approval_queue').insert({
-          requisition_id: requisitionId,
-          approver_id: ahUser.id,
-          approval_type: 'account_head',
-          status: 'pending',
-        })
-      }
-    }
   } catch (err) {
     console.error('[routeApprovals] Non-critical error:', err)
   }

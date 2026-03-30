@@ -104,12 +104,16 @@ export function RegionalStockTransfer() {
   })
 
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
+  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
-  const isHOViewOnly = isHOExecutive || isHOCentralKeeper
-  const canApprove = isHOCentralKeeper || isAdmin
-  const isHOApprover = isHOCentralKeeper || isAdmin
+  // Per spec: Regional Manager (source), HO Executive, HO Accounts Head are approvers
+  const canApprove = isRegionalManager || isHOExecutive || isHOAccountHead || isAdmin
+  // HO Central Keeper and HO Executive can view all transfers (read-only except their approval step)
+  const isHOViewOnly = isHOCentralKeeper
+  const isHOApprover = isHOExecutive || isHOAccountHead || isAdmin
 
   const availableStockForTransfer = transferForm.from_region_id && transferForm.chemical_id
     ? regionalStocks.find(
@@ -372,7 +376,47 @@ export function RegionalStockTransfer() {
 
       if (error) throw error
 
-      toast.success("Transfer request created successfully")
+      const transferId = error === null && data ? data[0]?.id : null
+
+      // Per spec: notify Regional Manager (source region) first in the approval chain
+      const supabaseNotify = createClient()
+      const { data: rmRole } = await supabaseNotify
+        .from("user_roles")
+        .select("id")
+        .ilike("name", "%Regional Manager%")
+        .maybeSingle()
+
+      if (rmRole && transferId) {
+        // Find the regional manager's location — first get regional location_id for from_region
+        const { data: regionLoc } = await supabaseNotify
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", parseInt(transferForm.from_region_id))
+          .in("type", ["regional", "region"])
+          .maybeSingle()
+
+        if (regionLoc) {
+          const { data: rmUsers } = await supabaseNotify
+            .from("qcc_users")
+            .select("id")
+            .eq("role_id", rmRole.id)
+            .eq("location_id", regionLoc.id)
+            .eq("active", true)
+
+          for (const rm of rmUsers || []) {
+            await supabaseNotify.from("notifications").insert({
+              recipient_id: rm.id,
+              notification_type_id: "regional_transfer_request",
+              title: "Regional Transfer Awaiting Your Approval",
+              message: `A regional chemical transfer of ${transferForm.quantity} units has been requested from your region. Please review and approve as Regional Manager.`,
+              severity: "WARNING",
+              data: { transfer_id: transferId },
+            })
+          }
+        }
+      }
+
+      toast.success("Transfer request created. Regional Manager has been notified for approval.")
       setCreateDialogOpen(false)
       setTransferForm({
         from_region_id: "",
@@ -399,22 +443,132 @@ export function RegionalStockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
+      // Determine next approver in the chain based on current approver's role
+      // Chain: Regional Manager → HO Executive → HO Accounts Head (final = stock moves)
+      const isFinalApprover = isHOAccountHead || isAdmin
+
+      const newStatus = isFinalApprover ? "approved" : "pending_next"
+
       const { error } = await supabase
         .from("stock_transfer_requests")
         .update({
-          status: "approved",
+          status: newStatus === "pending_next" ? "pending" : "approved",
           approved_by: user.id,
-          approved_at: new Date().toISOString(),
+          approved_at: isFinalApprover ? new Date().toISOString() : null,
+          [`approved_by_${isRegionalManager ? "regional_manager" : isHOExecutive ? "ho_executive" : "ho_accounts_head"}`]: user.id,
         })
         .eq("id", selectedRequest.id)
 
       if (error) throw error
 
-      toast.success("Transfer request approved")
+      if (isFinalApprover) {
+        // Final approval: deduct from source region, add to destination region
+        // Deduct from source — find all district locations in source region
+        const { data: srcLocs } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", selectedRequest.from_region_id)
+          .eq("type", "District")
+
+        for (const loc of srcLocs || []) {
+          const { data: srcStock } = await supabase
+            .from("chemical_stock")
+            .select("id, current_stock")
+            .eq("chemical_id", selectedRequest.chemical_id)
+            .eq("location_id", loc.id)
+            .maybeSingle()
+
+          if (srcStock && srcStock.current_stock > 0) {
+            const deduct = Math.min(srcStock.current_stock, selectedRequest.quantity)
+            await supabase
+              .from("chemical_stock")
+              .update({ current_stock: srcStock.current_stock - deduct })
+              .eq("id", srcStock.id)
+            break // deduct from first available location only
+          }
+        }
+
+        // Add to destination region — find the regional store location
+        const { data: destLoc } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", selectedRequest.to_region_id)
+          .in("type", ["regional", "region"])
+          .maybeSingle()
+
+        if (destLoc) {
+          const { data: destStock } = await supabase
+            .from("chemical_stock")
+            .select("id, current_stock")
+            .eq("chemical_id", selectedRequest.chemical_id)
+            .eq("location_id", destLoc.id)
+            .maybeSingle()
+
+          if (destStock) {
+            await supabase
+              .from("chemical_stock")
+              .update({ current_stock: destStock.current_stock + selectedRequest.quantity })
+              .eq("id", destStock.id)
+          } else {
+            await supabase.from("chemical_stock").insert({
+              chemical_id: selectedRequest.chemical_id,
+              location_id: destLoc.id,
+              current_stock: selectedRequest.quantity,
+              minimum_stock: 0,
+              maximum_stock: 10000,
+            })
+          }
+        }
+
+        // Notify creator that transfer is fully approved and stock moved
+        await supabase.from("notifications").insert({
+          recipient_id: selectedRequest.requested_by,
+          notification_type_id: "regional_transfer_approved",
+          title: "Regional Transfer Approved",
+          message: `Your regional transfer of ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been fully approved and stock has been moved.`,
+          severity: "INFO",
+          data: { transfer_id: selectedRequest.id },
+        })
+
+        toast.success("Transfer fully approved. Stock has been moved between regions.")
+      } else {
+        // Route to next approver in chain
+        let nextRoleName = ""
+        if (isRegionalManager) nextRoleName = "Head Office Executive"
+        else if (isHOExecutive) nextRoleName = "Accounts Head"
+
+        if (nextRoleName) {
+          const { data: nextRole } = await supabase
+            .from("user_roles")
+            .select("id")
+            .ilike("name", `%${nextRoleName}%`)
+            .maybeSingle()
+
+          if (nextRole) {
+            const { data: nextUsers } = await supabase
+              .from("qcc_users")
+              .select("id")
+              .eq("role_id", nextRole.id)
+              .eq("active", true)
+
+            for (const nextUser of nextUsers || []) {
+              await supabase.from("notifications").insert({
+                recipient_id: nextUser.id,
+                notification_type_id: "regional_transfer_approval",
+                title: "Regional Transfer Awaiting Your Approval",
+                message: `A regional chemical transfer of ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been approved at the previous stage and now requires your approval.`,
+                severity: "WARNING",
+                data: { transfer_id: selectedRequest.id },
+              })
+            }
+          }
+        }
+
+        toast.success("Approved. The next approver in the chain has been notified.")
+      }
+
       setApproveDialogOpen(false)
       setSelectedRequest(null)
-
-      // Reload data
       await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
     } catch (error: any) {
       console.error("Error approving transfer:", error)
@@ -443,12 +597,21 @@ export function RegionalStockTransfer() {
 
       if (error) throw error
 
-      toast.success("Transfer request rejected")
+      // Notify creator of rejection with reason
+      await supabase.from("notifications").insert({
+        recipient_id: selectedRequest.requested_by,
+        notification_type_id: "regional_transfer_rejected",
+        title: "Regional Transfer Rejected",
+        message: `Your regional transfer request for ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} was rejected. Reason: ${rejectionReason}`,
+        severity: "ALERT",
+        data: { transfer_id: selectedRequest.id, reason: rejectionReason },
+      })
+
+      toast.success("Transfer request rejected. The requester has been notified.")
       setRejectDialogOpen(false)
       setSelectedRequest(null)
       setRejectionReason("")
 
-      // Reload data
       await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
     } catch (error: any) {
       console.error("Error rejecting transfer:", error)

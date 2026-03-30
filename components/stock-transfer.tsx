@@ -108,14 +108,18 @@ export function StockTransfer() {
 
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
   const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
+  // Per workflow spec: District Officer is the approver for district transfers
+  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // HO view-only: can see all transfers but cannot approve/reject
+  // HO view-only: can see all transfers but cannot approve/reject district transfers
   const isHOViewOnly = isHOExecutive || isHOCentralKeeper || isHOAccountHead
-  // Only District SK and Admin can actually approve/reject transfers
-  const canApprove = isDistrictStoreKeeper || isAdmin
+  // District Officer is the sole approver for district-level stock transfers
+  const canApprove = isDistrictOfficer || isAdmin
+  // isHOApprover used to decide if pending approvals query is filtered by location
+  const isHOApprover = isAdmin
 
   const loadDistricts = async () => {
     if (!user) return
@@ -282,7 +286,8 @@ export function StockTransfer() {
         .eq("status", "pending")
         .order("created_at", { ascending: false })
 
-      if (isDistrictStoreKeeper && !isHOApprover) {
+      // District Officer only sees pending transfers from their own district
+      if (isDistrictOfficer && !isHOApprover) {
         pendingQuery = pendingQuery.eq("from_district_id", user.location_id)
       }
 
@@ -363,24 +368,31 @@ export function StockTransfer() {
 
       if (error) throw error
 
-      // Get the district store keeper for notification
-      const { data: districtSK } = await supabase
-        .from("qcc_users")
+      // Per spec: District Officer (not District SK) approves district transfers
+      const { data: districtOfficerRole } = await supabase
+        .from("user_roles")
         .select("id")
-        .eq("location_id", parseInt(transferForm.from_district_id))
-        .eq("user_roles.name", "District Store Keeper")
-        .single()
+        .ilike("name", "%District Officer%")
+        .maybeSingle()
 
-      if (districtSK) {
-        // Create notification for District SK
-        await supabase.from("notifications").insert({
-          recipient_id: districtSK.id,
-          notification_type_id: "transfer_request",
-          title: "Stock Transfer Request",
-          message: `${user.full_name} (Regional SK) has requested to transfer ${transferForm.quantity} units of chemical from your district to another district. Your approval is required.`,
-          severity: "WARNING",
-          data: { transfer_id: data.id },
-        })
+      if (districtOfficerRole) {
+        const { data: districtOfficers } = await supabase
+          .from("qcc_users")
+          .select("id")
+          .eq("role_id", districtOfficerRole.id)
+          .eq("location_id", parseInt(transferForm.from_district_id))
+          .eq("active", true)
+
+        for (const officer of districtOfficers || []) {
+          await supabase.from("notifications").insert({
+            recipient_id: officer.id,
+            notification_type_id: "transfer_request",
+            title: "Stock Transfer Request Awaiting Approval",
+            message: `${user.full_name} has requested to transfer ${transferForm.quantity} units of chemical from your district to another district. Your approval as District Officer is required.`,
+            severity: "WARNING",
+            data: { transfer_id: data.id },
+          })
+        }
       }
 
       toast.success("Transfer request created", {
