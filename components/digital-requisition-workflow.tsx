@@ -710,47 +710,212 @@ export function DigitalRequisitionWorkflow() {
         </TabsContent>
       </Tabs>
 
-      {/* Requisition Details Dialog */}
+      {/* Requisition Details Dialog - Full Details for Approvers */}
       {selectedRequisition && (
         <Dialog open={!!selectedRequisition} onOpenChange={() => setSelectedRequisition(null)}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Requisition {selectedRequisition.requisition_number}</DialogTitle>
-              <DialogDescription>
-                View requisition details and approval history
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="flex items-center gap-3">
+                <FileText className="h-5 w-5 text-primary" />
                 <div>
-                  <Label className="text-muted-foreground">Department</Label>
-                  <p className="font-medium">{selectedRequisition.department}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Status</Label>
-                  <p>{getStatusBadge(selectedRequisition.status)}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Purpose</Label>
-                  <p className="font-medium">{selectedRequisition.purpose || 'N/A'}</p>
-                </div>
-                <div>
-                  <Label className="text-muted-foreground">Created</Label>
-                  <p className="font-medium">{new Date(selectedRequisition.created_at).toLocaleString()}</p>
+                  <DialogTitle className="text-xl">Requisition Details</DialogTitle>
+                  <DialogDescription>
+                    Full details of the selected requisition request
+                  </DialogDescription>
                 </div>
               </div>
+            </DialogHeader>
 
-              {/* Approval remarks input */}
-              <div className="space-y-2">
-                <Label htmlFor="remarks">Approval Remarks (optional)</Label>
-                <Textarea
-                  id="remarks"
-                  placeholder="Add any comments for this approval decision..."
-                  value={approvalRemarks}
-                  onChange={(e) => setApprovalRemarks(e.target.value)}
-                />
+            {/* Header with requisition number and status */}
+            <div className="flex items-start justify-between border-b pb-4">
+              <div>
+                <h3 className="text-lg font-bold">{selectedRequisition.requisition_number}</h3>
+                <p className="text-muted-foreground">{selectedRequisition.department}</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Submitted: {new Date(selectedRequisition.created_at).toLocaleString()}
+                </p>
+              </div>
+              <div>{getStatusBadge(selectedRequisition.status)}</div>
+            </div>
+
+            {/* Requester and Location Info */}
+            <div className="grid grid-cols-2 gap-6 py-4 border-b">
+              <div>
+                <Label className="text-xs uppercase text-muted-foreground tracking-wider">Requested By</Label>
+                <p className="font-semibold mt-1">{selectedRequisition.requester?.full_name || 'Unknown'}</p>
+                <p className="text-sm text-muted-foreground">{selectedRequisition.requester?.user_roles?.name || 'Unknown Role'}</p>
+                <p className="text-sm text-muted-foreground">Dept: {selectedRequisition.department}</p>
+                {selectedRequisition.requester?.employee_id && (
+                  <p className="text-sm text-muted-foreground">ID: {selectedRequisition.requester.employee_id}</p>
+                )}
+                {selectedRequisition.requester?.phone && (
+                  <p className="text-sm text-muted-foreground">Phone: {selectedRequisition.requester.phone}</p>
+                )}
+              </div>
+              <div>
+                <Label className="text-xs uppercase text-muted-foreground tracking-wider">Location</Label>
+                <p className="font-semibold mt-1">{selectedRequisition.location?.name || 'Unknown'}</p>
+                <p className="text-sm text-muted-foreground">{selectedRequisition.location?.qcc_regions?.name || ''} Region</p>
+                <p className="text-sm text-muted-foreground">Type: {selectedRequisition.location?.type || 'N/A'}</p>
               </div>
             </div>
+
+            {/* Purpose */}
+            <div className="py-3 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">Purpose</Label>
+              <p className="font-medium mt-1">{selectedRequisition.purpose || 'Not specified'}</p>
+            </div>
+
+            {/* Chemical Items Requested - Full Table */}
+            <div className="py-4 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">
+                Chemicals Requested ({selectedRequisition.requisition_items?.length || 0} Item{(selectedRequisition.requisition_items?.length || 0) !== 1 ? 's' : ''})
+              </Label>
+              {selectedRequisition.requisition_items && selectedRequisition.requisition_items.length > 0 ? (
+                <div className="mt-3 border rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium">#</th>
+                        <th className="px-3 py-2 text-left font-medium">Chemical</th>
+                        <th className="px-3 py-2 text-right font-medium">Qty</th>
+                        <th className="px-3 py-2 text-left font-medium">Unit</th>
+                        <th className="px-3 py-2 text-right font-medium">Stock on Hand</th>
+                        <th className="px-3 py-2 text-right font-medium">Amount (GHS)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedRequisition.requisition_items.map((item: any, idx: number) => (
+                        <tr key={item.id || idx} className="border-t">
+                          <td className="px-3 py-2">{idx + 1}</td>
+                          <td className="px-3 py-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                          <td className="px-3 py-2 text-right">{item.quantity_figures || 0}</td>
+                          <td className="px-3 py-2">{item.chemical?.measurement_unit || 'Units'}</td>
+                          <td className="px-3 py-2 text-right">{item.stock_on_hand ?? '—'}</td>
+                          <td className="px-3 py-2 text-right">{item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-2">No items listed</p>
+              )}
+            </div>
+
+            {/* Approval Trail */}
+            <div className="py-4 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">Approval Trail</Label>
+              <div className="mt-3 space-y-2">
+                {selectedRequisition.hod_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>HOD Approved</span>
+                    {selectedRequisition.hod_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.hod_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.executive_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>HO Executive Approved</span>
+                    {selectedRequisition.executive_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.executive_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.account_head_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Account Head Approved</span>
+                    {selectedRequisition.account_head_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.account_head_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.regional_manager_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Regional Manager Approved</span>
+                  </div>
+                )}
+                {!selectedRequisition.hod_id && !selectedRequisition.executive_id && !selectedRequisition.account_head_id && !selectedRequisition.regional_manager_id && (
+                  <p className="text-sm text-muted-foreground">No approvals yet — awaiting first approval</p>
+                )}
+              </div>
+            </div>
+
+            {/* Next Approver Alert */}
+            {(() => {
+              const nextApproverForDialog = getNextApprover(selectedRequisition)
+              return nextApproverForDialog ? (
+                <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 text-amber-600" />
+                    <span className="text-sm font-medium text-amber-800">
+                      Awaiting approval from: {nextApproverForDialog.role}
+                    </span>
+                  </div>
+                </div>
+              ) : null
+            })()}
+
+            {/* Approval Remarks Input */}
+            <div className="space-y-2 pt-2">
+              <Label htmlFor="remarks">Approval Remarks (optional)</Label>
+              <Textarea
+                id="remarks"
+                placeholder="Add any comments for this approval decision..."
+                value={approvalRemarks}
+                onChange={(e) => setApprovalRemarks(e.target.value)}
+                rows={3}
+              />
+            </div>
+
+            {/* Action Buttons */}
+            {user?.user_roles?.name && (() => {
+              const nextApproverForAction = getNextApprover(selectedRequisition)
+              const canApprove = nextApproverForAction && nextApproverForAction.role === user.user_roles.name
+              return (
+                <div className="flex justify-end gap-2 pt-4 border-t">
+                  {canApprove && (
+                    <>
+                      <Button
+                        onClick={() => {
+                          handleApproveRequisition(selectedRequisition.id, true)
+                          setSelectedRequisition(null)
+                        }}
+                        disabled={isSubmitting}
+                        className="bg-green-600 hover:bg-green-700"
+                      >
+                        <CheckCircle2 className="h-4 w-4 mr-1" />
+                        Approve
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          handleApproveRequisition(selectedRequisition.id, false)
+                          setSelectedRequisition(null)
+                        }}
+                        disabled={isSubmitting}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  )}
+                  <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
+                    Close
+                  </Button>
+                </div>
+              )
+            })()}
           </DialogContent>
         </Dialog>
       )}
