@@ -1086,7 +1086,6 @@ export function RegionalStockTransfer() {
                             </div>
                           )}
                         </div>
-                      </div>
                     </CardContent>
                   </Card>
                 )
