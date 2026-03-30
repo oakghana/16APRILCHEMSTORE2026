@@ -89,7 +89,6 @@ export function DigitalRequisitionWorkflow() {
             toast.error(message, {
               description: `Requisition ${req.requisition_number} is pending ${bottleneck.approverRole}'s approval`,
               duration: 6000,
-              icon: <AlertCircle className="h-4 w-4" />
             })
           }
         }
@@ -177,7 +176,8 @@ export function DigitalRequisitionWorkflow() {
         // HO Executive sees ALL pending requisitions where executive has not yet acted.
         // This covers: HO staff, HO Store Keepers (bypass HOD), and Greater Accra Regional users.
         // No location filter — executive sees all that reach them, regardless of origin location.
-        query = query.is('executive_id', null).in('status', ['pending', 'Pending'])
+        console.log('[v0] HO Executive query firing — filtering executive_id IS NULL')
+        query = query.is('executive_id', null)
       } else if (roleName === 'Head Office Account Head') {
         // Account Head sees exec-approved requisitions awaiting account head sign-off
         query = query.not('executive_id', 'is', null).is('account_head_id', null)
@@ -193,6 +193,7 @@ export function DigitalRequisitionWorkflow() {
 
       const { data, error } = await query
       if (error) throw error
+      console.log('[v0] fetchRequisitions result:', { roleName, count: data?.length, statuses: data?.map((r: any) => r.status), executiveIds: data?.map((r: any) => r.executive_id) })
       setRequisitions(data || [])
     } catch (error) {
       console.error('Error fetching requisitions:', error)

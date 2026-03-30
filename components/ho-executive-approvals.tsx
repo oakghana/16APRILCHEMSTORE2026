@@ -277,7 +277,8 @@ export function HOExecutiveApprovals() {
         if (isHOExecutive) {
           // HO Executive sees ALL pending requisitions where executive hasn't acted yet.
           // Covers HO staff, Store Keepers (bypass HOD), and Greater Accra users.
-          reqQuery = reqQuery.is("executive_id", null).in("status", ["pending", "Pending"])
+          console.log('[v0] HO Executive Nationwide Approvals query firing — executive_id IS NULL')
+          reqQuery = reqQuery.is("executive_id", null)
         } else if (isHOHOD) {
           // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
           // (store keepers are Accounts dept and bypass HOD)
@@ -311,6 +312,7 @@ export function HOExecutiveApprovals() {
         if (drError) {
           console.error("[v0] Error loading direct requisitions:", drError)
         } else {
+          console.log('[v0] HO Executive directReqs result:', { count: directReqsData?.length, ids: directReqsData?.map((r: any) => r.id), executive_ids: directReqsData?.map((r: any) => r.executive_id) })
           directReqs = directReqsData || []
           setDirectRequisitions((directReqs || []).map(r => ({
             ...r,
