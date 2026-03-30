@@ -694,38 +694,41 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
 
         {/* Sidebar: recent requisitions */}
         <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Approval Workflow</CardTitle>
-              <CardDescription>
-                {user?.qcc_locations ? getWorkflowSummary(
-                  user.qcc_locations.type?.toUpperCase() as any || 'HO',
-                  user.department,
-                  user.user_roles?.name
-                ) : 'How your requisition is routed'}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="space-y-2 text-sm">
-                {user && user.qcc_locations && (() => {
-                  const locationType = user.qcc_locations.type?.toUpperCase() as any || 'HO'
-                  const workflowSteps = getApprovalWorkflow(locationType, user.department, user.user_roles?.name)
-                  
-                  return workflowSteps.map((step) => (
-                    <div key={step.stepNumber} className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">
-                        {step.stepNumber}
+          {/* Approval Workflow Guide - Admin only */}
+          {user?.user_roles?.name === 'Admin' && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Approval Workflow</CardTitle>
+                <CardDescription>
+                  {user?.qcc_locations ? getWorkflowSummary(
+                    user.qcc_locations.type?.toUpperCase() as any || 'HO',
+                    user.department,
+                    user.user_roles?.name
+                  ) : 'How your requisition is routed'}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="space-y-2 text-sm">
+                  {user && user.qcc_locations && (() => {
+                    const locationType = user.qcc_locations.type?.toUpperCase() as any || 'HO'
+                    const workflowSteps = getApprovalWorkflow(locationType, user.department, user.user_roles?.name)
+                    
+                    return workflowSteps.map((step) => (
+                      <div key={step.stepNumber} className="flex items-start gap-2">
+                        <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">
+                          {step.stepNumber}
+                        </div>
+                        <div>
+                          <p className="font-medium">{step.title}</p>
+                          <p className="text-xs text-muted-foreground">{step.description}</p>
+                        </div>
                       </div>
-                      <div>
-                        <p className="font-medium">{step.title}</p>
-                        <p className="text-xs text-muted-foreground">{step.description}</p>
-                      </div>
-                    </div>
-                  ))
-                })()}
-              </div>
-            </CardContent>
-          </Card>
+                    ))
+                  })()}
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader className="pb-3">
