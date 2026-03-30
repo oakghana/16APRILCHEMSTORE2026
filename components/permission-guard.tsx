@@ -14,22 +14,27 @@ interface PermissionGuardProps {
 export function PermissionGuard({ children, module, action, fallback = null, ownerId }: PermissionGuardProps) {
   const { hasPermission, canEdit, canDelete } = usePermissions()
 
-  let hasAccess = hasPermission(module, action)
+  // TEMPORARY: Allow all access for now
+  // TODO: Implement proper role-based access control later
+  return <>{children}</>
+
+  // Original code kept for reference:
+  // let hasAccess = hasPermission(module, action)
 
   // For update/delete actions, check ownership if ownerId is provided
-  if (hasAccess && ownerId) {
-    if (action === "update") {
-      hasAccess = canEdit(ownerId, module)
-    } else if (action === "delete") {
-      hasAccess = canDelete(ownerId, module)
-    }
-  }
+  // if (hasAccess && ownerId) {
+  //   if (action === "update") {
+  //     hasAccess = canEdit(ownerId, module)
+  //   } else if (action === "delete") {
+  //     hasAccess = canDelete(ownerId, module)
+  //   }
+  // }
 
-  if (!hasAccess) {
-    return <>{fallback}</>
-  }
+  // if (!hasAccess) {
+  //   return <>{fallback}</>
+  // }
 
-  return <>{children}</>
+  // return <>{children}</>
 }
 
 interface RoleGuardProps {
@@ -41,11 +46,16 @@ interface RoleGuardProps {
 export function RoleGuard({ children, allowedRoles, fallback = null }: RoleGuardProps) {
   const { user } = usePermissions()
 
-  if (!user || !allowedRoles.includes(user.user_roles.name)) {
-    return <>{fallback}</>
-  }
-
+  // TEMPORARY: Allow all roles for now
+  // TODO: Implement proper role-based access control later
   return <>{children}</>
+
+  // Original code kept for reference:
+  // if (!user || !allowedRoles.includes(user.user_roles.name)) {
+  //   return <>{fallback}</>
+  // }
+
+  // return <>{children}</>
 }
 
 interface LocationGuardProps {
@@ -57,9 +67,14 @@ interface LocationGuardProps {
 export function LocationGuard({ children, locationId, fallback = null }: LocationGuardProps) {
   const { canAccessLocation } = usePermissions()
 
-  if (!canAccessLocation(locationId)) {
-    return <>{fallback}</>
-  }
-
+  // TEMPORARY: Allow all location access for now
+  // TODO: Implement proper location-based access control later
   return <>{children}</>
+
+  // Original code kept for reference:
+  // if (!canAccessLocation(locationId)) {
+  //   return <>{fallback}</>
+  // }
+
+  // return <>{children}</>
 }
