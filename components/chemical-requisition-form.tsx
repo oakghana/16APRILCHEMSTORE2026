@@ -313,56 +313,37 @@ export function ChemicalRequisitionForm() {
     setIsSubmitting(true)
 
     try {
-      const { count } = await supabase
-        .from('chemical_requisitions')
-        .select('id', { count: 'exact', head: true })
-
-      const requisitionNumber = `QC-REQ-${String((count || 0) + 1).padStart(5, '0')}`
       const locationId = user.location_id || 1
 
-      // 1. Insert requisition header
-      const { data: requisition, error: reqError } = await supabase
-        .from('chemical_requisitions')
-        .insert({
-          requisition_number: requisitionNumber,
-          location_id: locationId,
-          department: formData.department,
-          requested_by: user.id,
-          purpose: formData.purpose,
-          target_store_id: formData.purpose === 'another_store' ? Number(formData.target_store_id) || null : null,
-          officer_name: formData.officer_name,
-          officer_rank: formData.officer_rank,
-          notes: formData.notes,
-          status: 'pending',
-          requested_at: new Date().toISOString(),
-        })
-        .select()
-        .single()
+      // Call the server-side API route which uses the service role key to bypass RLS
+      const response = await fetch('/api/requisitions/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          header: {
+            location_id: locationId,
+            department: formData.department,
+            purpose: formData.purpose,
+            target_store_id: formData.purpose === 'another_store' ? Number(formData.target_store_id) || null : null,
+            officer_name: formData.officer_name,
+            officer_rank: formData.officer_rank,
+            notes: formData.notes,
+          },
+          items: activeItems.map(item => ({
+            chemical_id: parseInt(item.chemical_id),
+            quantity: parseFloat(item.quantity),
+            works_order_no: item.works_order_no || null,
+            stock_on_hand: chemicals.find(c => c.id === parseInt(item.chemical_id))?.stock ?? 0,
+          })),
+        }),
+      })
 
-      if (reqError) throw reqError
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Failed to submit requisition')
 
-      // 2. Insert items — include stock_on_hand so approvers can see it
-      for (let i = 0; i < activeItems.length; i++) {
-        const chemId = parseInt(activeItems[i].chemical_id)
-        const chem = chemicals.find(c => c.id === chemId)
-        const { error: itemError } = await supabase
-          .from('requisition_items')
-          .insert({
-            requisition_id: requisition.id,
-            item_number: i + 1,
-            chemical_id: chemId,
-            quantity_figures: parseFloat(activeItems[i].quantity),
-            works_order_no: activeItems[i].works_order_no || null,
-            stock_on_hand: chem?.stock ?? 0,
-          })
-        if (itemError) throw itemError
-      }
-
-      // 3. Route to approvers based on location type
-      await routeApprovals(requisition.id, locationId)
-
-      toast.success(`Requisition ${requisitionNumber} submitted for approval!`)
-      setSubmittedNumber(requisitionNumber)
+      toast.success(`Requisition ${result.requisition_number} submitted for approval!`)
+      setSubmittedNumber(result.requisition_number)
       setSubmitted(true)
 
       // Reset form
