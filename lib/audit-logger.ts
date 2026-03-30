@@ -202,6 +202,9 @@ export class AuditLogger {
   }
 
   // Method to search audit logs with filters
+  // audit_logs schema: id(bigint), user_id(bigint), user_email(varchar), action,
+  //   table_name, record_id(bigint), old_values, new_values, description,
+  //   severity, ip_address, user_agent, session_id, created_at
   async searchAuditLogs(filters: {
     startDate?: Date
     endDate?: Date
@@ -213,15 +216,10 @@ export class AuditLogger {
     offset?: number
   }): Promise<{ data: any[]; count: number }> {
     try {
+      // Select directly — no FK join to qcc_users (user_id is bigint, user_email stored directly)
       let query = this.supabase
         .from("audit_logs")
-        .select(
-          `
-          *,
-          qcc_users(full_name, email)
-        `,
-          { count: "exact" },
-        )
+        .select("*", { count: "exact" })
         .order("created_at", { ascending: false })
 
       if (filters.startDate) {
@@ -236,24 +234,22 @@ export class AuditLogger {
         query = query.eq("user_id", filters.userId)
       }
 
-      if (filters.action) {
+      if (filters.action && filters.action !== "all") {
         query = query.eq("action", filters.action)
       }
 
-      if (filters.module) {
-        query = query.eq("module", filters.module)
-      }
+      // audit_logs does not have a "module" column — skip this filter
+      // if (filters.module && filters.module !== "all") { ... }
 
-      if (filters.severity) {
+      if (filters.severity && filters.severity !== "all") {
         query = query.eq("severity", filters.severity)
       }
 
-      if (filters.limit) {
-        query = query.limit(filters.limit)
-      }
-
+      const limit = filters.limit || 50
       if (filters.offset) {
-        query = query.range(filters.offset, filters.offset + (filters.limit || 50) - 1)
+        query = query.range(filters.offset, filters.offset + limit - 1)
+      } else {
+        query = query.limit(limit)
       }
 
       const { data, error, count } = await query

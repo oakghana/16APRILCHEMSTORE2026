@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2 } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil } from "lucide-react"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -149,6 +149,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [showReturnDialog, setShowReturnDialog] = useState(false)
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
   const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
+  const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null)
 
   // ── Issuance form state ──
   const [sivNumber, setSivNumber] = useState("")
@@ -200,6 +201,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   // Regional & District Store Keepers cannot create receipts
   const canCreateReceipt = useCallback(() => {
     return userRole !== "Regional Store Keeper" && userRole !== "District Store Keeper"
+  }, [userRole])
+
+  const isHOCentralKeeper = useCallback(() => {
+    return userRole === "Head Office Central Stores Keeper"
   }, [userRole])
 
   // ── Load reference data filtered by user's region/location ──
@@ -458,37 +463,56 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         throw new Error("User session not available. Please refresh and try again.")
       }
 
-      const inserts = activeRows.map((r) => ({
-        chemical_id: r.chemical_id,
-        location_id: receiptLocationId,
-        supplier_id: receiptSupplierId,
-        number_of_units: r.quantity,
-        unit_price: r.rate,
-        batch_number: receiptBatchNumber,
-        expiry_date: receiptExpiryDate || null,
-        receipt_date: receiptDate,
-        notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
-        is_deactivated: false,
-        received_by: user.id,
-      }))
+      if (editingReceiptId) {
+        // ── UPDATE existing receipt ──
+        const firstRow = activeRows[0]
+        const updates = {
+          chemical_id: firstRow.chemical_id,
+          location_id: receiptLocationId,
+          supplier_id: receiptSupplierId,
+          number_of_units: firstRow.quantity,
+          unit_price: firstRow.rate,
+          batch_number: receiptBatchNumber,
+          expiry_date: receiptExpiryDate || null,
+          receipt_date: receiptDate,
+          notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+        }
+        const { error } = await supabase.from("chemical_receipts").update(updates).eq("id", editingReceiptId)
+        if (error) throw error
+        toast.success("Receipt updated successfully")
+      } else {
+        // ── INSERT new receipts ──
+        const inserts = activeRows.map((r) => ({
+          chemical_id: r.chemical_id,
+          location_id: receiptLocationId,
+          supplier_id: receiptSupplierId,
+          number_of_units: r.quantity,
+          unit_price: r.rate,
+          batch_number: receiptBatchNumber,
+          expiry_date: receiptExpiryDate || null,
+          receipt_date: receiptDate,
+          notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+          is_deactivated: false,
+          received_by: user.id,
+        }))
 
-      const { error } = await supabase.from("chemical_receipts").insert(inserts)
-      if (error) throw error
+        const { error } = await supabase.from("chemical_receipts").insert(inserts)
+        if (error) throw error
 
-      // Also create transaction records for audit trail
-      const transactionInserts = activeRows.map((r) => ({
-        chemical_id: r.chemical_id,
-        location_id: receiptLocationId,
-        user_id: user.id,
-        type: "receipt",
-        quantity: r.quantity,
-        remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
-      }))
+        // Also create transaction records for audit trail
+        const transactionInserts = activeRows.map((r) => ({
+          chemical_id: r.chemical_id,
+          location_id: receiptLocationId,
+          user_id: user.id,
+          type: "receipt",
+          quantity: r.quantity,
+          remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
+        }))
 
-      const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
-      if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
-
-      toast.success("Store Receipt Voucher saved successfully")
+        const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
+        if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
+        toast.success("Store Receipt Voucher saved successfully")
+      }
       setShowReceiptDialog(false)
       resetReceiptForm()
       await loadRecords()
@@ -576,6 +600,33 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setShowIssueDialog(true)
   }
 
+  // ── Edit a Receipt (HO Central Stores Keeper only, before inspection is done) ──
+  const editReceipt = useCallback((receipt: ReceiptRecord) => {
+    if (!isHOCentralKeeper()) {
+      toast.error("Only the Head Office Central Stores Keeper can edit receipts")
+      return
+    }
+    setEditingReceiptId(receipt.id)
+    setReceiptVoucherNo(receipt.batch_number || "")
+    setReceiptDate(receipt.receipt_date || new Date().toISOString().split("T")[0])
+    setReceiptBatchNumber(receipt.batch_number || "")
+    setReceiptExpiryDate(receipt.expiry_date || "")
+    setReceiptSupplierId(receipt.supplier_id ?? null)
+    setReceiptLocationId(receipt.location_id ?? null)
+    setReceiptRows([
+      {
+        chemical_id: receipt.chemical_id,
+        quantity: receipt.number_of_units,
+        unit_type: receipt.chemicals?.measurement_unit || "",
+        rate: receipt.unit_price || 0,
+        ledger_folio: "",
+        amount_cedis: 0,
+        amount_pesewas: 0,
+      },
+    ])
+    setShowReceiptDialog(true)
+  }, [isHOCentralKeeper])
+
   const statusBadge = (confirmed: boolean) =>
     confirmed
       ? <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
@@ -660,7 +711,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                           </Button>
                           {!r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
                             <Button variant="ghost" size="sm" onClick={() => editIssuance(r)} title="Edit issuance">
-                              <Package className="h-4 w-4" />
+                              <Pencil className="h-4 w-4" />
                             </Button>
                           )}
                           {user?.id === r.issued_by || isHOUser() && (
@@ -709,6 +760,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                       <TableHead>Total (GH¢)</TableHead>
                       <TableHead>Receipt Date</TableHead>
                       <TableHead>Expiry Date</TableHead>
+                      {isHOCentralKeeper() && <TableHead className="text-center">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -725,6 +777,18 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                           <TableCell>{formatCurrency(total)}</TableCell>
                           <TableCell>{r.receipt_date || "—"}</TableCell>
                           <TableCell>{r.expiry_date || "—"}</TableCell>
+                          {isHOCentralKeeper() && (
+                            <TableCell className="text-center">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => editReceipt(r)}
+                                title="Edit receipt"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                            </TableCell>
+                          )}
                         </TableRow>
                       )
                     })}
@@ -1017,7 +1081,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       {/* ════════════════════════════════════════════════════
           STORE RECEIPT VOUCHER DIALOG (AV Number)
           ════════════════════════════════════════════════════ */}
-      <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) setReceiptDialogExpanded(false) }}>
+      <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) { setReceiptDialogExpanded(false); setEditingReceiptId(null); resetReceiptForm() } }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
             receiptDialogExpanded 
@@ -1029,8 +1093,8 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <div className="flex items-center justify-between border-b pb-3">
               <div className="text-center flex-1">
                 <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
-                <p className="font-semibold text-sm uppercase">Store Receipt Voucher</p>
-                <p className="text-xs text-muted-foreground">This ORIGINAL to be handed to the Officer from whom the Stores are received</p>
+                <p className="font-semibold text-sm uppercase">{editingReceiptId ? "Edit Store Receipt Voucher" : "Store Receipt Voucher"}</p>
+                <p className="text-xs text-muted-foreground">{editingReceiptId ? `Editing receipt #${editingReceiptId}` : "This ORIGINAL to be handed to the Officer from whom the Stores are received"}</p>
               </div>
               <Button
                 type="button"
@@ -1224,7 +1288,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <Button variant="outline" onClick={() => setShowReceiptDialog(false)}>Cancel</Button>
             <Button onClick={submitReceipt} disabled={submitting}>
               {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Save Receipt Voucher
+              {editingReceiptId ? "Update Receipt" : "Save Receipt Voucher"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -134,6 +134,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     return user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "HO Storekeeper"
   }, [user?.user_roles?.name])
 
+  // Defined BEFORE any callback that references it to avoid temporal dead zone
+  const isHeadOfficeAccountHead = useCallback(() => {
+    return user?.user_roles?.name === "Head Office Account Head"
+  }, [user?.user_roles?.name])
+
   const canSeeExpirationTab = useCallback(() => {
     return (
       isAdmin() ||
@@ -155,10 +160,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const canSeeInventoryTab = useCallback(() => {
     return isHOCentralKeeper() || isHeadOfficeExecutive()
   }, [isHOCentralKeeper, isHeadOfficeExecutive])
-
-  const isHeadOfficeAccountHead = useCallback(() => {
-    return user?.user_roles?.name === "Head Office Account Head"
-  }, [user?.user_roles?.name])
 
   const isRegionalManager = useCallback(() => {
     return user?.user_roles?.name === "Regional Manager"
@@ -505,8 +506,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
-                    {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                    {/* Receipts Tab — HO Account Head ONLY (NOT HO Central Store Keeper, NOT HO Executive) */}
+                    {!isAdmin() && isHeadOfficeAccountHead() && !isHOCentralKeeper() && (
                       <TabsTrigger value="receipts" className="text-xs md:text-sm py-2">
                         <Package className="h-3 w-3 mr-1" />
                         Receipts
@@ -669,8 +670,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Receipts Tab — HO Account Head & HO Central Store Keeper ONLY (NOT HO Executive) */}
-                  {!isAdmin() && (isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                  {/* Receipts Tab — HO Account Head ONLY (NOT HO Central Store Keeper, NOT HO Executive) */}
+                  {!isAdmin() && isHeadOfficeAccountHead() && !isHOCentralKeeper() && (
                     <TabsContent value="receipts" className="mt-0 space-y-4">
                       <IssuanceTracking />
                     </TabsContent>
