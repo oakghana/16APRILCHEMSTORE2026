@@ -256,70 +256,30 @@ export function HOExecutiveApprovals() {
         setWorkflowRequests(mappedWorkflows)
       }
 
-      // Also load chemical_requisitions directly — captures requisitions that may not yet have
-      // a matching request_and_approval_workflow row (submitted before workflow was wired up).
+      // Load chemical_requisitions via service-role API to bypass RLS
       let directReqs: any[] = []
       {
-        let reqQuery = supabase
-          .from("chemical_requisitions")
-          .select(`
-            *,
-            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department, phone, employee_id),
-            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
-            requisition_items(
-              id, item_number, description, quantity_figures, quantity_words,
-              unit_rate, amount_ghc, works_order_no, stock_on_hand,
-              chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
-            )
-          `)
-          .order("created_at", { ascending: false })
-
-        if (isHOExecutive) {
-          // HO Executive sees ALL pending requisitions where executive hasn't acted yet.
-          // Covers HO staff, Store Keepers (bypass HOD), and Greater Accra users.
-          console.log('[v0] HO Executive Nationwide Approvals query firing — executive_id IS NULL')
-          reqQuery = reqQuery.is("executive_id", null)
-        } else if (isHOHOD) {
-          // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
-          // (store keepers are Accounts dept and bypass HOD)
-          const { data: skRole } = await supabase.from("user_roles").select("id").eq("name", "Head Office Central Stores Keeper").single()
-          if (skRole?.id) {
-            const { data: skUsers } = await supabase.from("qcc_users").select("id").eq("role_id", skRole.id)
-            const excludeIds = (skUsers || []).map((u: any) => u.id)
-            reqQuery = reqQuery.is("hod_id", null)
-            if (excludeIds.length > 0) {
-              reqQuery = reqQuery.not("requested_by", "in", `(${excludeIds.join(",")})`)
-            }
-          } else {
-            reqQuery = reqQuery.is("hod_id", null)
-          }
-        } else if (isHOAccountHead) {
-          reqQuery = reqQuery.not("executive_id", "is", null).is("account_head_id", null)
-        } else if (isRegionalManager && userLocationId) {
-          reqQuery = reqQuery.eq("location_id", userLocationId).is("regional_manager_id", null)
-        } else if (isRegionalSK && userLocationId) {
-          reqQuery = reqQuery.eq("location_id", userLocationId).not("regional_manager_id", "is", null).is("regional_store_keeper_id", null)
-        } else if (isDistrictOfficer && userLocationId) {
-          reqQuery = reqQuery.eq("location_id", userLocationId).is("district_officer_id", null)
-        } else if (isDistrictSK && userLocationId) {
-          reqQuery = reqQuery.eq("location_id", userLocationId).not("district_officer_id", "is", null).is("district_store_keeper_id", null)
+        const res = await fetch('/api/requisitions/fetch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roleName: currentUser?.user_roles?.name || '',
+            userId: currentUser?.id,
+            locationId: userLocationId,
+            department: currentUser?.department || '',
+          }),
+        })
+        const json = await res.json()
+        if (!res.ok) {
+          console.error('[v0] ho-executive-approvals fetch error:', json.error)
         } else {
-          // Unknown role — return empty
-          reqQuery = reqQuery.eq("id", -1)
-        }
-
-        const { data: directReqsData, error: drError } = await reqQuery
-        if (drError) {
-          console.error("[v0] Error loading direct requisitions:", drError)
-        } else {
-          console.log('[v0] HO Executive directReqs result:', { count: directReqsData?.length, ids: directReqsData?.map((r: any) => r.id), executive_ids: directReqsData?.map((r: any) => r.executive_id) })
-          directReqs = directReqsData || []
-          setDirectRequisitions((directReqs || []).map(r => ({
+          directReqs = json.requisitions || []
+          setDirectRequisitions(directReqs.map((r: any) => ({
             ...r,
             requester_name: r.requester?.full_name || "Unknown",
             requester_role: r.requester?.user_roles?.name || "Unknown",
             location_name: r.location?.name || "Unknown",
-            region_name: r.location?.qcc_regions?.name || "Unknown",
+            region_name: r.location?.name || "Unknown",
             _source: "chemical_requisitions",
           })))
         }

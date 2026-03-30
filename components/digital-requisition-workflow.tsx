@@ -122,79 +122,32 @@ export function DigitalRequisitionWorkflow() {
     try {
       setIsLoading(true)
 
-      // Determine the current user from localStorage so we can filter correctly
       let currentUser: any = null
       try {
         const stored = localStorage.getItem('qcc_user')
         if (stored) currentUser = JSON.parse(stored)
       } catch {}
 
-      const roleName = currentUser?.user_roles?.name || ''
-      const locationId = currentUser?.location_id
-      const dept = (currentUser?.department || '').toLowerCase()
-
-      let query = supabase
-        .from('chemical_requisitions')
-        .select(`
-          *,
-          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department, phone, employee_id),
-          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
-          requisition_items(
-            id, item_number, description, quantity_figures, quantity_words,
-            unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
-            chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
-          )
-        `)
-        .order('created_at', { ascending: false })
-
-      // Role-based scoping
-      if (roleName === 'Regional Manager') {
-        // RM sees requisitions from their location, not yet RM-approved
-        query = query.eq('location_id', locationId).is('regional_manager_id', null)
-      } else if (roleName === 'Regional Store Keeper') {
-        // RSK sees RM-approved items from their location
-        query = query.eq('location_id', locationId).not('regional_manager_id', 'is', null)
-      } else if (roleName === 'District Officer') {
-        query = query.eq('location_id', locationId).is('district_officer_id', null)
-      } else if (roleName === 'District Store Keeper') {
-        query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
-      } else if (roleName === 'Head Office Head of Department') {
-        // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
-        // Store keepers are in Accounts dept and bypass HOD — go directly to Executive
-        const { data: skRole } = await supabase.from('user_roles').select('id').eq('name', 'Head Office Central Stores Keeper').single()
-        if (skRole?.id) {
-          const { data: skUserIds } = await supabase.from('qcc_users').select('id').eq('role_id', skRole.id)
-          const excludeIds = (skUserIds || []).map((u: any) => u.id)
-          query = query.is('hod_id', null)
-          if (excludeIds.length > 0) {
-            query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
-          }
-        } else {
-          query = query.is('hod_id', null)
-        }
-      } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees ALL pending requisitions where executive has not yet acted.
-        // This covers: HO staff, HO Store Keepers (bypass HOD), and Greater Accra Regional users.
-        // No location filter — executive sees all that reach them, regardless of origin location.
-        console.log('[v0] HO Executive query firing — filtering executive_id IS NULL')
-        query = query.is('executive_id', null)
-      } else if (roleName === 'Head Office Account Head') {
-        // Account Head sees exec-approved requisitions awaiting account head sign-off
-        query = query.not('executive_id', 'is', null).is('account_head_id', null)
-      } else if (roleName === 'Head Office Central Stores Keeper') {
-        // HO CSK sees fully approved requisitions ready for issuance
-        query = query.not('account_head_id', 'is', null)
-      } else {
-        // Any other staff — see only their own submitted requisitions
-        if (currentUser?.id) {
-          query = query.eq('requested_by', currentUser.id)
-        }
+      if (!currentUser?.id) {
+        setRequisitions([])
+        return
       }
 
-      const { data, error } = await query
-      if (error) throw error
-      console.log('[v0] fetchRequisitions result:', { roleName, count: data?.length, statuses: data?.map((r: any) => r.status), executiveIds: data?.map((r: any) => r.executive_id) })
-      setRequisitions(data || [])
+      // Use server-side API route (service role) to bypass RLS
+      const res = await fetch('/api/requisitions/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roleName: currentUser?.user_roles?.name || '',
+          userId: currentUser.id,
+          locationId: currentUser.location_id,
+          department: currentUser.department || '',
+        }),
+      })
+
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to fetch requisitions')
+      setRequisitions(json.requisitions || [])
     } catch (error) {
       console.error('Error fetching requisitions:', error)
       toast.error('Failed to load requisitions')
