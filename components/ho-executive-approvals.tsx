@@ -713,8 +713,7 @@ export function HOExecutiveApprovals() {
         toast.success(`Requisition ${isApproval ? "approved" : "rejected"} successfully`)
       }
 
-      // Refresh data
-      loadAllRequests()
+      // Close dialog and reset state first
       setSelectedRequest(null)
       setActionType(null)
       setActionNotes("")
@@ -724,6 +723,8 @@ export function HOExecutiveApprovals() {
       toastNotification.error("Failed to process request")
     } finally {
       setIsProcessing(false)
+      // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
+      loadAllRequests()
     }
   }
 

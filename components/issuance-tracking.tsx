@@ -16,7 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck } from "lucide-react"
+import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -163,9 +164,16 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [supervisingSig, setSupervisingSig] = useState("")
   const [receivedBy, setReceivedBy] = useState("")
   const [dateReceived, setDateReceived] = useState("")
-  const [fromLocationId, setFromLocationId] = useState<number | null>(null)
+const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [toLocationId, setToLocationId] = useState<number | null>(null)
-
+  
+  // ── Digital Waybill state (for Regional Store Keeper destinations) ──
+  const [showWaybillDialog, setShowWaybillDialog] = useState(false)
+  const [isRegionalDestination, setIsRegionalDestination] = useState(false)
+  const [pendingWaybillData, setPendingWaybillData] = useState<WaybillFormData | null>(null)
+  const [selectedOfficerName, setSelectedOfficerName] = useState("")
+  const [selectedOfficerRole, setSelectedOfficerRole] = useState("")
+  
   // ── Receipt form state (Store Receipt Voucher) ──
   const [receiptVoucherNo, setReceiptVoucherNo] = useState("")
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().split("T")[0])
@@ -245,8 +253,9 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     }
     const locRes = await locQuery
 
-    // Users: HO users see all; Regional SK sees region users; District SK sees location users
-    let userQuery = supabase.from("qcc_users").select("id, full_name").eq("status", "active").order("full_name")
+// Users: HO users see all; Regional SK sees region users; District SK sees location users
+  // Include user_roles to detect Regional Store Keepers for waybill requirement
+  let userQuery = supabase.from("qcc_users").select("id, full_name, location_id, user_roles(name)").eq("status", "active").order("full_name")
     if (!isHOUser()) {
       if (userRole === "Regional Store Keeper" && userRegionId) {
         userQuery = userQuery.eq("region_id", userRegionId)
@@ -394,12 +403,21 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   }
 
   // ── Submit Store Issue Voucher ──
-  const submitIssuance = async () => {
+  const submitIssuance = async (waybillData?: WaybillFormData) => {
     const activeRows = voucherRows.filter((r) => r.chemical_id && r.quantity > 0)
     if (!activeRows.length) { toast.error("Add at least one article"); return }
     if (!fromLocationId) { toast.error("Select issuing location"); return }
     if (!requisitionNo || requisitionNo.trim() === "") { toast.error("Requisition No. is mandatory"); return }
     if (!issueTo) { toast.error("Select an officer to issue to"); return }
+    
+    // If destination is a Regional Store Keeper and no waybill data, show waybill dialog
+    if (isRegionalDestination && !waybillData && !pendingWaybillData) {
+      setShowWaybillDialog(true)
+      return
+    }
+    
+    // Use provided waybill data or pending data
+    const finalWaybillData = waybillData || pendingWaybillData
 
     setSubmitting(true)
     const supabase = createClient()
@@ -415,14 +433,16 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
         issued_by: user?.id,
         issued_to: Number(issueTo) || null,
         requisition_number: requisitionNo, // Now mandatory
-        waybill_number: sivNumber,
+        waybill_number: finalWaybillData?.qcSerialNo || sivNumber,
         number_of_units: r.quantity,
         unit_type: r.unit_type,
         unit_price: r.rate,
         total_cost: r.rate * r.quantity,
         issuance_date: issueDate,
         purpose: department,
-        notes: `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`,
+        notes: finalWaybillData 
+          ? `Vehicle: ${finalWaybillData.vehicleNumber}. Driver: ${finalWaybillData.driverName}. Transported by: ${finalWaybillData.transportedBy}. Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`
+          : `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`,
         is_deactivated: false,
       }))
 
@@ -444,8 +464,13 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
     setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
     setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
     setFromLocationId(null); setToLocationId(null)
-        setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
+    setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
+    // Reset waybill state
+    setPendingWaybillData(null)
+    setIsRegionalDestination(false)
+    setSelectedOfficerName("")
+    setSelectedOfficerRole("")
   }
 
   // ── Submit Store Receipt Voucher ──
@@ -925,17 +950,22 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Issue To</Label>
-                <Select 
-                  value={issueTo} 
-                  onValueChange={(userId) => {
-                    setIssueTo(userId)
-                    // Auto-populate destination with the selected user's location
-                    const selectedUser = users.find(u => String(u.id) === userId)
-                    if (selectedUser?.location_id) {
-                      setToLocationId(selectedUser.location_id)
-                    }
-                  }}
-                >
+<Select
+  value={issueTo}
+  onValueChange={(userId) => {
+  setIssueTo(userId)
+  // Auto-populate destination with the selected user's location
+  const selectedUser = users.find((u: any) => String(u.id) === userId)
+  if (selectedUser?.location_id) {
+  setToLocationId(selectedUser.location_id)
+  }
+  // Check if destination is a Regional Store Keeper (requires waybill)
+  setSelectedOfficerName(selectedUser?.full_name || "")
+  setSelectedOfficerRole(selectedUser?.user_roles?.name || "")
+  const isRegionalSK = selectedUser?.user_roles?.name === "Regional Store Keeper"
+  setIsRegionalDestination(isRegionalSK)
+  }}
+  >
                   <SelectTrigger className="mt-1">
                     <SelectValue placeholder="Select officer" />
                   </SelectTrigger>
@@ -1089,19 +1119,54 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             </div>
           </div>
 
-          <DialogFooter className="pt-4 border-t">
-            <Button variant="outline" onClick={() => setShowIssueDialog(false)}>Cancel</Button>
-            <Button onClick={submitIssuance} disabled={submitting}>
-              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Save Issue Voucher
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+  <DialogFooter className="pt-4 border-t">
+  {isRegionalDestination && (
+    <div className="flex items-center gap-2 mr-auto text-sm text-amber-600">
+      <Truck className="h-4 w-4" />
+      <span>Waybill required for regional transport</span>
+    </div>
+  )}
+  <Button variant="outline" onClick={() => setShowIssueDialog(false)}>Cancel</Button>
+  <Button onClick={() => submitIssuance()} disabled={submitting}>
+  {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+  {isRegionalDestination ? "Continue to Waybill" : "Save Issue Voucher"}
+  </Button>
+  </DialogFooter>
+  </DialogContent>
+  </Dialog>
 
-      {/* ════════════════════════════════════════════════════
-          STORE RECEIPT VOUCHER DIALOG (AV Number)
-          ════════════════════════════════════════════════════ */}
+  {/* ════════════════════════════════════════════════════
+     DIGITAL WAYBILL DIALOG (For Regional Store Keeper destinations)
+  ════════════════════════════════════════════════════ */}
+  <DigitalWaybill
+    open={showWaybillDialog}
+    onOpenChange={(open) => {
+      setShowWaybillDialog(open)
+      if (!open) setPendingWaybillData(null)
+    }}
+    onComplete={async (waybillData) => {
+      setPendingWaybillData(waybillData)
+      setShowWaybillDialog(false)
+      // Now complete the issuance with waybill data
+      await submitIssuance(waybillData)
+    }}
+    requisitionNumber={requisitionNo}
+    destinationStore={locations.find(l => l.id === toLocationId)?.name || selectedOfficerName}
+    destinationRegion={selectedOfficerRole === "Regional Store Keeper" ? "Regional Store" : ""}
+    items={voucherRows
+      .filter(r => r.chemical_id && r.quantity > 0)
+      .map(r => ({
+        quantity: r.quantity,
+        description: `${chemicals.find(c => c.id === r.chemical_id)?.name || "Chemical"} (${r.unit_type || "units"})`,
+        remarks: "",
+      }))}
+    issuedBy={String(user?.id || "")}
+    issuedByName={user?.full_name || "Central Store Keeper"}
+  />
+  
+  {/* ════════════════════════════════════════════════════
+  STORE RECEIPT VOUCHER DIALOG (AV Number)
+  ════════════════════════════════════════════════════ */}
       <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) { setReceiptDialogExpanded(false); setEditingReceiptId(null); resetReceiptForm() } }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${

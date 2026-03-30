@@ -489,13 +489,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — for HO Executive and Account Head (read-only) */}
-                    {!isAdmin() && canSeeInventoryTab() && (
-                      <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
-                        Inventory {(isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>}
-                      </TabsTrigger>
-                    )}
-
                     {/* Analytics — HO Central Keeper + HO Executive + Account Head */}
                     {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
@@ -645,15 +638,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Inventory — read-only for HO Executive and Account Head */}
-                  {(isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
-                    <TabsContent value="inventory" className="mt-0 space-y-4">
-                      <InventoryModule readOnly={isHeadOfficeExecutive() || isHeadOfficeAccountHead()} />
-                    </TabsContent>
-                  )}
-
-                  {/* Analytics — HO Executive only */}
-                  {isHeadOfficeExecutive() && (
+                  {/* Analytics — HO Executive and Account Head */}
+                  {(isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="analytics" className="mt-0 space-y-4">
                       <AnalyticsDashboard />
                     </TabsContent>
