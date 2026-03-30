@@ -260,9 +260,9 @@ export function HOExecutiveApprovals() {
         setWorkflowRequests(mappedWorkflows)
       }
 
-      // Load chemical_requisitions via service-role API to bypass RLS
+        // Load chemical_requisitions via service-role API to bypass RLS
       let directReqs: any[] = []
-      {
+      try {
         console.log('[v0] ho-executive-approvals calling /api/requisitions/fetch with:', { roleName: user?.user_roles?.name, userId: user?.id, locationId: userLocationId })
         const res = await fetch('/api/requisitions/fetch', {
           method: 'POST',
@@ -285,10 +285,12 @@ export function HOExecutiveApprovals() {
             requester_name: r.requester?.full_name || "Unknown",
             requester_role: r.requester?.user_roles?.name || "Unknown",
             location_name: r.location?.name || "Unknown",
-            region_name: r.location?.name || "Unknown",
+            region_name: r.location?.qcc_regions?.name || r.location?.name || "Unknown",
             _source: "chemical_requisitions",
           })))
         }
+      } catch (fetchErr) {
+        console.error('[v0] Error fetching direct requisitions:', fetchErr)
       }
 
       // Load "My Approved" requests for HO Executive/Account Head/HOD — requisitions they approved
@@ -476,8 +478,9 @@ export function HOExecutiveApprovals() {
         rejectedToday
       })
 
-    } catch (err) {
-      console.error("[v0] Error loading requests:", err)
+    } catch (err: any) {
+      console.error("[v0] Error loading requests:", err?.message || err)
+      console.error("[v0] Error stack:", err?.stack)
       toastNotification.error("Failed to load requests")
     } finally {
       setIsLoading(false)
@@ -919,7 +922,7 @@ export function HOExecutiveApprovals() {
 
       {/* Request Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${user?.user_roles?.name === "Head Office Executive" ? "grid-cols-4" : "grid-cols-3"}`}>
+        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
           <TabsTrigger value="workflow" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
             Workflow Requests
@@ -927,7 +930,9 @@ export function HOExecutiveApprovals() {
               <Badge variant="destructive" className="ml-1">{stats.pendingWorkflow}</Badge>
             )}
           </TabsTrigger>
-          {user?.user_roles?.name === "Head Office Executive" && (
+          {(user?.user_roles?.name === "Head Office Executive" || 
+            user?.user_roles?.name === "Head Office Account Head" ||
+            user?.user_roles?.name === "Head Office Head of Department") && (
             <TabsTrigger value="myapproved" className="gap-2">
               <CheckCircle2 className="h-4 w-4" />
               My Approved
@@ -1388,8 +1393,10 @@ export function HOExecutiveApprovals() {
           </Card>
         </TabsContent>
 
-        {/* My Approved Tab - For HO Executive to track their approvals */}
-        {user?.user_roles?.name === "Head Office Executive" && (
+        {/* My Approved Tab - For HO Executive/Account Head/HOD to track their approvals */}
+        {(user?.user_roles?.name === "Head Office Executive" || 
+          user?.user_roles?.name === "Head Office Account Head" ||
+          user?.user_roles?.name === "Head Office Head of Department") && (
           <TabsContent value="myapproved" className="mt-4">
             <Card>
               <CardHeader>

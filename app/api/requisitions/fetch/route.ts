@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       .select(`
         *,
         requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
-        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type),
+        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
         requisition_items(
           id, item_number, description, quantity_figures, quantity_words,
           unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
