@@ -108,15 +108,14 @@ export function DigitalRequisitionWorkflow() {
         return
       }
 
-      // Use server-side API route (service role) to bypass RLS
-      const res = await fetch('/api/requisitions/fetch', {
+      // Use workflow-all API to get ALL requisitions (not role-filtered)
+      // This provides a complete view of the approval workflow status
+      const res = await fetch('/api/requisitions/workflow-all', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          roleName: currentUser?.user_roles?.name || '',
           userId: currentUser.id,
           locationId: currentUser.location_id,
-          department: currentUser.department || '',
         }),
       })
 
@@ -560,24 +559,65 @@ export function DigitalRequisitionWorkflow() {
           {approvedReqs.length === 0 ? (
             <Alert>
               <CheckCircle2 className="h-4 w-4" />
-              <AlertDescription>No approved requisitions</AlertDescription>
+              <AlertDescription>No approved requisitions awaiting issuance</AlertDescription>
             </Alert>
           ) : (
             <div className="space-y-4">
               {approvedReqs.map((req: any) => (
-                <Card key={req.id} className="border">
-                  <CardContent className="pt-5">
+                <Card key={req.id} className="border border-green-200 bg-green-50/30">
+                  <CardContent className="pt-5 space-y-3">
                     <div className="flex items-start justify-between">
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="font-semibold">{req.requisition_number}</h3>
-                          {getStatusBadge(req.status)}
+                          <Badge className="bg-green-600">Approved</Badge>
                         </div>
                         <p className="text-sm text-muted-foreground">{req.department}</p>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(req.created_at).toLocaleDateString()}
+                        {new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </p>
+                    </div>
+                    
+                    {/* Approval trail */}
+                    <div className="pt-3 border-t space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground">Approval Trail:</p>
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        {req.hod_id && (
+                          <Badge variant="outline" className="bg-white">
+                            <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
+                            HOD: {req.hod_approver_name || 'Approved'}
+                          </Badge>
+                        )}
+                        {req.executive_id && (
+                          <Badge variant="outline" className="bg-white">
+                            <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
+                            Executive: {req.executive_approver_name || 'Approved'}
+                          </Badge>
+                        )}
+                        {req.account_head_id && (
+                          <Badge variant="outline" className="bg-white">
+                            <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
+                            Account Head: {req.account_head_approver_name || 'Approved'}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-amber-600 font-medium flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        Awaiting issuance by Central Store Keeper
+                      </p>
+                    </div>
+                    
+                    {/* Requester and location */}
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                      <div>
+                        <span className="text-muted-foreground">Requester:</span>{' '}
+                        <span className="font-medium">{req.requester?.full_name || req.requester_name || 'Unknown'}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Location:</span>{' '}
+                        <span className="font-medium">{req.location?.name || req.location_name || 'Unknown'}</span>
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
