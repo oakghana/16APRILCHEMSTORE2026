@@ -199,93 +199,29 @@ export function DigitalRequisitionWorkflow() {
     try {
       setIsSubmitting(true)
 
-      const now = new Date().toISOString()
-      const roleName = user?.user_roles?.name
+      // Use server-side API route to bypass RLS
+      const res = await fetch('/api/requisitions/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requisitionId,
+          approve,
+          userId: user?.id,
+          roleName: user?.user_roles?.name,
+          remarks: approvalRemarks,
+        }),
+      })
 
-      // Role-specific columns on chemical_requisitions
-      let updateData: Record<string, any> = {}
-      if (roleName === 'Regional Manager') {
-        updateData = {
-          regional_manager_id: user?.id,
-          regional_manager_approval: approve ? 'approved' : 'rejected',
-          regional_manager_approved_at: now,
-          regional_manager_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'Regional Store Keeper') {
-        updateData = {
-          regional_store_keeper_id: user?.id,
-          regional_store_keeper_approval: approve ? 'approved' : 'rejected',
-          regional_store_keeper_approved_at: now,
-          regional_store_keeper_remarks: approvalRemarks,
-          status: approve ? 'Approved' : 'Rejected',
-        }
-      } else if (roleName === 'District Officer') {
-        updateData = {
-          district_officer_id: user?.id,
-          district_officer_approval: approve ? 'approved' : 'rejected',
-          district_officer_approved_at: now,
-          district_officer_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'District Store Keeper') {
-        updateData = {
-          district_store_keeper_id: user?.id,
-          district_store_keeper_approval: approve ? 'approved' : 'rejected',
-          district_store_keeper_approved_at: now,
-          district_store_keeper_remarks: approvalRemarks,
-          status: approve ? 'Approved' : 'Rejected',
-        }
-      } else if (roleName === 'Head Office Head of Department') {
-        updateData = {
-          hod_id: user?.id,
-          hod_approval: approve ? 'approved' : 'rejected',
-          hod_approved_at: now,
-          hod_remarks: approvalRemarks,
-        }
-      } else if (roleName === 'Head Office Executive') {
-        updateData = {
-          executive_id: user?.id,
-          executive_approval: approve ? 'approved' : 'rejected',
-          executive_approved_at: now,
-          executive_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'Head Office Account Head') {
-        updateData = {
-          account_head_id: user?.id,
-          account_head_approval: approve ? 'approved' : 'rejected',
-          account_head_approved_at: now,
-          account_head_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'Head Office Central Stores Keeper') {
-        updateData = {
-          central_store_keeper_id: user?.id,
-          central_store_keeper_processed_at: now,
-          central_store_keeper_remarks: approvalRemarks,
-          status: approve ? 'Approved' : 'Rejected',
-        }
-      } else {
-        // Fallback — use legacy status field
-        updateData = { status: approve ? 'Approved' : 'Rejected' }
-      }
-
-      // Update chemical_requisitions with role-specific columns
-      const { error: updateError } = await supabase
-        .from('chemical_requisitions')
-        .update(updateData)
-        .eq('id', requisitionId)
-
-      if (updateError) throw updateError
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to process approval')
 
       toast.success(`Requisition ${approve ? 'approved' : 'rejected'} successfully`)
       setApprovalRemarks('')
       setSelectedRequisition(null)
       fetchRequisitions()
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing approval:', error)
-      toast.error('Failed to process approval')
+      toast.error(error.message || 'Failed to process approval')
     } finally {
       setIsSubmitting(false)
     }
