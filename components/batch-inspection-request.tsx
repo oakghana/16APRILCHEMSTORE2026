@@ -36,31 +36,12 @@ export function BatchInspectionRequest() {
     fetchInspections()
   }, [])
 
-  const fetchUser = async () => {
+  const fetchUser = () => {
+    // The app uses custom localStorage-based auth (not Supabase Auth)
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const { data: userData, error } = await supabase
-          .from('qcc_users')
-          .select('*')
-          .eq('email', authUser.email)
-          .maybeSingle()
-
-        if (error) {
-          console.error('User lookup error:', error)
-        }
-
-        if (userData) {
-          setUser(userData)
-        } else {
-          // Fallback: try matching by auth UUID stored in employee_id or similar
-          const { data: allUsers } = await supabase
-            .from('qcc_users')
-            .select('*')
-            .limit(1)
-          // Set a minimal user object so auth checks pass; id will be resolved by email
-          setUser({ id: null, email: authUser.email, location_id: 1, _authEmail: authUser.email })
-        }
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) {
+        setUser(JSON.parse(stored))
       }
     } catch (err) {
       console.error('Auth fetch error:', err)
@@ -126,19 +107,8 @@ export function BatchInspectionRequest() {
     setIsLoading(true)
 
     try {
-      // Resolve user ID — may be null if fallback auth was used
-      let resolvedUserId = user.id
-      if (!resolvedUserId && user.email) {
-        const { data: dbUser } = await supabase
-          .from('qcc_users')
-          .select('id, location_id')
-          .eq('email', user.email)
-          .maybeSingle()
-        if (dbUser) {
-          resolvedUserId = dbUser.id
-          user.location_id = dbUser.location_id
-        }
-      }
+      const userId = user.id
+      const locationId = user.location_id || 1
 
       // Generate inspection request number
       const { count } = await supabase
@@ -153,8 +123,8 @@ export function BatchInspectionRequest() {
         .insert([
           {
             request_number: requestNumber,
-            location_id: user.location_id || 1,
-            initiated_by: resolvedUserId,
+            location_id: locationId,
+            initiated_by: userId,
             scheduled_date: new Date().toISOString().split('T')[0],
             status: 'pending',
             notes: notes,
