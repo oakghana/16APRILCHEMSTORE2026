@@ -24,24 +24,20 @@ import { usePermissions } from "@/lib/permissions"
 import { useToast } from "@/hooks/use-toast"
 
 interface AuditLog {
-  id: string
-  user_id: string
+  id: string | number
+  user_id: number | null
+  user_email?: string
   action: string
   table_name?: string
-  record_id?: string
+  record_id?: string | number
   old_values?: any
   new_values?: any
-  module: string
   description: string
   severity: string
   created_at: string
-  qcc_users?: {
-    full_name: string
-    email: string
-  }
   ip_address?: string
   user_agent?: string
-  metadata?: any
+  session_id?: string
 }
 
 interface AuditFilters {
@@ -49,7 +45,6 @@ interface AuditFilters {
   endDate?: Date
   userId?: string
   action?: string
-  module?: string
   severity?: string
   searchTerm?: string
 }
@@ -60,7 +55,7 @@ export function AuditTrailViewer() {
   const [totalCount, setTotalCount] = useState(0)
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize] = useState(50)
-  const [filters, setFilters] = useState<AuditFilters>({ module: "all", severity: "all" })
+  const [filters, setFilters] = useState<AuditFilters>({ severity: "all" })
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null)
   const [showFilters, setShowFilters] = useState(false)
 
@@ -106,7 +101,7 @@ export function AuditTrailViewer() {
   }
 
   const clearFilters = () => {
-    setFilters({ module: "all", severity: "all" })
+    setFilters({ severity: "all" })
     setCurrentPage(1)
   }
 
@@ -275,27 +270,6 @@ export function AuditTrailViewer() {
               </div>
 
               <div className="space-y-2">
-                <Label>Module</Label>
-                <Select
-                  value={filters.module || "all"}
-                  onValueChange={(value) => handleFilterChange("module", value || "all")}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="All modules" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All modules</SelectItem>
-                    <SelectItem value="auth">Authentication</SelectItem>
-                    <SelectItem value="chemicals">Chemicals</SelectItem>
-                    <SelectItem value="users">Users</SelectItem>
-                    <SelectItem value="locations">Locations</SelectItem>
-                    <SelectItem value="system">System</SelectItem>
-                    <SelectItem value="security">Security</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
                 <Label>Severity</Label>
                 <Select
                   value={filters.severity || "all"}
@@ -360,14 +334,14 @@ export function AuditTrailViewer() {
             <div className="space-y-4">
               <Table>
                 <TableHeader>
-                  <TableRow>
+                    <TableRow>
                     <TableHead>Date/Time</TableHead>
-                    <TableHead>User</TableHead>
+                    <TableHead>User / Email</TableHead>
                     <TableHead>Action</TableHead>
-                    <TableHead>Module</TableHead>
+                    <TableHead>Table</TableHead>
                     <TableHead>Description</TableHead>
                     <TableHead>Severity</TableHead>
-                    <TableHead>Actions</TableHead>
+                    <TableHead>Details</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -378,17 +352,14 @@ export function AuditTrailViewer() {
                       </TableCell>
                       <TableCell>
                         <div>
-                          <div className="font-medium">{log.qcc_users?.full_name || "System"}</div>
-                          {log.qcc_users?.email && (
-                            <div className="text-sm text-muted-foreground">{log.qcc_users.email}</div>
-                          )}
+                          <div className="font-medium text-sm">{log.user_email || `User #${log.user_id || "System"}`}</div>
                         </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{log.action}</Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="secondary">{log.module}</Badge>
+                        <span className="text-xs text-muted-foreground font-mono">{log.table_name || "—"}</span>
                       </TableCell>
                       <TableCell className="max-w-md truncate">{log.description}</TableCell>
                       <TableCell>
@@ -421,16 +392,18 @@ export function AuditTrailViewer() {
                                   </div>
                                   <div>
                                     <Label className="text-sm font-medium">User</Label>
-                                    <p>{selectedLog.qcc_users?.full_name || "System"}</p>
+                                    <p>{selectedLog.user_email || `User #${selectedLog.user_id}` || "System"}</p>
                                   </div>
                                   <div>
                                     <Label className="text-sm font-medium">Action</Label>
                                     <Badge variant="outline">{selectedLog.action}</Badge>
                                   </div>
+                                  {selectedLog.table_name && (
                                   <div>
-                                    <Label className="text-sm font-medium">Module</Label>
-                                    <Badge variant="secondary">{selectedLog.module}</Badge>
+                                    <Label className="text-sm font-medium">Table</Label>
+                                    <p className="font-mono text-sm">{selectedLog.table_name}</p>
                                   </div>
+                                  )}
                                   <div>
                                     <Label className="text-sm font-medium">Severity</Label>
                                     <Badge variant={getSeverityColor(selectedLog.severity)} className="gap-1">

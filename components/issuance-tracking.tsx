@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2 } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil } from "lucide-react"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -149,6 +149,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   const [showReturnDialog, setShowReturnDialog] = useState(false)
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
   const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
+  const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null)
 
   // ── Issuance form state ──
   const [sivNumber, setSivNumber] = useState("")
@@ -200,6 +201,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
   // Regional & District Store Keepers cannot create receipts
   const canCreateReceipt = useCallback(() => {
     return userRole !== "Regional Store Keeper" && userRole !== "District Store Keeper"
+  }, [userRole])
+
+  const isHOCentralKeeper = useCallback(() => {
+    return userRole === "Head Office Central Stores Keeper"
   }, [userRole])
 
   // ── Load reference data filtered by user's region/location ──
@@ -575,6 +580,33 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
     setShowIssueDialog(true)
   }
+
+  // ── Edit a Receipt (HO Central Stores Keeper only, before inspection is done) ──
+  const editReceipt = useCallback((receipt: ReceiptRecord) => {
+    if (!isHOCentralKeeper()) {
+      toast.error("Only the Head Office Central Stores Keeper can edit receipts")
+      return
+    }
+    setEditingReceiptId(receipt.id)
+    setReceiptVoucherNo(receipt.batch_number || "")
+    setReceiptDate(receipt.receipt_date || new Date().toISOString().split("T")[0])
+    setReceiptBatchNumber(receipt.batch_number || "")
+    setReceiptExpiryDate(receipt.expiry_date || "")
+    setReceiptSupplierId(receipt.supplier_id ?? null)
+    setReceiptLocationId(receipt.location_id ?? null)
+    setReceiptRows([
+      {
+        chemical_id: receipt.chemical_id,
+        quantity: receipt.number_of_units,
+        unit_type: receipt.chemicals?.measurement_unit || "",
+        rate: receipt.unit_price || 0,
+        ledger_folio: "",
+        amount_cedis: 0,
+        amount_pesewas: 0,
+      },
+    ])
+    setShowReceiptDialog(true)
+  }, [isHOCentralKeeper])
 
   const statusBadge = (confirmed: boolean) =>
     confirmed
