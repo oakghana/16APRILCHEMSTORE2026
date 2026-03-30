@@ -172,6 +172,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [station, setStation] = useState("")
   const [issueTo, setIssueTo] = useState("")
   const [requisitionNo, setRequisitionNo] = useState("")
+  const [isPrePopulated, setIsPrePopulated] = useState(false) // Lock fields when auto-populated from requisition
   const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [storekeeperSig, setStorekeeperSig] = useState("")
   const [supervisingSig, setSupervisingSig] = useState("")
@@ -345,22 +346,34 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   // ── Auto-populate form from prePopulateRequisition ──
   useEffect(() => {
     if (prePopulateRequisition && chemicals.length > 0) {
+      console.log('[v0] Auto-populate requisition data:', {
+        requisition_number: prePopulateRequisition.requisition_number,
+        department: prePopulateRequisition.department,
+        items: prePopulateRequisition.requisition_items?.map((i: any) => ({
+          chemical_id: i.chemical_id,
+          quantity: i.quantity_figures,
+          chemicals: i.chemicals
+        }))
+      })
+      
       // Set basic fields
       setRequisitionNo(prePopulateRequisition.requisition_number)
       setDepartment(prePopulateRequisition.department || "")
       setStation(prePopulateRequisition.station || "")
       
       // Pre-fill voucher rows from requisition items
-      const filledRows = prePopulateRequisition.requisition_items.map(item => {
-        const relevantStocks = chemicalStocks.filter(s => s.chemical_id === item.chemical_id)
+      const filledRows = prePopulateRequisition.requisition_items.map((item: any) => {
+        // Get chemical_id from item.chemical_id or from nested item.chemical.id or item.chemicals.id
+        const chemicalId = item.chemical_id || item.chemical?.id || item.chemicals?.id
+        const relevantStocks = chemicalStocks.filter(s => s.chemical_id === chemicalId)
         const stockInfo = relevantStocks.find(s => s.location_id === userLocationId) || relevantStocks[0]
-        const chemical = chemicals.find(c => c.id === item.chemical_id)
+        const chemical = chemicals.find(c => c.id === chemicalId)
         return {
-          chemical_id: item.chemical_id,
+          chemical_id: chemicalId,
           quantity: item.quantity_figures,
-          unit_type: chemical?.measurement_unit || item.chemicals?.measurement_unit || "units",
+          unit_type: chemical?.measurement_unit || item.chemical?.measurement_unit || item.chemicals?.measurement_unit || "units",
           rate: stockInfo?.unit_price || 0,
-          ledger_folio: "",
+          ledger_folio: item.ledger_folio || "",
         }
       })
       
@@ -369,7 +382,9 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         filledRows.push(emptyRow())
       }
       
+      console.log('[v0] Filled voucher rows:', filledRows)
       setVoucherRows(filledRows)
+      setIsPrePopulated(true) // Lock department, requisition no, quantities
       
       // Open the issue dialog
       setShowIssueDialog(true)
@@ -512,11 +527,12 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     }
   }
 
-  const resetIssueForm = () => {
-    setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
-    setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
-    setFromLocationId(null); setToLocationId(null)
-    setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
+const resetIssueForm = () => {
+setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
+setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
+setFromLocationId(null); setToLocationId(null)
+setIsPrePopulated(false) // Unlock fields when form is reset
+setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
     // Reset waybill state
     setPendingWaybillData(null)
@@ -989,8 +1005,8 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
             {/* Row 2: Department + Station */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
-                <Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className="mt-1" />
+<Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
+<Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Station</Label>
@@ -1029,8 +1045,8 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Requisition No. *</Label>
-                <Input placeholder="Requisition number" value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} className="mt-1" />
+<Label className="text-xs font-semibold uppercase tracking-wide">Requisition No. *</Label>
+<Input placeholder="Requisition number" value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
               </div>
             </div>
 
@@ -1099,8 +1115,9 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
                           <Select
                             value={row.chemical_id ? String(row.chemical_id) : ""}
                             onValueChange={(v) => updateVoucherRow(voucherRows, setVoucherRows, i, "chemical_id", Number(v))}
+                            disabled={isPrePopulated && !!row.chemical_id}
                           >
-                            <SelectTrigger className="h-8 text-xs">
+                            <SelectTrigger className={`h-8 text-xs ${isPrePopulated && row.chemical_id ? 'bg-muted cursor-not-allowed' : ''}`}>
                               <SelectValue placeholder="Select..." />
                             </SelectTrigger>
                             <SelectContent>
@@ -1118,7 +1135,8 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
                         <td className="p-1">
                           <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "quantity", Number(e.target.value))}
-                            className="h-8 text-xs text-center" />
+                            className={`h-8 text-xs text-center ${isPrePopulated && row.chemical_id ? 'bg-muted cursor-not-allowed' : ''}`}
+                            readOnly={isPrePopulated && !!row.chemical_id} />
                         </td>
                         <td className="p-1">
                           <Input value={row.unit_type} placeholder="unit"
