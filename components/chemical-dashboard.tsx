@@ -303,12 +303,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
           {/* Right actions */}
           <div className="flex items-center gap-1 md:gap-2 flex-shrink-0">
-            {onShowWorkflowGuide && (
+            {onShowWorkflowGuide && isAdmin && (
               <Button
                 size="icon"
                 variant="ghost"
                 onClick={onShowWorkflowGuide}
-                title="How To — Workflow Guide"
+                title="Workflow Guide (Admin)"
                 className="h-7 w-7 md:h-8 md:w-8"
               >
                 <HelpCircle className="h-4 w-4" />

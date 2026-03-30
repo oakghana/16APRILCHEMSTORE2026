@@ -126,14 +126,28 @@ export function ChemicalRequisitionForm() {
     setLocations(data || [])
   }, [])
 
-  const fetchRequisitions = useCallback(async (userId: number) => {
-    const { data } = await supabase
-      .from('chemical_requisitions')
-      .select('requisition_number, status, created_at, department')
-      .eq('requested_by', userId)
-      .order('created_at', { ascending: false })
-      .limit(8)
-    setRequisitions(data || [])
+  const fetchRequisitions = useCallback(async (userId: number, roleName?: string) => {
+    // HO Central SK, HO Executive, HO Accounts Head, and Admin see ALL requisitions for tracking
+    const isHOTracker = roleName && [
+      'Head Office Central Stores Keeper',
+      'Head Office Executive',
+      'Head Office Authority',
+      'Head Office Account Head',
+      'Admin',
+    ].includes(roleName)
+
+    try {
+      const params = new URLSearchParams({
+        userId: String(userId),
+        hoTracker: isHOTracker ? 'true' : 'false',
+      })
+      const res = await fetch(`/api/requisitions/list?${params}`)
+      if (!res.ok) throw new Error('Failed to fetch requisitions')
+      const data = await res.json()
+      setRequisitions(data || [])
+    } catch (err) {
+      console.error('[v0] fetchRequisitions error:', err)
+    }
   }, [])
 
   useEffect(() => {
@@ -144,7 +158,7 @@ export function ChemicalRequisitionForm() {
   useEffect(() => {
     if (user) {
       fetchChemicalsWithStock(user.location_id || null)
-      fetchRequisitions(user.id)
+      fetchRequisitions(user.id, user.user_roles?.name)
     }
   }, [user])
 
@@ -637,8 +651,28 @@ export function ChemicalRequisitionForm() {
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Your Requisitions</CardTitle>
-              <CardDescription>Recent submissions</CardDescription>
+              <CardTitle className="text-base">
+                {user?.user_roles?.name && [
+                  'Head Office Central Stores Keeper',
+                  'Head Office Executive',
+                  'Head Office Account Head',
+                  'Head Office Authority',
+                  'Admin',
+                ].includes(user.user_roles.name)
+                  ? 'All Requisitions'
+                  : 'Your Requisitions'}
+              </CardTitle>
+              <CardDescription>
+                {user?.user_roles?.name && [
+                  'Head Office Central Stores Keeper',
+                  'Head Office Executive',
+                  'Head Office Account Head',
+                  'Head Office Authority',
+                  'Admin',
+                ].includes(user.user_roles.name)
+                  ? 'Latest submissions across all users'
+                  : 'Recent submissions'}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               {requisitions.length === 0 ? (
@@ -650,7 +684,7 @@ export function ChemicalRequisitionForm() {
                       <div>
                         <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
                         <p className="text-xs text-muted-foreground">
-                          {req.department} · {new Date(req.created_at).toLocaleDateString()}
+                          {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
                         </p>
                       </div>
                       <Badge variant={statusVariant(req.status)} className="text-xs capitalize">

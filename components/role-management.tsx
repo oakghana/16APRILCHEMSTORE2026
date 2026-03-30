@@ -16,6 +16,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog"
+import { Switch } from "@/components/ui/switch"
 import { ShieldCheck, Plus, Pencil, Loader2, Users, RefreshCw, Maximize2, Minimize2 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -343,14 +344,19 @@ export function RoleManagement() {
                       <Pencil className="h-3 w-3 mr-1" />
                       Edit
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="flex-1 text-xs"
-                      onClick={() => toggleRoleActive(role)}
+                    <div
+                      className="flex items-center gap-1.5 flex-1 justify-end"
+                      title={role.active ? "Disable to hide this role from user assignment" : "Enable to allow assigning this role to users"}
                     >
-                      {role.active ? "Deactivate" : "Activate"}
-                    </Button>
+                      <span className="text-xs text-muted-foreground">
+                        {role.active ? "Enabled" : "Disabled"}
+                      </span>
+                      <Switch
+                        checked={role.active}
+                        onCheckedChange={() => toggleRoleActive(role)}
+                        aria-label={`Toggle ${role.name} role`}
+                      />
+                    </div>
                   </div>
                 </CardContent>
               </Card>

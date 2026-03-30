@@ -97,16 +97,13 @@ export function BatchInspectionRequest() {
 
   const fetchInspections = async () => {
     try {
-      const { data, error } = await supabase
-        .from('inspection_requests')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(5)
-
-      if (error) throw error
+      // Use API route with service-role key to bypass RLS — HO Central SK must see ALL inspections
+      const response = await fetch('/api/inspections/list')
+      if (!response.ok) throw new Error('Failed to fetch inspections')
+      const data = await response.json()
       setInspections(data || [])
     } catch (err) {
-      console.error(err)
+      console.error('[v0] fetchInspections error:', err)
     }
   }
 
