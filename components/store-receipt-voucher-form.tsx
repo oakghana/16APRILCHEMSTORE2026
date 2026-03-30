@@ -23,25 +23,22 @@ interface StoreReceiptItem {
 
 interface StoreReceiptVoucherForm {
   id?: string;
-  form_number: string;
-  date_created: string;
-  received_from: string;
-  account_date: string;
+  voucher_number: string;
+  voucher_date: string;
+  from_source: string;
   storekeeper_signature: string;
   items: StoreReceiptItem[];
   status: 'draft' | 'submitted' | 'approved' | 'rejected';
-  created_by: string;
-  pid?: string;
+  notes?: string;
 }
 
 export function StoreReceiptVoucherFormComponent() {
   const { toast } = useToast();
   const supabase = createClient();
   const [formData, setFormData] = useState<StoreReceiptVoucherForm>({
-    form_number: '',
-    date_created: new Date().toISOString().split('T')[0],
-    received_from: '',
-    account_date: new Date().toISOString().split('T')[0],
+    voucher_number: '',
+    voucher_date: new Date().toISOString().split('T')[0],
+    from_source: '',
     storekeeper_signature: '',
     items: [
       {
@@ -55,7 +52,7 @@ export function StoreReceiptVoucherFormComponent() {
       },
     ],
     status: 'draft',
-    created_by: '',
+    notes: '',
   });
 
   const [loading, setLoading] = useState(false);
@@ -78,7 +75,7 @@ export function StoreReceiptVoucherFormComponent() {
         .padStart(7, '0');
       const num = `AV${nextNumber}`;
       setFormNumber(num);
-      setFormData((prev) => ({ ...prev, form_number: num }));
+      setFormData((prev) => ({ ...prev, voucher_number: num }));
     } catch (error) {
       console.error('Error generating form number:', error);
       toast({
@@ -140,16 +137,21 @@ export function StoreReceiptVoucherFormComponent() {
       const user = stored ? JSON.parse(stored) : null
       if (!user) throw new Error('User not found');
 
+      const totalCedis = calculateTotal()
+
       const { data: insertedForm, error: formError } = await supabase
         .from('store_receipt_vouchers')
         .insert({
-          form_number: formData.form_number,
-          date_created: formData.date_created,
-          received_from: formData.received_from,
-          account_date: formData.account_date,
+          voucher_number: formData.voucher_number,
+          voucher_date: formData.voucher_date,
+          from_source: formData.from_source,
           storekeeper_signature: formData.storekeeper_signature,
+          storekeeper_id: user.id,
+          location_id: user.location_id || null,
           status: formData.status,
-          created_by: user.user.id,
+          notes: formData.notes || null,
+          total_amount_cedis: totalCedis,
+          total_amount_pesewas: Math.round(totalCedis * 100),
         })
         .select();
 
@@ -157,12 +159,13 @@ export function StoreReceiptVoucherFormComponent() {
 
       if (formData.items.length > 0) {
         const itemsToInsert = formData.items.map((item) => ({
-          store_receipt_voucher_id: insertedForm[0].id,
+          voucher_id: insertedForm[0].id,
           ledger_folio: item.ledger_folio,
           quantity: item.quantity,
           description: item.description,
           rate: item.rate,
-          amount: item.amount,
+          amount_cedis: item.amount,
+          amount_pesewas: Math.round(item.amount * 100),
           credit_to_head: item.credit_to_head,
           credit_to_item: item.credit_to_item,
         }));
@@ -176,15 +179,14 @@ export function StoreReceiptVoucherFormComponent() {
 
       toast({
         title: 'Success',
-        description: `Store Receipt Voucher ${formData.form_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully!`,
+        description: `Store Receipt Voucher ${formData.voucher_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully!`,
       });
 
       generateFormNumber();
       setFormData({
-        form_number: '',
-        date_created: new Date().toISOString().split('T')[0],
-        received_from: '',
-        account_date: new Date().toISOString().split('T')[0],
+        voucher_number: '',
+        voucher_date: new Date().toISOString().split('T')[0],
+        from_source: '',
         storekeeper_signature: '',
         items: [
           {
@@ -198,7 +200,7 @@ export function StoreReceiptVoucherFormComponent() {
           },
         ],
         status: 'draft',
-        created_by: user.user.id,
+        notes: '',
       });
     } catch (error) {
       console.error('Error submitting form:', error);
@@ -242,9 +244,9 @@ export function StoreReceiptVoucherFormComponent() {
             <div>
               <label className="block text-sm font-medium mb-1">From:</label>
               <Input
-                value={formData.received_from}
+                value={formData.from_source}
                 onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, received_from: e.target.value }))
+                  setFormData((prev) => ({ ...prev, from_source: e.target.value }))
                 }
                 placeholder="Sender name and location"
                 required
@@ -253,11 +255,11 @@ export function StoreReceiptVoucherFormComponent() {
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-1">A/c of:</label>
+                <label className="block text-sm font-medium mb-1">Voucher Date:</label>
                 <Input
-                  value={formData.account_date}
+                  value={formData.voucher_date}
                   onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, account_date: e.target.value }))
+                    setFormData((prev) => ({ ...prev, voucher_date: e.target.value }))
                   }
                   type="date"
                 />

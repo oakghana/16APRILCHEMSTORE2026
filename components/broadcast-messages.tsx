@@ -15,11 +15,11 @@ interface BroadcastMessage {
   content: string
   priority: string
   sender_id: number
+  sender_name?: string
   created_at: string
   is_read?: boolean
   read_at?: string | null
   broadcast_recipients?: Array<{ id: string; is_read: boolean; read_at: string | null }>
-  qcc_users?: { full_name: string }
   read_count?: number
   total_recipients?: number
   read_percentage?: number
@@ -174,7 +174,7 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
                       </div>
                       <p className="text-xs text-muted-foreground truncate mb-1">
                         {tab === "inbox"
-                          ? `From ${msg.qcc_users?.full_name ?? "Unknown"}`
+                          ? `From ${msg.sender_name ?? "Unknown"}`
                           : `${msg.read_count ?? 0}/${msg.total_recipients ?? 0} read`}
                       </p>
                       <p className="text-xs text-muted-foreground/70">
@@ -213,7 +213,7 @@ export function BroadcastMessages({ currentUser }: BroadcastMessagesProps) {
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {tab === "inbox"
-                    ? `From ${selectedMessage.qcc_users?.full_name ?? "Unknown"} · ${formatDistanceToNow(new Date(selectedMessage.created_at), { addSuffix: true })}`
+                    ? `From ${selectedMessage.sender_name ?? "Unknown"} · ${formatDistanceToNow(new Date(selectedMessage.created_at), { addSuffix: true })}`
                     : `Sent ${formatDistanceToNow(new Date(selectedMessage.created_at), { addSuffix: true })}`}
                 </p>
               </div>
