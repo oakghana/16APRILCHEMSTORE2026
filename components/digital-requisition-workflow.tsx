@@ -64,10 +64,18 @@ export function DigitalRequisitionWorkflow() {
   const [approvalRemarks, setApprovalRemarks] = useState('')
 
   useEffect(() => {
+    // fetch user first, then requisitions (fetchRequisitions reads from localStorage directly so order is fine)
     fetchUser()
     fetchRequisitions()
     fetchChemicals()
   }, [])
+
+  // Re-fetch requisitions when user state updates (handles async user resolution)
+  useEffect(() => {
+    if (user) {
+      fetchRequisitions()
+    }
+  }, [user?.id])
 
   const fetchUser = () => {
     try {
@@ -81,11 +89,58 @@ export function DigitalRequisitionWorkflow() {
   const fetchRequisitions = async () => {
     try {
       setIsLoading(true)
-      const { data, error } = await supabase
+
+      // Determine the current user from localStorage so we can filter correctly
+      let currentUser: any = null
+      try {
+        const stored = localStorage.getItem('qcc_user')
+        if (stored) currentUser = JSON.parse(stored)
+      } catch {}
+
+      const roleName = currentUser?.user_roles?.name || ''
+      const locationId = currentUser?.location_id
+      const dept = (currentUser?.department || '').toLowerCase()
+
+      let query = supabase
         .from('chemical_requisitions')
-        .select('*')
+        .select(`
+          *,
+          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department),
+          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type)
+        `)
         .order('created_at', { ascending: false })
 
+      // Role-based scoping
+      if (roleName === 'Regional Manager') {
+        // RM sees requisitions from their location, not yet RM-approved
+        query = query.eq('location_id', locationId).is('regional_manager_id', null)
+      } else if (roleName === 'Regional Store Keeper') {
+        // RSK sees RM-approved items from their location
+        query = query.eq('location_id', locationId).not('regional_manager_id', 'is', null)
+      } else if (roleName === 'District Officer') {
+        query = query.eq('location_id', locationId).is('district_officer_id', null)
+      } else if (roleName === 'District Store Keeper') {
+        query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
+      } else if (roleName === 'Head Office Head of Department') {
+        // HOD sees HO requisitions not yet HOD-approved
+        query = query.is('hod_id', null)
+      } else if (roleName === 'Head Office Executive') {
+        // HO Executive sees HO requisitions where executive hasn't acted yet
+        query = query.is('executive_id', null)
+      } else if (roleName === 'Head Office Account Head') {
+        // Account Head sees exec-approved requisitions awaiting account head sign-off
+        query = query.not('executive_id', 'is', null).is('account_head_id', null)
+      } else if (roleName === 'Head Office Central Stores Keeper') {
+        // HO CSK sees fully approved requisitions ready for issuance
+        query = query.not('account_head_id', 'is', null)
+      } else {
+        // Any other staff — see only their own submitted requisitions
+        if (currentUser?.id) {
+          query = query.eq('requested_by', currentUser.id)
+        }
+      }
+
+      const { data, error } = await query
       if (error) throw error
       setRequisitions(data || [])
     } catch (error) {

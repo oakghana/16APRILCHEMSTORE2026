@@ -124,6 +124,8 @@ export function HOExecutiveApprovals() {
   const [workflowRequests, setWorkflowRequests] = useState<WorkflowRequest[]>([])
   const [authRequests, setAuthRequests] = useState<AuthorizationRequest[]>([])
   const [storekeeperRequests, setStorekeeperRequests] = useState<StorekeeperRequest[]>([])
+  // Direct chemical_requisitions — loaded in parallel for roles that need them
+  const [directRequisitions, setDirectRequisitions] = useState<any[]>([])
   
   // Action states
   const [selectedRequest, setSelectedRequest] = useState<WorkflowRequest | AuthorizationRequest | StorekeeperRequest | null>(null)
@@ -203,14 +205,13 @@ export function HOExecutiveApprovals() {
           .is("hod_approval", null)
           .eq("request_details->>needs_hod", "true")
       } else if (isHOExecutive) {
-        // HO Executive sees:
-        //  1. HOD-approved requests (non-Accounts dept staff who went through HOD)
-        //  2. Requests that skipped HOD (Accounts dept / HO CSK) where needs_hod=false
-        // In both cases head_office_executive_approval must still be null
+        // HO Executive sees ALL HO requisitions that have not yet been actioned by the executive.
+        // The HOD gate is enforced at submission time (hod_approval must be set before executive
+        // can act), but we show the full list so the executive has visibility of the pipeline.
+        // Requests where needs_hod=true will still show "Awaiting HOD" in the approval path badges.
         workflowQuery = workflowQuery
           .eq("request_type", "ho_staff_requisition")
           .is("head_office_executive_approval", null)
-          .or("hod_approval.eq.approved,request_details->>needs_hod.eq.false")
       } else if (isHOAccountHead) {
         // HO Account Head sees requests approved by HO Executive that need Account Head approval
         workflowQuery = workflowQuery
@@ -231,6 +232,54 @@ export function HOExecutiveApprovals() {
           region_name: w.location?.qcc_regions?.name || "Unknown"
         }))
         setWorkflowRequests(mappedWorkflows)
+      }
+
+      // Also load chemical_requisitions directly — captures requisitions that may not yet have
+      // a matching request_and_approval_workflow row (submitted before workflow was wired up).
+      let directReqs: any[] = []
+      {
+        let reqQuery = supabase
+          .from("chemical_requisitions")
+          .select(`
+            *,
+            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department),
+            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name))
+          `)
+          .order("created_at", { ascending: false })
+
+        if (isHOExecutive) {
+          reqQuery = reqQuery.is("executive_id", null)
+        } else if (isHOHOD) {
+          reqQuery = reqQuery.is("hod_id", null)
+        } else if (isHOAccountHead) {
+          reqQuery = reqQuery.not("executive_id", "is", null).is("account_head_id", null)
+        } else if (isRegionalManager && userLocationId) {
+          reqQuery = reqQuery.eq("location_id", userLocationId).is("regional_manager_id", null)
+        } else if (isRegionalSK && userLocationId) {
+          reqQuery = reqQuery.eq("location_id", userLocationId).not("regional_manager_id", "is", null).is("regional_store_keeper_id", null)
+        } else if (isDistrictOfficer && userLocationId) {
+          reqQuery = reqQuery.eq("location_id", userLocationId).is("district_officer_id", null)
+        } else if (isDistrictSK && userLocationId) {
+          reqQuery = reqQuery.eq("location_id", userLocationId).not("district_officer_id", "is", null).is("district_store_keeper_id", null)
+        } else {
+          // Unknown role — return empty
+          reqQuery = reqQuery.eq("id", -1)
+        }
+
+        const { data: directReqsData, error: drError } = await reqQuery
+        if (drError) {
+          console.error("[v0] Error loading direct requisitions:", drError)
+        } else {
+          directReqs = directReqsData || []
+          setDirectRequisitions((directReqs || []).map(r => ({
+            ...r,
+            requester_name: r.requester?.full_name || "Unknown",
+            requester_role: r.requester?.user_roles?.name || "Unknown",
+            location_name: r.location?.name || "Unknown",
+            region_name: r.location?.qcc_regions?.name || "Unknown",
+            _source: "chemical_requisitions",
+          })))
+        }
       }
 
       // Load authorization requests (for keepers)
@@ -282,25 +331,32 @@ export function HOExecutiveApprovals() {
       const today = new Date().toISOString().split("T")[0]
       
       let pendingWf = 0
+      // directReqs always contributes to the pending count for any applicable role
+      const directPending = directReqs.length
       if (isRegionalManager) {
-        pendingWf = (workflows || []).filter(w => !w.regional_manager_approval).length
+        pendingWf = (workflows || []).filter(w => !w.regional_manager_approval).length + directPending
       } else if (isRegionalSK) {
-        pendingWf = (workflows || []).filter(w => w.regional_manager_approval === "approved" && !w.regional_store_keeper_approval).length
+        pendingWf = (workflows || []).filter(w => w.regional_manager_approval === "approved" && !w.regional_store_keeper_approval).length + directPending
       } else if (isDistrictOfficer) {
-        pendingWf = (workflows || []).filter(w => !w.district_officer_approval).length
+        pendingWf = (workflows || []).filter(w => !w.district_officer_approval).length + directPending
       } else if (isDistrictSK) {
-        pendingWf = (workflows || []).filter(w => w.district_officer_approval === "approved" && !w.district_store_keeper_approval).length
+        pendingWf = (workflows || []).filter(w => w.district_officer_approval === "approved" && !w.district_store_keeper_approval).length + directPending
       } else if (isHOHOD) {
-        pendingWf = (workflows || []).filter(w => !w.hod_approval).length
+        pendingWf = (workflows || []).filter(w => !w.hod_approval).length + directPending
       } else if (isHOExecutive) {
-        pendingWf = (workflows || []).filter(w =>
-          !w.head_office_executive_approval &&
-          (w.hod_approval === "approved" || (w.request_details as any)?.needs_hod === false)
+        // Workflow rows where executive hasn't acted (HOD done or skipped)
+        const wfPending = (workflows || []).filter(w =>
+          !w.head_office_executive_approval && (
+            w.hod_approval === "approved" ||
+            (w.request_details as any)?.needs_hod === false ||
+            (w.request_details as any)?.needs_hod === undefined
+          )
         ).length
+        pendingWf = wfPending + directPending
       } else if (isHOAccountHead) {
         pendingWf = (workflows || []).filter(w =>
           w.head_office_executive_approval === "approved" && !w.head_office_account_head_approval
-        ).length
+        ).length + directPending
       }
       
       const pendingAuth = (authReqs || []).filter(a => a.status === "pending").length
@@ -725,14 +781,27 @@ export function HOExecutiveApprovals() {
           <Card>
             <CardHeader>
               <CardTitle className="text-lg">Workflow Approval Requests</CardTitle>
-              <CardDescription>Stock transfers, inter-regional movements, and other workflow requests</CardDescription>
+              <CardDescription>
+                Chemical requisitions and other workflow requests pending your action
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              {isLoading ? (
+              {(() => {
+                // Combine request_and_approval_workflow rows with direct chemical_requisitions.
+                // directRequisitions captures legacy rows submitted before the workflow table was in place.
+                const directFiltered = directRequisitions.filter(r => {
+                  const match =
+                    r.requester_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                    r.location_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                    r.requisition_number?.toLowerCase().includes(searchTerm.toLowerCase())
+                  return searchTerm ? match : true
+                })
+                const allItems = [...filteredWorkflows, ...directFiltered]
+                return isLoading ? (
                 <div className="flex items-center justify-center py-8">
                   <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
                 </div>
-              ) : filteredWorkflows.length === 0 ? (
+              ) : allItems.length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground">
                   <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
                   <p>No workflow requests found</p>
@@ -753,12 +822,17 @@ export function HOExecutiveApprovals() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {filteredWorkflows.map((req) => {
+                      {allItems.map((req) => {
+                        const isDirect = (req as any)._source === "chemical_requisitions"
                         const needsHod = (req.request_details as any)?.needs_hod !== false
                         const ur = user?.user_roles?.name
-                        const isRegionalFlow = req.request_type === "regional_requisition"
-                        const isDistrictFlow = req.request_type === "district_requisition"
-                        const isHOFlow = req.request_type === "ho_staff_requisition"
+                        const isRegionalFlow = !isDirect && req.request_type === "regional_requisition"
+                        const isDistrictFlow = !isDirect && req.request_type === "district_requisition"
+                        const isHOFlow = isDirect || req.request_type === "ho_staff_requisition"
+
+                        // For direct requisitions, derive approval state from column IDs
+                        const execDone = isDirect ? !!(req as any).executive_id : !!req.head_office_executive_approval
+                        const hodDone = isDirect ? !!(req as any).hod_id : req.hod_approval === "approved"
 
                         // Determine if THIS user's approval step is still pending
                         const myApprovalPending =
@@ -766,19 +840,30 @@ export function HOExecutiveApprovals() {
                           (ur === "Regional Store Keeper" && isRegionalFlow && req.regional_manager_approval === "approved" && !req.regional_store_keeper_approval) ||
                           (ur === "District Officer" && isDistrictFlow && !req.district_officer_approval) ||
                           (ur === "District Store Keeper" && isDistrictFlow && req.district_officer_approval === "approved" && !req.district_store_keeper_approval) ||
-                          (ur === "Head Office Head of Department" && isHOFlow && !req.hod_approval) ||
-                          (ur === "Head Office Executive" && isHOFlow && !req.head_office_executive_approval) ||
-                          (ur === "Head Office Account Head" && isHOFlow && !req.head_office_account_head_approval)
+                          (ur === "Head Office Head of Department" && isHOFlow && !hodDone) ||
+                          (ur === "Head Office Executive" && isHOFlow && !execDone &&
+                            (hodDone || (req.request_details as any)?.needs_hod === false || (req.request_details as any)?.needs_hod === undefined)) ||
+                          (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
 
+                        const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
                         return (
-                        <TableRow key={req.id}>
-                          <TableCell>{getRequestTypeBadge(req.request_type)}</TableCell>
+                        <TableRow key={rowKey}>
+                          <TableCell>
+                            {isDirect
+                              ? <Badge variant="outline" className="gap-1"><FileText className="h-3 w-3" />Chemical Req</Badge>
+                              : getRequestTypeBadge(req.request_type)}
+                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
                               <User className="h-4 w-4 text-muted-foreground" />
                               <span className="font-medium">{req.requester_name}</span>
                             </div>
-                            <span className="text-xs text-muted-foreground">{req.requester_role}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {isDirect ? (req as any).requester?.user_roles?.name || req.requester_role : req.requester_role}
+                            </span>
+                            {isDirect && (req as any).requisition_number && (
+                              <span className="text-xs text-blue-600 font-mono">{(req as any).requisition_number}</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1">
@@ -800,6 +885,25 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_officer_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_officer_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO</span>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_store_keeper_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_store_keeper_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DSK</span>
                                 </>
+                              ) : isDirect ? (
+                                // Direct chemical_requisitions — use column IDs as approval indicators
+                                <>
+                                  {!!(req as any).hod_id || (req as any).hod_approval ? (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">HOD</span>
+                                  ) : (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">HOD</span>
+                                  )}
+                                  {(req as any).executive_id ? (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Exec</span>
+                                  ) : (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Exec</span>
+                                  )}
+                                  {(req as any).account_head_id ? (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Accts</span>
+                                  ) : (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Accts</span>
+                                  )}
+                                </>
                               ) : (
                                 <>
                                   {needsHod && (
@@ -811,7 +915,9 @@ export function HOExecutiveApprovals() {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell>{getStatusBadge(req.status)}</TableCell>
+                          <TableCell>
+                            {getStatusBadge(isDirect ? (req as any).status || "Submitted" : req.status)}
+                          </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-1 text-sm text-muted-foreground">
                               <Calendar className="h-3 w-3" />
@@ -852,7 +958,8 @@ export function HOExecutiveApprovals() {
                     </TableBody>
                   </Table>
                 </ScrollArea>
-              )}
+              )
+                })()}
             </CardContent>
           </Card>
         </TabsContent>
