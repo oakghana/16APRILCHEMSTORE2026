@@ -11,7 +11,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User, AlertCircle, TrendingUp } from 'lucide-react'
 import { toast } from 'sonner'
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from '@/utils/approval-bottleneck'
@@ -70,41 +69,18 @@ export function DigitalRequisitionWorkflow() {
   const [itemsPerPage, setItemsPerPage] = useState(10)
 
   // Initial load on component mount
-  useEffect(() => {
+  useEffect(function initEffect() {
     fetchUser()
     fetchRequisitions()
     fetchChemicals()
   }, [])
 
-  // Bottleneck notifications
-      requisitions.forEach(req => {
-        const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
-        if (bottleneck && bottleneck.delayHours >= 6) {
-          // Only toast if we haven't shown this recently (simulate by checking every 5 mins for 6h+ delays)
-          const message = formatBottleneckMessage(bottleneck)
-          if (bottleneck.isOverSLA) {
-            toast.error(message, {
-              description: `Requisition ${req.requisition_number} is pending ${bottleneck.approverRole}'s approval`,
-              duration: 6000,
-              icon: <AlertCircle className="h-4 w-4" />
-            })
-          }
-        }
-      })
-    }
-
-    // Initial check on load
-    checkBottlenecks()
-
-    // Periodic check every 5 minutes
-    const interval = setInterval(checkBottlenecks, 5 * 60 * 1000)
-    return () => clearInterval(interval)
-  }, [requisitions, user])
-
   // Re-fetch requisitions every 2 minutes to catch status updates
-  useEffect(() => {
-    const interval = setInterval(fetchRequisitions, 2 * 60 * 1000)
-    return () => clearInterval(interval)
+  useEffect(function autoRefreshEffect() {
+    const timerId = setInterval(fetchRequisitions, 2 * 60 * 1000)
+    return function cleanupRefresh() {
+      clearInterval(timerId)
+    }
   }, [])
 
   const fetchUser = () => {
@@ -120,87 +96,32 @@ export function DigitalRequisitionWorkflow() {
     try {
       setIsLoading(true)
 
-      // Determine the current user from localStorage so we can filter correctly
       let currentUser: any = null
       try {
         const stored = localStorage.getItem('qcc_user')
         if (stored) currentUser = JSON.parse(stored)
       } catch {}
 
-      const roleName = currentUser?.user_roles?.name || ''
-      const locationId = currentUser?.location_id
-      const dept = (currentUser?.department || '').toLowerCase()
-
-      let query = supabase
-        .from('chemical_requisitions')
-        .select(`
-          *,
-          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, user_roles(name), department, phone, employee_id),
-          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
-          requisition_items(
-            id, item_number, description, quantity_figures, quantity_words,
-            unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
-            chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
-          )
-        `)
-        .order('created_at', { ascending: false })
-
-      // Role-based scoping
-      if (roleName === 'Regional Manager') {
-        // RM sees requisitions from their location, not yet RM-approved
-        query = query.eq('location_id', locationId).is('regional_manager_id', null)
-      } else if (roleName === 'Regional Store Keeper') {
-        // RSK sees RM-approved items from their location
-        query = query.eq('location_id', locationId).not('regional_manager_id', 'is', null)
-      } else if (roleName === 'District Officer') {
-        query = query.eq('location_id', locationId).is('district_officer_id', null)
-      } else if (roleName === 'District Store Keeper') {
-        query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
-      } else if (roleName === 'Head Office Head of Department') {
-        // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
-        // Store keepers are in Accounts dept and bypass HOD — go directly to Executive
-        const { data: skRole } = await supabase.from('user_roles').select('id').eq('name', 'Head Office Central Stores Keeper').single()
-        if (skRole?.id) {
-          const { data: skUserIds } = await supabase.from('qcc_users').select('id').eq('role_id', skRole.id)
-          const excludeIds = (skUserIds || []).map((u: any) => u.id)
-          query = query.is('hod_id', null)
-          if (excludeIds.length > 0) {
-            query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
-          }
-        } else {
-          query = query.is('hod_id', null)
-        }
-      } else if (roleName === 'Head Office Executive') {
-        // HO Executive sees:
-        // 1. All HO location requisitions awaiting executive approval (including Store Keeper submissions that skip HOD)
-        // 2. Greater Accra Regional requisitions awaiting executive approval
-        const { data: hoLocations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .in('name', ['Head Office', 'Greater Accra'])
-
-        if (hoLocations && hoLocations.length > 0) {
-          const locationIds = hoLocations.map((l) => l.id)
-          query = query.in('location_id', locationIds).is('executive_id', null)
-        } else {
-          query = query.is('executive_id', null)
-        }
-      } else if (roleName === 'Head Office Account Head') {
-        // Account Head sees exec-approved requisitions awaiting account head sign-off
-        query = query.not('executive_id', 'is', null).is('account_head_id', null)
-      } else if (roleName === 'Head Office Central Stores Keeper') {
-        // HO CSK sees fully approved requisitions ready for issuance
-        query = query.not('account_head_id', 'is', null)
-      } else {
-        // Any other staff — see only their own submitted requisitions
-        if (currentUser?.id) {
-          query = query.eq('requested_by', currentUser.id)
-        }
+      if (!currentUser?.id) {
+        setRequisitions([])
+        return
       }
 
-      const { data, error } = await query
-      if (error) throw error
-      setRequisitions(data || [])
+      // Use server-side API route (service role) to bypass RLS
+      const res = await fetch('/api/requisitions/fetch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roleName: currentUser?.user_roles?.name || '',
+          userId: currentUser.id,
+          locationId: currentUser.location_id,
+          department: currentUser.department || '',
+        }),
+      })
+
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to fetch requisitions')
+      setRequisitions(json.requisitions || [])
     } catch (error) {
       console.error('Error fetching requisitions:', error)
       toast.error('Failed to load requisitions')
@@ -278,98 +199,45 @@ export function DigitalRequisitionWorkflow() {
     try {
       setIsSubmitting(true)
 
-      const now = new Date().toISOString()
-      const roleName = user?.user_roles?.name
+      // Use server-side API route to bypass RLS
+      const res = await fetch('/api/requisitions/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requisitionId,
+          approve,
+          userId: user?.id,
+          roleName: user?.user_roles?.name,
+          remarks: approvalRemarks,
+        }),
+      })
 
-      // Role-specific columns on chemical_requisitions
-      let updateData: Record<string, any> = {}
-      if (roleName === 'Regional Manager') {
-        updateData = {
-          regional_manager_id: user?.id,
-          regional_manager_approval: approve ? 'approved' : 'rejected',
-          regional_manager_approved_at: now,
-          regional_manager_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'Regional Store Keeper') {
-        updateData = {
-          regional_store_keeper_id: user?.id,
-          regional_store_keeper_approval: approve ? 'approved' : 'rejected',
-          regional_store_keeper_approved_at: now,
-          regional_store_keeper_remarks: approvalRemarks,
-          status: approve ? 'Approved' : 'Rejected',
-        }
-      } else if (roleName === 'District Officer') {
-        updateData = {
-          district_officer_id: user?.id,
-          district_officer_approval: approve ? 'approved' : 'rejected',
-          district_officer_approved_at: now,
-          district_officer_remarks: approvalRemarks,
-        }
-        if (!approve) updateData.status = 'Rejected'
-      } else if (roleName === 'District Store Keeper') {
-        updateData = {
-          district_store_keeper_id: user?.id,
-          district_store_keeper_approval: approve ? 'approved' : 'rejected',
-          district_store_keeper_approved_at: now,
-          district_store_keeper_remarks: approvalRemarks,
-          status: approve ? 'Approved' : 'Rejected',
-        }
-      } else if (roleName === 'Head Office Head of Department') {
-        updateData = {
-          hod_id: user?.id,
-          hod_approval: approve ? 'approved' : 'rejected',
-          hod_approved_at: now,
-          hod_remarks: approvalRemarks,
-        }
-      } else if (roleName === 'Head Office Executive') {
-        updateData = {
-          head_office_executive_approval: approve ? 'approved' : 'rejected',
-          head_office_executive_notes: approvalRemarks,
-          head_office_executive_approved_at: now,
-          head_office_executive_id: user?.id,
-        }
-      } else if (roleName === 'Head Office Account Head') {
-        updateData = {
-          head_office_account_head_approval: approve ? 'approved' : 'rejected',
-          head_office_account_head_notes: approvalRemarks,
-          head_office_account_head_approved_at: now,
-          head_office_account_head_id: user?.id,
-        }
-      } else {
-        // Regional Manager or fallback — use legacy status field
-        updateData = { status: approve ? 'Approved' : 'Rejected' }
-      }
-
-      // Update chemical_requisitions with role-specific columns
-      const { error: updateError } = await supabase
-        .from('chemical_requisitions')
-        .update(updateData)
-        .eq('id', requisitionId)
-
-      if (updateError) throw updateError
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Failed to process approval')
 
       toast.success(`Requisition ${approve ? 'approved' : 'rejected'} successfully`)
       setApprovalRemarks('')
       setSelectedRequisition(null)
       fetchRequisitions()
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error processing approval:', error)
-      toast.error('Failed to process approval')
+      toast.error(error.message || 'Failed to process approval')
     } finally {
       setIsSubmitting(false)
     }
   }
 
   const getStatusBadge = (status: string) => {
+    const statusLower = (status || '').toLowerCase()
     const statusConfig: Record<string, string> = {
-      'Draft': 'bg-gray-100 text-gray-800',
-      'Submitted': 'bg-blue-100 text-blue-800',
-      'Approved': 'bg-green-100 text-green-800',
-      'Rejected': 'bg-red-100 text-red-800',
-      'Issued': 'bg-purple-100 text-purple-800',
+      'draft': 'bg-gray-100 text-gray-800',
+      'submitted': 'bg-blue-100 text-blue-800',
+      'pending': 'bg-yellow-100 text-yellow-800',
+      'approved': 'bg-green-100 text-green-800',
+      'rejected': 'bg-red-100 text-red-800',
+      'issued': 'bg-purple-100 text-purple-800',
     }
-    return <Badge className={statusConfig[status] || 'bg-gray-100'}>{status}</Badge>
+    return <Badge className={statusConfig[statusLower] || 'bg-gray-100'}>{status || 'Unknown'}</Badge>
   }
 
   const getPaginatedData = (data: Requisition[]) => {
@@ -389,30 +257,30 @@ export function DigitalRequisitionWorkflow() {
 
     if (locType === 'region') {
       return [
-        { step: 1, role: 'You submit', icon: '📋' },
-        { step: 2, role: 'Regional Manager', icon: '✔' },
-        { step: 3, role: 'Regional Store Keeper', icon: '🏬' },
+        { step: 1, role: 'You submit', icon: '1' },
+        { step: 2, role: 'Regional Manager', icon: '2' },
+        { step: 3, role: 'Regional Store Keeper', icon: '3' },
       ]
     } else if (locType === 'district') {
       return [
-        { step: 1, role: 'You submit', icon: '📋' },
-        { step: 2, role: 'District Officer', icon: '✔' },
-        { step: 3, role: 'District Store Keeper', icon: '🏬' },
+        { step: 1, role: 'You submit', icon: '1' },
+        { step: 2, role: 'District Officer', icon: '2' },
+        { step: 3, role: 'District Store Keeper', icon: '3' },
       ]
     } else if (isAccountsDept || isHOCSK) {
       return [
-        { step: 1, role: 'You submit', icon: '📋' },
-        { step: 2, role: 'HO Executive', icon: '✔' },
-        { step: 3, role: 'HO Account Head', icon: '✔' },
-        { step: 4, role: 'HO Central SK', icon: '🏬' },
+        { step: 1, role: 'You submit', icon: '1' },
+        { step: 2, role: 'HO Executive', icon: '2' },
+        { step: 3, role: 'HO Account Head', icon: '3' },
+        { step: 4, role: 'HO Central SK', icon: '4' },
       ]
     } else {
       return [
-        { step: 1, role: 'You submit', icon: '📋' },
-        { step: 2, role: 'HO Head of Dept', icon: '✔' },
-        { step: 3, role: 'HO Executive', icon: '✔' },
-        { step: 4, role: 'HO Account Head', icon: '✔' },
-        { step: 5, role: 'HO Central SK', icon: '🏬' },
+        { step: 1, role: 'You submit', icon: '1' },
+        { step: 2, role: 'HO Head of Dept', icon: '2' },
+        { step: 3, role: 'HO Executive', icon: '3' },
+        { step: 4, role: 'HO Account Head', icon: '4' },
+        { step: 5, role: 'HO Central SK', icon: '5' },
       ]
     }
   }
@@ -423,10 +291,34 @@ export function DigitalRequisitionWorkflow() {
     const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
     const isHOCSK = user?.user_roles?.name === 'Head Office Central Stores Keeper'
 
-    if (locType === 'region') return 'RM → Regional Store Keeper approval chain'
-    if (locType === 'district') return 'District Officer → District Store Keeper approval chain'
-    if (isAccountsDept || isHOCSK) return 'HO Executive → Account Head → HO Central SK'
-    return 'HOD → HO Executive → Account Head → HO Central SK'
+    if (locType === 'region') return 'RM -> Regional Store Keeper approval chain'
+    if (locType === 'district') return 'District Officer -> District Store Keeper approval chain'
+    if (isAccountsDept || isHOCSK) return 'HO Executive -> Account Head -> HO Central SK'
+    return 'HOD -> HO Executive -> Account Head -> HO Central SK'
+  }
+
+  // Determine next approver for a requisition
+  const getNextApprover = (req: any) => {
+    if (!req.hod_id && !req.executive_id) {
+      // If from Accounts dept or Store Keeper, skip HOD
+      const reqDept = (req.department || '').toLowerCase()
+      const reqRole = req.requester?.user_roles?.name || ''
+      const isAccountsOrSK = reqDept === 'accounts' || reqRole === 'Head Office Central Stores Keeper'
+      if (isAccountsOrSK) {
+        return { role: 'Head Office Executive', field: 'executive_id' }
+      }
+      return { role: 'Head Office Head of Department', field: 'hod_id' }
+    }
+    if (req.hod_id && !req.executive_id) {
+      return { role: 'Head Office Executive', field: 'executive_id' }
+    }
+    if (req.executive_id && !req.account_head_id) {
+      return { role: 'Head Office Account Head', field: 'account_head_id' }
+    }
+    if (req.account_head_id && !req.central_store_keeper_id) {
+      return { role: 'Head Office Central Stores Keeper', field: 'central_store_keeper_id' }
+    }
+    return null
   }
 
   if (isLoading) {
@@ -438,6 +330,15 @@ export function DigitalRequisitionWorkflow() {
       </Card>
     )
   }
+
+  // Categorize requisitions
+  const pendingReqs = requisitions.filter(r => {
+    const s = (r.status || '').toLowerCase()
+    return s === 'pending' || s === 'submitted'
+  })
+  const approvedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'approved')
+  const issuedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'issued')
+  const rejectedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'rejected')
 
   return (
     <div className="space-y-6">
@@ -474,8 +375,8 @@ export function DigitalRequisitionWorkflow() {
                     {getApprovalFlow().map((step, idx) => (
                       <div key={step.step} className="flex items-center gap-2">
                         <div className="flex flex-col items-center">
-                          <div className="text-2xl mb-1">{step.icon}</div>
-                          <span className="text-xs font-medium">{step.role}</span>
+                          <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-sm font-medium">{step.icon}</div>
+                          <span className="text-xs font-medium mt-1">{step.role}</span>
                         </div>
                         {idx < getApprovalFlow().length - 1 && (
                           <ArrowRight className="h-4 w-4 mx-2 text-muted-foreground" />
@@ -533,369 +434,427 @@ export function DigitalRequisitionWorkflow() {
       <Tabs defaultValue="pending" className="w-full">
         <TabsList>
           <TabsTrigger value="pending">
-            Pending ({requisitions.filter(r => r.status === 'Submitted').length})
+            Pending ({pendingReqs.length})
           </TabsTrigger>
           <TabsTrigger value="approved">
-            Approved ({requisitions.filter(r => r.status === 'Approved').length})
+            Approved ({approvedReqs.length})
           </TabsTrigger>
           <TabsTrigger value="issued">
-            Issued ({requisitions.filter(r => r.status === 'Issued').length})
+            Issued ({issuedReqs.length})
           </TabsTrigger>
           <TabsTrigger value="rejected">
-            Rejected ({requisitions.filter(r => r.status === 'Rejected').length})
+            Rejected ({rejectedReqs.length})
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="pending" className="space-y-4">
-          {(() => {
-            const pending = requisitions.filter(r => r.status === 'Submitted')
-            if (pending.length === 0) {
-              return (
-                <Alert>
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>No pending requisitions</AlertDescription>
-                </Alert>
-              )
-            }
-            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(pending)
-            return (
-              <>
-                <div className="space-y-4">
-                  {paginatedData.map((req) => (
-              <Card key={req.id} className="hover:shadow-md transition-shadow border">
-                <CardContent className="pt-5 space-y-4">
-                  {/* Header row */}
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold text-base">{req.requisition_number}</h3>
-                        {getStatusBadge(req.status)}
-                      </div>
-                      <p className="text-sm text-muted-foreground">{req.department}</p>
-                    </div>
-                    <p className="text-xs text-muted-foreground shrink-0">
-                      {new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </p>
-                  </div>
-
-                  {/* Requester & Location info */}
-                  <div className="grid grid-cols-2 gap-3 text-sm">
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Requested by</p>
-                      <p className="font-medium">{(req as any).requester?.full_name || 'Unknown'}</p>
-                      <p className="text-xs text-muted-foreground">{(req as any).requester?.user_roles?.name}</p>
-                      {(req as any).requester?.employee_id && (
-                        <p className="text-xs text-muted-foreground">ID: {(req as any).requester.employee_id}</p>
-                      )}
-                    </div>
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Location</p>
-                      <p className="font-medium">{(req as any).location?.name || 'Unknown'}</p>
-                      {(req as any).location?.qcc_regions?.name && (
-                        <p className="text-xs text-muted-foreground">{(req as any).location.qcc_regions.name} Region</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Purpose */}
-                  {req.purpose && (
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Purpose</p>
-                      <p className="text-sm">{req.purpose}</p>
-                    </div>
-                  )}
-
-                  {/* Items table */}
-                  {(req as any).requisition_items?.length > 0 ? (
-                    <div className="space-y-1">
-                      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                        Chemicals Requested ({(req as any).requisition_items.length} item{(req as any).requisition_items.length !== 1 ? 's' : ''})
-                      </p>
-                      <div className="border rounded-md overflow-hidden">
-                        <table className="w-full text-xs">
-                          <thead className="bg-muted/60">
-                            <tr>
-                              <th className="text-left p-2 font-medium">#</th>
-                              <th className="text-left p-2 font-medium">Chemical</th>
-                              <th className="text-right p-2 font-medium">Qty</th>
-                              <th className="text-left p-2 font-medium">Unit</th>
-                              <th className="text-right p-2 font-medium">Stock on Hand</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(req as any).requisition_items.map((item: any, idx: number) => (
-                              <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
-                                <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
-                                <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
-                                <td className="p-2 text-right">{item.quantity_figures}</td>
-                                <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
-                                <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-muted-foreground italic">No items listed on this requisition.</p>
-                  )}
-
-                  {/* Approval chain status */}
-                  <div className="space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Approval Progress</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(req as any).hod_id || (req as any).hod_approval ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">HOD Approved</span>
-                      ) : (req as any).location?.type === 'head_office' || !(req as any).location?.type ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-amber-100 text-amber-700">Awaiting HOD</span>
-                      ) : null}
-                      {(req as any).regional_manager_id && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">RM Approved</span>
-                      )}
-                      {(req as any).district_officer_id && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">DO Approved</span>
-                      )}
-                      {(req as any).executive_id ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Executive Approved</span>
-                      ) : null}
-                      {(req as any).account_head_id ? (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-green-100 text-green-700">Account Head Approved</span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* Bottleneck Detection Badge */}
-                  {(() => {
-                    const bottleneck = detectApprovalBottleneck(req, user?.user_roles?.name || '')
-                    if (!bottleneck) return null
-                    
-                    return (
-                      <Alert className={bottleneck.isOverSLA ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50'}>
-                        <div className="flex items-start gap-2">
-                          {bottleneck.isOverSLA ? (
-                            <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 shrink-0" />
-                          ) : (
-                            <Clock className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
-                          )}
-                          <AlertDescription className={bottleneck.isOverSLA ? 'text-red-700' : 'text-amber-700'}>
-                            <span className="font-medium">{formatBottleneckMessage(bottleneck)}</span>
-                            {bottleneck.isOverSLA && <span className="ml-2 text-xs font-semibold">SLA EXCEEDED</span>}
-                          </AlertDescription>
+          {pendingReqs.length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No pending requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {pendingReqs.map((req: any) => {
+                const nextApprover = getNextApprover(req)
+                return (
+                  <Card key={req.id} className="hover:shadow-md transition-shadow border">
+                    <CardContent className="pt-5 space-y-4">
+                      {/* Header row */}
+                      <div className="flex items-start justify-between gap-4">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h3 className="font-semibold text-base">{req.requisition_number}</h3>
+                            {getStatusBadge(req.status)}
+                          </div>
+                          <p className="text-sm text-muted-foreground">{req.department}</p>
                         </div>
-                      </Alert>
-                    )
-                  })()}
-
-                  {/* Approver action panel */}
-                  {[
-                    'Regional Manager',
-                    'Regional Store Keeper',
-                    'District Officer',
-                    'District Store Keeper',
-                    'Head Office Head of Department',
-                    'Head Office Executive',
-                    'Head Office Account Head',
-                  ].includes(user?.user_roles?.name) ? (
-                    <div className="space-y-3 pt-2 border-t">
-                      <p className="text-xs text-muted-foreground">
-                        Approving as: <span className="font-medium text-foreground">{user?.user_roles?.name}</span>
-                      </p>
-                      <Textarea
-                        placeholder="Add remarks or comments for this decision..."
-                        value={approvalRemarks}
-                        onChange={(e) => setApprovalRemarks(e.target.value)}
-                        className="min-h-16 text-sm"
-                      />
-                      <div className="flex gap-2">
-                        <Button
-                          variant="outline"
-                          onClick={() => handleApproveRequisition(req.id, false)}
-                          disabled={isSubmitting}
-                          className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
-                        >
-                          Reject
-                        </Button>
-                        <Button
-                          onClick={() => handleApproveRequisition(req.id, true)}
-                          disabled={isSubmitting}
-                          className="flex-1"
-                        >
-                          Approve
-                        </Button>
+                        <p className="text-xs text-muted-foreground shrink-0">
+                          {new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        </p>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 p-3 bg-blue-50 rounded-md border border-blue-100">
-                      <Clock className="h-4 w-4 text-blue-600 shrink-0" />
-                      <span className="text-sm text-blue-700">Awaiting approval from designated approver</span>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-                  ))}
-                </div>
-                <PaginationControls
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  itemsPerPage={itemsPerPage}
-                  totalItems={pending.length}
-                  startIdx={startIdx}
-                  endIdx={endIdx}
-                  onPageChange={setCurrentPage}
-                  onItemsPerPageChange={(value) => {
-                    setItemsPerPage(value)
-                    setCurrentPage(1)
-                  }}
-                />
-              </>
-            )
-          })()}
+
+                      {/* Requester info */}
+                      <div className="grid grid-cols-2 gap-4 text-sm">
+                        <div>
+                          <span className="text-muted-foreground">Requester:</span>{' '}
+                          <span className="font-medium">{req.requester?.full_name || 'Unknown'}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground">Location:</span>{' '}
+                          <span className="font-medium">{req.location?.name || 'Unknown'}</span>
+                        </div>
+                      </div>
+
+                      {/* Next approver info */}
+                      {nextApprover && (
+                        <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                          <div className="flex items-center gap-2">
+                            <AlertCircle className="h-4 w-4 text-amber-600" />
+                            <span className="text-sm font-medium text-amber-800">
+                              Awaiting approval from: {nextApprover.role}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Purpose */}
+                      {req.purpose && (
+                        <div className="text-sm">
+                          <span className="text-muted-foreground">Purpose:</span>{' '}
+                          <span>{req.purpose}</span>
+                        </div>
+                      )}
+
+                      {/* Items count */}
+                      {req.requisition_items && req.requisition_items.length > 0 && (
+                        <div className="text-sm text-muted-foreground">
+                          {req.requisition_items.length} item(s) requested
+                        </div>
+                      )}
+
+                      {/* Action buttons based on user role */}
+                      {user?.user_roles?.name && (
+                        <div className="flex gap-2 pt-2 border-t">
+                          {/* Show approve/reject if this user is the next approver */}
+                          {nextApprover && nextApprover.role === user.user_roles.name && (
+                            <>
+                              <Button
+                                size="sm"
+                                onClick={() => handleApproveRequisition(req.id, true)}
+                                disabled={isSubmitting}
+                                className="bg-green-600 hover:bg-green-700"
+                              >
+                                <CheckCircle2 className="h-4 w-4 mr-1" />
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                onClick={() => handleApproveRequisition(req.id, false)}
+                                disabled={isSubmitting}
+                              >
+                                Reject
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setSelectedRequisition(req)}
+                          >
+                            View Details
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="approved" className="space-y-4">
-          {(() => {
-            const approved = requisitions.filter(r => r.status === 'Approved')
-            if (approved.length === 0) {
-              return (
-                <Alert>
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>No approved requisitions</AlertDescription>
-                </Alert>
-              )
-            }
-            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(approved)
-            return (
-              <>
-                <div className="space-y-4">
-                  {paginatedData.map((req) => (
-              <Card key={req.id} className="border-green-200 bg-green-50">
-                <CardContent className="pt-6">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold">{req.requisition_number}</h3>
-                      <p className="text-sm text-muted-foreground">{req.department}</p>
+          {approvedReqs.length === 0 ? (
+            <Alert>
+              <CheckCircle2 className="h-4 w-4" />
+              <AlertDescription>No approved requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {approvedReqs.map((req: any) => (
+                <Card key={req.id} className="border">
+                  <CardContent className="pt-5">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold">{req.requisition_number}</h3>
+                          {getStatusBadge(req.status)}
+                        </div>
+                        <p className="text-sm text-muted-foreground">{req.department}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(req.created_at).toLocaleDateString()}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-5 w-5 text-green-600" />
-                      {getStatusBadge(req.status)}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-                  ))}
-                </div>
-                <PaginationControls
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  itemsPerPage={itemsPerPage}
-                  totalItems={approved.length}
-                  startIdx={startIdx}
-                  endIdx={endIdx}
-                  onPageChange={setCurrentPage}
-                  onItemsPerPageChange={(value) => {
-                    setItemsPerPage(value)
-                    setCurrentPage(1)
-                  }}
-                />
-              </>
-            )
-          })()}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="issued" className="space-y-4">
-          {(() => {
-            const issued = requisitions.filter(r => r.status === 'Issued')
-            if (issued.length === 0) {
-              return (
-                <Alert>
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>No issued requisitions</AlertDescription>
-                </Alert>
-              )
-            }
-            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(issued)
-            return (
-              <>
-                <div className="space-y-4">
-                  {paginatedData.map((req) => (
-              <Card key={req.id} className="border-purple-200 bg-purple-50">
-                <CardContent className="pt-6">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold">{req.requisition_number}</h3>
-                      <p className="text-sm text-muted-foreground">Issued: {new Date(req.updated_at).toLocaleDateString()}</p>
+          {issuedReqs.length === 0 ? (
+            <Alert>
+              <FileText className="h-4 w-4" />
+              <AlertDescription>No issued requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {issuedReqs.map((req: any) => (
+                <Card key={req.id} className="border">
+                  <CardContent className="pt-5">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold">{req.requisition_number}</h3>
+                          {getStatusBadge(req.status)}
+                        </div>
+                        <p className="text-sm text-muted-foreground">{req.department}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(req.created_at).toLocaleDateString()}
+                      </p>
                     </div>
-                    {getStatusBadge(req.status)}
-                  </div>
-                </CardContent>
-              </Card>
-                  ))}
-                </div>
-                <PaginationControls
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  itemsPerPage={itemsPerPage}
-                  totalItems={issued.length}
-                  startIdx={startIdx}
-                  endIdx={endIdx}
-                  onPageChange={setCurrentPage}
-                  onItemsPerPageChange={(value) => {
-                    setItemsPerPage(value)
-                    setCurrentPage(1)
-                  }}
-                />
-              </>
-            )
-          })()}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </TabsContent>
 
         <TabsContent value="rejected" className="space-y-4">
-          {(() => {
-            const rejected = requisitions.filter(r => r.status === 'Rejected')
-            if (rejected.length === 0) {
-              return (
-                <Alert>
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertDescription>No rejected requisitions</AlertDescription>
-                </Alert>
-              )
-            }
-            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(rejected)
-            return (
-              <>
-                <div className="space-y-4">
-                  {paginatedData.map((req) => (
-              <Card key={req.id} className="border-red-200 bg-red-50">
-                <CardContent className="pt-6">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold">{req.requisition_number}</h3>
-                      <p className="text-sm text-muted-foreground">{req.department}</p>
+          {rejectedReqs.length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>No rejected requisitions</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {rejectedReqs.map((req: any) => (
+                <Card key={req.id} className="border border-red-200">
+                  <CardContent className="pt-5">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-semibold">{req.requisition_number}</h3>
+                          {getStatusBadge(req.status)}
+                        </div>
+                        <p className="text-sm text-muted-foreground">{req.department}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(req.created_at).toLocaleDateString()}
+                      </p>
                     </div>
-                    {getStatusBadge(req.status)}
-                  </div>
-                </CardContent>
-              </Card>
-                  ))}
-                </div>
-                <PaginationControls
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  itemsPerPage={itemsPerPage}
-                  totalItems={rejected.length}
-                  startIdx={startIdx}
-                  endIdx={endIdx}
-                  onPageChange={setCurrentPage}
-                  onItemsPerPageChange={(value) => {
-                    setItemsPerPage(value)
-                    setCurrentPage(1)
-                  }}
-                />
-              </>
-            )
-          })()}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
+
+      {/* Requisition Details Dialog - Full Details for Approvers */}
+      {selectedRequisition && (
+        <Dialog open={!!selectedRequisition} onOpenChange={() => setSelectedRequisition(null)}>
+          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
+              <div className="flex items-center gap-3">
+                <FileText className="h-5 w-5 text-primary" />
+                <div>
+                  <DialogTitle className="text-xl">Requisition Details</DialogTitle>
+                  <DialogDescription>
+                    Full details of the selected requisition request
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            {/* Header with requisition number and status */}
+            <div className="flex items-start justify-between border-b pb-4">
+              <div>
+                <h3 className="text-lg font-bold">{selectedRequisition.requisition_number}</h3>
+                <p className="text-muted-foreground">{selectedRequisition.department}</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Submitted: {new Date(selectedRequisition.created_at).toLocaleString()}
+                </p>
+              </div>
+              <div>{getStatusBadge(selectedRequisition.status)}</div>
+            </div>
+
+            {/* Requester and Location Info */}
+            <div className="grid grid-cols-2 gap-6 py-4 border-b">
+              <div>
+                <Label className="text-xs uppercase text-muted-foreground tracking-wider">Requested By</Label>
+                <p className="font-semibold mt-1">{selectedRequisition.requester?.full_name || 'Unknown'}</p>
+                <p className="text-sm text-muted-foreground">{selectedRequisition.requester?.user_roles?.name || 'Unknown Role'}</p>
+                <p className="text-sm text-muted-foreground">Dept: {selectedRequisition.department}</p>
+                {selectedRequisition.requester?.employee_id && (
+                  <p className="text-sm text-muted-foreground">ID: {selectedRequisition.requester.employee_id}</p>
+                )}
+                {selectedRequisition.requester?.phone && (
+                  <p className="text-sm text-muted-foreground">Phone: {selectedRequisition.requester.phone}</p>
+                )}
+              </div>
+              <div>
+                <Label className="text-xs uppercase text-muted-foreground tracking-wider">Location</Label>
+                <p className="font-semibold mt-1">{selectedRequisition.location?.name || 'Unknown'}</p>
+                <p className="text-sm text-muted-foreground">{selectedRequisition.location?.qcc_regions?.name || ''} Region</p>
+                <p className="text-sm text-muted-foreground">Type: {selectedRequisition.location?.type || 'N/A'}</p>
+              </div>
+            </div>
+
+            {/* Purpose */}
+            <div className="py-3 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">Purpose</Label>
+              <p className="font-medium mt-1">{selectedRequisition.purpose || 'Not specified'}</p>
+            </div>
+
+            {/* Chemical Items Requested - Full Table */}
+            <div className="py-4 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">
+                Chemicals Requested ({selectedRequisition.requisition_items?.length || 0} Item{(selectedRequisition.requisition_items?.length || 0) !== 1 ? 's' : ''})
+              </Label>
+              {selectedRequisition.requisition_items && selectedRequisition.requisition_items.length > 0 ? (
+                <div className="mt-3 border rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/50">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium">#</th>
+                        <th className="px-3 py-2 text-left font-medium">Chemical</th>
+                        <th className="px-3 py-2 text-right font-medium">Qty</th>
+                        <th className="px-3 py-2 text-left font-medium">Unit</th>
+                        <th className="px-3 py-2 text-right font-medium">Stock on Hand</th>
+                        <th className="px-3 py-2 text-right font-medium">Amount (GHS)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedRequisition.requisition_items.map((item: any, idx: number) => (
+                        <tr key={item.id || idx} className="border-t">
+                          <td className="px-3 py-2">{idx + 1}</td>
+                          <td className="px-3 py-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                          <td className="px-3 py-2 text-right">{item.quantity_figures || 0}</td>
+                          <td className="px-3 py-2">{item.chemical?.measurement_unit || 'Units'}</td>
+                          <td className="px-3 py-2 text-right">{item.stock_on_hand ?? '—'}</td>
+                          <td className="px-3 py-2 text-right">{item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground mt-2">No items listed</p>
+              )}
+            </div>
+
+            {/* Approval Trail */}
+            <div className="py-4 border-b">
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider">Approval Trail</Label>
+              <div className="mt-3 space-y-2">
+                {selectedRequisition.hod_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>HOD Approved</span>
+                    {selectedRequisition.hod_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.hod_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.executive_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>HO Executive Approved</span>
+                    {selectedRequisition.executive_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.executive_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.account_head_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Account Head Approved</span>
+                    {selectedRequisition.account_head_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.account_head_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.regional_manager_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Regional Manager Approved</span>
+                  </div>
+                )}
+                {!selectedRequisition.hod_id && !selectedRequisition.executive_id && !selectedRequisition.account_head_id && !selectedRequisition.regional_manager_id && (
+                  <p className="text-sm text-muted-foreground">No approvals yet — awaiting first approval</p>
+                )}
+              </div>
+            </div>
+
+            {/* Next Approver Alert */}
+            {(() => {
+              const nextApproverForDialog = getNextApprover(selectedRequisition)
+              return nextApproverForDialog ? (
+                <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 text-amber-600" />
+                    <span className="text-sm font-medium text-amber-800">
+                      Awaiting approval from: {nextApproverForDialog.role}
+                    </span>
+                  </div>
+                </div>
+              ) : null
+            })()}
+
+            {/* Approval Remarks Input */}
+            <div className="space-y-2 pt-2">
+              <Label htmlFor="remarks">Approval Remarks (optional)</Label>
+              <Textarea
+                id="remarks"
+                placeholder="Add any comments for this approval decision..."
+                value={approvalRemarks}
+                onChange={(e) => setApprovalRemarks(e.target.value)}
+                rows={3}
+              />
+            </div>
+
+            {/* Action Buttons */}
+            {user?.user_roles?.name && (() => {
+              const nextApproverForAction = getNextApprover(selectedRequisition)
+              const canApprove = nextApproverForAction && nextApproverForAction.role === user.user_roles.name
+              return (
+                <div className="flex justify-end gap-2 pt-4 border-t">
+                  {canApprove && (
+                    <>
+                      <Button
+                        onClick={() => {
+                          handleApproveRequisition(selectedRequisition.id, true)
+                          setSelectedRequisition(null)
+                        }}
+                        disabled={isSubmitting}
+                        className="bg-green-600 hover:bg-green-700"
+                      >
+                        <CheckCircle2 className="h-4 w-4 mr-1" />
+                        Approve
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => {
+                          handleApproveRequisition(selectedRequisition.id, false)
+                          setSelectedRequisition(null)
+                        }}
+                        disabled={isSubmitting}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  )}
+                  <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
+                    Close
+                  </Button>
+                </div>
+              )
+            })()}
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

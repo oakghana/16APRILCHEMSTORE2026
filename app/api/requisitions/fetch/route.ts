@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+// Service-role client bypasses RLS — safe here because this is a server route
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+
+export async function POST(req: NextRequest) {
+  try {
+    const { roleName, userId, locationId, department } = await req.json()
+
+    if (!roleName || !userId) {
+      return NextResponse.json({ error: 'Missing roleName or userId' }, { status: 400 })
+    }
+
+    let query = supabaseAdmin
+      .from('chemical_requisitions')
+      .select(`
+        *,
+        requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
+        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type),
+        requisition_items(
+          id, item_number, description, quantity_figures, quantity_words,
+          unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+          chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+        )
+      `)
+      .order('created_at', { ascending: false })
+
+    if (roleName === 'Regional Manager') {
+      query = query.eq('location_id', locationId).is('regional_manager_id', null)
+
+    } else if (roleName === 'Regional Store Keeper') {
+      query = query.eq('location_id', locationId).not('regional_manager_id', 'is', null)
+
+    } else if (roleName === 'District Officer') {
+      query = query.eq('location_id', locationId).is('district_officer_id', null)
+
+    } else if (roleName === 'District Store Keeper') {
+      query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
+
+    } else if (roleName === 'Head Office Head of Department') {
+      // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
+      const { data: skRole } = await supabaseAdmin
+        .from('user_roles')
+        .select('id')
+        .eq('name', 'Head Office Central Stores Keeper')
+        .single()
+
+      query = query.is('hod_id', null)
+      if (skRole?.id) {
+        const { data: skUsers } = await supabaseAdmin
+          .from('qcc_users')
+          .select('id')
+          .eq('role_id', skRole.id)
+        const excludeIds = (skUsers || []).map((u: any) => u.id)
+        if (excludeIds.length > 0) {
+          query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
+        }
+      }
+
+    } else if (roleName === 'Head Office Executive') {
+      // HO Executive sees ALL requisitions where executive has not yet acted.
+      // Covers: HO staff (after HOD), HO Store Keepers (bypass HOD), Greater Accra users.
+      console.log('[v0] HO Executive fetch — filtering executive_id IS NULL')
+      query = query.is('executive_id', null)
+
+    } else if (roleName === 'Head Office Account Head') {
+      // Account Head sees exec-approved requisitions awaiting their sign-off
+      query = query.not('executive_id', 'is', null).is('account_head_id', null)
+
+    } else if (roleName === 'Head Office Central Stores Keeper') {
+      // CSK sees fully approved requisitions ready for issuance
+      query = query.not('account_head_id', 'is', null)
+
+    } else {
+      // Any other role — show only their own submissions
+      query = query.eq('requested_by', userId)
+    }
+
+    const { data, error } = await query
+    if (error) {
+      console.error('[v0] requisitions/fetch error:', error)
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    console.log('[v0] requisitions/fetch result:', { roleName, count: data?.length, ids: data?.map((r: any) => r.id) })
+    return NextResponse.json({ requisitions: data || [] })
+  } catch (err: any) {
+    console.error('[v0] requisitions/fetch exception:', err)
+    return NextResponse.json({ error: err.message }, { status: 500 })
+  }
+}

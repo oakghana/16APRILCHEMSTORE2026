@@ -33,8 +33,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Recipient ID required" }, { status: 400 })
     }
 
-    console.log("[v0] Marking message as read:", { messageId, recipientId: actualRecipientId })
-
     // Update the broadcast_recipients record
     const { data, error } = await supabaseAdmin
       .from("broadcast_recipients")
@@ -47,12 +45,7 @@ export async function POST(request: NextRequest) {
       .select()
       .single()
 
-    if (error) {
-      console.log("[v0] Error marking message as read:", error)
-      throw error
-    }
-
-    console.log("[v0] Message marked as read successfully")
+    if (error) throw error
 
     return NextResponse.json({
       success: true,

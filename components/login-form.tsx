@@ -133,7 +133,7 @@ export function LoginForm() {
         const [userLookupResult, otpRecordsResult] = await Promise.all([
           supabase
             .from("qcc_users")
-            .select("id, email, full_name, status, location_id, region_id, user_roles (name, permissions), qcc_locations (id, name, type, region_id)")
+            .select("id, email, full_name, status, location_id, region_id, department, employee_id, user_roles (name, permissions), qcc_locations (id, name, type, region_id)")
             .eq("email", formData.email.toLowerCase().trim())
             .eq("status", "active")
             .single(),
