@@ -165,8 +165,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper, isHeadOfficeAccountHead])
 
   const canSeeInventoryTab = useCallback(() => {
-    return isHeadOfficeExecutive()
-  }, [isHeadOfficeExecutive])
+  return isHeadOfficeExecutive() || isHeadOfficeAccountHead()
+  }, [isHeadOfficeExecutive, isHeadOfficeAccountHead])
 
   const isRegionalManager = useCallback(() => {
     return user?.user_roles?.name === "Regional Manager"
@@ -489,17 +489,22 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory (HO only) — REMOVED: Now merged with chemicals-inventory tab */}
+                    {/* Inventory — for HO Executive and Account Head (read-only) */}
+                    {!isAdmin() && canSeeInventoryTab() && (
+                      <TabsTrigger value="inventory" className="text-xs md:text-sm py-2">
+                        Inventory {(isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>}
+                      </TabsTrigger>
+                    )}
 
-                    {/* Analytics — HO Central Keeper + HO Executive only */}
+                    {/* Analytics — HO Central Keeper + HO Executive + Account Head */}
                     {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
                         Analytics
                       </TabsTrigger>
                     )}
 
-                    {/* Reports & Allocations — Combined tab for Keepers */}
-                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
+                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
                         Reports & Allocations
                       </TabsTrigger>
@@ -543,8 +548,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Digital Requisition Workflow — Regional Manager & HO Executive (NOT HO Account Head) */}
-                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
+                    {/* Digital Requisition Workflow — Regional Manager, HO Executive, HO Account Head, and HOD */}
+                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                       <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                         Approval Workflow
                       </TabsTrigger>
@@ -640,10 +645,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Inventory — read-only for HO Executive only; HO Account Head does NOT see inventory */}
-                  {(isKeeperRole() || isHeadOfficeExecutive()) && !isHeadOfficeAccountHead() && (
+                  {/* Inventory — read-only for HO Executive and Account Head */}
+                  {(isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="inventory" className="mt-0 space-y-4">
-                      <InventoryModule readOnly={isHeadOfficeExecutive()} />
+                      <InventoryModule readOnly={isHeadOfficeExecutive() || isHeadOfficeAccountHead()} />
                     </TabsContent>
                   )}
 
@@ -654,8 +659,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Reports & Allocations — Combined tab */}
-                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                  {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
+                  {(isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="reports-allocations" className="mt-0 space-y-4">
                       <div className="space-y-6">
                         {/* Reports Section */}
@@ -707,7 +712,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
-                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
+                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
                       <DigitalRequisitionWorkflow />
                     </TabsContent>
