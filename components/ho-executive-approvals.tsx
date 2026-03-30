@@ -260,9 +260,9 @@ export function HOExecutiveApprovals() {
         setWorkflowRequests(mappedWorkflows)
       }
 
-      // Load chemical_requisitions via service-role API to bypass RLS
+        // Load chemical_requisitions via service-role API to bypass RLS
       let directReqs: any[] = []
-      {
+      try {
         console.log('[v0] ho-executive-approvals calling /api/requisitions/fetch with:', { roleName: user?.user_roles?.name, userId: user?.id, locationId: userLocationId })
         const res = await fetch('/api/requisitions/fetch', {
           method: 'POST',
@@ -285,40 +285,35 @@ export function HOExecutiveApprovals() {
             requester_name: r.requester?.full_name || "Unknown",
             requester_role: r.requester?.user_roles?.name || "Unknown",
             location_name: r.location?.name || "Unknown",
-            region_name: r.location?.name || "Unknown",
+            region_name: r.location?.qcc_regions?.name || r.location?.name || "Unknown",
             _source: "chemical_requisitions",
           })))
         }
+      } catch (fetchErr) {
+        console.error('[v0] Error fetching direct requisitions:', fetchErr)
       }
 
-      // Load "My Approved" requests for HO Executive — requisitions they approved that are now with the next step
-      if (user?.user_roles?.name === "Head Office Executive") {
-        const { data: myApproved, error: myApprovedError } = await supabase
-          .from('chemical_requisitions')
-          .select(`
-            *,
-            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
-            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
-            requisition_items(
-              id, item_number, description, quantity_figures, quantity_words,
-              unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
-              chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
-            )
-          `)
-          .eq('executive_id', user.id) // Approved by this executive
-          .order('executive_approved_at', { ascending: false })
-        
-        if (myApprovedError) {
-          console.error('[v0] Error loading my approved requests:', myApprovedError)
-        } else {
-          setMyApprovedRequests((myApproved || []).map((r: any) => ({
-            ...r,
-            requester_name: r.requester?.full_name || "Unknown",
-            requester_role: r.requester?.user_roles?.name || "Unknown",
-            location_name: r.location?.name || "Unknown",
-            region_name: r.location?.qcc_regions?.name || "Unknown",
-            _source: "chemical_requisitions",
-          })))
+      // Load "My Approved" requests for HO Executive/Account Head/HOD — requisitions they approved
+      // Uses server-side API to bypass RLS
+      const hoRoles = ["Head Office Executive", "Head Office Account Head", "Head Office Head of Department"]
+      if (hoRoles.includes(user?.user_roles?.name || "")) {
+        try {
+          const myApprovedRes = await fetch('/api/requisitions/my-approved', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: user?.id,
+              roleName: user?.user_roles?.name,
+            }),
+          })
+          const myApprovedJson = await myApprovedRes.json()
+          if (myApprovedRes.ok && myApprovedJson.data) {
+            setMyApprovedRequests(myApprovedJson.data)
+          } else {
+            console.error('[v0] Error loading my approved requests:', myApprovedJson.error)
+          }
+        } catch (err) {
+          console.error('[v0] Error fetching my approved requests:', err)
         }
       }
 
@@ -402,49 +397,78 @@ export function HOExecutiveApprovals() {
       const pendingAuth = (authReqs || []).filter(a => a.status === "pending").length
       const pendingSk = (skReqs || []).filter(s => s.status === "pending").length
       
-      const approvedToday = [
-        ...(workflows || []).filter(w => {
-          if (isRegionalManager) {
-            return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "approved"
-          } else if (isRegionalSK) {
-            return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "approved"
-          } else if (isDistrictOfficer) {
-            return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "approved"
-          } else if (isDistrictSK) {
-            return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "approved"
-          } else if (isHOHOD) {
-            return w.hod_approved_at?.startsWith(today) && w.hod_approval === "approved"
-          } else if (isHOExecutive) {
-            return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "approved"
-          } else if (isHOAccountHead) {
-            return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "approved"
-          }
-          return false
-        }),
-        ...(authReqs || []).filter(a => a.status === "approved" && a.created_at?.startsWith(today))
-      ].length
+      // Count approvals from workflow table
+      const workflowApprovedToday = (workflows || []).filter(w => {
+        if (isRegionalManager) {
+          return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "approved"
+        } else if (isRegionalSK) {
+          return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "approved"
+        } else if (isDistrictOfficer) {
+          return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "approved"
+        } else if (isDistrictSK) {
+          return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "approved"
+        } else if (isHOHOD) {
+          return w.hod_approved_at?.startsWith(today) && w.hod_approval === "approved"
+        } else if (isHOExecutive) {
+          return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "approved"
+        } else if (isHOAccountHead) {
+          return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "approved"
+        }
+        return false
+      }).length
+
+      // Count approvals from direct chemical_requisitions for HO roles
+      let directApprovedToday = 0
+      if (isHOExecutive && directData) {
+        // Count direct requisitions approved by this executive today
+        directApprovedToday = directData.filter((r: any) => 
+          r.executive_approved_at?.startsWith(today)
+        ).length
+      } else if (isHOAccountHead && directData) {
+        directApprovedToday = directData.filter((r: any) => 
+          r.account_head_approved_at?.startsWith(today)
+        ).length
+      } else if (isHOHOD && directData) {
+        directApprovedToday = directData.filter((r: any) => 
+          r.hod_approved_at?.startsWith(today)
+        ).length
+      }
+
+      const authApprovedToday = (authReqs || []).filter(a => a.status === "approved" && a.created_at?.startsWith(today)).length
       
-      const rejectedToday = [
-        ...(workflows || []).filter(w => {
-          if (isRegionalManager) {
-            return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "rejected"
-          } else if (isRegionalSK) {
-            return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "rejected"
-          } else if (isDistrictOfficer) {
-            return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "rejected"
-          } else if (isDistrictSK) {
-            return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "rejected"
-          } else if (isHOHOD) {
-            return w.hod_approved_at?.startsWith(today) && w.hod_approval === "rejected"
-          } else if (isHOExecutive) {
-            return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "rejected"
-          } else if (isHOAccountHead) {
-            return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "rejected"
-          }
-          return false
-        }),
-        ...(authReqs || []).filter(a => a.status === "rejected" && a.created_at?.startsWith(today))
-      ].length
+      const approvedToday = workflowApprovedToday + directApprovedToday + authApprovedToday
+      
+      // Count rejections from workflow table
+      const workflowRejectedToday = (workflows || []).filter(w => {
+        if (isRegionalManager) {
+          return w.regional_manager_approved_at?.startsWith(today) && w.regional_manager_approval === "rejected"
+        } else if (isRegionalSK) {
+          return w.regional_store_keeper_approved_at?.startsWith(today) && w.regional_store_keeper_approval === "rejected"
+        } else if (isDistrictOfficer) {
+          return w.district_officer_approved_at?.startsWith(today) && w.district_officer_approval === "rejected"
+        } else if (isDistrictSK) {
+          return w.district_store_keeper_approved_at?.startsWith(today) && w.district_store_keeper_approval === "rejected"
+        } else if (isHOHOD) {
+          return w.hod_approved_at?.startsWith(today) && w.hod_approval === "rejected"
+        } else if (isHOExecutive) {
+          return w.head_office_executive_approved_at?.startsWith(today) && w.head_office_executive_approval === "rejected"
+        } else if (isHOAccountHead) {
+          return w.head_office_account_head_approved_at?.startsWith(today) && w.head_office_account_head_approval === "rejected"
+        }
+        return false
+      }).length
+
+      // Count rejections from direct chemical_requisitions (status = 'rejected')
+      let directRejectedToday = 0
+      if ((isHOExecutive || isHOAccountHead || isHOHOD) && directData) {
+        directRejectedToday = directData.filter((r: any) => 
+          r.status?.toLowerCase() === 'rejected' && r.created_at?.startsWith(today)
+        ).length
+      }
+
+      const authRejectedToday = (authReqs || []).filter(a => a.status === "rejected" && a.created_at?.startsWith(today)).length
+      
+      const rejectedToday = workflowRejectedToday + directRejectedToday + authRejectedToday
 
       setStats({
         pendingWorkflow: pendingWf,
@@ -454,8 +478,9 @@ export function HOExecutiveApprovals() {
         rejectedToday
       })
 
-    } catch (err) {
-      console.error("[v0] Error loading requests:", err)
+    } catch (err: any) {
+      console.error("[v0] Error loading requests:", err?.message || err)
+      console.error("[v0] Error stack:", err?.stack)
       toastNotification.error("Failed to load requests")
     } finally {
       setIsLoading(false)
@@ -466,6 +491,33 @@ export function HOExecutiveApprovals() {
   useEffect(() => {
     loadAllRequests()
   }, [loadAllRequests])
+
+  // Update approvedToday stat when myApprovedRequests changes (fetched via separate API)
+  useEffect(() => {
+    if (myApprovedRequests.length > 0) {
+      const today = new Date().toISOString().slice(0, 10)
+      const ur = user?.user_roles?.name
+      
+      let approvedTodayCount = 0
+      if (ur === "Head Office Executive") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.executive_approved_at?.startsWith(today)
+        ).length
+      } else if (ur === "Head Office Account Head") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.account_head_approved_at?.startsWith(today)
+        ).length
+      } else if (ur === "Head Office Head of Department") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.hod_approved_at?.startsWith(today)
+        ).length
+      }
+      
+      if (approvedTodayCount > 0) {
+        setStats(prev => ({ ...prev, approvedToday: approvedTodayCount }))
+      }
+    }
+  }, [myApprovedRequests, user?.user_roles?.name])
 
   // Periodic bottleneck notifications for approvers
   useEffect(() => {
@@ -661,8 +713,7 @@ export function HOExecutiveApprovals() {
         toast.success(`Requisition ${isApproval ? "approved" : "rejected"} successfully`)
       }
 
-      // Refresh data
-      loadAllRequests()
+      // Close dialog and reset state first
       setSelectedRequest(null)
       setActionType(null)
       setActionNotes("")
@@ -672,6 +723,8 @@ export function HOExecutiveApprovals() {
       toastNotification.error("Failed to process request")
     } finally {
       setIsProcessing(false)
+      // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
+      loadAllRequests()
     }
   }
 
@@ -699,17 +752,28 @@ export function HOExecutiveApprovals() {
     }
   }
 
-  const filterRequests = <T extends { status?: string }>(requests: T[]): T[] => {
-    return requests.filter(r => {
+  const filterRequests = <T extends { status?: string }>(requests: T[], includeMyApproved = false): T[] => {
+    const ur = user?.user_roles?.name
+    return requests.filter((r: any) => {
       if (statusFilter === "all") return true
       if (statusFilter === "pending") return r.status?.toLowerCase() === "pending"
-      if (statusFilter === "approved") return r.status?.toLowerCase() === "approved"
+      if (statusFilter === "approved") return r.status?.toLowerCase() === "approved" || r.status?.toLowerCase() === "issued"
       if (statusFilter === "rejected") return r.status?.toLowerCase() === "rejected"
+      if (statusFilter === "my_approved" && includeMyApproved) {
+        // Filter for requisitions this user has personally approved
+        if (ur === "Head Office Executive") {
+          return !!r.executive_id || !!r.head_office_executive_approval
+        } else if (ur === "Head Office Account Head") {
+          return !!r.account_head_id || !!r.head_office_account_head_approval
+        } else if (ur === "Head Office Head of Department") {
+          return !!r.hod_id || !!r.hod_approval
+        }
+      }
       return true
     })
   }
 
-  const filteredWorkflows = filterRequests(workflowRequests).filter(w => 
+  const filteredWorkflows = filterRequests(workflowRequests, true).filter(w => 
     !searchTerm || 
     w.requester_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     w.location_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -847,6 +911,11 @@ export function HOExecutiveApprovals() {
             <SelectItem value="all">All Status</SelectItem>
             <SelectItem value="pending">Pending</SelectItem>
             <SelectItem value="approved">Approved</SelectItem>
+            {(user?.user_roles?.name === "Head Office Executive" || 
+              user?.user_roles?.name === "Head Office Account Head" ||
+              user?.user_roles?.name === "Head Office Head of Department") && (
+              <SelectItem value="my_approved">My Approved</SelectItem>
+            )}
             <SelectItem value="rejected">Rejected</SelectItem>
           </SelectContent>
         </Select>
@@ -854,7 +923,7 @@ export function HOExecutiveApprovals() {
 
       {/* Request Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${user?.user_roles?.name === "Head Office Executive" ? "grid-cols-4" : "grid-cols-3"}`}>
+        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
           <TabsTrigger value="workflow" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
             Workflow Requests
@@ -862,7 +931,9 @@ export function HOExecutiveApprovals() {
               <Badge variant="destructive" className="ml-1">{stats.pendingWorkflow}</Badge>
             )}
           </TabsTrigger>
-          {user?.user_roles?.name === "Head Office Executive" && (
+          {(user?.user_roles?.name === "Head Office Executive" || 
+            user?.user_roles?.name === "Head Office Account Head" ||
+            user?.user_roles?.name === "Head Office Head of Department") && (
             <TabsTrigger value="myapproved" className="gap-2">
               <CheckCircle2 className="h-4 w-4" />
               My Approved
@@ -1323,8 +1394,10 @@ export function HOExecutiveApprovals() {
           </Card>
         </TabsContent>
 
-        {/* My Approved Tab - For HO Executive to track their approvals */}
-        {user?.user_roles?.name === "Head Office Executive" && (
+        {/* My Approved Tab - For HO Executive/Account Head/HOD to track their approvals */}
+        {(user?.user_roles?.name === "Head Office Executive" || 
+          user?.user_roles?.name === "Head Office Account Head" ||
+          user?.user_roles?.name === "Head Office Head of Department") && (
           <TabsContent value="myapproved" className="mt-4">
             <Card>
               <CardHeader>

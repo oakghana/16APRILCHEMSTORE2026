@@ -46,6 +46,7 @@ const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekee
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
 const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
+const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -164,8 +165,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper, isHeadOfficeAccountHead])
 
   const canSeeInventoryTab = useCallback(() => {
-    return isHeadOfficeExecutive()
-  }, [isHeadOfficeExecutive])
+  return isHeadOfficeExecutive() || isHeadOfficeAccountHead()
+  }, [isHeadOfficeExecutive, isHeadOfficeAccountHead])
 
   const isRegionalManager = useCallback(() => {
     return user?.user_roles?.name === "Regional Manager"
@@ -488,17 +489,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory (HO only) — REMOVED: Now merged with chemicals-inventory tab */}
-
-                    {/* Analytics — HO Central Keeper + HO Executive only */}
+                    {/* Analytics — HO Central Keeper + HO Executive + Account Head */}
                     {!isAdmin() && canSeeInventoryTab() && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
                         Analytics
                       </TabsTrigger>
                     )}
 
-                    {/* Reports & Allocations — Combined tab for Keepers */}
-                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive()) && (
+                    {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
+                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
                         Reports & Allocations
                       </TabsTrigger>
@@ -542,8 +541,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Digital Requisition Workflow — Regional Manager & HO Executive (NOT HO Account Head) */}
-                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
+                    {/* Digital Requisition Workflow — Regional Manager, HO Executive, HO Account Head, and HOD */}
+                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                       <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                         Approval Workflow
                       </TabsTrigger>
@@ -567,6 +566,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         </TabsTrigger>
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
+                        </TabsTrigger>
+                        <TabsTrigger value="departments" className="text-xs md:text-sm py-2">
+                          Departments
                         </TabsTrigger>
                         <TabsTrigger value="regions" className="text-xs md:text-sm py-2">
                           Regions
@@ -636,22 +638,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Inventory — read-only for HO Executive only; HO Account Head does NOT see inventory */}
-                  {(isKeeperRole() || isHeadOfficeExecutive()) && !isHeadOfficeAccountHead() && (
-                    <TabsContent value="inventory" className="mt-0 space-y-4">
-                      <InventoryModule readOnly={isHeadOfficeExecutive()} />
-                    </TabsContent>
-                  )}
-
-                  {/* Analytics — HO Executive only */}
-                  {isHeadOfficeExecutive() && (
+                  {/* Analytics — HO Executive and Account Head */}
+                  {(isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="analytics" className="mt-0 space-y-4">
                       <AnalyticsDashboard />
                     </TabsContent>
                   )}
 
-                  {/* Reports & Allocations — Combined tab */}
-                  {(isKeeperRole() || isHeadOfficeExecutive()) && (
+                  {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
+                  {(isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                     <TabsContent value="reports-allocations" className="mt-0 space-y-4">
                       <div className="space-y-6">
                         {/* Reports Section */}
@@ -703,7 +698,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
-                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive()) && (
+                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
                       <DigitalRequisitionWorkflow />
                     </TabsContent>
@@ -837,6 +832,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   <UserManagement />
 </CardContent>
                         </Card>
+                      </TabsContent>
+
+                      <TabsContent value="departments" className="mt-0 space-y-4">
+                        <DepartmentManagement />
                       </TabsContent>
 
                       <TabsContent value="regions" className="mt-0 space-y-4">

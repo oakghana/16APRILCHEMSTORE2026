@@ -69,12 +69,14 @@ export async function POST(request: Request) {
       }
       if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Head Office Account Head') {
+      // Account Head is the final approver before Central Store Keeper issues
+      // Set status to 'approved' so Central Store Keeper can see it for issuance
       updateData = {
         account_head_id: userId,
         account_head_approved_at: now,
         account_head_remarks: remarks || null,
+        status: approve ? 'approved' : 'rejected',
       }
-      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Head Office Central Stores Keeper') {
       // Note: there's no central_store_keeper columns in the schema
       // Using status field for final approval
