@@ -373,13 +373,13 @@ export function AnalyticsDashboard() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {(isAdmin() || isExecutive) && availableLocations.length > 1 && (
-            <Select value={selectedLocation ?? ""} onValueChange={(v) => setSelectedLocation(v || null)}>
+            <Select value={selectedLocation ?? "all"} onValueChange={(v) => setSelectedLocation(v === "all" ? null : v)}>
               <SelectTrigger className="h-8 w-[180px] text-xs">
                 <MapPin className="h-3 w-3 mr-1.5 text-muted-foreground" />
                 <SelectValue placeholder="All Locations" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="">All Locations</SelectItem>
+                <SelectItem value="all">All Locations</SelectItem>
                 {availableLocations.map((l) => (
                   <SelectItem key={l.id} value={l.id} className="text-xs">{l.name}</SelectItem>
                 ))}
