@@ -291,34 +291,27 @@ export function HOExecutiveApprovals() {
         }
       }
 
-      // Load "My Approved" requests for HO Executive — requisitions they approved that are now with the next step
-      if (user?.user_roles?.name === "Head Office Executive") {
-        const { data: myApproved, error: myApprovedError } = await supabase
-          .from('chemical_requisitions')
-          .select(`
-            *,
-            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
-            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
-            requisition_items(
-              id, item_number, description, quantity_figures, quantity_words,
-              unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
-              chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
-            )
-          `)
-          .eq('executive_id', user.id) // Approved by this executive
-          .order('executive_approved_at', { ascending: false })
-        
-        if (myApprovedError) {
-          console.error('[v0] Error loading my approved requests:', myApprovedError)
-        } else {
-          setMyApprovedRequests((myApproved || []).map((r: any) => ({
-            ...r,
-            requester_name: r.requester?.full_name || "Unknown",
-            requester_role: r.requester?.user_roles?.name || "Unknown",
-            location_name: r.location?.name || "Unknown",
-            region_name: r.location?.qcc_regions?.name || "Unknown",
-            _source: "chemical_requisitions",
-          })))
+      // Load "My Approved" requests for HO Executive/Account Head/HOD — requisitions they approved
+      // Uses server-side API to bypass RLS
+      const hoRoles = ["Head Office Executive", "Head Office Account Head", "Head Office Head of Department"]
+      if (hoRoles.includes(user?.user_roles?.name || "")) {
+        try {
+          const myApprovedRes = await fetch('/api/requisitions/my-approved', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              userId: user?.id,
+              roleName: user?.user_roles?.name,
+            }),
+          })
+          const myApprovedJson = await myApprovedRes.json()
+          if (myApprovedRes.ok && myApprovedJson.data) {
+            setMyApprovedRequests(myApprovedJson.data)
+          } else {
+            console.error('[v0] Error loading my approved requests:', myApprovedJson.error)
+          }
+        } catch (err) {
+          console.error('[v0] Error fetching my approved requests:', err)
         }
       }
 
@@ -495,6 +488,33 @@ export function HOExecutiveApprovals() {
   useEffect(() => {
     loadAllRequests()
   }, [loadAllRequests])
+
+  // Update approvedToday stat when myApprovedRequests changes (fetched via separate API)
+  useEffect(() => {
+    if (myApprovedRequests.length > 0) {
+      const today = new Date().toISOString().slice(0, 10)
+      const ur = user?.user_roles?.name
+      
+      let approvedTodayCount = 0
+      if (ur === "Head Office Executive") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.executive_approved_at?.startsWith(today)
+        ).length
+      } else if (ur === "Head Office Account Head") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.account_head_approved_at?.startsWith(today)
+        ).length
+      } else if (ur === "Head Office Head of Department") {
+        approvedTodayCount = myApprovedRequests.filter((r: any) => 
+          r.hod_approved_at?.startsWith(today)
+        ).length
+      }
+      
+      if (approvedTodayCount > 0) {
+        setStats(prev => ({ ...prev, approvedToday: approvedTodayCount }))
+      }
+    }
+  }, [myApprovedRequests, user?.user_roles?.name])
 
   // Periodic bottleneck notifications for approvers
   useEffect(() => {

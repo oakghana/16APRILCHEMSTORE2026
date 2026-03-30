@@ -1,0 +1,69 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+// Service role client bypasses RLS
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+
+export async function POST(request: Request) {
+  try {
+    const { userId, roleName } = await request.json()
+
+    if (!userId || !roleName) {
+      return NextResponse.json({ error: 'Missing userId or roleName' }, { status: 400 })
+    }
+
+    let query = supabaseAdmin
+      .from('chemical_requisitions')
+      .select(`
+        *,
+        requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
+        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
+        requisition_items(
+          id, item_number, description, quantity_figures, quantity_words,
+          unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+          chemical:chemicals!requisition_items_chemical_id_fkey(name, measurement_unit)
+        )
+      `)
+
+    // Filter based on role - get requisitions this user has approved
+    if (roleName === 'Head Office Executive') {
+      query = query.eq('executive_id', userId)
+        .order('executive_approved_at', { ascending: false })
+    } else if (roleName === 'Head Office Account Head') {
+      query = query.eq('account_head_id', userId)
+        .order('account_head_approved_at', { ascending: false })
+    } else if (roleName === 'Head Office Head of Department') {
+      query = query.eq('hod_id', userId)
+        .order('hod_approved_at', { ascending: false })
+    } else {
+      return NextResponse.json({ data: [] })
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      console.error('[v0] Error fetching my approved requests:', error)
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    console.log('[v0] My approved requests fetched:', { roleName, count: data?.length || 0 })
+
+    // Transform data to include readable names
+    const transformed = (data || []).map((r: any) => ({
+      ...r,
+      requester_name: r.requester?.full_name || 'Unknown',
+      requester_role: r.requester?.user_roles?.name || 'Unknown',
+      location_name: r.location?.name || 'Unknown',
+      region_name: r.location?.qcc_regions?.name || 'Unknown',
+      _source: 'chemical_requisitions',
+    }))
+
+    return NextResponse.json({ data: transformed })
+  } catch (error: any) {
+    console.error('[v0] My approved API error:', error)
+    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 })
+  }
+}
