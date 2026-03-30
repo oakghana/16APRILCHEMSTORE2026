@@ -99,12 +99,9 @@ export function ModernNotificationSystem() {
       if (error) throw error
 
       // Also fetch inspection/action notifications from authorization_notifications (uses integer user_id)
-      const { data: authNotifs } = await supabase
-        .from('authorization_notifications')
-        .select('*')
-        .eq('user_id', currentUser.id)
-        .order('created_at', { ascending: false })
-        .limit(20)
+      // Use a raw fetch to avoid TypeScript strict table name checking
+      const authRes = await fetch(`/api/notifications/auth?userId=${currentUser.id}`)
+      const authNotifs = authRes.ok ? await authRes.json() : []
 
       // Merge and normalize auth notifications into the same shape
       const normalizedAuthNotifs: Notification[] = (authNotifs || []).map((n: any) => ({
@@ -137,14 +134,21 @@ export function ModernNotificationSystem() {
   const handleMarkAsRead = async (notification: Notification) => {
     try {
       setIsMarkingRead(true)
-      const table = notification.related_table === 'inspection_requests' ? 'authorization_notifications' : 'notifications'
-      const field = table === 'authorization_notifications' ? 'read' : 'is_read'
-      const { error } = await supabase
-        .from(table as any)
-        .update({ [field]: true })
-        .eq('id', notification.id)
+      const isAuthNotif = notification.related_table === 'inspection_requests'
 
-      if (error) throw error
+      if (isAuthNotif) {
+        await fetch('/api/notifications/auth/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: [notification.id] }),
+        })
+      } else {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ is_read: true })
+          .eq('id', notification.id)
+        if (error) throw error
+      }
 
       setNotifications(prev =>
         prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n)
@@ -213,7 +217,11 @@ export function ModernNotificationSystem() {
         await supabase.from('notifications').update({ is_read: true }).in('id', standardIds)
       }
       if (authIds.length > 0) {
-        await supabase.from('authorization_notifications' as any).update({ read: true }).in('id', authIds)
+        await fetch('/api/notifications/auth/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: authIds }),
+        })
       }
 
       const allUnreadIds = unreadNotifs.map(n => n.id)
