@@ -1,5 +1,6 @@
 'use client'
 
+// Cache bust timestamp: 2026-03-30T22:15:00Z - Forcing fresh build
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
