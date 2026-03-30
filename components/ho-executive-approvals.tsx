@@ -259,17 +259,19 @@ export function HOExecutiveApprovals() {
       // Load chemical_requisitions via service-role API to bypass RLS
       let directReqs: any[] = []
       {
+        console.log('[v0] ho-executive-approvals calling /api/requisitions/fetch with:', { roleName: user?.user_roles?.name, userId: user?.id, locationId: userLocationId })
         const res = await fetch('/api/requisitions/fetch', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            roleName: currentUser?.user_roles?.name || '',
-            userId: currentUser?.id,
+            roleName: user?.user_roles?.name || '',
+            userId: user?.id,
             locationId: userLocationId,
-            department: currentUser?.department || '',
+            department: user?.department || '',
           }),
         })
         const json = await res.json()
+        console.log('[v0] ho-executive-approvals fetch result:', { ok: res.ok, count: json.requisitions?.length || 0 })
         if (!res.ok) {
           console.error('[v0] ho-executive-approvals fetch error:', json.error)
         } else {
@@ -452,8 +454,7 @@ export function HOExecutiveApprovals() {
         .forEach(({ req, bottleneck }) => {
           toastNotification.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
             description: `Pending for ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`,
-            duration: 8000,
-            icon: <AlertCircle className="h-4 w-4" />
+            duration: 8000
           })
         })
     }
