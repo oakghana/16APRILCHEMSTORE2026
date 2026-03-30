@@ -165,35 +165,44 @@ export function DigitalRequisitionWorkflow() {
     try {
       setIsSubmitting(true)
 
-      const newStatus = approve ? 'Approved' : 'Rejected'
+      const now = new Date().toISOString()
+      const roleName = user?.user_roles?.name
 
-      // Update requisition status
+      // Role-specific columns on chemical_requisitions
+      let updateData: Record<string, any> = {}
+      if (roleName === 'Head Office Head of Department') {
+        updateData = {
+          hod_id: user?.id,
+          hod_approval: approve ? 'approved' : 'rejected',
+          hod_approved_at: now,
+          hod_remarks: approvalRemarks,
+        }
+      } else if (roleName === 'Head Office Executive') {
+        updateData = {
+          head_office_executive_approval: approve ? 'approved' : 'rejected',
+          head_office_executive_notes: approvalRemarks,
+          head_office_executive_approved_at: now,
+          head_office_executive_id: user?.id,
+        }
+      } else if (roleName === 'Head Office Account Head') {
+        updateData = {
+          head_office_account_head_approval: approve ? 'approved' : 'rejected',
+          head_office_account_head_notes: approvalRemarks,
+          head_office_account_head_approved_at: now,
+          head_office_account_head_id: user?.id,
+        }
+      } else {
+        // Regional Manager or fallback — use legacy status field
+        updateData = { status: approve ? 'Approved' : 'Rejected' }
+      }
+
+      // Update chemical_requisitions with role-specific columns
       const { error: updateError } = await supabase
         .from('chemical_requisitions')
-        .update({ status: newStatus })
+        .update(updateData)
         .eq('id', requisitionId)
 
       if (updateError) throw updateError
-
-      // Update approval workflow
-      await supabase
-        .from('approval_workflow')
-        .update({
-          status: newStatus,
-          current_approver_id: user?.id,
-        })
-        .eq('requisition_id', requisitionId)
-
-      // Log approval history
-      await supabase
-        .from('approval_history')
-        .insert({
-          workflow_id: selectedRequisition?.id,
-          approver_id: user?.id,
-          approver_role: user?.user_roles?.name,
-          action: approve ? 'Approved' : 'Rejected',
-          comments: approvalRemarks,
-        })
 
       toast.success(`Requisition ${approve ? 'approved' : 'rejected'} successfully`)
       setApprovalRemarks('')
@@ -221,8 +230,9 @@ export function DigitalRequisitionWorkflow() {
   const getApprovalFlow = () => {
     return [
       { step: 1, role: 'Store Keeper', icon: '📋' },
-      { step: 2, role: 'Regional Manager', icon: '🔄' },
-      { step: 3, role: 'HO Executive', icon: '✓' },
+      { step: 2, role: 'HO Head of Department', icon: '🏢' },
+      { step: 3, role: 'HO Executive', icon: '🔄' },
+      { step: 4, role: 'HO Account Head', icon: '✓' },
     ]
   }
 
@@ -247,10 +257,10 @@ export function DigitalRequisitionWorkflow() {
                 Digital Requisition Workflow
               </CardTitle>
               <CardDescription>
-                SK → RM → HO Executive approval chain
+                SK → HO Head of Department → HO Executive → Account Head approval chain
               </CardDescription>
             </div>
-            {user?.user_roles?.name !== "Head Office Executive" && user?.user_roles?.name !== "Head Office Account Head" && (
+            {user?.user_roles?.name !== "Head Office Executive" && user?.user_roles?.name !== "Head Office Account Head" && user?.user_roles?.name !== "Head Office Head of Department" && (
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
                 <Button className="gap-2">
@@ -362,8 +372,16 @@ export function DigitalRequisitionWorkflow() {
                     {getStatusBadge(req.status)}
                   </div>
 
-                  {user?.user_roles?.name === 'Regional Manager' || user?.user_roles?.name === 'Head Office Executive' ? (
+                  {[
+                    'Regional Manager',
+                    'Head Office Head of Department',
+                    'Head Office Executive',
+                    'Head Office Account Head',
+                  ].includes(user?.user_roles?.name) ? (
                     <div className="space-y-3">
+                      <div className="text-xs text-muted-foreground font-medium">
+                        Approving as: <span className="text-foreground">{user?.user_roles?.name}</span>
+                      </div>
                       <Textarea
                         placeholder="Add remarks or comments..."
                         value={approvalRemarks}
@@ -391,7 +409,7 @@ export function DigitalRequisitionWorkflow() {
                   ) : (
                     <div className="flex items-center gap-2 p-3 bg-blue-50 rounded">
                       <Clock className="h-4 w-4 text-blue-600" />
-                      <span className="text-sm text-blue-700">Awaiting Regional Manager approval</span>
+                      <span className="text-sm text-blue-700">Awaiting approval from designated approver</span>
                     </div>
                   )}
                 </CardContent>
