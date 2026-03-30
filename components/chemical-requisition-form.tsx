@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { getApprovalWorkflow, getWorkflowSummary } from '@/utils/location-approval-workflow'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -696,113 +697,31 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Approval Workflow</CardTitle>
-              <CardDescription>How your requisition is routed</CardDescription>
+              <CardDescription>
+                {user?.qcc_locations ? getWorkflowSummary(
+                  user.qcc_locations.type?.toUpperCase() as any || 'HO',
+                  user.department
+                ) : 'How your requisition is routed'}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-2 text-sm">
-                {/* Step 1 — always: submit */}
-                <div className="flex items-start gap-2">
-                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">1</div>
-                  <div>
-                    <p className="font-medium">You submit</p>
-                    <p className="text-xs text-muted-foreground">Requisition created with status "Pending"</p>
-                  </div>
-                </div>
-
-                {/* REGIONAL flow */}
-                {user?.location_type === 'region' || user?.qcc_locations?.type === 'region' ? (
-                  <>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                {user && user.qcc_locations && (() => {
+                  const locationType = user.qcc_locations.type?.toUpperCase() as any || 'HO'
+                  const workflowSteps = getApprovalWorkflow(locationType, user.department)
+                  
+                  return workflowSteps.map((step) => (
+                    <div key={step.stepNumber} className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">
+                        {step.stepNumber}
+                      </div>
                       <div>
-                        <p className="font-medium">Regional Manager</p>
-                        <p className="text-xs text-muted-foreground">RM reviews and approves first</p>
+                        <p className="font-medium">{step.title}</p>
+                        <p className="text-xs text-muted-foreground">{step.description}</p>
                       </div>
                     </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
-                      <div>
-                        <p className="font-medium">Regional Store Keeper</p>
-                        <p className="text-xs text-muted-foreground">Issues stock after RM approval</p>
-                      </div>
-                    </div>
-                  </>
-                /* DISTRICT flow */
-                ) : user?.location_type === 'district' || user?.qcc_locations?.type === 'district' ? (
-                  <>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
-                      <div>
-                        <p className="font-medium">District Officer</p>
-                        <p className="text-xs text-muted-foreground">District Officer reviews and approves first</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
-                      <div>
-                        <p className="font-medium">District Store Keeper</p>
-                        <p className="text-xs text-muted-foreground">Issues stock after District Officer approval</p>
-                      </div>
-                    </div>
-                  </>
-                /* HO non-Accounts flow */
-                ) : user?.department && ['accounts', 'finance', 'accounts department'].includes(user.department.toLowerCase()) ? (
-                  <>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
-                      <div>
-                        <p className="font-medium">HO Executive</p>
-                        <p className="text-xs text-muted-foreground">Accounts dept — skips HOD, goes directly to Executive</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
-                      <div>
-                        <p className="font-medium">HO Account Head</p>
-                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
-                      <div>
-                        <p className="font-medium">HO Central Store Keeper</p>
-                        <p className="text-xs text-muted-foreground">Issues stock after all approvals</p>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  /* HO general staff (non-Accounts) — full HOD chain */
-                  <>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
-                      <div>
-                        <p className="font-medium">HO Head of Department</p>
-                        <p className="text-xs text-muted-foreground">HOD reviews and approves before Executive</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
-                      <div>
-                        <p className="font-medium">HO Executive</p>
-                        <p className="text-xs text-muted-foreground">Reviews after HOD signs off</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
-                      <div>
-                        <p className="font-medium">HO Account Head</p>
-                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
-                      </div>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">5</div>
-                      <div>
-                        <p className="font-medium">HO Central Store Keeper</p>
-                        <p className="text-xs text-muted-foreground">Issues stock after all approvals</p>
-                      </div>
-                    </div>
-                  </>
-                )}
+                  ))
+                })()}
               </div>
             </CardContent>
           </Card>
