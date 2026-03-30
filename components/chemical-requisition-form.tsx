@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, CheckCircle2, Package, ClipboardList } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface StockEntry {
@@ -39,8 +39,6 @@ export function ChemicalRequisitionForm() {
   const [chemicals, setChemicals] = useState<ChemicalWithStock[]>([])
   const [locations, setLocations] = useState<any[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
-  const [submittedNumber, setSubmittedNumber] = useState('')
   const [requisitions, setRequisitions] = useState<any[]>([])
 
   const [formData, setFormData] = useState({
@@ -343,10 +341,8 @@ export function ChemicalRequisitionForm() {
       if (!response.ok) throw new Error(result.error || 'Failed to submit requisition')
 
       toast.success(`Requisition ${result.requisition_number} submitted for approval!`)
-      setSubmittedNumber(result.requisition_number)
-      setSubmitted(true)
 
-      // Reset form
+      // Clear form and refresh requisitions list so it appears immediately in sidebar
       setFormData(prev => ({
         ...prev,
         purpose: 'immediate_use',
@@ -354,7 +350,16 @@ export function ChemicalRequisitionForm() {
         notes: '',
       }))
       setItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
-      fetchRequisitions(user.id)
+      
+      // Refetch requisitions to update the "Your Requisitions" list
+      if (user?.id) {
+        fetchRequisitions(user.id)
+      }
+      
+      // Show brief success toast (not a full-screen overlay)
+      setTimeout(() => {
+        toast.success(`Tracking #${result.requisition_number} in "Your Requisitions" panel`)
+      }, 500)
     } catch (err: any) {
       toast.error('Failed to submit requisition: ' + (err?.message || 'Unknown error'))
       console.error(err)
@@ -371,21 +376,6 @@ export function ChemicalRequisitionForm() {
       case 'issued': return 'outline'
       default: return 'secondary'
     }
-  }
-
-  if (submitted) {
-    return (
-      <div className="flex flex-col items-center justify-center py-20 space-y-4 text-center">
-        <div className="rounded-full bg-green-100 p-4">
-          <CheckCircle2 className="h-10 w-10 text-green-600" />
-        </div>
-        <h2 className="text-2xl font-bold">Requisition Submitted</h2>
-        <p className="text-muted-foreground">
-          Your requisition <span className="font-mono font-semibold">{submittedNumber}</span> has been submitted and routed for approval.
-        </p>
-        <Button onClick={() => setSubmitted(false)}>Submit Another Requisition</Button>
-      </div>
-    )
   }
 
   return (
