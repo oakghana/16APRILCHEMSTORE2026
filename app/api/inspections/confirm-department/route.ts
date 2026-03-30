@@ -1,0 +1,92 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+const supabaseAdmin = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
+)
+
+export async function POST(req: NextRequest) {
+  try {
+    const { inspectionId, userId, department, remarks } = await req.json()
+
+    if (!inspectionId || !userId || !department) {
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+
+    // Check if this department already confirmed
+    const { data: existing } = await supabaseAdmin
+      .from('inspection_confirmations')
+      .select('id')
+      .eq('inspection_id', inspectionId)
+      .eq('department', department)
+      .maybeSingle()
+
+    if (existing) {
+      return NextResponse.json({ error: `${department} has already confirmed this inspection` }, { status: 409 })
+    }
+
+    // Insert confirmation
+    const { error } = await supabaseAdmin
+      .from('inspection_confirmations')
+      .insert({
+        inspection_id: inspectionId,
+        confirmed_by: userId,
+        department,
+        remarks: remarks || `${department} confirms inspection`,
+        confirmed_at: new Date().toISOString(),
+      })
+
+    if (error) throw error
+
+    // Check if all required departments have now confirmed
+    const requiredDepts = ['Audit', 'Procurement', 'Security', 'User Department']
+    const { data: allConfirmations } = await supabaseAdmin
+      .from('inspection_confirmations')
+      .select('department')
+      .eq('inspection_id', inspectionId)
+
+    const confirmedDepts = (allConfirmations || []).map((c: any) => c.department)
+    const allConfirmed = requiredDepts.every(d => confirmedDepts.includes(d))
+
+    // If all departments confirmed, mark inspection as completed
+    if (allConfirmed) {
+      await supabaseAdmin
+        .from('inspection_requests')
+        .update({ status: 'completed', updated_at: new Date().toISOString() })
+        .eq('id', inspectionId)
+
+      // Notify HO CSK that inspection is complete and chemicals can now be issued
+      const { data: hoCskRole } = await supabaseAdmin
+        .from('user_roles')
+        .select('id')
+        .eq('name', 'Head Office Central Stores Keeper')
+        .maybeSingle()
+
+      if (hoCskRole) {
+        const { data: hoCskUsers } = await supabaseAdmin
+          .from('qcc_users')
+          .select('id')
+          .eq('role_id', hoCskRole.id)
+          .eq('status', 'active')
+
+        for (const u of hoCskUsers || []) {
+          await supabaseAdmin.from('authorization_notifications').insert({
+            user_id: u.id,
+            type: 'inspection_completed',
+            title: 'Batch Inspection Completed — Chemicals Ready for Issuance',
+            description: `All inspection team departments have confirmed. Chemicals from this batch inspection are now available for staff requisition issuance.`,
+            action_url: '/dashboard?tab=batch-inspection',
+            read: false,
+            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          })
+        }
+      }
+    }
+
+    return NextResponse.json({ success: true, all_confirmed: allConfirmed })
+  } catch (error: any) {
+    console.error('[inspections/confirm-department] Error:', error)
+    return NextResponse.json({ error: error.message }, { status: 500 })
+  }
+}

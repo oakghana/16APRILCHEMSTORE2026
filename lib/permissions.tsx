@@ -401,6 +401,11 @@ export class PermissionChecker {
     return this.user.user_roles.name === "Regional Manager" || this.user.user_roles.name === "Admin"
   }
 
+  canApproveRequestAsHOHeadOfDepartment(): boolean {
+    if (!this.user) return false
+    return this.user.user_roles.name === "Head Office Head of Department" || this.user.user_roles.name === "Admin"
+  }
+
   canApproveRequestAsHOExecutive(): boolean {
     if (!this.user) return false
     return this.user.user_roles.name === "Head Office Executive" || this.user.user_roles.name === "Admin"
@@ -720,6 +725,7 @@ export function usePermissions() {
     canCreateDistrictRequest: () => permissionChecker.canCreateDistrictRequest(),
     canApproveDistrictRequest: () => permissionChecker.canApproveDistrictRequest(),
     canCreateRegionalRequest: () => permissionChecker.canCreateRegionalRequest(),
+    canApproveRequestAsHOHeadOfDepartment: () => permissionChecker.canApproveRequestAsHOHeadOfDepartment(),
     canApproveRequestAsHOExecutive: () => permissionChecker.canApproveRequestAsHOExecutive(),
     canProcessAsStorekeep: () => permissionChecker.canProcessAsStorekeep(),
     canViewRequestStatus: () => permissionChecker.canViewRequestStatus(),

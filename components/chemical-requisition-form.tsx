@@ -35,9 +35,10 @@ interface ChemicalWithStock {
 
 interface ChemicalRequisitionFormProps {
   onStartIssuance?: (requisitionId?: number) => void
+  isHOD?: boolean
 }
 
-export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisitionFormProps = {}) {
+export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: ChemicalRequisitionFormProps = {}) {
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
   const [chemicals, setChemicals] = useState<ChemicalWithStock[]>([])
@@ -255,7 +256,42 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
           }
         }
       } else {
-        // Head Office path — HO Executive first, then Account Head
+        // Head Office path — HOD first, then HO Executive, then Account Head
+        // Step 1: HO Head of Department
+        const { data: hodRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Head Office Head of Department')
+          .maybeSingle()
+
+        if (hodRole) {
+          const { data: hodUser } = await supabase
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', hodRole.id)
+            .maybeSingle()
+
+          if (hodUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: hodUser.id,
+              approval_type: 'hod',
+              status: 'pending',
+            })
+          }
+        }
+
+        // Also create a workflow entry in request_and_approval_workflow for HOD
+        await supabase.from('request_and_approval_workflow').insert({
+          request_type: 'ho_staff_requisition',
+          requester_id: user?.id,
+          requester_role: user?.user_roles?.name || 'Head Office Staff',
+          requester_location_id: locationId,
+          request_details: { requisition_id: requisitionId },
+          status: 'pending',
+        })
+
+        // Step 2: HO Executive
         const { data: hoExRole } = await supabase
           .from('user_roles')
           .select('id')
@@ -274,11 +310,12 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
               requisition_id: requisitionId,
               approver_id: hoExUser.id,
               approval_type: 'executive',
-              status: 'pending',
+              status: 'waiting', // waiting until HOD approves
             })
           }
         }
 
+        // Step 3: HO Account Head
         const { data: ahRole } = await supabase
           .from('user_roles')
           .select('id')
@@ -297,7 +334,7 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
               requisition_id: requisitionId,
               approver_id: ahUser.id,
               approval_type: 'account_head',
-              status: 'pending',
+              status: 'waiting', // waiting until HOD + Executive approve
             })
           }
         }
@@ -628,22 +665,51 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
                     <p className="text-xs text-muted-foreground">Requisition created with status "Pending"</p>
                   </div>
                 </div>
+                {/* For HO staff, show 3 approval steps; for district/regional, show 2 */}
+                {user?.user_roles?.name && ['Head Office Staff', 'Head Office Head of Department'].includes(user.user_roles.name) ? (
+                  <>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                      <div>
+                        <p className="font-medium">HO Head of Department</p>
+                        <p className="text-xs text-muted-foreground">Department head reviews and approves</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
+                      <div>
+                        <p className="font-medium">HO Executive approval</p>
+                        <p className="text-xs text-muted-foreground">Head Office Executive reviews HOD-approved requests</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
+                      <div>
+                        <p className="font-medium">Account Head review</p>
+                        <p className="text-xs text-muted-foreground">Final financial authorization</p>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                      <div>
+                        <p className="font-medium">Regional / Executive approval</p>
+                        <p className="text-xs text-muted-foreground">Regional SK (districts) or HO Executive (HO)</p>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
+                      <div>
+                        <p className="font-medium">Account Head review</p>
+                        <p className="text-xs text-muted-foreground">Final financial authorization at HO</p>
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div className="flex items-start gap-2">
-                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
-                  <div>
-                    <p className="font-medium">Regional / Executive approval</p>
-                    <p className="text-xs text-muted-foreground">Regional SK (districts) or HO Executive (HO)</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2">
-                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
-                  <div>
-                    <p className="font-medium">Account Head review</p>
-                    <p className="text-xs text-muted-foreground">Final financial authorization at HO</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-2">
-                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
+                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">{user?.user_roles?.name && ['Head Office Staff', 'Head Office Head of Department'].includes(user.user_roles.name) ? '5' : '4'}</div>
                   <div>
                     <p className="font-medium">Issuance by Central Store Keeper</p>
                     <p className="text-xs text-muted-foreground">Stock issued against approved requisition</p>
@@ -660,6 +726,7 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
                   'Head Office Central Stores Keeper',
                   'Head Office Executive',
                   'Head Office Account Head',
+                  'Head Office Head of Department',
                   'Head Office Authority',
                   'Admin',
                 ].includes(user.user_roles.name)
@@ -671,6 +738,7 @@ export function ChemicalRequisitionForm({ onStartIssuance }: ChemicalRequisition
                   'Head Office Central Stores Keeper',
                   'Head Office Executive',
                   'Head Office Account Head',
+                  'Head Office Head of Department',
                   'Head Office Authority',
                   'Admin',
                 ].includes(user.user_roles.name)

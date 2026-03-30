@@ -536,6 +536,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
   // ── Delete Issuance (Soft Delete) ──
   const deleteIssuance = async (issuanceId: number, issuedBy: number) => {
+    if (readOnly) {
+      toast.error("You have view-only access and cannot delete issuances")
+      return
+    }
     // Check if user is the one who created it or is admin
     if (user?.id !== issuedBy && !isHOUser()) {
       toast.error("You can only delete your own issuances")
@@ -563,6 +567,10 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
 
   // ── Edit Issuance ──
   const editIssuance = (issuance: IssuanceRecord) => {
+    if (readOnly) {
+      toast.error("You have view-only access and cannot edit issuances")
+      return
+    }
     // Check if user is the one who created it
     if (user?.id !== issuance.issued_by && !isHOUser()) {
       toast.error("You can only edit your own issuances")
@@ -720,12 +728,12 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                           <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)} title="View details">
                             <Eye className="h-4 w-4" />
                           </Button>
-                          {!r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
+                          {!readOnly && !r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
                             <Button variant="ghost" size="sm" onClick={() => editIssuance(r)} title="Edit issuance">
                               <Pencil className="h-4 w-4" />
                             </Button>
                           )}
-                          {user?.id === r.issued_by || isHOUser() && (
+                          {!readOnly && (user?.id === r.issued_by || isHOUser()) && (
                             <Button 
                               variant="ghost" 
                               size="sm" 

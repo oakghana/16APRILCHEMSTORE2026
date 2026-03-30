@@ -23,7 +23,11 @@ interface InventoryItem {
 
 const ITEMS_PER_PAGE = 15
 
-export function InventoryModule() {
+interface InventoryModuleProps {
+  readOnly?: boolean
+}
+
+export function InventoryModule({ readOnly = false }: InventoryModuleProps = {}) {
   const { dataFilter } = usePermissions()
   const [inventoryData, setInventoryData] = useState<InventoryItem[]>([])
   const [searchTerm, setSearchTerm] = useState("")
