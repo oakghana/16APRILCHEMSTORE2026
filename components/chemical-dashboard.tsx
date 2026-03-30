@@ -205,19 +205,12 @@ export function ChemicalDashboard() {
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole()
 
-      // Count chemicals: for consistency with the display list, count from chemical_stock (which has the actual stock records)
-      // This ensures the count matches what's displayed in the chemical list
+      // Count chemicals from the chemicals table (not chemical_stock) to get unique chemicals
       let chemicalQuery = supabase
-        .from("chemical_stock")
-        .select("distinct chemical_id", { count: "exact", head: true })
+        .from("chemicals")
+        .select("id", { count: "exact", head: true })
+        .eq("active", true)
       
-      if (isLocationRestricted && user?.location_id) {
-        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
-      } else if (!isCentralKeeper) {
-        // For location-filtered users, apply filter to location_id
-        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
-      }
-
       const chemicalResult = await chemicalQuery
       const { count: chemicalCount } = chemicalResult
 
@@ -269,7 +262,7 @@ export function ChemicalDashboard() {
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
     }
-  }, [user, dataFilter])
+  }, [user, dataFilter, isKeeperRole])
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
@@ -501,6 +494,14 @@ export function ChemicalDashboard() {
                       </TabsTrigger>
                     )}
 
+                    {/* Receipts Tab — HO Executive, HO Account Head, HO Central Store Keeper */}
+                    {!isAdmin() && (isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                      <TabsTrigger value="receipts" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Receipts
+                      </TabsTrigger>
+                    )}
+
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
                     {canSeeExpirationTab() && (
                       <TabsTrigger value="expiration" className="text-xs md:text-sm py-2">
@@ -657,6 +658,13 @@ export function ChemicalDashboard() {
                   {canSeeApprovalTab() && (
                     <TabsContent value="approval" className="mt-0 space-y-4">
                       <HOExecutiveApprovals />
+                    </TabsContent>
+                  )}
+
+                  {/* Receipts Tab — HO Executive, HO Account Head, HO Central Store Keeper */}
+                  {!isAdmin() && (isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOCentralKeeper()) && (
+                    <TabsContent value="receipts" className="mt-0 space-y-4">
+                      <ExpirationMonitoring />
                     </TabsContent>
                   )}
 
