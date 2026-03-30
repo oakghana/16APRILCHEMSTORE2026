@@ -46,6 +46,7 @@ const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekee
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
 const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
+const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -568,6 +569,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
                         </TabsTrigger>
+                        <TabsTrigger value="departments" className="text-xs md:text-sm py-2">
+                          Departments
+                        </TabsTrigger>
                         <TabsTrigger value="regions" className="text-xs md:text-sm py-2">
                           Regions
                         </TabsTrigger>
@@ -837,6 +841,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   <UserManagement />
 </CardContent>
                         </Card>
+                      </TabsContent>
+
+                      <TabsContent value="departments" className="mt-0 space-y-4">
+                        <DepartmentManagement />
                       </TabsContent>
 
                       <TabsContent value="regions" className="mt-0 space-y-4">
