@@ -1,41 +1,130 @@
-// Modern Analytics Dashboard with clean data visualization
-
 "use client"
 
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { TrendingUp, TrendingDown, Package, Beaker, MapPin, Activity, ArrowUpRight, ArrowDownRight, RefreshCw } from "lucide-react"
-import { ResponsiveContainer, CartesianGrid, XAxis, YAxis, Tooltip, Legend, BarChart, Bar, LabelList, Cell } from "recharts"
+import { Button } from "@/components/ui/button"
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
+import {
+  TrendingUp,
+  TrendingDown,
+  Package,
+  Beaker,
+  MapPin,
+  Activity,
+  ArrowUpRight,
+  ArrowDownRight,
+  RefreshCw,
+  AlertTriangle,
+  BarChart2,
+  Layers,
+  Filter,
+} from "lucide-react"
+import {
+  ResponsiveContainer,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+  Legend,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  Cell,
+  RadialBarChart,
+  RadialBar,
+  PieChart,
+  Pie,
+} from "recharts"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
-import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+interface ChemicalLocationRow {
+  chemical: string
+  unit: string
+  locations: Array<{ name: string; stock: number; pct: number }>
+  total: number
+}
+
+interface RegionalEntry {
+  name: string
+  chemicals: Array<{ chemical: string; quantity: number; unit: string; location: string }>
+  totalStock: number
+}
+
+interface LowStockAlert {
+  chemical: string
+  location: string
+  locationType: string
+  current: number
+  minimum: number
+  unit: string
+  shortfall: number
+}
+
+interface MonthlyTrend {
+  month: string
+  issuances: number
+  receipts: number
+}
+
 interface AnalyticsData {
-  monthlyTrends: any[]
-  perChemicalByLocation: Array<{ chemical: string; unit: string; locations: Array<{ name: string; stock: number }> }>
-  topChemicals: any[]
-  regionalKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
-  districtKeeperChart: Array<{ name: string; chemicals: any[]; totalStock: number }>
+  monthlyTrends: MonthlyTrend[]
+  perChemicalByLocation: ChemicalLocationRow[]
+  topChemicals: Array<{ name: string; count: number; pct: number }>
+  regionalKeeperChart: RegionalEntry[]
+  districtKeeperChart: RegionalEntry[]
   totalIssuances: number
   totalReceipts: number
   totalStock: number
   lowStockCount: number
   issuanceChange: number
   receiptChange: number
-  lowStockAlerts: Array<{ chemical: string; location: string; locationType: string; current: number; minimum: number; unit: string; shortfall: number }>
-  chemicalByRegionChart: Array<{ name: string; [key: string]: any }>
-  allChemicalNames: string[]
-  monthlyByChemical: Array<{ month: string; [key: string]: any }>
+  lowStockAlerts: LowStockAlert[]
+  chemicalDistribution: Array<{ name: string; value: number; unit: string }>
+  stockHealthScore: number
 }
 
-const COLORS = ["#10b981", "#3b82f6", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#14b8a6", "#f97316"]
+// ─── Colors ───────────────────────────────────────────────────────────────────
+
+const PALETTE = [
+  "#16a34a", "#2563eb", "#d97706", "#dc2626", "#0891b2",
+  "#7c3aed", "#db2777", "#059669", "#ea580c", "#6366f1",
+]
+
+const ALERT_PALETTE = {
+  critical: { bg: "bg-red-50 dark:bg-red-950/20", text: "text-red-700 dark:text-red-400", border: "border-red-200 dark:border-red-800", badge: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400" },
+  low:      { bg: "bg-amber-50 dark:bg-amber-950/20", text: "text-amber-700 dark:text-amber-400", border: "border-amber-200 dark:border-amber-800", badge: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400" },
+  ok:       { bg: "bg-emerald-50 dark:bg-emerald-950/20", text: "text-emerald-700 dark:text-emerald-400", border: "border-emerald-200 dark:border-emerald-800", badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400" },
+}
+
+// ─── Tooltip customisation ────────────────────────────────────────────────────
+
+const ChartTooltip = ({ active, payload, label }: any) => {
+  if (!active || !payload?.length) return null
+  return (
+    <div className="bg-background border border-border rounded-lg shadow-lg p-3 text-sm">
+      {label && <p className="font-semibold mb-2 text-foreground">{label}</p>}
+      {payload.map((entry: any, i: number) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
+          <span className="text-muted-foreground">{entry.name}:</span>
+          <span className="font-medium text-foreground">{entry.value?.toLocaleString()}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ─── Main Component ───────────────────────────────────────────────────────────
 
 export function AnalyticsDashboard() {
-  const [data, setData] = useState<AnalyticsData>({
+  const EMPTY: AnalyticsData = {
     monthlyTrends: [],
     perChemicalByLocation: [],
     topChemicals: [],
@@ -48,310 +137,23 @@ export function AnalyticsDashboard() {
     issuanceChange: 0,
     receiptChange: 0,
     lowStockAlerts: [],
-    chemicalByRegionChart: [],
-    allChemicalNames: [],
-    monthlyByChemical: [],
-  })
-  const [selectedChemical, setSelectedChemical] = useState<string | null>(null)
+    chemicalDistribution: [],
+    stockHealthScore: 100,
+  }
+
+  const [data, setData] = useState<AnalyticsData>(EMPTY)
   const [loading, setLoading] = useState(true)
   const [selectedPeriod, setSelectedPeriod] = useState("6months")
   const [selectedLocation, setSelectedLocation] = useState<string | null>(null)
   const [availableLocations, setAvailableLocations] = useState<Array<{ id: string; name: string }>>([])
+  const [activeSection, setActiveSection] = useState<"overview" | "chemicals" | "regions" | "alerts">("overview")
   const { toast } = useToast()
   const { user, isAdmin, isKeeper, dataFilter } = usePermissions()
 
-  useEffect(() => {
-    loadLocations()
-  }, [])
+  useEffect(() => { loadLocations() }, [])
+  useEffect(() => { loadAnalyticsData() }, [selectedPeriod, selectedLocation])
 
-  useEffect(() => {
-    loadAnalyticsData()
-  }, [selectedPeriod, selectedLocation])
-
-  const loadLocations = async () => {
-    try {
-      const supabase = createClient()
-      let locationsQuery = supabase.from("qcc_locations").select("id, name, type, region_id").eq("active", true)
-
-      if (!isAdmin() && user?.location_id) {
-        // For Regional Store Keepers: get their region and all districts in that region
-        const { data: userLoc } = await supabase
-          .from("qcc_locations")
-          .select("id, name, type, region_id")
-          .eq("id", user.location_id)
-          .single()
-
-        if (userLoc?.type === "Regional") {
-          // Regional SK - show all districts in their region
-          locationsQuery = supabase
-            .from("qcc_locations")
-            .select("id, name, type, region_id")
-            .eq("active", true)
-            .eq("region_id", userLoc.id)
-        } else if (userLoc?.type === "District") {
-          // District SK - show their district and any sub-locations
-          locationsQuery = supabase
-            .from("qcc_locations")
-            .select("id, name, type, region_id")
-            .eq("active", true)
-            .or(`id.eq.${user.location_id},region_id.eq.${user.location_id}`)
-        } else {
-          // Central SK - show only their location
-          locationsQuery = locationsQuery.eq("id", user.location_id)
-        }
-      }
-
-      const { data: locations } = await locationsQuery
-
-      if (locations) {
-        setAvailableLocations(locations as Array<{ id: string; name: string }>)
-      }
-    } catch (error) {
-      console.error("[v0] Error loading locations:", error)
-    }
-  }
-
-  const loadAnalyticsData = async () => {
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      // Fetch locations - if not admin, filter to user's accessible locations
-      let locationsQuery = supabase.from("qcc_locations").select("id, name, type, region_id")
-      
-      if (!isAdmin() && user?.location_id) {
-        // For non-admins, only get their location and related locations
-        locationsQuery = locationsQuery.eq("id", user.location_id)
-      }
-
-      const { data: locations } = await locationsQuery
-
-      // Fetch chemical stock records - if not admin, filter to user's location
-      let stockQuery = supabase.from("chemical_stock").select("location_id, current_stock, minimum_stock")
-      
-      if (selectedLocation) {
-        // If a location is selected, filter by that location
-        stockQuery = stockQuery.eq("location_id", selectedLocation)
-      } else if (!isAdmin() && user?.location_id) {
-        stockQuery = stockQuery.eq("location_id", user.location_id)
-      }
-
-      const { data: stockRows } = await stockQuery
-
-      // Calculate totals
-      let totalStock = 0
-      let lowStockCount = 0
-      const stockByLocation: Record<string, number> = {}
-      ;(stockRows || []).forEach((row) => {
-        totalStock += row.current_stock || 0
-        if (row.current_stock <= (row.minimum_stock || 0)) lowStockCount++
-        if (row.location_id) {
-          stockByLocation[row.location_id] = (stockByLocation[row.location_id] || 0) + (row.current_stock || 0)
-        }
-      })
-
-      // Get individual chemical stock records with full details (NOT aggregated)
-      let detailedStockQuery = supabase
-        .from("chemical_stock")
-        .select(`
-          id,
-          location_id,
-          chemical_id,
-          current_stock,
-          minimum_stock,
-          maximum_stock,
-          unit_type,
-          qcc_locations!inner(
-            id,
-            name,
-            type,
-            region_id,
-            qcc_regions!inner(id, name)
-          ),
-          chemicals!inner(
-            id,
-            name,
-            measurement_unit
-          )
-        `)
-        .gt("current_stock", 0)
-
-      // Apply location filtering based on user permissions
-      if (!isAdmin() && user?.location_id) {
-        detailedStockQuery = dataFilter.applyLocationFilter(detailedStockQuery, "location_id")
-      }
-
-      const { data: detailedStock } = await detailedStockQuery
-
-      // Build detailed charts by district and region with individual chemicals
-      const districtChemicalMap: Record<string, Array<any>> = {}
-      const regionChemicalMap: Record<string, Array<any>> = {}
-
-      ;(detailedStock || []).forEach((item: any) => {
-        const districtName = item.qcc_locations.type === "District" 
-          ? item.qcc_locations.name.replace("QCC ", "").replace(" District Office", "")
-          : "Other"
-        
-        const regionName = item.qcc_locations.qcc_regions?.name?.replace("QCC ", "").replace(" Regional Office", "") || "Unknown"
-        
-        const chemicalEntry = {
-          chemical: item.chemicals.name,
-          quantity: item.current_stock,
-          unit: item.chemicals.measurement_unit || "units",
-          location: item.qcc_locations.name,
-        }
-
-        // District data - organized by district, showing each chemical
-        if (!districtChemicalMap[districtName]) {
-          districtChemicalMap[districtName] = []
-        }
-        districtChemicalMap[districtName].push(chemicalEntry)
-
-        // Region data - organized by region, showing each chemical
-        if (!regionChemicalMap[regionName]) {
-          regionChemicalMap[regionName] = []
-        }
-        regionChemicalMap[regionName].push(chemicalEntry)
-      })
-
-      // Format for charts
-      const districtData = Object.entries(districtChemicalMap)
-        .map(([district, chemicals]) => ({
-          name: district,
-          chemicals: chemicals,
-          totalStock: chemicals.reduce((sum, c) => sum + c.quantity, 0),
-        }))
-        .filter(d => d.totalStock > 0)
-
-      const regionalData = Object.entries(regionChemicalMap)
-        .map(([region, chemicals]) => ({
-          name: region,
-          chemicals: chemicals,
-          totalStock: chemicals.reduce((sum, c) => sum + c.quantity, 0),
-        }))
-        .filter(r => r.totalStock > 0)
-
-      // Fetch issuances and receipts
-      let issuancesQuery = supabase
-        .from("chemical_issuances")
-        .select("*,chemicals(name,measurement_unit)")
-        .gte("created_at", getDateRange())
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
-
-      let receiptsQuery = supabase
-        .from("chemical_receipts")
-        .select("*,chemicals(name,measurement_unit)")
-        .gte("created_at", getDateRange())
-
-      // Previous period for comparison
-      const prevPeriodStart = getPrevDateRange()
-      let prevIssuancesQuery = supabase
-        .from("chemical_issuances")
-        .select("id")
-        .gte("created_at", prevPeriodStart)
-        .lt("created_at", getDateRange())
-        .or("is_deactivated.is.null,is_deactivated.eq.false")
-
-      let prevReceiptsQuery = supabase
-        .from("chemical_receipts")
-        .select("id")
-        .gte("created_at", prevPeriodStart)
-        .lt("created_at", getDateRange())
-
-      const { data: allChemicals } = await supabase
-        .from("chemicals")
-        .select("id,name,measurement_unit")
-
-      if (!isAdmin() && user) {
-        if (isKeeper() && user.location_id && !selectedLocation) {
-          issuancesQuery = issuancesQuery.eq("from_location_id", user.location_id)
-        } else if (selectedLocation) {
-          issuancesQuery = issuancesQuery.eq("from_location_id", selectedLocation)
-        } else {
-          issuancesQuery = dataFilter.applyLocationFilter(issuancesQuery, "from_location_id")
-        }
-        if (selectedLocation) {
-          receiptsQuery = receiptsQuery.eq("location_id", selectedLocation)
-        } else {
-          receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
-        }
-      } else if (selectedLocation) {
-        // Admin with location filter selected
-        issuancesQuery = issuancesQuery.eq("from_location_id", selectedLocation)
-        receiptsQuery = receiptsQuery.eq("location_id", selectedLocation)
-      }
-
-      const [{ data: issuances }, { data: receipts }, { data: prevIssuances }, { data: prevReceipts }] = await Promise.all([
-        issuancesQuery,
-        receiptsQuery,
-        prevIssuancesQuery,
-        prevReceiptsQuery,
-      ])
-
-      // Calculate changes
-      const currentIssuances = issuances?.length || 0
-      const currentReceipts = receipts?.length || 0
-      const prevIssuanceCount = prevIssuances?.length || 1
-      const prevReceiptCount = prevReceipts?.length || 1
-      const issuanceChange = Math.round(((currentIssuances - prevIssuanceCount) / prevIssuanceCount) * 100)
-      const receiptChange = Math.round(((currentReceipts - prevReceiptCount) / prevReceiptCount) * 100)
-
-      // Build per-chemical-per-location data for the new chart
-      const chemLocationMap: Record<string, { unit: string; locations: Record<string, number> }> = {}
-      ;(detailedStock || []).forEach((item: any) => {
-        const chemName = item.chemicals?.name || "Unknown"
-        const locName = item.qcc_locations?.name?.replace("QCC ", "").replace(" District Office", "").replace(" Regional Office", "") || "Unknown"
-        const unit = item.chemicals?.measurement_unit || "units"
-        if (!chemLocationMap[chemName]) chemLocationMap[chemName] = { unit, locations: {} }
-        chemLocationMap[chemName].locations[locName] = (chemLocationMap[chemName].locations[locName] || 0) + (item.current_stock || 0)
-      })
-
-      const perChemicalByLocation = Object.entries(chemLocationMap)
-        .map(([chemical, { unit, locations }]) => ({
-          chemical,
-          unit,
-          locations: Object.entries(locations).map(([name, stock]) => ({ name, stock })).sort((a, b) => b.stock - a.stock),
-        }))
-        .sort((a, b) => {
-          const totalA = a.locations.reduce((s, l) => s + l.stock, 0)
-          const totalB = b.locations.reduce((s, l) => s + l.stock, 0)
-          return totalB - totalA
-        })
-
-      // Top chemicals by issuance
-      const chemicalIssuanceCounts: Record<string, number> = {}
-      ;(issuances || []).forEach((iss: any) => {
-        const name = iss.chemicals?.name || "Unknown"
-        chemicalIssuanceCounts[name] = (chemicalIssuanceCounts[name] || 0) + (iss.number_of_units || 1)
-      })
-      const topChemicals = Object.entries(chemicalIssuanceCounts)
-        .map(([name, count]) => ({ name, count }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 5)
-
-      setData({
-        monthlyTrends: processMonthlyTrends(issuances || [], receipts || []),
-        perChemicalByLocation,
-        topChemicals,
-        regionalKeeperChart: regionalData,
-        districtKeeperChart: districtData,
-        totalIssuances: currentIssuances,
-        totalReceipts: currentReceipts,
-        totalStock,
-        lowStockCount,
-        issuanceChange,
-        receiptChange,
-      })
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to load analytics data",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
+  // ── Helpers ────────────────────────────────────────────────────────────────
 
   const getDateRange = () => {
     const now = new Date()
@@ -365,74 +167,227 @@ export function AnalyticsDashboard() {
     return new Date(now.getFullYear(), now.getMonth() - months, now.getDate()).toISOString()
   }
 
-  const processMonthlyTrends = (issuances: any[], receipts: any[]) => {
+  const processMonthlyTrends = (issuances: any[], receipts: any[]): MonthlyTrend[] => {
     const monthCount = selectedPeriod === "3months" ? 3 : selectedPeriod === "6months" ? 6 : 12
-    const months = Array.from({ length: monthCount }, (_, i) => {
+    return Array.from({ length: monthCount }, (_, i) => {
       const date = new Date()
-      date.setMonth(date.getMonth() - i)
+      date.setMonth(date.getMonth() - (monthCount - 1 - i))
       const year = date.getFullYear()
       const month = date.getMonth()
       return {
-        month: date.toLocaleDateString("en-US", { month: "short" }),
-        issuances: issuances.filter((item) => {
-          const d = new Date(item.created_at)
-          return d.getFullYear() === year && d.getMonth() === month
-        }).length,
-        receipts: receipts.filter((item) => {
-          const d = new Date(item.created_at)
-          return d.getFullYear() === year && d.getMonth() === month
-        }).length,
+        month: date.toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+        issuances: issuances.filter((r) => { const d = new Date(r.created_at); return d.getFullYear() === year && d.getMonth() === month }).length,
+        receipts: receipts.filter((r) => { const d = new Date(r.created_at); return d.getFullYear() === year && d.getMonth() === month }).length,
       }
-    }).reverse()
-    return months
+    })
   }
+
+  // ── Data Loading ───────────────────────────────────────────────────────────
+
+  const loadLocations = async () => {
+    try {
+      const supabase = createClient()
+      const { data: locs } = await supabase.from("qcc_locations").select("id, name, type").eq("active", true).order("name")
+      if (locs) setAvailableLocations(locs as any)
+    } catch {}
+  }
+
+  const loadAnalyticsData = async () => {
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // ── Stock detail (per chemical, per location) ──
+      let stockQ = supabase.from("chemical_stock").select(`
+        id, location_id, chemical_id, current_stock, minimum_stock, maximum_stock,
+        qcc_locations!inner(id, name, type, region_id, qcc_regions(id, name)),
+        chemicals!inner(id, name, measurement_unit)
+      `).gte("current_stock", 0)
+
+      if (selectedLocation) {
+        stockQ = stockQ.eq("location_id", selectedLocation)
+      } else if (!isAdmin() && user?.location_id) {
+        stockQ = dataFilter.applyLocationFilter(stockQ, "location_id")
+      }
+
+      const { data: stockRows } = await stockQ
+
+      // ── Issuances + Receipts ──
+      let issQ = supabase.from("chemical_issuances").select("id, number_of_units, from_location_id, created_at, chemicals(name, measurement_unit)").gte("created_at", getDateRange()).or("is_deactivated.is.null,is_deactivated.eq.false")
+      let recQ = supabase.from("chemical_receipts").select("id, number_of_units, location_id, created_at, chemicals(name, measurement_unit)").gte("created_at", getDateRange())
+      let prevIssQ = supabase.from("chemical_issuances").select("id").gte("created_at", getPrevDateRange()).lt("created_at", getDateRange()).or("is_deactivated.is.null,is_deactivated.eq.false")
+      let prevRecQ = supabase.from("chemical_receipts").select("id").gte("created_at", getPrevDateRange()).lt("created_at", getDateRange())
+
+      if (selectedLocation) {
+        issQ = issQ.eq("from_location_id", selectedLocation)
+        recQ = recQ.eq("location_id", selectedLocation)
+      } else if (!isAdmin() && user) {
+        if (isKeeper() && user.location_id) {
+          issQ = issQ.eq("from_location_id", user.location_id)
+        } else {
+          issQ = dataFilter.applyLocationFilter(issQ, "from_location_id")
+        }
+        recQ = dataFilter.applyLocationFilter(recQ, "location_id")
+      }
+
+      const [{ data: issuances }, { data: receipts }, { data: prevIss }, { data: prevRec }] = await Promise.all([issQ, recQ, prevIssQ, prevRecQ])
+
+      // ── Compute KPIs ──
+      const totalIss = issuances?.length ?? 0
+      const totalRec = receipts?.length ?? 0
+      const prevIssCount = Math.max(prevIss?.length ?? 0, 1)
+      const prevRecCount = Math.max(prevRec?.length ?? 0, 1)
+      const issuanceChange = Math.round(((totalIss - prevIssCount) / prevIssCount) * 100)
+      const receiptChange  = Math.round(((totalRec - prevRecCount) / prevRecCount) * 100)
+
+      let totalStock = 0
+      let lowStockCount = 0
+      const lowStockAlerts: LowStockAlert[] = []
+      const chemLocationMap: Record<string, { unit: string; locations: Record<string, number> }> = {}
+      const regionChemMap: Record<string, RegionalEntry> = {}
+      const districtChemMap: Record<string, RegionalEntry> = {}
+      const chemTotalStock: Record<string, number> = {}
+
+      ;(stockRows ?? []).forEach((row: any) => {
+        const stock = row.current_stock ?? 0
+        const min   = row.minimum_stock ?? 0
+        const chemName = row.chemicals?.name ?? "Unknown"
+        const unit  = row.chemicals?.measurement_unit ?? "units"
+        const locName = (row.qcc_locations?.name ?? "Unknown").replace(/^QCC /, "").replace(/ District Office$/, "").replace(/ Regional Office$/, "")
+        const locType = row.qcc_locations?.type ?? ""
+        const regionName = (row.qcc_locations?.qcc_regions?.name ?? "Unknown").replace(/^QCC /, "").replace(/ Regional Office$/, "")
+
+        totalStock += stock
+        if (stock < min) lowStockCount++
+
+        if (stock < min) {
+          lowStockAlerts.push({ chemical: chemName, location: locName, locationType: locType, current: stock, minimum: min, unit, shortfall: min - stock })
+        }
+
+        // Chemical × location map
+        if (!chemLocationMap[chemName]) chemLocationMap[chemName] = { unit, locations: {} }
+        chemLocationMap[chemName].locations[locName] = (chemLocationMap[chemName].locations[locName] ?? 0) + stock
+
+        // Chemical total
+        chemTotalStock[chemName] = (chemTotalStock[chemName] ?? 0) + stock
+
+        // Region grouping
+        if (!regionChemMap[regionName]) regionChemMap[regionName] = { name: regionName, chemicals: [], totalStock: 0 }
+        regionChemMap[regionName].chemicals.push({ chemical: chemName, quantity: stock, unit, location: locName })
+        regionChemMap[regionName].totalStock += stock
+
+        // District grouping
+        if (locType === "District" || locType === "Regional") {
+          const dk = locName
+          if (!districtChemMap[dk]) districtChemMap[dk] = { name: dk, chemicals: [], totalStock: 0 }
+          districtChemMap[dk].chemicals.push({ chemical: chemName, quantity: stock, unit, location: locName })
+          districtChemMap[dk].totalStock += stock
+        }
+      })
+
+      // Per-chemical-by-location sorted
+      const perChemicalByLocation: ChemicalLocationRow[] = Object.entries(chemLocationMap)
+        .map(([chemical, { unit, locations }]) => {
+          const sorted = Object.entries(locations).map(([name, stock]) => ({ name, stock, pct: 0 })).sort((a, b) => b.stock - a.stock)
+          const max = sorted[0]?.stock ?? 1
+          sorted.forEach(l => { l.pct = Math.max(4, (l.stock / max) * 100) })
+          return { chemical, unit, locations: sorted, total: sorted.reduce((s, l) => s + l.stock, 0) }
+        })
+        .sort((a, b) => b.total - a.total)
+
+      // Chemical distribution for pie
+      const chemDistribution = Object.entries(chemTotalStock)
+        .map(([name, value]) => ({ name, value, unit: chemLocationMap[name]?.unit ?? "units" }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 8)
+
+      // Top chemicals by issuance
+      const issCountMap: Record<string, number> = {}
+      ;(issuances ?? []).forEach((r: any) => {
+        const name = r.chemicals?.name ?? "Unknown"
+        issCountMap[name] = (issCountMap[name] ?? 0) + (r.number_of_units ?? 1)
+      })
+      const topMax = Math.max(...Object.values(issCountMap), 1)
+      const topChemicals = Object.entries(issCountMap)
+        .map(([name, count]) => ({ name, count, pct: (count / topMax) * 100 }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8)
+
+      // Health score (% of chemicals above minimum)
+      const totalRecs = stockRows?.length ?? 0
+      const stockHealthScore = totalRecs > 0 ? Math.round(((totalRecs - lowStockCount) / totalRecs) * 100) : 100
+
+      setData({
+        monthlyTrends: processMonthlyTrends(issuances ?? [], receipts ?? []),
+        perChemicalByLocation,
+        topChemicals,
+        regionalKeeperChart: Object.values(regionChemMap).sort((a, b) => b.totalStock - a.totalStock),
+        districtKeeperChart: Object.values(districtChemMap).sort((a, b) => b.totalStock - a.totalStock),
+        totalIssuances: totalIss,
+        totalReceipts: totalRec,
+        totalStock,
+        lowStockCount,
+        issuanceChange,
+        receiptChange,
+        lowStockAlerts: lowStockAlerts.sort((a, b) => a.current - b.current),
+        chemicalDistribution: chemDistribution,
+        stockHealthScore,
+      })
+    } catch (err) {
+      toast({ title: "Analytics error", description: "Failed to load analytics data", variant: "destructive" })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // ── Loading ────────────────────────────────────────────────────────────────
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="flex flex-col items-center gap-4">
-          <RefreshCw className="h-8 w-8 animate-spin text-primary" />
-          <p className="text-muted-foreground">Loading analytics...</p>
+      <div className="flex items-center justify-center min-h-[500px]">
+        <div className="flex flex-col items-center gap-3">
+          <RefreshCw className="h-7 w-7 animate-spin text-primary" />
+          <p className="text-sm text-muted-foreground font-medium">Loading analytics...</p>
         </div>
       </div>
     )
   }
 
+  // ── Render ─────────────────────────────────────────────────────────────────
+
+  const isExecutive = user?.user_roles?.name === "Head Office Executive" || user?.user_roles?.name === "Head Office Account Head" || isAdmin()
+  const periodLabel = selectedPeriod === "3months" ? "3 months" : selectedPeriod === "6months" ? "6 months" : "12 months"
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+
+      {/* ── Header ── */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-border">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-foreground">
-            Analytics Overview
-          </h2>
-          <p className="text-muted-foreground text-sm mt-1">
+          <h2 className="text-xl font-bold tracking-tight text-foreground">Chemical Analytics</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
             {selectedLocation
-              ? "Location-specific insights"
-              : isAdmin() || user?.user_roles?.name === "Head Office Central Stores Keeper"
-                ? "Comprehensive insights across all locations"
-                : "Analytics for your assigned locations"}
+              ? `Filtered to ${availableLocations.find(l => l.id === selectedLocation)?.name ?? "selected location"}`
+              : isExecutive ? `Enterprise-wide overview — last ${periodLabel}` : `Your location overview — last ${periodLabel}`}
           </p>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          {(isAdmin() || isKeeper()) && availableLocations.length > 1 && (
-            <Select value={selectedLocation || ""} onValueChange={(val) => setSelectedLocation(val || null)}>
-              <SelectTrigger className="w-[200px] h-9 text-sm">
-                <MapPin className="h-4 w-4 mr-2" />
-                <SelectValue placeholder={isAdmin() ? "All Locations" : "Select Location"} />
+        <div className="flex items-center gap-2 flex-wrap">
+          {(isAdmin() || isExecutive) && availableLocations.length > 1 && (
+            <Select value={selectedLocation ?? ""} onValueChange={(v) => setSelectedLocation(v || null)}>
+              <SelectTrigger className="h-8 w-[180px] text-xs">
+                <MapPin className="h-3 w-3 mr-1.5 text-muted-foreground" />
+                <SelectValue placeholder="All Locations" />
               </SelectTrigger>
               <SelectContent>
-                {isAdmin() && <SelectItem value="">All Locations</SelectItem>}
-                {availableLocations.map((loc) => (
-                  <SelectItem key={loc.id} value={loc.id}>
-                    {loc.name}
-                  </SelectItem>
+                <SelectItem value="">All Locations</SelectItem>
+                {availableLocations.map((l) => (
+                  <SelectItem key={l.id} value={l.id} className="text-xs">{l.name}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
           )}
           <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="w-[140px] h-9 text-sm">
+            <SelectTrigger className="h-8 w-[130px] text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -441,306 +396,439 @@ export function AnalyticsDashboard() {
               <SelectItem value="12months">Last 12 Months</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" onClick={loadAnalyticsData} className="h-9">
-            <RefreshCw className="h-4 w-4" />
+          <Button variant="outline" size="sm" onClick={loadAnalyticsData} className="h-8 w-8 p-0">
+            <RefreshCw className="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
 
-      {/* Key Metrics */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <MetricCard
-          title="Total Issuances"
-          value={data.totalIssuances.toLocaleString()}
-          change={data.issuanceChange}
-          icon={<Package className="h-4 w-4" />}
-          color="emerald"
-        />
-        <MetricCard
-          title="Total Receipts"
-          value={data.totalReceipts.toLocaleString()}
-          change={data.receiptChange}
-          icon={<TrendingUp className="h-4 w-4" />}
-          color="blue"
-        />
-        <MetricCard
-          title="Total Stock"
-          value={data.totalStock.toLocaleString()}
-          subtitle="units"
-          icon={<Beaker className="h-4 w-4" />}
-          color="amber"
-        />
-        <MetricCard
-          title="Low Stock Items"
-          value={data.lowStockCount.toString()}
-          subtitle="need attention"
-          icon={<Activity className="h-4 w-4" />}
-          color="red"
-        />
+      {/* ── Section Nav ── */}
+      <div className="flex gap-1 border-b border-border">
+        {(["overview", "chemicals", "regions", "alerts"] as const).map((s) => (
+          <button
+            key={s}
+            onClick={() => setActiveSection(s)}
+            className={cn(
+              "px-4 py-2 text-sm font-medium capitalize transition-colors border-b-2 -mb-px",
+              activeSection === s
+                ? "border-primary text-primary"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {s === "alerts"
+              ? `Alerts${data.lowStockAlerts.length > 0 ? ` (${data.lowStockAlerts.length})` : ""}`
+              : s.charAt(0).toUpperCase() + s.slice(1)}
+          </button>
+        ))}
       </div>
 
-      {/* Charts Row 1 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Issuances vs Receipts Monthly Trend */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Monthly Transactions</CardTitle>
-              <Badge variant="secondary" className="text-xs">Trend</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={data.monthlyTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
-                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))", borderRadius: "8px", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)" }} />
-                <Legend wrapperStyle={{ paddingTop: "16px" }} />
-                <Bar dataKey="issuances" name="Issuances" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                  <LabelList dataKey="issuances" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                </Bar>
-                <Bar dataKey="receipts" name="Receipts" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={28}>
-                  <LabelList dataKey="receipts" position="top" style={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+      {/* ════════════════════════════════════════════════
+          OVERVIEW
+          ════════════════════════════════════════════ */}
+      {activeSection === "overview" && (
+        <div className="space-y-6">
 
-        {/* Chemical Stock by Location — individual chemicals */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Chemical Stock by Location</CardTitle>
-              <Badge variant="secondary" className="text-xs">Per Chemical</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            {data.perChemicalByLocation.length === 0 ? (
-              <div className="flex items-center justify-center h-[260px] text-muted-foreground text-sm">
-                No stock data available
-              </div>
-            ) : (
-              <div className="space-y-4 max-h-[260px] overflow-y-auto pr-1">
-                {data.perChemicalByLocation.map((item, ci) => (
-                  <div key={item.chemical} className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium truncate max-w-[180px]">{item.chemical}</span>
-                      <span className="text-xs text-muted-foreground">{item.unit}</span>
-                    </div>
-                    {item.locations.map((loc, li) => {
-                      const maxStock = item.locations[0]?.stock || 1
-                      const pct = Math.max(4, (loc.stock / maxStock) * 100)
+          {/* KPI Row */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <KpiCard
+              label="Total Issuances"
+              value={data.totalIssuances.toLocaleString()}
+              change={data.issuanceChange}
+              icon={<Package className="h-4 w-4" />}
+              accent="#16a34a"
+              sub={`vs prev ${periodLabel}`}
+            />
+            <KpiCard
+              label="Total Receipts"
+              value={data.totalReceipts.toLocaleString()}
+              change={data.receiptChange}
+              icon={<TrendingUp className="h-4 w-4" />}
+              accent="#2563eb"
+              sub={`vs prev ${periodLabel}`}
+            />
+            <KpiCard
+              label="Total Stock"
+              value={data.totalStock.toLocaleString()}
+              icon={<Beaker className="h-4 w-4" />}
+              accent="#d97706"
+              sub="units on hand"
+            />
+            <KpiCard
+              label="Stock Health"
+              value={`${data.stockHealthScore}%`}
+              icon={<Activity className="h-4 w-4" />}
+              accent={data.stockHealthScore >= 80 ? "#16a34a" : data.stockHealthScore >= 60 ? "#d97706" : "#dc2626"}
+              sub={`${data.lowStockCount} below minimum`}
+              alert={data.lowStockCount > 0}
+            />
+          </div>
+
+          {/* Trend + Pie Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* Monthly Trend */}
+            <Card className="lg:col-span-2 border-border/60">
+              <CardHeader className="pb-0 pt-4 px-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-sm font-semibold text-foreground">Transaction Trend</CardTitle>
+                    <p className="text-xs text-muted-foreground mt-0.5">Monthly issuances vs receipts</p>
+                  </div>
+                  <Badge variant="secondary" className="text-xs">{periodLabel}</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-3 px-2 pb-4">
+                <ResponsiveContainer width="100%" height={240}>
+                  <LineChart data={data.monthlyTrends} margin={{ top: 8, right: 16, left: -8, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                    <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} width={32} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Legend iconType="circle" iconSize={8} wrapperStyle={{ paddingTop: 12, fontSize: 12 }} />
+                    <Line type="monotone" dataKey="issuances" name="Issuances" stroke="#16a34a" strokeWidth={2} dot={{ r: 3, fill: "#16a34a" }} activeDot={{ r: 5 }} />
+                    <Line type="monotone" dataKey="receipts" name="Receipts" stroke="#2563eb" strokeWidth={2} dot={{ r: 3, fill: "#2563eb" }} activeDot={{ r: 5 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+
+            {/* Chemical Distribution */}
+            <Card className="border-border/60">
+              <CardHeader className="pb-0 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold text-foreground">Stock Distribution</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">By chemical</p>
+              </CardHeader>
+              <CardContent className="pt-3 px-3 pb-4">
+                {data.chemicalDistribution.length === 0 ? (
+                  <div className="flex items-center justify-center h-[240px] text-muted-foreground text-xs">No data</div>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    {data.chemicalDistribution.map((item, i) => {
+                      const max = data.chemicalDistribution[0]?.value ?? 1
+                      const pct = (item.value / max) * 100
                       return (
-                        <div key={loc.name} className="flex items-center gap-2 text-xs">
-                          <span className="text-muted-foreground w-28 truncate shrink-0">{loc.name}</span>
-                          <div className="flex-1 h-5 bg-muted rounded overflow-hidden">
-                            <div
-                              className="h-full rounded flex items-center justify-end pr-2 transition-all duration-500"
-                              style={{ width: `${pct}%`, backgroundColor: COLORS[(ci + li) % COLORS.length] }}
-                            >
-                              <span className="text-white text-xs font-bold">{loc.stock.toLocaleString()}</span>
-                            </div>
+                        <div key={item.name}>
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className="text-foreground font-medium truncate max-w-[140px]">{item.name}</span>
+                            <span className="text-muted-foreground ml-2 shrink-0">{item.value.toLocaleString()}</span>
+                          </div>
+                          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: PALETTE[i % PALETTE.length] }} />
                           </div>
                         </div>
                       )
                     })}
                   </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
 
-      {/* Charts Row 2 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Top Chemicals by Issuance */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Top Chemicals Issued</CardTitle>
-              <Badge variant="secondary" className="text-xs">Top 5</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            {data.topChemicals.length > 0 ? (
-              <div className="space-y-4">
-                {data.topChemicals.map((chem, index) => {
-                  const maxCount = data.topChemicals[0]?.count || 1
-                  const percentage = (chem.count / maxCount) * 100
-                  return (
-                    <div key={chem.name} className="space-y-2">
-                      <div className="flex items-center justify-between text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="w-5 h-5 rounded-full bg-primary/10 text-primary text-xs font-medium flex items-center justify-center">
-                            {index + 1}
-                          </span>
-                          <span className="font-medium truncate max-w-[180px]">{chem.name}</span>
-                        </div>
-                        <span className="text-muted-foreground">{chem.count.toLocaleString()} units</span>
-                      </div>
-                      <div className="h-2 bg-muted rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{ width: `${percentage}%`, backgroundColor: COLORS[index % COLORS.length] }}
-                        />
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center h-[220px] text-muted-foreground text-sm">
-                No issuance data available
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Issuances vs Receipts by Chemical (bar) */}
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Issuances vs Receipts</CardTitle>
-              <Badge variant="secondary" className="text-xs">Trend</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <ResponsiveContainer width="100%" height={260}>
-              <BarChart data={data.monthlyTrends} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-                <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }} />
-                <Tooltip contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))", borderRadius: "8px" }} />
-                <Legend wrapperStyle={{ paddingTop: "12px" }} />
-                <Bar dataKey="issuances" name="Issuances" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} />
-                <Bar dataKey="receipts" name="Receipts" fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={32} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* District Stock Distribution - Individual Chemicals */}
-      {data.districtKeeperChart.length > 0 && (
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">District Stock Distribution</CardTitle>
-              <Badge variant="secondary" className="text-xs">{data.districtKeeperChart.length} Districts</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <div className="space-y-6">
-              {data.districtKeeperChart.map((district) => (
-                <div key={district.name} className="border rounded-lg p-4 bg-muted/30">
-                  <div className="flex items-center justify-between mb-4">
-                    <h4 className="font-semibold text-sm">{district.name}</h4>
-                    <Badge variant="outline" className="text-xs">{district.totalStock} total</Badge>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {district.chemicals.map((chem, idx) => (
-                      <div key={`${district.name}-${chem.chemical}-${idx}`} className="bg-background rounded p-3 border border-border/50">
-                        <p className="text-sm font-medium text-foreground truncate">{chem.chemical}</p>
-                        <div className="flex items-baseline gap-1 mt-2">
-                          <span className="text-lg font-bold text-primary">{chem.quantity}</span>
-                          <span className="text-xs text-muted-foreground">{chem.unit}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+          {/* Top Chemicals Issued */}
+          <Card className="border-border/60">
+            <CardHeader className="pb-0 pt-4 px-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Top Chemicals Issued</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-0.5">By volume issued in selected period</p>
                 </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+                <Badge variant="outline" className="text-xs">Top {data.topChemicals.length}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 px-5 pb-4">
+              {data.topChemicals.length === 0 ? (
+                <div className="flex items-center justify-center h-[160px] text-muted-foreground text-xs">No issuance data</div>
+              ) : (
+                <ResponsiveContainer width="100%" height={Math.max(160, data.topChemicals.length * 36)}>
+                  <BarChart layout="vertical" data={data.topChemicals} margin={{ top: 0, right: 40, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
+                    <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                    <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--foreground))", fontSize: 11 }} width={120} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar dataKey="count" name="Units Issued" radius={[0, 4, 4, 0]} maxBarSize={22}>
+                      {data.topChemicals.map((_, i) => (
+                        <Cell key={i} fill={PALETTE[i % PALETTE.length]} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+
+        </div>
       )}
 
-      {/* Regional Stock Distribution - Individual Chemicals */}
-      {data.regionalKeeperChart.length > 0 && (
-        <Card className="border-border/50 shadow-sm">
-          <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base font-semibold">Regional Stock Distribution</CardTitle>
-              <Badge variant="secondary" className="text-xs">{data.regionalKeeperChart.length} Regions</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <div className="space-y-6">
-              {data.regionalKeeperChart.map((region) => (
-                <div key={region.name} className="border rounded-lg p-4 bg-muted/30">
-                  <div className="flex items-center justify-between mb-4">
-                    <h4 className="font-semibold text-sm">{region.name}</h4>
-                    <Badge variant="outline" className="text-xs">{region.totalStock} total</Badge>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {region.chemicals.map((chem, idx) => (
-                      <div key={`${region.name}-${chem.chemical}-${idx}`} className="bg-background rounded p-3 border border-border/50">
-                        <p className="text-sm font-medium text-foreground truncate">{chem.chemical}</p>
-                        <p className="text-xs text-muted-foreground mt-1 truncate">{chem.location}</p>
-                        <div className="flex items-baseline gap-1 mt-2">
-                          <span className="text-lg font-bold text-primary">{chem.quantity}</span>
-                          <span className="text-xs text-muted-foreground">{chem.unit}</span>
-                        </div>
+      {/* ════════════════════════════════════════════════
+          CHEMICALS — per-chemical by location
+          ════════════════════════════════════════════ */}
+      {activeSection === "chemicals" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Beaker className="h-4 w-4 text-muted-foreground" />
+            <span className="text-sm font-medium text-foreground">{data.perChemicalByLocation.length} chemicals in inventory</span>
+            <span className="text-xs text-muted-foreground">— current stock by storage location</span>
+          </div>
+
+          {data.perChemicalByLocation.length === 0 ? (
+            <Card className="border-border/60">
+              <CardContent className="flex items-center justify-center h-40 text-muted-foreground text-sm">No stock data available</CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {data.perChemicalByLocation.map((item, ci) => (
+                <Card key={item.chemical} className="border-border/60">
+                  <CardHeader className="pb-2 pt-4 px-4">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: PALETTE[ci % PALETTE.length] }} />
+                        <CardTitle className="text-sm font-semibold truncate max-w-[200px]">{item.chemical}</CardTitle>
                       </div>
-                    ))}
-                  </div>
-                </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">{item.unit}</span>
+                        <Badge variant="secondary" className="text-xs">{item.total.toLocaleString()} total</Badge>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="px-4 pb-4 pt-0">
+                    <div className="space-y-2">
+                      {item.locations.map((loc, li) => (
+                        <div key={loc.name} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-muted-foreground truncate max-w-[160px]">{loc.name}</span>
+                            <span className="font-semibold text-foreground ml-2 shrink-0">{loc.stock.toLocaleString()}</span>
+                          </div>
+                          <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-700"
+                              style={{ width: `${loc.pct}%`, backgroundColor: PALETTE[(ci + li) % PALETTE.length] }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
               ))}
             </div>
-          </CardContent>
-        </Card>
+          )}
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════
+          REGIONS — regional & district breakdown
+          ════════════════════════════════════════════ */}
+      {activeSection === "regions" && (
+        <div className="space-y-6">
+
+          {/* Regional Bar Chart */}
+          {data.regionalKeeperChart.length > 0 && (
+            <Card className="border-border/60">
+              <CardHeader className="pb-0 pt-4 px-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Total Stock by Region</CardTitle>
+                    <p className="text-xs text-muted-foreground mt-0.5">Comparative stock volume across all regions</p>
+                  </div>
+                  <Badge variant="secondary" className="text-xs">{data.regionalKeeperChart.length} regions</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4 px-2 pb-4">
+                <ResponsiveContainer width="100%" height={Math.max(200, data.regionalKeeperChart.length * 44)}>
+                  <BarChart layout="vertical" data={data.regionalKeeperChart} margin={{ top: 0, right: 48, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" horizontal={false} />
+                    <XAxis type="number" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }} />
+                    <YAxis type="category" dataKey="name" axisLine={false} tickLine={false} tick={{ fill: "hsl(var(--foreground))", fontSize: 11 }} width={110} />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Bar dataKey="totalStock" name="Total Stock" radius={[0, 4, 4, 0]} maxBarSize={28}>
+                      {data.regionalKeeperChart.map((_, i) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Regional detail cards */}
+          {data.regionalKeeperChart.length > 0 && (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <Layers className="h-4 w-4 text-muted-foreground" />
+                Chemical Breakdown by Region
+              </h3>
+              {data.regionalKeeperChart.map((region, ri) => (
+                <Card key={region.name} className="border-border/60">
+                  <CardHeader className="pb-2 pt-4 px-5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: PALETTE[ri % PALETTE.length] }} />
+                        <CardTitle className="text-sm font-semibold">{region.name}</CardTitle>
+                      </div>
+                      <Badge variant="outline" className="text-xs">{region.totalStock.toLocaleString()} units total</Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="px-5 pb-4 pt-0">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                      {region.chemicals.slice(0, 12).map((chem, ci) => (
+                        <div key={`${region.name}-${chem.chemical}-${ci}`} className="bg-muted/40 rounded-lg p-3 border border-border/40">
+                          <p className="text-xs font-medium text-foreground truncate">{chem.chemical}</p>
+                          <p className="text-xs text-muted-foreground truncate mt-0.5">{chem.location}</p>
+                          <div className="flex items-baseline gap-1 mt-2">
+                            <span className="text-base font-bold text-foreground">{chem.quantity.toLocaleString()}</span>
+                            <span className="text-xs text-muted-foreground">{chem.unit}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {region.chemicals.length > 12 && (
+                      <p className="text-xs text-muted-foreground mt-2">+{region.chemicals.length - 12} more entries</p>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+
+          {/* District breakdown */}
+          {data.districtKeeperChart.length > 0 && (
+            <div className="space-y-4">
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-muted-foreground" />
+                Chemical Breakdown by District / Location
+              </h3>
+              {data.districtKeeperChart.map((district, di) => (
+                <Card key={district.name} className="border-border/60">
+                  <CardHeader className="pb-2 pt-4 px-5">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm font-semibold">{district.name}</CardTitle>
+                      <Badge variant="outline" className="text-xs">{district.totalStock.toLocaleString()} units</Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="px-5 pb-4 pt-0">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+                      {district.chemicals.map((chem, ci) => (
+                        <div key={`${district.name}-${chem.chemical}-${ci}`} className="bg-muted/40 rounded-lg p-3 border border-border/40">
+                          <p className="text-xs font-medium text-foreground truncate">{chem.chemical}</p>
+                          <div className="flex items-baseline gap-1 mt-2">
+                            <span className="text-base font-bold" style={{ color: PALETTE[di % PALETTE.length] }}>
+                              {chem.quantity.toLocaleString()}
+                            </span>
+                            <span className="text-xs text-muted-foreground">{chem.unit}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+
+          {data.regionalKeeperChart.length === 0 && data.districtKeeperChart.length === 0 && (
+            <Card className="border-border/60">
+              <CardContent className="flex items-center justify-center h-40 text-muted-foreground text-sm">No regional data available</CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════
+          ALERTS — low stock
+          ════════════════════════════════════════════ */}
+      {activeSection === "alerts" && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-amber-500" />
+            <span className="text-sm font-medium text-foreground">
+              {data.lowStockAlerts.length === 0
+                ? "No low-stock alerts — all chemicals above minimum levels"
+                : `${data.lowStockAlerts.length} chemical${data.lowStockAlerts.length > 1 ? "s" : ""} below minimum stock level`}
+            </span>
+          </div>
+
+          {data.lowStockAlerts.length === 0 ? (
+            <Card className="border-border/60">
+              <CardContent className="flex flex-col items-center justify-center h-40 gap-2">
+                <Activity className="h-8 w-8 text-emerald-500" />
+                <p className="text-sm text-muted-foreground">All stock levels are healthy</p>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {data.lowStockAlerts.map((alert, i) => {
+                const isCritical = alert.current === 0
+                const level = isCritical ? ALERT_PALETTE.critical : ALERT_PALETTE.low
+                const fillPct = alert.minimum > 0 ? Math.max(2, (alert.current / alert.minimum) * 100) : 0
+                return (
+                  <div key={i} className={cn("rounded-lg border p-4", level.bg, level.border)}>
+                    <div className="flex items-start justify-between gap-2 mb-3">
+                      <div>
+                        <p className={cn("text-sm font-semibold leading-tight", level.text)}>{alert.chemical}</p>
+                        <p className="text-xs text-muted-foreground mt-0.5 truncate max-w-[160px]">{alert.location}</p>
+                      </div>
+                      <span className={cn("text-xs font-medium px-2 py-0.5 rounded-full shrink-0", level.badge)}>
+                        {isCritical ? "OUT OF STOCK" : "LOW STOCK"}
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-muted-foreground">Current</span>
+                        <span className={cn("font-bold", level.text)}>{alert.current.toLocaleString()} {alert.unit}</span>
+                      </div>
+                      <div className="h-1.5 bg-white/60 dark:bg-black/20 rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${Math.min(fillPct, 100)}%`, backgroundColor: isCritical ? "#dc2626" : "#d97706" }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-muted-foreground">
+                        <span>Minimum: {alert.minimum.toLocaleString()} {alert.unit}</span>
+                        <span>Shortfall: <strong className={level.text}>{alert.shortfall.toLocaleString()}</strong></span>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
       )}
     </div>
   )
 }
 
-// Metric Card Component
-function MetricCard({ 
-  title, 
-  value, 
-  change, 
-  subtitle, 
-  icon,
-  color = "emerald"
-}: { 
-  title: string
+// ─── KPI Card ─────────────────────────────────────────────────────────────────
+
+function KpiCard({
+  label, value, change, icon, accent, sub, alert
+}: {
+  label: string
   value: string
   change?: number
-  subtitle?: string
   icon: React.ReactNode
-  color?: "emerald" | "blue" | "amber" | "red"
+  accent: string
+  sub?: string
+  alert?: boolean
 }) {
-  const colorClasses = {
-    emerald: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-    blue: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-    amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
-    red: "bg-red-500/10 text-red-600 dark:text-red-400",
-  }
-
   return (
-    <Card className="border-border/50 shadow-sm">
+    <Card className="border-border/60">
       <CardContent className="p-4">
-        <div className="flex items-center justify-between">
-          <div className={cn("p-2 rounded-lg", colorClasses[color])}>
-            {icon}
+        <div className="flex items-center justify-between mb-3">
+          <div className="p-2 rounded-lg" style={{ backgroundColor: `${accent}18` }}>
+            <div style={{ color: accent }}>{icon}</div>
           </div>
           {typeof change === "number" && (
-            <div className={cn(
-              "flex items-center gap-1 text-xs font-medium",
-              change >= 0 ? "text-emerald-600" : "text-red-600"
-            )}>
+            <div className={cn("flex items-center gap-0.5 text-xs font-medium", change >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400")}>
               {change >= 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
               {Math.abs(change)}%
             </div>
           )}
+          {alert && !change && (
+            <AlertTriangle className="h-4 w-4 text-amber-500" />
+          )}
         </div>
-        <div className="mt-3">
-          <p className="text-2xl font-bold tracking-tight">{value}</p>
-          <p className="text-xs text-muted-foreground mt-1">{subtitle || title}</p>
-        </div>
+        <p className="text-2xl font-bold text-foreground tracking-tight">{value}</p>
+        <p className="text-xs text-muted-foreground mt-0.5">{label}</p>
+        {sub && <p className="text-xs text-muted-foreground/70 mt-0.5">{sub}</p>}
       </CardContent>
     </Card>
   )
