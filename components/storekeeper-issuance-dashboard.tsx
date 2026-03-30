@@ -23,9 +23,10 @@ import jsPDF from 'jspdf'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
+  onStartIssuance?: (requisition: any) => void
 }
 
-export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: StorekeeperIssuanceDashboardProps = {}) {
+export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStartIssuance }: StorekeeperIssuanceDashboardProps = {}) {
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
   const [pendingRequisitions, setPendingRequisitions] = useState<any[]>([])
@@ -64,8 +65,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
 
   const fetchRequisitions = async () => {
     try {
-      console.log('[v0] Fetching approved requisitions for storekeeper issuance...')
-      
       let currentUser: any = null
       try {
         const stored = localStorage.getItem('qcc_user')
@@ -90,8 +89,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
       })
 
       const json = await res.json()
-      console.log('[v0] API fetch result:', { count: json.requisitions?.length || 0, error: res.ok ? null : json.error })
-      
       if (!res.ok) throw new Error(json.error || 'Failed to fetch requisitions')
 
       // The API returns requisitions - fetch full details for each one
@@ -129,7 +126,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
         return { ...fullReq, requisition_items: enrichedItems }
       }))
 
-      console.log('[v0] Enriched approved requisitions:', enrichedApproved.length)
       setPendingRequisitions(enrichedApproved || [])
 
       // Fetch already issued requisitions
@@ -155,14 +151,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId }: Store
   }
 
   const handleIssueClick = (requisition: any) => {
-    setSelectedRequisition(requisition)
-    setIsIssueDialogOpen(true)
-    // Initialize per-item rates with prices from chemical_stock
-    const itemRates: Record<number, number> = {}
-    requisition.requisition_items.forEach((item: any) => {
-      itemRates[item.id] = item.unit_price || 0
-    })
-    setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
+    if (onStartIssuance) {
+      // Delegate to parent (chemical-dashboard) which will open the full IssuanceTracking form pre-populated
+      onStartIssuance(requisition)
+    } else {
+      // Fallback: open own simple dialog
+      setSelectedRequisition(requisition)
+      setIsIssueDialogOpen(true)
+      const itemRates: Record<number, number> = {}
+      requisition.requisition_items.forEach((item: any) => {
+        itemRates[item.id] = item.unit_price || 0
+      })
+      setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
+    }
   }
 
   const handleGenerateVoucher = async () => {

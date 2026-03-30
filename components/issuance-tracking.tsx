@@ -121,11 +121,24 @@ const emptyRow = (): VoucherRow => ({
 
 interface IssuanceTrackingProps {
   readOnly?: boolean
+  prePopulateRequisition?: {
+    id: number
+    requisition_number: string
+    officer_name: string
+    department: string
+    station?: string
+    requisition_items: Array<{
+      chemical_id: number
+      quantity_figures: number
+      chemicals?: { id: number; name: string; measurement_unit: string }
+    }>
+  } | null
+  onPrePopulateConsumed?: () => void
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
-export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
+export function IssuanceTracking({ readOnly = false, prePopulateRequisition = null, onPrePopulateConsumed }: IssuanceTrackingProps) {
   const { user } = useAuth()
 
   // Reference data
@@ -328,6 +341,45 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     loadReferenceData()
     loadRecords()
   }, [loadReferenceData, loadRecords])
+
+  // ── Auto-populate form from prePopulateRequisition ──
+  useEffect(() => {
+    if (prePopulateRequisition && chemicals.length > 0) {
+      // Set basic fields
+      setRequisitionNo(prePopulateRequisition.requisition_number)
+      setDepartment(prePopulateRequisition.department || "")
+      setStation(prePopulateRequisition.station || "")
+      
+      // Pre-fill voucher rows from requisition items
+      const filledRows = prePopulateRequisition.requisition_items.map(item => {
+        const relevantStocks = chemicalStocks.filter(s => s.chemical_id === item.chemical_id)
+        const stockInfo = relevantStocks.find(s => s.location_id === userLocationId) || relevantStocks[0]
+        const chemical = chemicals.find(c => c.id === item.chemical_id)
+        return {
+          chemical_id: item.chemical_id,
+          quantity: item.quantity_figures,
+          unit_type: chemical?.measurement_unit || item.chemicals?.measurement_unit || "units",
+          rate: stockInfo?.unit_price || 0,
+          ledger_folio: "",
+        }
+      })
+      
+      // Add empty rows if less than 3
+      while (filledRows.length < 3) {
+        filledRows.push(emptyRow())
+      }
+      
+      setVoucherRows(filledRows)
+      
+      // Open the issue dialog
+      setShowIssueDialog(true)
+      
+      // Notify parent to clear the prop
+      if (onPrePopulateConsumed) {
+        onPrePopulateConsumed()
+      }
+    }
+  }, [prePopulateRequisition, chemicals, onPrePopulateConsumed])
 
   // ── Auto-populate rate when chemical selected in voucher row ──
   const getStockForChemical = (chemId: number): ChemicalStock | undefined => {
@@ -996,19 +1048,31 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Destination (To)</Label>
-                <Input
-                  className="mt-1 bg-muted cursor-not-allowed"
-                  value={
-                    issueTo 
-                      ? (users.find(u => String(u.id) === issueTo)?.qcc_locations?.name || 
-                         locations.find(l => l.id === toLocationId)?.name || 
-                         "Select Issue To first")
-                      : "Select Issue To first"
-                  }
-                  readOnly
-                  disabled
-                  title="Destination is automatically set based on the selected officer's location"
-                />
+                <Select
+                  value={toLocationId ? String(toLocationId) : ""}
+                  onValueChange={(v) => setToLocationId(Number(v))}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select destination location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {/* All locations sorted - Regional first then HO departments */}
+                    {locations
+                      .sort((a, b) => {
+                        // Put Head Office entries last so Regional shows first
+                        const aIsHO = a.name?.toLowerCase().includes('head office')
+                        const bIsHO = b.name?.toLowerCase().includes('head office')
+                        if (aIsHO && !bIsHO) return 1
+                        if (!aIsHO && bIsHO) return -1
+                        return a.name.localeCompare(b.name)
+                      })
+                      .map((loc) => (
+                        <SelectItem key={loc.id} value={String(loc.id)}>
+                          {loc.name}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
