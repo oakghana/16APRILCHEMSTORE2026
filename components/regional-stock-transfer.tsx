@@ -1086,9 +1086,11 @@ export function RegionalStockTransfer() {
                             </div>
                           )}
                         </div>
-                      </Card>
-                    )
-                  })}
+                      </CardContent>
+                    </Card>
+                  )
+                })
+              )}
             </ScrollArea>
           </TabsContent>
         )}
