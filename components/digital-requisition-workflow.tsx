@@ -12,8 +12,10 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User, AlertCircle, TrendingUp } from 'lucide-react'
 import { toast } from 'sonner'
+import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from '@/utils/approval-bottleneck'
+import { PaginationControls } from '@/components/pagination-controls'
 
 interface RequisitionItem {
   chemical_id: number
@@ -63,19 +65,42 @@ export function DigitalRequisitionWorkflow() {
 
   const [approvalRemarks, setApprovalRemarks] = useState('')
 
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
   useEffect(() => {
-    // fetch user first, then requisitions (fetchRequisitions reads from localStorage directly so order is fine)
-    fetchUser()
-    fetchRequisitions()
-    fetchChemicals()
-  }, [])
+    if (!user || requisitions.length === 0) return
 
-  // Re-fetch requisitions when user state updates (handles async user resolution)
-  useEffect(() => {
-    if (user) {
-      fetchRequisitions()
+    const checkBottlenecks = () => {
+      requisitions.forEach(req => {
+        const bottleneck = detectApprovalBottleneck(req, user.user_roles?.name || '')
+        if (bottleneck && bottleneck.delayHours >= 6) {
+          // Only toast if we haven't shown this recently (simulate by checking every 5 mins for 6h+ delays)
+          const message = formatBottleneckMessage(bottleneck)
+          if (bottleneck.isOverSLA) {
+            toast.error(message, {
+              description: `Requisition ${req.requisition_number} is pending ${bottleneck.approverRole}'s approval`,
+              duration: 6000,
+              icon: <AlertCircle className="h-4 w-4" />
+            })
+          }
+        }
+      })
     }
-  }, [user?.id])
+
+    // Initial check on load
+    checkBottlenecks()
+
+    // Periodic check every 5 minutes
+    const interval = setInterval(checkBottlenecks, 5 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [requisitions, user])
+
+  // Re-fetch requisitions every 2 minutes to catch status updates
+  useEffect(() => {
+    const interval = setInterval(fetchRequisitions, 2 * 60 * 1000)
+    return () => clearInterval(interval)
+  }, [])
 
   const fetchUser = () => {
     try {
@@ -319,6 +344,15 @@ export function DigitalRequisitionWorkflow() {
     return <Badge className={statusConfig[status] || 'bg-gray-100'}>{status}</Badge>
   }
 
+  const getPaginatedData = (data: Requisition[]) => {
+    const totalPages = Math.ceil(data.length / itemsPerPage)
+    const startIdx = (currentPage - 1) * itemsPerPage
+    const endIdx = startIdx + itemsPerPage
+    const paginatedData = data.slice(startIdx, endIdx)
+    
+    return { paginatedData, totalPages, startIdx, endIdx }
+  }
+
   const getApprovalFlow = () => {
     const locType = (user as any)?.qcc_locations?.type || (user as any)?.location_type || ''
     const dept = ((user as any)?.department || '').toLowerCase()
@@ -485,13 +519,21 @@ export function DigitalRequisitionWorkflow() {
         </TabsList>
 
         <TabsContent value="pending" className="space-y-4">
-          {requisitions.filter(r => r.status === 'Submitted').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No pending requisitions</AlertDescription>
-            </Alert>
-          ) : (
-            requisitions.filter(r => r.status === 'Submitted').map((req) => (
+          {(() => {
+            const pending = requisitions.filter(r => r.status === 'Submitted')
+            if (pending.length === 0) {
+              return (
+                <Alert>
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>No pending requisitions</AlertDescription>
+                </Alert>
+              )
+            }
+            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(pending)
+            return (
+              <>
+                <div className="space-y-4">
+                  {paginatedData.map((req) => (
               <Card key={req.id} className="hover:shadow-md transition-shadow border">
                 <CardContent className="pt-5 space-y-4">
                   {/* Header row */}
@@ -594,6 +636,28 @@ export function DigitalRequisitionWorkflow() {
                     </div>
                   </div>
 
+                  {/* Bottleneck Detection Badge */}
+                  {(() => {
+                    const bottleneck = detectApprovalBottleneck(req, user?.user_roles?.name || '')
+                    if (!bottleneck) return null
+                    
+                    return (
+                      <Alert className={bottleneck.isOverSLA ? 'border-red-200 bg-red-50' : 'border-amber-200 bg-amber-50'}>
+                        <div className="flex items-start gap-2">
+                          {bottleneck.isOverSLA ? (
+                            <AlertCircle className="h-4 w-4 text-red-600 mt-0.5 shrink-0" />
+                          ) : (
+                            <Clock className="h-4 w-4 text-amber-600 mt-0.5 shrink-0" />
+                          )}
+                          <AlertDescription className={bottleneck.isOverSLA ? 'text-red-700' : 'text-amber-700'}>
+                            <span className="font-medium">{formatBottleneckMessage(bottleneck)}</span>
+                            {bottleneck.isOverSLA && <span className="ml-2 text-xs font-semibold">SLA EXCEEDED</span>}
+                          </AlertDescription>
+                        </div>
+                      </Alert>
+                    )
+                  })()}
+
                   {/* Approver action panel */}
                   {[
                     'Regional Manager',
@@ -640,18 +704,42 @@ export function DigitalRequisitionWorkflow() {
                   )}
                 </CardContent>
               </Card>
-            ))
-          )}
+                  ))}
+                </div>
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={pending.length}
+                  startIdx={startIdx}
+                  endIdx={endIdx}
+                  onPageChange={setCurrentPage}
+                  onItemsPerPageChange={(value) => {
+                    setItemsPerPage(value)
+                    setCurrentPage(1)
+                  }}
+                />
+              </>
+            )
+          })()}
         </TabsContent>
 
         <TabsContent value="approved" className="space-y-4">
-          {requisitions.filter(r => r.status === 'Approved').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No approved requisitions</AlertDescription>
-            </Alert>
-          ) : (
-            requisitions.filter(r => r.status === 'Approved').map((req) => (
+          {(() => {
+            const approved = requisitions.filter(r => r.status === 'Approved')
+            if (approved.length === 0) {
+              return (
+                <Alert>
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>No approved requisitions</AlertDescription>
+                </Alert>
+              )
+            }
+            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(approved)
+            return (
+              <>
+                <div className="space-y-4">
+                  {paginatedData.map((req) => (
               <Card key={req.id} className="border-green-200 bg-green-50">
                 <CardContent className="pt-6">
                   <div className="flex items-start justify-between">
@@ -666,18 +754,42 @@ export function DigitalRequisitionWorkflow() {
                   </div>
                 </CardContent>
               </Card>
-            ))
-          )}
+                  ))}
+                </div>
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={approved.length}
+                  startIdx={startIdx}
+                  endIdx={endIdx}
+                  onPageChange={setCurrentPage}
+                  onItemsPerPageChange={(value) => {
+                    setItemsPerPage(value)
+                    setCurrentPage(1)
+                  }}
+                />
+              </>
+            )
+          })()}
         </TabsContent>
 
         <TabsContent value="issued" className="space-y-4">
-          {requisitions.filter(r => r.status === 'Issued').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No issued requisitions</AlertDescription>
-            </Alert>
-          ) : (
-            requisitions.filter(r => r.status === 'Issued').map((req) => (
+          {(() => {
+            const issued = requisitions.filter(r => r.status === 'Issued')
+            if (issued.length === 0) {
+              return (
+                <Alert>
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>No issued requisitions</AlertDescription>
+                </Alert>
+              )
+            }
+            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(issued)
+            return (
+              <>
+                <div className="space-y-4">
+                  {paginatedData.map((req) => (
               <Card key={req.id} className="border-purple-200 bg-purple-50">
                 <CardContent className="pt-6">
                   <div className="flex items-start justify-between">
@@ -689,18 +801,42 @@ export function DigitalRequisitionWorkflow() {
                   </div>
                 </CardContent>
               </Card>
-            ))
-          )}
+                  ))}
+                </div>
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={issued.length}
+                  startIdx={startIdx}
+                  endIdx={endIdx}
+                  onPageChange={setCurrentPage}
+                  onItemsPerPageChange={(value) => {
+                    setItemsPerPage(value)
+                    setCurrentPage(1)
+                  }}
+                />
+              </>
+            )
+          })()}
         </TabsContent>
 
         <TabsContent value="rejected" className="space-y-4">
-          {requisitions.filter(r => r.status === 'Rejected').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No rejected requisitions</AlertDescription>
-            </Alert>
-          ) : (
-            requisitions.filter(r => r.status === 'Rejected').map((req) => (
+          {(() => {
+            const rejected = requisitions.filter(r => r.status === 'Rejected')
+            if (rejected.length === 0) {
+              return (
+                <Alert>
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertDescription>No rejected requisitions</AlertDescription>
+                </Alert>
+              )
+            }
+            const { paginatedData, totalPages, startIdx, endIdx } = getPaginatedData(rejected)
+            return (
+              <>
+                <div className="space-y-4">
+                  {paginatedData.map((req) => (
               <Card key={req.id} className="border-red-200 bg-red-50">
                 <CardContent className="pt-6">
                   <div className="flex items-start justify-between">
@@ -712,8 +848,24 @@ export function DigitalRequisitionWorkflow() {
                   </div>
                 </CardContent>
               </Card>
-            ))
-          )}
+                  ))}
+                </div>
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={rejected.length}
+                  startIdx={startIdx}
+                  endIdx={endIdx}
+                  onPageChange={setCurrentPage}
+                  onItemsPerPageChange={(value) => {
+                    setItemsPerPage(value)
+                    setCurrentPage(1)
+                  }}
+                />
+              </>
+            )
+          })()}
         </TabsContent>
       </Tabs>
     </div>
