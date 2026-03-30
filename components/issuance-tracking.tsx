@@ -267,10 +267,19 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     }
     const locRes = await locQuery
 
-// Users: HO users see all; Regional SK sees region users; District SK sees location users
-  // Include user_roles to detect Regional Store Keepers for waybill requirement
-  let userQuery = supabase.from("qcc_users").select("id, full_name, location_id, user_roles(name)").eq("status", "active").order("full_name")
-    if (!isHOUser()) {
+// Users: HO Central SK sees Regional Store Keepers + HO staff only.
+  // Regional SK sees region users; District SK sees location users.
+  // Include user_roles and qcc_locations to filter by role and location type.
+  let userQuery = supabase
+    .from("qcc_users")
+    .select("id, full_name, location_id, user_roles(name), qcc_locations(name, type)")
+    .eq("status", "active")
+    .order("full_name")
+
+    if (userRole === "Head Office Central Stores Keeper") {
+      // Only show Regional Store Keepers and Head Office staff (any HO role)
+      // We filter client-side after fetch since Supabase can't OR across joined tables easily
+    } else if (!isHOUser()) {
       if (userRole === "Regional Store Keeper" && userRegionId) {
         userQuery = userQuery.eq("region_id", userRegionId)
       } else if (userLocationId) {
@@ -279,13 +288,26 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     }
     const userRes = await userQuery
 
+    // For HO Central Store Keeper: filter to Regional Store Keepers + HO staff only
+    let filteredUsers = userRes.data || []
+    if (userRole === "Head Office Central Stores Keeper") {
+      filteredUsers = filteredUsers.filter((u: any) => {
+        const roleName = u.user_roles?.name || ""
+        const locType = u.qcc_locations?.type?.toLowerCase() || ""
+        const isRegionalSK = roleName === "Regional Store Keeper"
+        const isHOStaff = locType === "ho" || locType === "head_office" || locType === "headoffice" ||
+          u.qcc_locations?.name?.toLowerCase().includes("head office")
+        return isRegionalSK || isHOStaff
+      })
+    }
+
     if (chemRes.data) setChemicals(chemRes.data)
     if (stockRes.data) {
       setChemicalStocks(stockRes.data as any)
     }
     if (suppRes.data) setSuppliers(suppRes.data as any)
     if (locRes.data) setLocations(locRes.data as any)
-    if (userRes.data) setUsers(userRes.data as any)
+    setUsers(filteredUsers as any)
   }, [user, isHOUser, userRole, userLocationId, userRegionId])
 
   // ── Auto-set from-location to logged-in user's location ──
@@ -1064,31 +1086,41 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Destination (To)</Label>
-                <Select
-                  value={toLocationId ? String(toLocationId) : ""}
-                  onValueChange={(v) => setToLocationId(Number(v))}
-                >
-                  <SelectTrigger className="mt-1">
-                    <SelectValue placeholder="Select destination location" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {/* All locations sorted - Regional first then HO departments */}
-                    {locations
-                      .sort((a, b) => {
-                        // Put Head Office entries last so Regional shows first
-                        const aIsHO = a.name?.toLowerCase().includes('head office')
-                        const bIsHO = b.name?.toLowerCase().includes('head office')
-                        if (aIsHO && !bIsHO) return 1
-                        if (!aIsHO && bIsHO) return -1
-                        return a.name.localeCompare(b.name)
-                      })
-                      .map((loc) => (
-                        <SelectItem key={loc.id} value={String(loc.id)}>
-                          {loc.name}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
+                {isPrePopulated && toLocationId ? (
+                  // When pre-populated from requisition, show as read-only
+                  <Input
+                    className="mt-1 bg-muted cursor-not-allowed"
+                    value={locations.find(l => l.id === toLocationId)?.name || ""}
+                    readOnly
+                    disabled
+                    title="Destination is set from the approved requisition"
+                  />
+                ) : (
+                  <Select
+                    value={toLocationId ? String(toLocationId) : ""}
+                    onValueChange={(v) => setToLocationId(Number(v))}
+                  >
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select destination location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {/* All locations sorted - Regional first then HO departments */}
+                      {[...locations]
+                        .sort((a, b) => {
+                          const aIsHO = a.name?.toLowerCase().includes('head office')
+                          const bIsHO = b.name?.toLowerCase().includes('head office')
+                          if (aIsHO && !bIsHO) return 1
+                          if (!aIsHO && bIsHO) return -1
+                          return a.name.localeCompare(b.name)
+                        })
+                        .map((loc) => (
+                          <SelectItem key={loc.id} value={String(loc.id)}>
+                            {loc.name}
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
             </div>
 
@@ -1219,7 +1251,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
 
   {/* ════════════════════════════════════════════════════
      DIGITAL WAYBILL DIALOG (For Regional Store Keeper destinations)
-  ════════════════════════════════════════════════════ */}
+  ═══════════════════════��════════════════════════════ */}
   <DigitalWaybill
     open={showWaybillDialog}
     onOpenChange={(open) => {
