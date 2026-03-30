@@ -106,7 +106,7 @@ export function ChemicalRequestApproval() {
   ) => {
     try {
       const approverRole = permissions.canApproveRegionalRequests()
-        ? 'Head Office Authority'
+        ? 'Head Office Executive'
         : 'Regional Manager'
 
       const message =
@@ -140,7 +140,7 @@ export function ChemicalRequestApproval() {
       if (decision === 'rejected') {
         nextStatus = 'rejected'
       } else if (permissions.canApproveRegionalRequests()) {
-        // Head Office Authority - final approval
+        // Head Office Executive - final approval
         nextStatus = 'approved'
       } else if (permissions.canApproveDistrictRequests()) {
         // Regional Manager - send to Head Office
@@ -203,7 +203,7 @@ export function ChemicalRequestApproval() {
 
   const getPendingRequests = () => {
     if (permissions.canApproveRegionalRequests()) {
-      // Head Office Authority sees pending_ho
+      // Head Office Executive sees pending_ho
       return requests.filter((r) => r.status === 'pending_ho')
     } else if (permissions.canApproveDistrictRequests()) {
       // Regional Manager sees pending_rm

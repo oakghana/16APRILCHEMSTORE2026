@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
 import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
+import { WorkflowGuideDialog } from "@/components/workflow-guide-dialog"
 import { useAuth } from "@/lib/auth"
 import { useMessageDelivery } from "@/lib/hooks/use-message-delivery"
 import { Loader2, AlertTriangle } from 'lucide-react'
@@ -17,6 +18,7 @@ export default function HomePage() {
   const [mounted, setMounted] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [showOnboarding, setShowOnboarding] = useState(false)
+  const [showWorkflowGuide, setShowWorkflowGuide] = useState(false)
   
   // Load messages when user is authenticated
   useMessageDelivery(user)
@@ -164,8 +166,14 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <ChemicalDashboard onShowWorkflowGuide={handleReshowOnboarding} />
+      <ChemicalDashboard onShowWorkflowGuide={() => setShowWorkflowGuide(true)} />
       
+      {/* Workflow Guide — triggered by HelpCircle button in navbar */}
+      <WorkflowGuideDialog
+        open={showWorkflowGuide}
+        onOpenChange={setShowWorkflowGuide}
+      />
+
       {/* Onboarding workflow dialog - first login + monthly reminder */}
       <UserOnboardingWorkflow
         open={showOnboarding}
