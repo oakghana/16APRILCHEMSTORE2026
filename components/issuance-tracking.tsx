@@ -606,13 +606,15 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       toast.error("Only the Head Office Central Stores Keeper can edit receipts")
       return
     }
+    // Always use Nsawam Stores location
+    const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
     setEditingReceiptId(receipt.id)
     setReceiptVoucherNo(receipt.batch_number || "")
     setReceiptDate(receipt.receipt_date || new Date().toISOString().split("T")[0])
     setReceiptBatchNumber(receipt.batch_number || "")
     setReceiptExpiryDate(receipt.expiry_date || "")
     setReceiptSupplierId(receipt.supplier_id ?? null)
-    setReceiptLocationId(receipt.location_id ?? null)
+    setReceiptLocationId(nsawamLocation?.id ?? null)
     setReceiptRows([
       {
         chemical_id: receipt.chemical_id,
@@ -625,7 +627,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
       },
     ])
     setShowReceiptDialog(true)
-  }, [isHOCentralKeeper])
+  }, [isHOCentralKeeper, locations])
 
   const statusBadge = (confirmed: boolean) =>
     confirmed
@@ -649,7 +651,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
               <Plus className="h-4 w-4 mr-1" /> New Issue Voucher
             </Button>
             {canCreateReceipt() && (
-              <Button size="sm" variant="outline" onClick={() => setShowReceiptDialog(true)}>
+              <Button size="sm" variant="outline" onClick={() => {
+                // Find and set Nsawam Stores location automatically
+                const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
+                setReceiptLocationId(nsawamLocation?.id ?? null)
+                resetReceiptForm()
+                setEditingReceiptId(null)
+                setShowReceiptDialog(true)
+              }}>
                 <FileText className="h-4 w-4 mr-1" /> New Receipt Voucher
               </Button>
             )}
@@ -1149,7 +1158,7 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
             {/* Row 3: Supplier + Location */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source)</Label>
+                <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source) *</Label>
                 <Select value={receiptSupplierId ? String(receiptSupplierId) : ""} onValueChange={(v) => setReceiptSupplierId(Number(v))}>
                   <SelectTrigger className="mt-1">
                     <SelectValue placeholder="Select supplier" />
@@ -1162,25 +1171,14 @@ export function IssuanceTracking({ readOnly = false }: IssuanceTrackingProps) {
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location</Label>
-                {isHOUser() ? (
-                  <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Select location" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations.map((l) => (
-                        <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <Input
-                    className="mt-1 bg-muted"
-                    value={locations.find((l) => l.id === receiptLocationId)?.name ?? user?.qcc_locations?.name ?? "Your Location"}
-                    readOnly
-                  />
-                )}
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location (Nsawam Stores)</Label>
+                <Input
+                  className="mt-1 bg-muted cursor-not-allowed"
+                  value="Nsawam Stores"
+                  readOnly
+                  disabled
+                  title="All receipts are received at Nsawam Stores"
+                />
               </div>
             </div>
 
