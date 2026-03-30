@@ -33,15 +33,16 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
   }, [inspectionId])
 
   const fetchUser = async () => {
-    const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (authUser?.email) {
+    const stored = localStorage.getItem('qcc_user')
+    if (stored) {
+      const parsed = JSON.parse(stored)
       const { data: userData } = await supabase
         .from('qcc_users')
         .select('*, user_roles(name)')
-        .eq('email', authUser.email)
+        .eq('id', parsed.id)
         .single()
 
-      setUser(userData)
+      setUser(userData || parsed)
       const roleMap: Record<string, string> = {
         'Audit': 'audit',
         'Procurement': 'procurement',

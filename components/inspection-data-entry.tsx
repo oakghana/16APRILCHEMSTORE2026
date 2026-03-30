@@ -48,15 +48,17 @@ export function InspectionDataEntry({ inspectionId }: { inspectionId: string }) 
   }, [inspectionId])
 
   const fetchUser = async () => {
-    const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (authUser?.email) {
-      const { data: userData } = await supabase
+    const stored = localStorage.getItem('qcc_user')
+    if (stored) {
+      const userData = JSON.parse(stored)
+      setUser(userData)
+      // Also fetch full user with role join
+      const { data: fullUser } = await supabase
         .from('qcc_users')
         .select('*, user_roles(name)')
-        .eq('email', authUser.email)
+        .eq('id', userData.id)
         .single()
-      
-      setUser(userData)
+      if (fullUser) setUser(fullUser)
       // Determine department from role
       const roleMap: Record<string, string> = {
         'Audit': 'audit',
@@ -65,8 +67,9 @@ export function InspectionDataEntry({ inspectionId }: { inspectionId: string }) 
         'User Department': 'user_department',
         'HO Storekeeper': 'ho_storekeeper',
       }
-      if (userData?.user_roles?.name) {
-        setUserDepartment(roleMap[userData.user_roles.name] || '')
+      const roleName = fullUser?.user_roles?.name || userData?.user_roles?.name
+      if (roleName) {
+        setUserDepartment(roleMap[roleName] || '')
       }
     }
   }

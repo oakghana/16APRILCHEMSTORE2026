@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -15,16 +15,32 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Trash2, Plus, Loader2, CheckCircle2 } from 'lucide-react'
+import { Separator } from '@/components/ui/separator'
+import { Trash2, Plus, Loader2, CheckCircle2, Package, ClipboardList } from 'lucide-react'
 import { toast } from 'sonner'
+
+interface StockEntry {
+  chemical_id: number
+  current_stock: number
+  minimum_stock: number
+  unit_price: number
+}
+
+interface ChemicalWithStock {
+  id: number
+  name: string
+  measurement_unit: string
+  stock: number // stock at user's location
+}
 
 export function ChemicalRequisitionForm() {
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
-  const [chemicals, setChemicals] = useState<any[]>([])
+  const [chemicals, setChemicals] = useState<ChemicalWithStock[]>([])
   const [locations, setLocations] = useState<any[]>([])
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const [submittedNumber, setSubmittedNumber] = useState('')
   const [requisitions, setRequisitions] = useState<any[]>([])
 
   const [formData, setFormData] = useState({
@@ -40,84 +56,99 @@ export function ChemicalRequisitionForm() {
     { chemical_id: '', quantity: '', works_order_no: '' },
   ])
 
-  useEffect(() => {
-    fetchUser()
-    fetchChemicals()
-    fetchLocations()
-    fetchRequisitions()
+  // ── Load user from localStorage (custom auth) ──────────────────────────
+  const loadUser = useCallback(async () => {
+    const stored = localStorage.getItem('qcc_user')
+    if (!stored) return
+    const parsed = JSON.parse(stored)
+    // Fetch full profile with role join
+    const { data: full } = await supabase
+      .from('qcc_users')
+      .select('*, user_roles(name), qcc_locations(name, type)')
+      .eq('id', parsed.id)
+      .single()
+    const userData = full || parsed
+    setUser(userData)
+    // Auto-fill form fields from user profile
+    setFormData(prev => ({
+      ...prev,
+      officer_name: userData.full_name || prev.officer_name,
+      officer_rank: userData.user_roles?.name || userData.department || prev.officer_rank,
+      department: userData.department || prev.department,
+    }))
   }, [])
 
-  const fetchUser = async () => {
-    try {
-      const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (authUser?.email) {
-        const { data: userData, error } = await supabase
-          .from('qcc_users')
-          .select('*')
-          .eq('email', authUser.email)
-          .maybeSingle()
+  // ── Fetch chemicals with stock at user's location ──────────────────────
+  const fetchChemicalsWithStock = useCallback(async (locationId: number | null) => {
+    const { data: chems, error } = await supabase
+      .from('chemicals')
+      .select('id, name, measurement_unit')
+      .eq('active', true)
+      .order('name')
 
-        if (error) {
-          console.error('User lookup error:', error)
-        }
+    if (error || !chems) return
 
-        if (userData) {
-          setUser(userData)
-          setFormData(prev => ({ ...prev, department: userData.department || '' }))
-        } else {
-          // Fallback: store auth email so we can re-query at submit time
-          setUser({ id: null, email: authUser.email, location_id: 1, department: '' })
-        }
-      }
-    } catch (err) {
-      console.error('Auth error:', err)
+    if (locationId) {
+      const { data: stock } = await supabase
+        .from('chemical_stock')
+        .select('chemical_id, current_stock')
+        .eq('location_id', locationId)
+
+      const stockMap: Record<number, number> = {}
+      ;(stock || []).forEach((s: StockEntry) => {
+        stockMap[s.chemical_id] = s.current_stock
+      })
+
+      setChemicals(
+        chems.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          measurement_unit: c.measurement_unit || '',
+          stock: stockMap[c.id] ?? 0,
+        }))
+      )
+    } else {
+      setChemicals(
+        chems.map((c: any) => ({
+          id: c.id,
+          name: c.name,
+          measurement_unit: c.measurement_unit || '',
+          stock: 0,
+        }))
+      )
     }
-  }
+  }, [])
 
-  const fetchChemicals = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('chemicals')
-        .select('*')
-        .eq('active', true)
-        .order('name')
+  const fetchLocations = useCallback(async () => {
+    const { data } = await supabase
+      .from('qcc_locations')
+      .select('*')
+      .eq('active', true)
+      .order('name')
+    setLocations(data || [])
+  }, [])
 
-      if (error) throw error
-      setChemicals(data || [])
-    } catch (err) {
-      console.error(err)
+  const fetchRequisitions = useCallback(async (userId: number) => {
+    const { data } = await supabase
+      .from('chemical_requisitions')
+      .select('requisition_number, status, created_at, department')
+      .eq('requested_by', userId)
+      .order('created_at', { ascending: false })
+      .limit(8)
+    setRequisitions(data || [])
+  }, [])
+
+  useEffect(() => {
+    loadUser()
+    fetchLocations()
+  }, [])
+
+  useEffect(() => {
+    if (user) {
+      fetchChemicalsWithStock(user.location_id || null)
+      fetchRequisitions(user.id)
     }
-  }
-
-  const fetchLocations = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('qcc_locations')
-        .select('*')
-        .eq('active', true)
-        .order('name')
-
-      if (error) throw error
-      setLocations(data || [])
-    } catch (err) {
-      console.error(err)
-    }
-  }
-
-  const fetchRequisitions = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('chemical_requisitions')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(5)
-
-      if (error) throw error
-      setRequisitions(data || [])
-    } catch (err) {
-      console.error(err)
-    }
-  }
+  }, [user])
 
   const handleAddItem = () => {
     setItems([...items, { chemical_id: '', quantity: '', works_order_no: '' }])
@@ -128,23 +159,152 @@ export function ChemicalRequisitionForm() {
   }
 
   const handleItemChange = (index: number, field: string, value: any) => {
-    const newItems = [...items]
-    newItems[index][field] = value
-    setItems(newItems)
+    const updated = [...items]
+    updated[index][field] = value
+    setItems(updated)
+  }
+
+  // ── Approval workflow routing ─────────────────────────────────────────
+  // Rules (agreed workflow):
+  //   - District / Region → Regional Store Keeper approves first, then HO Executive
+  //   - Head Office users → HO Executive approves first, then HO Account Head
+  //   - All paths end at the central storekeeper for issuance
+  const routeApprovals = async (requisitionId: number, locationId: number) => {
+    try {
+      const { data: locData } = await supabase
+        .from('qcc_locations')
+        .select('type')
+        .eq('id', locationId)
+        .maybeSingle()
+
+      const locType = locData?.type || ''
+
+      if (locType === 'district' || locType === 'region') {
+        // Step 1 — Regional Store Keeper (same location)
+        const { data: regionalSK } = await supabase
+          .from('qcc_users')
+          .select('id')
+          .eq('location_id', locationId)
+          .in('role_id', [
+            // look up role id for Regional Store Keeper
+          ])
+          .maybeSingle()
+
+        // Route to any user with Regional Store Keeper role at any location
+        const { data: rskRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Regional Store Keeper')
+          .maybeSingle()
+
+        if (rskRole) {
+          const { data: rskUser } = await supabase
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', rskRole.id)
+            .eq('location_id', locationId)
+            .maybeSingle()
+
+          if (rskUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: rskUser.id,
+              approval_type: 'regional_storekeeper',
+              status: 'pending',
+            })
+          }
+        }
+
+        // Step 2 — HO Executive
+        const { data: hoExRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Head Office Executive')
+          .maybeSingle()
+
+        if (hoExRole) {
+          const { data: hoExUser } = await supabase
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', hoExRole.id)
+            .maybeSingle()
+
+          if (hoExUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: hoExUser.id,
+              approval_type: 'executive',
+              status: 'pending',
+            })
+          }
+        }
+      } else {
+        // Head Office path — HO Executive first, then Account Head
+        const { data: hoExRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Head Office Executive')
+          .maybeSingle()
+
+        if (hoExRole) {
+          const { data: hoExUser } = await supabase
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', hoExRole.id)
+            .maybeSingle()
+
+          if (hoExUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: hoExUser.id,
+              approval_type: 'executive',
+              status: 'pending',
+            })
+          }
+        }
+
+        const { data: ahRole } = await supabase
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Head Office Account Head')
+          .maybeSingle()
+
+        if (ahRole) {
+          const { data: ahUser } = await supabase
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', ahRole.id)
+            .maybeSingle()
+
+          if (ahUser) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: ahUser.id,
+              approval_type: 'account_head',
+              status: 'pending',
+            })
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Approval routing error (non-critical):', err)
+    }
   }
 
   const handleSubmitRequisition = async () => {
-    // Validation
-    if (!formData.department || !formData.officer_name || items.length === 0) {
-      toast.error('Please fill in all required fields')
+    if (!formData.officer_name.trim()) {
+      toast.error('Officer name is required')
       return
     }
-
-    if (items.some(item => !item.chemical_id || !item.quantity)) {
-      toast.error('Please complete all items')
+    if (!formData.department.trim()) {
+      toast.error('Department is required')
       return
     }
-
+    const activeItems = items.filter(i => i.chemical_id && Number(i.quantity) > 0)
+    if (activeItems.length === 0) {
+      toast.error('Add at least one chemical item with a quantity')
+      return
+    }
     if (!user) {
       toast.error('User not authenticated. Please refresh and try again.')
       return
@@ -153,337 +313,385 @@ export function ChemicalRequisitionForm() {
     setIsSubmitting(true)
 
     try {
-      // Resolve user ID at submit time in case fetchUser used fallback
-      let resolvedUser = { ...user }
-      if (!resolvedUser.id && resolvedUser.email) {
-        const { data: dbUser } = await supabase
-          .from('qcc_users')
-          .select('id, location_id, department')
-          .eq('email', resolvedUser.email)
-          .maybeSingle()
-        if (dbUser) {
-          resolvedUser = { ...resolvedUser, ...dbUser }
-        } else {
-          toast.error('Your user account was not found in the system. Please contact the administrator.')
-          setIsSubmitting(false)
-          return
-        }
-      }
-
-      // Generate requisition number
       const { count } = await supabase
         .from('chemical_requisitions')
         .select('id', { count: 'exact', head: true })
 
       const requisitionNumber = `QC-REQ-${String((count || 0) + 1).padStart(5, '0')}`
+      const locationId = user.location_id || 1
 
-      // Create requisition
+      // 1. Insert requisition header
       const { data: requisition, error: reqError } = await supabase
         .from('chemical_requisitions')
-        .insert([
-          {
-            requisition_number: requisitionNumber,
-            location_id: resolvedUser.location_id || 1,
-            department: formData.department,
-            requested_by: resolvedUser.id,
-            purpose: formData.purpose,
-            target_store_id: formData.purpose === 'another_store' ? formData.target_store_id : null,
-            officer_name: formData.officer_name,
-            officer_rank: formData.officer_rank,
-            notes: formData.notes,
-            status: 'pending',
-          },
-        ])
+        .insert({
+          requisition_number: requisitionNumber,
+          location_id: locationId,
+          department: formData.department,
+          requested_by: user.id,
+          purpose: formData.purpose,
+          target_store_id: formData.purpose === 'another_store' ? Number(formData.target_store_id) || null : null,
+          officer_name: formData.officer_name,
+          officer_rank: formData.officer_rank,
+          notes: formData.notes,
+          status: 'pending',
+          requested_at: new Date().toISOString(),
+        })
         .select()
         .single()
 
       if (reqError) throw reqError
 
-      // Add requisition items
-      for (let i = 0; i < items.length; i++) {
+      // 2. Insert items — include stock_on_hand so approvers can see it
+      for (let i = 0; i < activeItems.length; i++) {
+        const chemId = parseInt(activeItems[i].chemical_id)
+        const chem = chemicals.find(c => c.id === chemId)
         const { error: itemError } = await supabase
           .from('requisition_items')
-          .insert([
-            {
-              requisition_id: requisition.id,
-              item_number: i + 1,
-              chemical_id: parseInt(items[i].chemical_id),
-              quantity_figures: parseFloat(items[i].quantity),
-              works_order_no: items[i].works_order_no,
-            },
-          ])
-
+          .insert({
+            requisition_id: requisition.id,
+            item_number: i + 1,
+            chemical_id: chemId,
+            quantity_figures: parseFloat(activeItems[i].quantity),
+            works_order_no: activeItems[i].works_order_no || null,
+            stock_on_hand: chem?.stock ?? 0,
+          })
         if (itemError) throw itemError
       }
 
-      // Create approval queue entries
-      // Determine approvers based on location type
-      const { data: locData } = await supabase
-        .from('qcc_locations')
-        .select('type')
-        .eq('id', resolvedUser.location_id)
-        .maybeSingle()
+      // 3. Route to approvers based on location type
+      await routeApprovals(requisition.id, locationId)
 
-      if (locData?.type === 'region' || locData?.type === 'district') {
-        // Route to regional manager
-        const { data: regionalManager } = await supabase
-          .from('qcc_users')
-          .select('id')
-          .eq('role', 'Regional Manager')
-          .eq('location_id', resolvedUser.location_id)
-          .maybeSingle()
+      toast.success(`Requisition ${requisitionNumber} submitted for approval!`)
+      setSubmittedNumber(requisitionNumber)
+      setSubmitted(true)
 
-        if (regionalManager) {
-          await supabase
-            .from('approval_queue')
-            .insert([
-              {
-                requisition_id: requisition.id,
-                approver_id: regionalManager.id,
-                approval_type: 'regional_manager',
-                status: 'pending',
-              },
-            ])
-        }
-      } else if (locData?.type === 'head_office') {
-        // Route to executive then account head
-        const { data: executive } = await supabase
-          .from('qcc_users')
-          .select('id')
-          .eq('role', 'HO Executive')
-          .maybeSingle()
-
-        if (executive) {
-          await supabase
-            .from('approval_queue')
-            .insert([
-              {
-                requisition_id: requisition.id,
-                approver_id: executive.id,
-                approval_type: 'executive',
-                status: 'pending',
-              },
-            ])
-        }
-      }
-
-      toast.success(`Requisition ${requisitionNumber} submitted successfully!`)
-      setFormData({
-        department: resolvedUser.department || '',
+      // Reset form
+      setFormData(prev => ({
+        ...prev,
         purpose: 'immediate_use',
         target_store_id: '',
-        officer_name: '',
-        officer_rank: '',
         notes: '',
-      })
+      }))
       setItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
-      fetchRequisitions()
-    } catch (err) {
-      toast.error('Failed to submit requisition')
+      fetchRequisitions(user.id)
+    } catch (err: any) {
+      toast.error('Failed to submit requisition: ' + (err?.message || 'Unknown error'))
       console.error(err)
     } finally {
       setIsSubmitting(false)
     }
   }
 
+  const statusVariant = (status: string) => {
+    switch (status) {
+      case 'pending': return 'secondary'
+      case 'approved': return 'default'
+      case 'rejected': return 'destructive'
+      case 'issued': return 'outline'
+      default: return 'secondary'
+    }
+  }
+
+  if (submitted) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 space-y-4 text-center">
+        <div className="rounded-full bg-green-100 p-4">
+          <CheckCircle2 className="h-10 w-10 text-green-600" />
+        </div>
+        <h2 className="text-2xl font-bold">Requisition Submitted</h2>
+        <p className="text-muted-foreground">
+          Your requisition <span className="font-mono font-semibold">{submittedNumber}</span> has been submitted and routed for approval.
+        </p>
+        <Button onClick={() => setSubmitted(false)}>Submit Another Requisition</Button>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Chemical Requisition Form</h2>
-          <p className="text-sm text-muted-foreground">Request chemicals from inventory</p>
-        </div>
+      <div>
+        <h2 className="text-2xl font-bold">Chemical Requisition Form</h2>
+        <p className="text-sm text-muted-foreground">
+          Request chemicals from inventory — Stores Form No. 36
+          {user?.qcc_locations?.name && (
+            <span className="ml-2 font-medium text-foreground">· {user.qcc_locations.name}</span>
+          )}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Form */}
-        <div className="lg:col-span-2">
+        {/* Main Form */}
+        <div className="lg:col-span-2 space-y-4">
           <Card>
-            <CardHeader>
-              <CardTitle>New Chemical Requisition</CardTitle>
-              <CardDescription>Digital form (Stores Form No. 36)</CardDescription>
+            <CardHeader className="pb-4">
+              <CardTitle className="text-base">Officer Information</CardTitle>
+              <CardDescription>Auto-filled from your profile — edit if needed</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-6">
-              {/* Officer Details */}
-              <div className="space-y-4">
-                <h3 className="font-semibold">Officer Information</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="officer_name">Officer Name *</Label>
-                    <Input
-                      id="officer_name"
-                      value={formData.officer_name}
-                      onChange={e => setFormData({ ...formData, officer_name: e.target.value })}
-                      placeholder="Enter your name"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="officer_rank">Officer Rank/Title *</Label>
-                    <Input
-                      id="officer_rank"
-                      value={formData.officer_rank}
-                      onChange={e => setFormData({ ...formData, officer_rank: e.target.value })}
-                      placeholder="Enter your rank"
-                    />
-                  </div>
-                </div>
-
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="department">Department *</Label>
+                  <Label htmlFor="officer_name">Officer Name *</Label>
                   <Input
-                    id="department"
-                    value={formData.department}
-                    onChange={e => setFormData({ ...formData, department: e.target.value })}
-                    placeholder="Enter department"
+                    id="officer_name"
+                    value={formData.officer_name}
+                    onChange={e => setFormData({ ...formData, officer_name: e.target.value })}
+                    placeholder="Your full name"
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="officer_rank">Officer Rank / Title *</Label>
+                  <Input
+                    id="officer_rank"
+                    value={formData.officer_rank}
+                    onChange={e => setFormData({ ...formData, officer_rank: e.target.value })}
+                    placeholder="Your rank or job title"
+                    className="mt-1"
                   />
                 </div>
               </div>
+              <div>
+                <Label htmlFor="department">Department *</Label>
+                <Input
+                  id="department"
+                  value={formData.department}
+                  onChange={e => setFormData({ ...formData, department: e.target.value })}
+                  placeholder="Department name"
+                  className="mt-1"
+                />
+              </div>
+            </CardContent>
+          </Card>
 
-              {/* Purpose */}
-              <div className="space-y-4">
-                <h3 className="font-semibold">Purpose</h3>
-                <Select value={formData.purpose} onValueChange={v => setFormData({ ...formData, purpose: v })}>
+          <Card>
+            <CardHeader className="pb-4">
+              <CardTitle className="text-base">Purpose</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Select value={formData.purpose} onValueChange={v => setFormData({ ...formData, purpose: v })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="immediate_use">For immediate use</SelectItem>
+                  <SelectItem value="another_store">Transfer to another store</SelectItem>
+                </SelectContent>
+              </Select>
+
+              {formData.purpose === 'another_store' && (
+                <Select
+                  value={formData.target_store_id}
+                  onValueChange={v => setFormData({ ...formData, target_store_id: v })}
+                >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue placeholder="Select target store..." />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="immediate_use">For immediate use</SelectItem>
-                    <SelectItem value="another_store">Transfer to another store</SelectItem>
+                    {locations.map(loc => (
+                      <SelectItem key={loc.id} value={loc.id.toString()}>
+                        {loc.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
+              )}
+            </CardContent>
+          </Card>
 
-                {formData.purpose === 'another_store' && (
-                  <Select value={formData.target_store_id} onValueChange={v => setFormData({ ...formData, target_store_id: v })}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select target store..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {locations.map(loc => (
-                        <SelectItem key={loc.id} value={loc.id.toString()}>
-                          {loc.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </div>
-
-              {/* Items */}
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-semibold">Chemical Items *</h3>
-                  <Button onClick={handleAddItem} size="sm" variant="outline" className="gap-2">
-                    <Plus className="h-4 w-4" />
-                    Add Item
-                  </Button>
+          <Card>
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-base">Chemical Items *</CardTitle>
+                  <CardDescription className="mt-0.5">
+                    Stock shown is current stock at <strong>{user?.qcc_locations?.name || 'your location'}</strong>
+                  </CardDescription>
                 </div>
+                <Button onClick={handleAddItem} size="sm" variant="outline" className="gap-1.5">
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Item
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {items.map((item, index) => {
+                const selectedChem = chemicals.find(c => c.id === parseInt(item.chemical_id))
+                return (
+                  <div key={index} className="p-4 border rounded-lg space-y-3 bg-muted/30">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-muted-foreground">Item {index + 1}</span>
+                      {items.length > 1 && (
+                        <Button
+                          onClick={() => handleRemoveItem(index)}
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 w-7 p-0 text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
 
-                <div className="space-y-3">
-                  {items.map((item, index) => (
-                    <div key={index} className="p-4 border rounded-lg space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-sm">Item {index + 1}</span>
-                        {items.length > 1 && (
-                          <Button
-                            onClick={() => handleRemoveItem(index)}
-                            size="sm"
-                            variant="ghost"
-                            className="text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
+                    <Select
+                      value={item.chemical_id}
+                      onValueChange={v => handleItemChange(index, 'chemical_id', v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select chemical..." />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        {chemicals.map(chem => (
+                          <SelectItem key={chem.id} value={chem.id.toString()}>
+                            <div className="flex items-center justify-between w-full gap-6">
+                              <span>{chem.name}</span>
+                              <span className={`text-xs font-mono ml-auto ${chem.stock <= 0 ? 'text-destructive' : 'text-muted-foreground'}`}>
+                                {chem.stock > 0 ? `Stock: ${chem.stock} ${chem.measurement_unit}` : 'No stock'}
+                              </span>
+                            </div>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {/* Show current stock badge under selected chemical */}
+                    {selectedChem && (
+                      <div className="flex items-center gap-2">
+                        <Package className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-xs text-muted-foreground">
+                          Current stock at {user?.qcc_locations?.name || 'your location'}:
+                        </span>
+                        <Badge variant={selectedChem.stock > 0 ? 'secondary' : 'destructive'} className="text-xs">
+                          {selectedChem.stock} {selectedChem.measurement_unit}
+                        </Badge>
                       </div>
+                    )}
 
-                      <Select
-                        value={item.chemical_id}
-                        onValueChange={v => handleItemChange(index, 'chemical_id', v)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select chemical..." />
-                        </SelectTrigger>
-                        <SelectContent className="max-h-60">
-                          {chemicals.map(chem => (
-                              <SelectItem key={chem.id} value={chem.id.toString()}>
-                                {chem.name}
-                              </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-
-                      <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Quantity Required</Label>
                         <Input
                           type="number"
                           step="0.01"
-                          placeholder="Quantity"
+                          min="0"
+                          placeholder="0"
                           value={item.quantity}
                           onChange={e => handleItemChange(index, 'quantity', e.target.value)}
+                          className="mt-1"
                         />
+                      </div>
+                      <div>
+                        <Label className="text-xs text-muted-foreground">Works Order No. (optional)</Label>
                         <Input
-                          placeholder="Works Order No."
+                          placeholder="W/O number"
                           value={item.works_order_no}
                           onChange={e => handleItemChange(index, 'works_order_no', e.target.value)}
+                          className="mt-1"
                         />
                       </div>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Notes */}
-              <div>
-                <Label htmlFor="notes">Additional Notes</Label>
-                <Textarea
-                  id="notes"
-                  placeholder="Any special instructions or comments..."
-                  value={formData.notes}
-                  onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  rows={3}
-                  className="resize-none"
-                />
-              </div>
-
-              <Button
-                onClick={handleSubmitRequisition}
-                disabled={isSubmitting}
-                size="lg"
-                className="w-full gap-2"
-              >
-                {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Submit Requisition
-              </Button>
+                  </div>
+                )
+              })}
             </CardContent>
           </Card>
+
+          <Card>
+            <CardContent className="pt-4">
+              <Label htmlFor="notes">Additional Notes (optional)</Label>
+              <Textarea
+                id="notes"
+                placeholder="Any special instructions, urgency notes, or comments..."
+                value={formData.notes}
+                onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                rows={3}
+                className="resize-none mt-1"
+              />
+            </CardContent>
+          </Card>
+
+          <Button
+            onClick={handleSubmitRequisition}
+            disabled={isSubmitting}
+            size="lg"
+            className="w-full gap-2"
+          >
+            {isSubmitting ? (
+              <><Loader2 className="h-4 w-4 animate-spin" /> Submitting...</>
+            ) : (
+              <><ClipboardList className="h-4 w-4" /> Submit Requisition for Approval</>
+            )}
+          </Button>
         </div>
 
-        {/* Recent Requisitions */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Requisitions</CardTitle>
-            <CardDescription>Your submitted requisitions</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
+        {/* Sidebar: recent requisitions */}
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Approval Workflow</CardTitle>
+              <CardDescription>How your requisition is routed</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="space-y-2 text-sm">
+                <div className="flex items-start gap-2">
+                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">1</div>
+                  <div>
+                    <p className="font-medium">You submit</p>
+                    <p className="text-xs text-muted-foreground">Requisition created with status "Pending"</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">2</div>
+                  <div>
+                    <p className="font-medium">Regional / Executive approval</p>
+                    <p className="text-xs text-muted-foreground">Regional SK (districts) or HO Executive (HO)</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">3</div>
+                  <div>
+                    <p className="font-medium">Account Head review</p>
+                    <p className="text-xs text-muted-foreground">Final financial authorization at HO</p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2">
+                  <div className="mt-0.5 h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary shrink-0">4</div>
+                  <div>
+                    <p className="font-medium">Issuance by Central Store Keeper</p>
+                    <p className="text-xs text-muted-foreground">Stock issued against approved requisition</p>
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Your Requisitions</CardTitle>
+              <CardDescription>Recent submissions</CardDescription>
+            </CardHeader>
+            <CardContent>
               {requisitions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No requisitions yet</p>
               ) : (
-                requisitions.map(req => (
-                  <div key={req.id} className="p-3 border rounded-lg space-y-2">
-                    <div className="flex items-center justify-between">
-                      <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
-                      <Badge variant={req.status === 'pending' ? 'secondary' : 'default'} className="text-xs">
+                <div className="space-y-2">
+                  {requisitions.map((req: any) => (
+                    <div key={req.requisition_number} className="flex items-center justify-between py-2 border-b last:border-0">
+                      <div>
+                        <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {req.department} · {new Date(req.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
                         {req.status}
                       </Badge>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(req.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   )

@@ -57,9 +57,10 @@ export function DigitalFormsDashboard() {
     try {
       setLoading(true);
 
-      // Get current user
-      const { data: user } = await supabase.auth.getUser();
-      if (!user) {
+      // Get current user from localStorage (custom auth)
+      const stored = localStorage.getItem('qcc_user')
+      const currentUser = stored ? JSON.parse(stored) : null
+      if (!currentUser) {
         toast({
           title: 'Error',
           description: 'User not found',
@@ -68,11 +69,11 @@ export function DigitalFormsDashboard() {
         return;
       }
 
-      // Get user role
+      // Get user role from qcc_users
       const { data: userData } = await supabase
-        .from('users')
-        .select('role')
-        .eq('id', user.user.id)
+        .from('qcc_users')
+        .select('role_id, user_roles(name)')
+        .eq('id', currentUser.id)
         .single();
 
       if (userData) {
