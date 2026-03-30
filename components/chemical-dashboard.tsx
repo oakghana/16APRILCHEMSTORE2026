@@ -147,9 +147,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "District Store Keeper" ||
       isHeadOfficeExecutive() ||
-      isHOCentralKeeper()
+      isHOCentralKeeper() ||
+      isHeadOfficeAccountHead()
     )
-  }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper])
+  }, [user?.user_roles?.name, isHeadOfficeExecutive, isHOCentralKeeper, isHeadOfficeAccountHead])
 
   const canSeeInventoryTab = useCallback(() => {
     return isHOCentralKeeper() || isHeadOfficeExecutive()

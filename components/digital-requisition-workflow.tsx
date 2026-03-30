@@ -257,6 +257,7 @@ export function DigitalRequisitionWorkflow() {
                 SK → RM → HO Executive approval chain
               </CardDescription>
             </div>
+            {user?.user_roles?.name !== "Head Office Executive" && user?.user_roles?.name !== "Head Office Account Head" && (
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
               <DialogTrigger asChild>
                 <Button className="gap-2">
@@ -328,6 +329,7 @@ export function DigitalRequisitionWorkflow() {
                 </div>
               </DialogContent>
             </Dialog>
+            )}
           </div>
         </CardHeader>
       </Card>
