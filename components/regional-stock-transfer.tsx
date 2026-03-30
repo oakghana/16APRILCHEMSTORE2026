@@ -73,15 +73,8 @@ interface RegionalStock {
 
 export function RegionalStockTransfer() {
   const { user } = useAuth()
-  const isHOViewOnlyInit =
-    user?.user_roles?.name === "Head Office Executive" ||
-    user?.user_roles?.name === "Head Office Central Stores Keeper"
-  const canApproveInit =
-    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
-    user?.user_roles?.name === "Admin"
-  const [activeTab, setActiveTab] = useState(
-    isHOViewOnlyInit ? "all-transfers" : canApproveInit ? "approve" : "create"
-  )
+  // Default to "stocks" tab — useEffect below will redirect to correct tab once user loads
+  const [activeTab, setActiveTab] = useState("stocks")
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<RegionalTransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<RegionalTransferRequest[]>([])
@@ -108,12 +101,25 @@ export function RegionalStockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
+  // Per spec: HO Central SK has READ-ONLY access on regional transfers (can see all, cannot initiate or approve)
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   // Per spec: Regional Manager (source), HO Executive, HO Accounts Head are approvers
   const canApprove = isRegionalManager || isHOExecutive || isHOAccountHead || isAdmin
-  // HO Central Keeper and HO Executive can view all transfers (read-only except their approval step)
+  // HO Central SK is strictly read-only on this tab
   const isHOViewOnly = isHOCentralKeeper
   const isHOApprover = isHOExecutive || isHOAccountHead || isAdmin
+
+  // Set the correct landing tab once user role is known
+  useEffect(() => {
+    if (!user) return
+    if (isHOCentralKeeper) {
+      setActiveTab("all-transfers")
+    } else if (canApprove && !isRegionalStoreKeeper) {
+      setActiveTab("approve")
+    } else if (isRegionalStoreKeeper) {
+      setActiveTab("create")
+    }
+  }, [user?.id])
 
   const availableStockForTransfer = transferForm.from_region_id && transferForm.chemical_id
     ? regionalStocks.find(
