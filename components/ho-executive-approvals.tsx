@@ -605,6 +605,25 @@ export function HOExecutiveApprovals() {
         
         if (error) throw error
         toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+      } else if ("requisition_number" in selectedRequest) {
+        // Direct chemical requisition from chemical_requisitions table
+        // Use the server-side API to bypass RLS
+        const res = await fetch('/api/requisitions/approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            requisitionId: selectedRequest.id,
+            approve: isApproval,
+            userId: user.id,
+            roleName: userRole,
+            remarks: actionNotes,
+          }),
+        })
+        
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.error || 'Failed to process approval')
+        
+        toast.success(`Requisition ${isApproval ? "approved" : "rejected"} successfully`)
       }
 
       // Refresh data
