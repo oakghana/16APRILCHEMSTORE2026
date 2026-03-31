@@ -170,26 +170,23 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
       for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 7)
 
     } else if (isRegionalInitiator) {
-      // Chain 2: Regional Manager → Regional SK → HO Executive → HO Accounts Head → HO Central SK
+      // Chain 2 (Regional): Regional Manager (same region) → Regional Store Keeper (same region) → Complete
+      // Regional requisitions are self-contained — they do NOT escalate to Head Office
       const regionId = await getRegionForLocation(client, locationId)
       const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
 
+      // Step 1 → Regional Manager of the same region
       const rmUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
         : await getUsersByRole(client, 'Regional Manager')
       for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
 
+      // Step 2 → Regional Store Keeper of the same region — issues the chemicals and closes the requisition
       const rskUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
-        : []
+        : await getUsersByRole(client, 'Regional Store Keeper')
       for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
-
-      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
-      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 3)
-      const ahUsers = await getUsersByRole(client, 'Accounts Head')
-      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 4)
-      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
-      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 5)
+      // No HO chain — workflow ends at Regional Storekeeper issuance
 
     } else {
       // Chain 3 (HO Initiator or unknown): HO Executive → HO Accounts Head → HO Central SK

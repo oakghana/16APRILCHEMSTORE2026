@@ -1027,18 +1027,6 @@ export function HOExecutiveApprovals() {
                             (hodDone || (req.request_details as any)?.needs_hod === false || (req.request_details as any)?.needs_hod === undefined)) ||
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
                         
-                        // Debug logging for Account Head
-                        if (ur === "Head Office Account Head" && isDirect) {
-                          console.log('[v0] Account Head check for req', (req as any).requisition_number, {
-                            isHOFlow,
-                            execDone,
-                            executive_id: (req as any).executive_id,
-                            account_head_id: (req as any).account_head_id,
-                            head_office_account_head_approval: req.head_office_account_head_approval,
-                            myApprovalPending
-                          })
-                        }
-
                         const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
                         return (
                         <TableRow key={rowKey}>
@@ -1079,25 +1067,50 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_officer_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_officer_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO</span>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${req.district_store_keeper_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.district_store_keeper_approval === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DSK</span>
                                 </>
-                              ) : isDirect ? (
-                                // Direct chemical_requisitions — use column IDs as approval indicators
-                                <>
-                                  {!!(req as any).hod_id || (req as any).hod_approval ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">HOD</span>
-                                  ) : (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">HOD</span>
-                                  )}
-                                  {(req as any).executive_id ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Exec</span>
-                                  ) : (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Exec</span>
-                                  )}
-                                  {(req as any).account_head_id ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Accts</span>
-                                  ) : (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Accts</span>
-                                  )}
-                                </>
+                              ) : isDirect ? (() => {
+                                // Detect if this direct requisition is from Regional staff — if so, show RM/RSK path only
+                                const requesterRole = (req as any).requester?.user_roles?.name || ''
+                                const isDirectRegional =
+                                  requesterRole === 'Regional Staff' ||
+                                  requesterRole === 'Regional Store Keeper' ||
+                                  requesterRole === 'Regional Manager'
+                                if (isDirectRegional) {
+                                  return (
+                                    <>
+                                      {(req as any).regional_manager_id ? (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">RM</span>
+                                      ) : (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">RM</span>
+                                      )}
+                                      {(req as any).regional_store_keeper_id ? (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">RSK</span>
+                                      ) : (
+                                        <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">RSK</span>
+                                      )}
+                                    </>
+                                  )
+                                }
+                                // HO direct requisitions — HOD / Exec / Accts path
+                                return (
+                                  <>
+                                    {!!(req as any).hod_id || (req as any).hod_approval ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">HOD</span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">HOD</span>
+                                    )}
+                                    {(req as any).executive_id ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Exec</span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Exec</span>
+                                    )}
+                                    {(req as any).account_head_id ? (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-green-50 text-green-700 border-green-200">Accts</span>
+                                    ) : (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-amber-50 text-amber-700 border-amber-200">Accts</span>
+                                    )}
+                                  </>
+                                )
+                              })()
                               ) : (
                                 <>
                                   {needsHod && (

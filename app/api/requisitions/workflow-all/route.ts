@@ -66,25 +66,45 @@ export async function POST(req: Request) {
   }
 }
 
+function isRegionalRequisition(req: any): boolean {
+  const role = req.requester?.user_roles?.name || ''
+  return (
+    role === 'Regional Staff' ||
+    role === 'Regional Store Keeper' ||
+    role === 'Regional Manager'
+  )
+}
+
 function getCurrentStage(req: any): string {
   const status = (req.status || '').toLowerCase()
   if (status === 'rejected') return 'Rejected'
-  if (status === 'issued') return 'Issued'
-  if (status === 'approved') return 'Approved (Awaiting Issuance)'
+  if (status === 'inactive') return 'Issued'
+  if (status === 'approved') return 'Approved — Awaiting Issuance'
   
-  // Pending - determine which stage
+  // Pending — determine which stage based on which approvals are recorded
+  if (req.regional_store_keeper_id) return 'Regional Storekeeper Approved'
+  if (req.regional_manager_id) return 'Regional Manager Approved'
   if (req.account_head_id) return 'Account Head Approved'
   if (req.executive_id) return 'Executive Approved'
   if (req.hod_id) return 'HOD Approved'
-  return 'Submitted'
+  return 'Submitted — Awaiting Approval'
 }
 
 function getNextApproverRole(req: any): string | null {
   const status = (req.status || '').toLowerCase()
-  if (status === 'rejected' || status === 'issued') return null
-  if (status === 'approved') return 'Central Store Keeper (Issuance)'
+  if (status === 'rejected' || status === 'inactive') return null
+  if (status === 'approved') {
+    return isRegionalRequisition(req) ? 'Regional Store Keeper (Issuance)' : 'Central Store Keeper (Issuance)'
+  }
   
-  // Check department - Accounts skips HOD
+  // Regional workflow: Regional Manager → Regional SK → done
+  if (isRegionalRequisition(req)) {
+    if (!req.regional_manager_id) return 'Regional Manager'
+    if (!req.regional_store_keeper_id) return 'Regional Store Keeper'
+    return null
+  }
+  
+  // HO workflow: HOD → Executive → Account Head → Central SK
   const dept = (req.department || '').toLowerCase()
   const reqRole = req.requester?.user_roles?.name || ''
   const isAccountsOrSK = dept === 'accounts' || dept === 'finance' || reqRole === 'Head Office Central Stores Keeper'
