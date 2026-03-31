@@ -135,7 +135,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           }
         }))
         
-        return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus }
+        // Fetch issuance status - check if this requisition is already in progress
+        let issuanceStatus = null
+        const { data: existingIssuance } = await supabase
+          .from('issuance_records')
+          .select('id, status')
+          .eq('requisition_id', fullReq.id)
+          .maybeSingle()
+        
+        if (existingIssuance) {
+          issuanceStatus = existingIssuance.status
+        }
+
+        return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
       }))
 
       setPendingRequisitions(enrichedApproved || [])
@@ -166,6 +178,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     // Check if inspection is required and completed for THIS BATCH
     if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
       toast.error(`This batch inspection is ${requisition.inspection_status}. All inspection teams must confirm before this batch can be issued. Other batches can still be issued.`)
+      return
+    }
+
+    // Check if requisition is already being worked on (issuance in progress)
+    if (requisition.issuance_status && requisition.issuance_status !== 'completed') {
+      toast.error(`This requisition is already being worked on (status: ${requisition.issuance_status}). An issuance record already exists for this requisition.`)
       return
     }
 
@@ -420,10 +438,23 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       </div>
                     )}
 
+                    {/* Issuance status indicator */}
+                    {req.issuance_status && req.issuance_status !== 'completed' && (
+                      <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
+                        <p className="font-medium text-blue-900">
+                          ⚠ Already In Progress
+                        </p>
+                        <p className="text-xs text-blue-700">This requisition is already being worked on (status: {req.issuance_status})</p>
+                      </div>
+                    )}
+
                     <Button
                       onClick={() => handleIssueClick(req)}
                       className="w-full gap-2"
-                      disabled={req.inspection_status && req.inspection_status !== 'completed'}
+                      disabled={
+                        (req.inspection_status && req.inspection_status !== 'completed') ||
+                        (req.issuance_status && req.issuance_status !== 'completed')
+                      }
                     >
                       <FileText className="h-4 w-4" />
                       Issue & Generate Voucher

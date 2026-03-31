@@ -249,26 +249,17 @@ export function InspectionTeamConfirmation() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Batch Details */}
+                  {/* Request Details */}
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div>
-                      <p className="text-xs font-medium text-muted-foreground uppercase">Batch Number</p>
-                      <p className="font-medium">{inspection.batch_number || 'N/A'}</p>
+                      <p className="text-xs font-medium text-muted-foreground uppercase">Request #</p>
+                      <p className="font-medium">{inspection.request_number}</p>
                     </div>
                     <div>
                       <p className="text-xs font-medium text-muted-foreground uppercase">Raised</p>
                       <p className="font-medium">{new Date(inspection.created_at).toLocaleDateString('en-GB')}</p>
                     </div>
                   </div>
-
-                  {/* Supplier Info */}
-                  {inspection.supplier && (
-                    <div className="bg-slate-50 rounded p-2 text-sm">
-                      <p className="font-medium">{inspection.supplier.name}</p>
-                      <p className="text-xs text-muted-foreground">{inspection.supplier.contact_person}</p>
-                      <p className="text-xs text-muted-foreground">{inspection.supplier.phone}</p>
-                    </div>
-                  )}
 
                   {/* Chemicals Summary */}
                   {inspection.inspection_items && inspection.inspection_items.length > 0 && (
@@ -426,49 +417,32 @@ export function InspectionTeamConfirmation() {
           <DialogHeader>
             <DialogTitle>Confirm Batch Inspection</DialogTitle>
             <DialogDescription>
-              You are confirming as <strong>{myDepartment}</strong> Inspector for batch{' '}
-              <strong>{selectedInspection?.batch_number || selectedInspection?.request_number}</strong>
+              You are confirming as <strong>{myDepartment}</strong> Inspector for inspection request{' '}
+              <strong>{selectedInspection?.request_number}</strong>
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            {/* Batch Details */}
+            {/* Inspection Request Details */}
             <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded p-3">
               <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase">Request #</p>
                 <p className="font-medium">{selectedInspection?.request_number}</p>
               </div>
               <div>
-                <p className="text-xs font-medium text-muted-foreground uppercase">Batch #</p>
-                <p className="font-medium">{selectedInspection?.batch_number || 'N/A'}</p>
-              </div>
-              <div>
                 <p className="text-xs font-medium text-muted-foreground uppercase">Raised</p>
                 <p className="font-medium">{new Date(selectedInspection?.created_at).toLocaleDateString('en-GB')}</p>
               </div>
-              <div>
+              <div className="col-span-2">
                 <p className="text-xs font-medium text-muted-foreground uppercase">Status</p>
                 <p className="font-medium capitalize">{selectedInspection?.status}</p>
               </div>
             </div>
 
-            {/* Supplier Information */}
-            {selectedInspection?.supplier && (
-              <div className="border rounded p-3">
-                <p className="font-medium text-sm mb-2">Supplier</p>
-                <div className="space-y-1 text-sm">
-                  <p><strong>{selectedInspection.supplier.name}</strong></p>
-                  <p>Contact: {selectedInspection.supplier.contact_person}</p>
-                  <p>Phone: {selectedInspection.supplier.phone}</p>
-                  <p>Email: {selectedInspection.supplier.email}</p>
-                </div>
-              </div>
-            )}
-
             {/* Chemicals to Inspect */}
             {selectedInspection?.inspection_items && selectedInspection.inspection_items.length > 0 && (
               <div className="border rounded p-3">
-                <p className="font-medium text-sm mb-2">Chemicals in This Batch ({selectedInspection.inspection_items.length})</p>
+                <p className="font-medium text-sm mb-2">Chemicals in This Inspection Request ({selectedInspection.inspection_items.length})</p>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
                   {selectedInspection.inspection_items.map((item: any, idx: number) => (
                     <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2">

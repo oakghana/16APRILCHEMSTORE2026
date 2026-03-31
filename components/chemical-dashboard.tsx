@@ -82,6 +82,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [activeTab, setActiveTab] = useState<string>("")
   const [preselectedRequisitionId, setPreselectedRequisitionId] = useState<number | undefined>(undefined)
   const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
+  const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
+  const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
 
   const isKeeperRole = useCallback(() => {
     return (
@@ -395,9 +397,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       </header>
 
       <main className="flex-1 p-3 md:p-6 space-y-4 md:space-y-6">
-        {/* Stats Grid - Optimized for mobile */}
+        {/* Stats Grid - Optimized for mobile - Now Clickable */}
         <div className="grid gap-3 md:gap-4 grid-cols-2 lg:grid-cols-4">
-          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+          {/* Total Chemicals Card */}
+          <Card 
+            className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
+            onClick={() => { setSelectedMetric('chemicals'); setMetricsDialogOpen(true) }}
+          >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Total Chemicals</CardTitle>
               <Image 
@@ -411,10 +417,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-foreground mb-0.5 md:mb-1">{stats.totalChemicals}</div>
               <p className="text-xs text-muted-foreground line-clamp-1">Active in inventory</p>
+              <p className="text-xs text-primary font-medium mt-2">Click for details →</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+          {/* Low Stock Card */}
+          <Card 
+            className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
+            onClick={() => { setSelectedMetric('lowstock'); setMetricsDialogOpen(true) }}
+          >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Low Stock</CardTitle>
               <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-destructive/10 flex items-center justify-center flex-shrink-0">
@@ -424,10 +435,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-destructive mb-0.5 md:mb-1">{stats.lowStockItems}</div>
               <p className="text-xs text-muted-foreground line-clamp-1">Below minimum</p>
+              <p className="text-xs text-destructive font-medium mt-2">Click for details →</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+          {/* Expiring Card */}
+          <Card 
+            className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
+            onClick={() => { setSelectedMetric('expiring'); setMetricsDialogOpen(true) }}
+          >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Expiring</CardTitle>
               <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-warning/10 flex items-center justify-center flex-shrink-0">
@@ -437,10 +453,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-warning mb-0.5 md:mb-1">{stats.expiringItems}</div>
               <p className="text-xs text-muted-foreground line-clamp-1">In 30 days</p>
+              <p className="text-xs text-warning font-medium mt-2">Click for details →</p>
             </CardContent>
           </Card>
 
-          <Card className="shadow-sm hover:shadow-md transition-all duration-200 border-border bg-card">
+          {/* Locations Card */}
+          <Card 
+            className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
+            onClick={() => { setSelectedMetric('locations'); setMetricsDialogOpen(true) }}
+          >
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
               <CardTitle className="text-xs md:text-sm font-medium text-muted-foreground line-clamp-1">Locations</CardTitle>
               <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-secondary/10 flex items-center justify-center flex-shrink-0">
@@ -450,6 +471,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <CardContent className="pt-0">
               <div className="text-xl md:text-2xl font-bold text-secondary mb-0.5 md:mb-1">{stats.totalLocations}</div>
               <p className="text-xs text-muted-foreground line-clamp-1">Active storage</p>
+              <p className="text-xs text-secondary font-medium mt-2">Click for details →</p>
             </CardContent>
           </Card>
         </div>
@@ -943,6 +965,80 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         }}
       />
       <UserProfileDialog open={showProfileDialog} onOpenChange={setShowProfileDialog} user={user} />
+
+      {/* Metrics Details Dialog */}
+      <Dialog open={metricsDialogOpen} onOpenChange={setMetricsDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {selectedMetric === 'chemicals' && 'Total Chemicals'}
+              {selectedMetric === 'lowstock' && 'Low Stock Items'}
+              {selectedMetric === 'expiring' && 'Expiring Items'}
+              {selectedMetric === 'locations' && 'Active Locations'}
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            {selectedMetric === 'chemicals' && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Active chemicals currently in inventory</p>
+                <div className="bg-slate-50 rounded-lg p-4">
+                  <p className="text-3xl font-bold text-foreground">{stats.totalChemicals}</p>
+                  <p className="text-xs text-muted-foreground mt-2">Tracked across all locations</p>
+                </div>
+              </div>
+            )}
+            
+            {selectedMetric === 'lowstock' && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Chemicals below minimum stock levels</p>
+                <div className="bg-red-50 rounded-lg p-4">
+                  <p className="text-3xl font-bold text-destructive">{stats.lowStockItems}</p>
+                  <p className="text-xs text-destructive/75 mt-2">Require immediate attention</p>
+                </div>
+                <Alert>
+                  <AlertTriangle className="h-4 w-4 text-destructive" />
+                  <AlertDescription>
+                    Consider placing purchase orders to replenish low stock items.
+                  </AlertDescription>
+                </Alert>
+              </div>
+            )}
+            
+            {selectedMetric === 'expiring' && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Chemicals expiring within 30 days</p>
+                <div className="bg-amber-50 rounded-lg p-4">
+                  <p className="text-3xl font-bold text-warning">{stats.expiringItems}</p>
+                  <p className="text-xs text-warning/75 mt-2">Prioritize for immediate use</p>
+                </div>
+                <Alert>
+                  <TrendingUp className="h-4 w-4 text-warning" />
+                  <AlertDescription>
+                    These items should be used first to minimize waste and ensure compliance.
+                  </AlertDescription>
+                </Alert>
+              </div>
+            )}
+            
+            {selectedMetric === 'locations' && (
+              <div className="space-y-2">
+                <p className="text-sm text-muted-foreground">Active storage and distribution locations</p>
+                <div className="bg-blue-50 rounded-lg p-4">
+                  <p className="text-3xl font-bold text-secondary">{stats.totalLocations}</p>
+                  <p className="text-xs text-secondary/75 mt-2">Across all regions and districts</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button onClick={() => setMetricsDialogOpen(false)} variant="outline" className="w-full">
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
