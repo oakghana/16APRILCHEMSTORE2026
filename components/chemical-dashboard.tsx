@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -41,6 +41,7 @@ const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirm
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
+const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
 const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
@@ -184,6 +185,20 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       user?.user_roles?.name === "Regional Store Keeper" ||
       user?.user_roles?.name === "District Store Keeper" ||
       user?.user_roles?.name === "Head Office Central Stores Keeper"
+    )
+  }, [user?.user_roles?.name])
+
+  // Inspection team: the four roles that must confirm batch inspections
+  const isInspectionTeamMember = useCallback(() => {
+    return (
+      user?.user_roles?.name === "Audit" ||
+      user?.user_roles?.name === "Audit Inspector" ||
+      user?.user_roles?.name === "Procurement" ||
+      user?.user_roles?.name === "Procurement Inspector" ||
+      user?.user_roles?.name === "Security" ||
+      user?.user_roles?.name === "Security Inspector" ||
+      user?.user_roles?.name === "User Department" ||
+      user?.user_roles?.name === "User Department Inspector"
     )
   }, [user?.user_roles?.name])
 
@@ -438,7 +453,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Modules & Content */}
         <Card className="shadow-sm border-border bg-card">
-          <Tabs value={activeTab || (isAdmin() ? "expiration" : "issuance")} onValueChange={setActiveTab} className="w-full">
+          <Tabs value={activeTab || (isAdmin() ? "expiration" : isInspectionTeamMember() ? "batch-inspection" : "issuance")} onValueChange={setActiveTab} className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
@@ -456,6 +471,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                       <CheckCircle2 className="h-3 w-3 mr-1" />
                       Confirmations
+                    </TabsTrigger>
+                  </>
+                ) : isInspectionTeamMember() ? (
+                  // Inspection team sees only Batch Inspection + Requisitions
+                  <>
+                    <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
+                      <ClipboardCheck className="h-3 w-3 mr-1" />
+                      Batch Inspection
+                    </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
                     </TabsTrigger>
                   </>
                 ) : (
@@ -608,7 +634,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {!isStaff() && (
+              {/* Inspection team sees only their 2 tabs */}
+              {isInspectionTeamMember() && (
+                <>
+                  <TabsContent value="batch-inspection" className="mt-0 space-y-4">
+                    <InspectionTeamConfirmation />
+                  </TabsContent>
+                  <TabsContent value="requisitions" className="mt-0 space-y-4">
+                    <ChemicalRequisitionForm
+                      onStartIssuance={() => {}}
+                      isHOD={false}
+                    />
+                  </TabsContent>
+                </>
+              )}
+              {!isStaff() && !isInspectionTeamMember() && (
                 <>
                   {/* Chemicals — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
