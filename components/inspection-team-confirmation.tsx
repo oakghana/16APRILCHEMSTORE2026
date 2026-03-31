@@ -73,7 +73,22 @@ export function InspectionTeamConfirmation() {
       const res = await fetch('/api/inspections/list')
       if (!res.ok) throw new Error('Failed to fetch inspections')
       const data = await res.json()
-      setInspections(data || [])
+      
+      // Fetch confirmation details for each inspection
+      const enrichedData = await Promise.all((data || []).map(async (inspection: any) => {
+        try {
+          const confirmRes = await fetch(`/api/inspections/${inspection.id}/confirmations`)
+          if (confirmRes.ok) {
+            const confirmations = await confirmRes.json()
+            return { ...inspection, inspection_confirmations: confirmations }
+          }
+        } catch (err) {
+          console.error('Failed to fetch confirmations for inspection', inspection.id)
+        }
+        return inspection
+      }))
+      
+      setInspections(enrichedData || [])
     } catch (err) {
       toast.error('Failed to load inspection requests')
     } finally {
@@ -234,6 +249,53 @@ export function InspectionTeamConfirmation() {
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  {/* Batch Details */}
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground uppercase">Batch Number</p>
+                      <p className="font-medium">{inspection.batch_number || 'N/A'}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground uppercase">Raised</p>
+                      <p className="font-medium">{new Date(inspection.created_at).toLocaleDateString('en-GB')}</p>
+                    </div>
+                  </div>
+
+                  {/* Supplier Info */}
+                  {inspection.supplier && (
+                    <div className="bg-slate-50 rounded p-2 text-sm">
+                      <p className="font-medium">{inspection.supplier.name}</p>
+                      <p className="text-xs text-muted-foreground">{inspection.supplier.contact_person}</p>
+                      <p className="text-xs text-muted-foreground">{inspection.supplier.phone}</p>
+                    </div>
+                  )}
+
+                  {/* Chemicals Summary */}
+                  {inspection.inspection_items && inspection.inspection_items.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-muted-foreground uppercase">Chemicals to Inspect</p>
+                      <div className="space-y-2 max-h-40 overflow-y-auto">
+                        {inspection.inspection_items.map((item: any, idx: number) => (
+                          <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2 text-xs">
+                            <div className="flex justify-between items-start gap-2">
+                              <div>
+                                <p className="font-medium text-blue-900">{item.chemical?.name || 'Unknown'}</p>
+                                <p className="text-blue-700">{item.quantity_received} {item.unit_of_measure}</p>
+                              </div>
+                              <span className="text-blue-600 text-right whitespace-nowrap">{item.chemical?.chemical_code}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {inspection.notes && (
+                    <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
+                      <strong>Notes:</strong> {inspection.notes}
+                    </p>
+                  )}
+
                   {/* Progress */}
                   <div className="space-y-2">
                     <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
@@ -262,12 +324,6 @@ export function InspectionTeamConfirmation() {
                       })}
                     </div>
                   </div>
-
-                  {inspection.notes && (
-                    <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
-                      {inspection.notes}
-                    </p>
-                  )}
 
                   <Button
                     onClick={() => handleOpenConfirm(inspection)}
@@ -366,28 +422,118 @@ export function InspectionTeamConfirmation() {
 
       {/* Confirmation Dialog */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Confirm Batch Inspection</DialogTitle>
             <DialogDescription>
-              You are confirming as <strong>{myDepartment}</strong> Inspector for inspection{' '}
-              <strong>{selectedInspection?.request_number}</strong>. This records that you have
-              physically inspected the items and confirm they are qualified for use.
+              You are confirming as <strong>{myDepartment}</strong> Inspector for batch{' '}
+              <strong>{selectedInspection?.batch_number || selectedInspection?.request_number}</strong>
             </DialogDescription>
           </DialogHeader>
+
           <div className="space-y-4 py-2">
+            {/* Batch Details */}
+            <div className="grid grid-cols-2 gap-3 bg-slate-50 rounded p-3">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase">Request #</p>
+                <p className="font-medium">{selectedInspection?.request_number}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase">Batch #</p>
+                <p className="font-medium">{selectedInspection?.batch_number || 'N/A'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase">Raised</p>
+                <p className="font-medium">{new Date(selectedInspection?.created_at).toLocaleDateString('en-GB')}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground uppercase">Status</p>
+                <p className="font-medium capitalize">{selectedInspection?.status}</p>
+              </div>
+            </div>
+
+            {/* Supplier Information */}
+            {selectedInspection?.supplier && (
+              <div className="border rounded p-3">
+                <p className="font-medium text-sm mb-2">Supplier</p>
+                <div className="space-y-1 text-sm">
+                  <p><strong>{selectedInspection.supplier.name}</strong></p>
+                  <p>Contact: {selectedInspection.supplier.contact_person}</p>
+                  <p>Phone: {selectedInspection.supplier.phone}</p>
+                  <p>Email: {selectedInspection.supplier.email}</p>
+                </div>
+              </div>
+            )}
+
+            {/* Chemicals to Inspect */}
+            {selectedInspection?.inspection_items && selectedInspection.inspection_items.length > 0 && (
+              <div className="border rounded p-3">
+                <p className="font-medium text-sm mb-2">Chemicals in This Batch ({selectedInspection.inspection_items.length})</p>
+                <div className="space-y-2 max-h-48 overflow-y-auto">
+                  {selectedInspection.inspection_items.map((item: any, idx: number) => (
+                    <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2">
+                      <div className="flex justify-between items-start mb-1">
+                        <div>
+                          <p className="font-medium text-sm">{item.chemical?.name}</p>
+                          <p className="text-xs text-muted-foreground">Code: {item.chemical?.chemical_code}</p>
+                        </div>
+                        <span className="text-sm font-medium whitespace-nowrap">{item.quantity_received} {item.unit_of_measure}</span>
+                      </div>
+                      {item.inspection_notes && (
+                        <p className="text-xs text-muted-foreground italic">Note: {item.inspection_notes}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Inspection Instructions */}
+            {selectedInspection?.notes && (
+              <div className="bg-amber-50 border border-amber-200 rounded p-3">
+                <p className="font-medium text-sm mb-1">Inspection Notes</p>
+                <p className="text-sm text-amber-900">{selectedInspection.notes}</p>
+              </div>
+            )}
+
+            {/* Confirmation Progress */}
+            <div className="border rounded p-3">
+              <p className="font-medium text-sm mb-2">Confirmation Progress</p>
+              <div className="flex flex-wrap gap-2">
+                {REQUIRED_DEPARTMENTS.map(dept => {
+                  const confirmations = selectedInspection?.inspection_confirmations || []
+                  const done = confirmations.some((c: any) => c.department === dept)
+                  return (
+                    <span
+                      key={dept}
+                      className={`inline-flex items-center gap-1 text-xs px-3 py-1 rounded-full border font-medium ${
+                        done
+                          ? 'bg-green-100 text-green-800 border-green-300'
+                          : 'bg-muted text-muted-foreground border-border'
+                      }`}
+                    >
+                      {done && <CheckCircle2 className="h-3 w-3" />}
+                      {dept}
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Remarks Input */}
             <div className="space-y-2">
               <Label htmlFor="remarks">Remarks (optional)</Label>
               <Textarea
                 id="remarks"
-                placeholder="Add any observations or notes from your inspection..."
+                placeholder="Add any observations, defects found, or notes from your inspection..."
                 value={remarks}
                 onChange={e => setRemarks(e.target.value)}
-                rows={3}
+                rows={4}
                 className="resize-none"
               />
             </div>
           </div>
+
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsDialogOpen(false)} disabled={isSubmitting}>
               Cancel
