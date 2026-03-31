@@ -335,6 +335,17 @@ export function MaterialReturnFormComponent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    // Validation
+    if (!formData.from_location_id) {
+      toast({ title: 'Error', description: 'Please select a location', variant: 'destructive' });
+      return;
+    }
+    if (formData.items.filter(i => i.chemical_id).length === 0) {
+      toast({ title: 'Error', description: 'Please add at least one chemical item', variant: 'destructive' });
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -345,6 +356,8 @@ export function MaterialReturnFormComponent() {
       // Get selected location name
       const selectedLocation = locations.find(loc => loc.id === formData.from_location_id);
       const locationName = selectedLocation?.name || 'Unknown Location';
+
+      console.log('[v0] Submitting material return:', { formNumber: formData.form_number, status: formData.status });
 
       // Insert main form
       const { data: insertedForm, error: formError } = await supabase
@@ -364,57 +377,82 @@ export function MaterialReturnFormComponent() {
         .select();
 
       if (formError) throw formError;
+      if (!insertedForm || insertedForm.length === 0) throw new Error('Failed to create material return');
+
+      const returnId = insertedForm[0].id;
+      console.log('[v0] Created material return with id:', returnId);
 
       // Insert items with chemical details
-      if (formData.items.length > 0) {
-        const itemsToInsert = formData.items
-          .filter((item) => item.chemical_id) // Only insert items with selected chemicals
-          .map((item) => ({
-            return_id: insertedForm[0].id,
-            chemical_id: item.chemical_id,
-            description: item.description || item.chemical_name,
-            quantity: item.quantity,
-            ledger_folio: item.folio,
-            remarks: item.remarks,
-            condition: item.condition || 'good',
-            measurement_unit: 'units',
-            created_at: new Date().toISOString(),
-          }));
+      const validItems = formData.items.filter((item) => item.chemical_id);
+      
+      if (validItems.length > 0) {
+        const itemsToInsert = validItems.map((item) => ({
+          return_id: returnId,
+          chemical_id: item.chemical_id,
+          description: item.description || item.chemical_name,
+          quantity: item.quantity,
+          ledger_folio: item.folio,
+          remarks: item.remarks,
+          condition: item.condition || 'good',
+          measurement_unit: 'units',
+          created_at: new Date().toISOString(),
+        }));
 
-        if (itemsToInsert.length > 0) {
-          const { error: itemsError } = await supabase
-            .from('material_return_items')
-            .insert(itemsToInsert);
+        const { error: itemsError } = await supabase
+          .from('material_return_items')
+          .insert(itemsToInsert);
 
-          if (itemsError) throw itemsError;
+        if (itemsError) throw itemsError;
 
-          // Process stock transfer: deduct from location, add to Head Office
-          for (const item of formData.items.filter((i) => i.chemical_id)) {
-            // Deduct from returning location
-            await supabase.rpc('deduct_chemical_stock', {
-              p_chemical_id: item.chemical_id,
-              p_location_id: formData.from_location_id,
-              p_quantity: item.quantity,
-              p_reason: `Return from ${locationName} - ${item.reason || 'unspecified'}`,
-            });
+        console.log('[v0] Inserted material return items:', itemsToInsert.length);
 
-            // Add to Head Office stock
+        // Process stock transfer: deduct from location, add to Head Office
+        for (const item of validItems) {
+          try {
+            // Create transaction record for stock deduction
+            const { error: deductError } = await supabase
+              .from('transactions')
+              .insert({
+                chemical_id: item.chemical_id,
+                location_id: formData.from_location_id,
+                from_location_id: formData.from_location_id,
+                quantity: -item.quantity, // Negative for deduction
+                type: 'material_return_deduction',
+                remarks: `Return from ${locationName} - Reason: ${item.reason || 'unspecified'}`,
+                user_id: user.user.id,
+                created_at: new Date().toISOString(),
+              });
+
+            if (deductError) console.warn('[v0] Warning: Could not create deduction transaction', deductError);
+
+            // Find Head Office location
             const headOffice = locations.find((l) => l.type === 'head_office' || l.name.toLowerCase().includes('head office'));
             if (headOffice) {
-              await supabase.rpc('add_chemical_stock', {
-                p_chemical_id: item.chemical_id,
-                p_location_id: headOffice.id,
-                p_quantity: item.quantity,
-                p_reason: `Returned from ${locationName} - ${item.reason || 'unspecified'}`,
-              });
+              const { error: addError } = await supabase
+                .from('transactions')
+                .insert({
+                  chemical_id: item.chemical_id,
+                  location_id: headOffice.id,
+                  from_location_id: formData.from_location_id,
+                  quantity: item.quantity, // Positive for addition
+                  type: 'material_return_addition',
+                  remarks: `Returned from ${locationName} - Reason: ${item.reason || 'unspecified'}`,
+                  user_id: user.user.id,
+                  created_at: new Date().toISOString(),
+                });
+
+              if (addError) console.warn('[v0] Warning: Could not create addition transaction', addError);
             }
+          } catch (txError) {
+            console.warn('[v0] Transaction creation warning:', txError);
+            // Don't fail the entire operation if transactions can't be created
           }
         }
       }
 
       toast({
         title: 'Success',
-        description: `Material Return ${formData.form_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully! Stock has been transferred.`,
+        description: `Material Return ${formData.form_number} ${formData.status === 'draft' ? 'saved as draft' : 'submitted'} successfully!`,
       });
 
       // Reset form
@@ -433,12 +471,13 @@ export function MaterialReturnFormComponent() {
         created_by: currentUser?.full_name || '',
       });
       setLocationChemicalStock([]);
+      setActiveTab('list');
       loadReturns();
     } catch (error) {
       console.error('[v0] Error submitting form:', error);
       toast({
         title: 'Error',
-        description: 'Failed to submit form. Please try again.',
+        description: error instanceof Error ? error.message : 'Failed to submit form. Please try again.',
         variant: 'destructive',
       });
     } finally {
