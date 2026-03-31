@@ -262,11 +262,11 @@ export function InspectionTeamConfirmation() {
                   </div>
 
                   {/* Chemicals Summary */}
-                  {inspection.inspection_items && inspection.inspection_items.length > 0 && (
+                  {inspection.inspection_entries && inspection.inspection_entries.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-medium text-muted-foreground uppercase">Chemicals to Inspect</p>
                       <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {inspection.inspection_items.map((item: any, idx: number) => (
+                        {inspection.inspection_entries.map((item: any, idx: number) => (
                           <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2 text-xs">
                             <div className="flex justify-between items-start gap-2">
                               <div>
@@ -440,11 +440,11 @@ export function InspectionTeamConfirmation() {
             </div>
 
             {/* Chemicals to Inspect */}
-            {selectedInspection?.inspection_items && selectedInspection.inspection_items.length > 0 && (
+            {selectedInspection?.inspection_entries && selectedInspection.inspection_entries.length > 0 && (
               <div className="border rounded p-3">
-                <p className="font-medium text-sm mb-2">Chemicals in This Inspection Request ({selectedInspection.inspection_items.length})</p>
+                <p className="font-medium text-sm mb-2">Chemicals in This Inspection Request ({selectedInspection.inspection_entries.length})</p>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {selectedInspection.inspection_items.map((item: any, idx: number) => (
+                  {selectedInspection.inspection_entries.map((item: any, idx: number) => (
                     <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2">
                       <div className="flex justify-between items-start mb-1">
                         <div>

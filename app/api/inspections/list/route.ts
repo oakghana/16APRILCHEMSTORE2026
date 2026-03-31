@@ -23,7 +23,7 @@ export async function GET() {
         ho_storekeeper_id,
         ho_storekeeper_present,
         ho_storekeeper_confirmed_at,
-        inspection_items(
+        inspection_entries(
           id,
           chemical_id,
           quantity_received,
