@@ -989,53 +989,68 @@ export function DigitalRequisitionWorkflow() {
               return null
             })()}
 
-            {/* Approval Remarks Input */}
-            <div className="space-y-2 pt-2">
-              <Label htmlFor="remarks">Approval Remarks (optional)</Label>
-              <Textarea
-                id="remarks"
-                placeholder="Add any comments for this approval decision..."
-                value={approvalRemarks}
-                onChange={(e) => setApprovalRemarks(e.target.value)}
-                rows={3}
-              />
-            </div>
-
-            {/* Action Buttons */}
-            {user?.user_roles?.name && (() => {
+            {/* Approval Remarks + Action Buttons — only for roles that can approve, never for RSK/DSK who only issue */}
+            {(() => {
+              const roleName = user?.user_roles?.name || ''
+              const isIssuerOnly =
+                roleName === 'Regional Store Keeper' ||
+                roleName === 'District Store Keeper'
               const nextApproverForAction = getNextApprover(selectedRequisition)
-              const canApprove = nextApproverForAction && nextApproverForAction.role === user.user_roles.name
+              const canApprove = !isIssuerOnly && nextApproverForAction && nextApproverForAction.role === roleName
+              if (isIssuerOnly) {
+                return (
+                  <div className="flex justify-end pt-4 border-t">
+                    <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
+                      Close
+                    </Button>
+                  </div>
+                )
+              }
               return (
-                <div className="flex justify-end gap-2 pt-4 border-t">
+                <>
                   {canApprove && (
-                    <>
-                      <Button
-                        onClick={() => {
-                          handleApproveRequisition(selectedRequisition.id, true)
-                          setSelectedRequisition(null)
-                        }}
-                        disabled={isSubmitting}
-                        className="bg-green-600 hover:bg-green-700"
-                      >
-                        <CheckCircle2 className="h-4 w-4 mr-1" />
-                        Approve
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        onClick={() => {
-                          handleApproveRequisition(selectedRequisition.id, false)
-                          setSelectedRequisition(null)
-                        }}
-                        disabled={isSubmitting}
-                      >
-                        Reject
-                      </Button>
-                    </>
+                    <div className="space-y-2 pt-2">
+                      <Label htmlFor="remarks">Approval Remarks (optional)</Label>
+                      <Textarea
+                        id="remarks"
+                        placeholder="Add any comments for this approval decision..."
+                        value={approvalRemarks}
+                        onChange={(e) => setApprovalRemarks(e.target.value)}
+                        rows={3}
+                      />
+                    </div>
                   )}
-                  <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
-                    Close
-                  </Button>
-                </div>
+                  <div className="flex justify-end gap-2 pt-4 border-t">
+                    {canApprove && (
+                      <>
+                        <Button
+                          onClick={() => {
+                            handleApproveRequisition(selectedRequisition.id, true)
+                            setSelectedRequisition(null)
+                          }}
+                          disabled={isSubmitting}
+                          className="bg-green-600 hover:bg-green-700"
+                        >
+                          <CheckCircle2 className="h-4 w-4 mr-1" />
+                          Approve
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          onClick={() => {
+                            handleApproveRequisition(selectedRequisition.id, false)
+                            setSelectedRequisition(null)
+                          }}
+                          disabled={isSubmitting}
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                    <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
+                      Close
+                    </Button>
+                  </div>
+                </>
               )
             })()}
           </DialogContent>

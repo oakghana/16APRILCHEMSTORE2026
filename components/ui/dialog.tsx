@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
-import { XIcon } from "lucide-react"
+import { Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -54,18 +54,34 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const [expanded, setExpanded] = React.useState(false)
+
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed z-50 grid w-full gap-4 border shadow-lg duration-200",
+          // Always centered via translate
+          "top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%]",
+          expanded
+            ? "max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] h-[calc(100vh-2rem)] rounded-lg p-6 overflow-y-auto"
+            : "max-w-[calc(100%-2rem)] max-h-[90vh] rounded-lg p-6 sm:max-w-lg overflow-y-auto",
           className
         )}
         {...props}
       >
         {children}
+        {/* Expand / Collapse button */}
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="absolute top-4 right-10 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+          aria-label={expanded ? "Collapse dialog" : "Expand dialog"}
+        >
+          {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
+        </button>
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
