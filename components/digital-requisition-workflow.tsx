@@ -299,13 +299,46 @@ export function DigitalRequisitionWorkflow() {
     return 'HOD -> HO Executive -> Account Head -> HO Central SK'
   }
 
-  // Determine next approver for a requisition
+  // Determine next approver for a requisition based on the correct workflow chain
   const getNextApprover = (req: any) => {
+    const status = (req.status || '').toLowerCase()
+    if (status === 'rejected' || status === 'issued' || status === 'inactive') return null
+
+    const requesterRole = req.requester?.user_roles?.name || ''
+    const locType = (req.location?.type || '').toLowerCase()
+
+    // Detect regional requisition: requester is regional staff or location type is region
+    const isRegional =
+      requesterRole === 'Regional Store Keeper' ||
+      requesterRole === 'Regional Staff' ||
+      locType === 'region' ||
+      locType === 'regional'
+
+    // Detect district requisition: requester is district staff or location type is district
+    const isDistrict =
+      requesterRole === 'District Officer' ||
+      requesterRole === 'District Store Keeper' ||
+      requesterRole === 'District Staff' ||
+      locType === 'district'
+
+    // Regional workflow: Regional Manager → Regional Store Keeper
+    if (isRegional) {
+      if (!req.regional_manager_id) return { role: 'Regional Manager', field: 'regional_manager_id' }
+      if (!req.regional_store_keeper_id) return { role: 'Regional Store Keeper', field: 'regional_store_keeper_id' }
+      return null
+    }
+
+    // District workflow: District Officer → District Store Keeper
+    if (isDistrict) {
+      if (!req.district_officer_id) return { role: 'District Officer', field: 'district_officer_id' }
+      if (!req.district_store_keeper_id) return { role: 'District Store Keeper', field: 'district_store_keeper_id' }
+      return null
+    }
+
+    // HO workflow: HOD → Executive → Account Head → Central Store Keeper
     if (!req.hod_id && !req.executive_id) {
-      // If from Accounts dept or Store Keeper, skip HOD
       const reqDept = (req.department || '').toLowerCase()
-      const reqRole = req.requester?.user_roles?.name || ''
-      const isAccountsOrSK = reqDept === 'accounts' || reqRole === 'Head Office Central Stores Keeper'
+      const isAccountsOrSK = reqDept === 'accounts' || reqDept === 'finance' || requesterRole === 'Head Office Central Stores Keeper'
       if (isAccountsOrSK) {
         return { role: 'Head Office Executive', field: 'executive_id' }
       }
@@ -317,7 +350,7 @@ export function DigitalRequisitionWorkflow() {
     if (req.executive_id && !req.account_head_id) {
       return { role: 'Head Office Account Head', field: 'account_head_id' }
     }
-    if (req.account_head_id && !req.central_store_keeper_id) {
+    if (req.account_head_id) {
       return { role: 'Head Office Central Stores Keeper', field: 'central_store_keeper_id' }
     }
     return null
@@ -786,6 +819,53 @@ export function DigitalRequisitionWorkflow() {
             <div className="py-4 border-b">
               <Label className="text-xs uppercase text-muted-foreground tracking-wider">Approval Trail</Label>
               <div className="mt-3 space-y-2">
+                {/* Regional workflow trail */}
+                {selectedRequisition.regional_manager_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Regional Manager Approved</span>
+                    {selectedRequisition.regional_manager_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.regional_manager_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.regional_store_keeper_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>Regional Store Keeper Issued</span>
+                    {selectedRequisition.regional_store_keeper_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.regional_store_keeper_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {/* District workflow trail */}
+                {selectedRequisition.district_officer_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>District Officer Approved</span>
+                    {selectedRequisition.district_officer_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.district_officer_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {selectedRequisition.district_store_keeper_id && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-green-600" />
+                    <span>District Store Keeper Issued</span>
+                    {selectedRequisition.district_store_keeper_approved_at && (
+                      <span className="text-muted-foreground">
+                        — {new Date(selectedRequisition.district_store_keeper_approved_at).toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {/* HO workflow trail */}
                 {selectedRequisition.hod_id && (
                   <div className="flex items-center gap-2 text-sm">
                     <CheckCircle2 className="h-4 w-4 text-green-600" />
@@ -819,13 +899,8 @@ export function DigitalRequisitionWorkflow() {
                     )}
                   </div>
                 )}
-                {selectedRequisition.regional_manager_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Regional Manager Approved</span>
-                  </div>
-                )}
-                {!selectedRequisition.hod_id && !selectedRequisition.executive_id && !selectedRequisition.account_head_id && !selectedRequisition.regional_manager_id && (
+                {!selectedRequisition.hod_id && !selectedRequisition.executive_id && !selectedRequisition.account_head_id &&
+                  !selectedRequisition.regional_manager_id && !selectedRequisition.district_officer_id && (
                   <p className="text-sm text-muted-foreground">No approvals yet — awaiting first approval</p>
                 )}
               </div>
