@@ -21,16 +21,30 @@ import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, Ref
 
 interface ReturnItem {
   id?: string;
+  chemical_id?: number;
+  chemical_name?: string;
   description: string;
   quantity: number;
   folio: string;
   remarks: string;
+  reason: string;
+  condition?: string;
+  current_stock?: number;
 }
 
 interface Location {
   id: number;
   name: string;
   type: string;
+}
+
+interface ChemicalStock {
+  id: number;
+  chemical_id: number;
+  chemical_name: string;
+  current_stock: number;
+  unit_type: string;
+  location_id: number;
 }
 
 interface User {
@@ -80,6 +94,7 @@ export function MaterialReturnFormComponent() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [accountsHead, setAccountsHead] = useState<User | null>(null);
+  const [locationChemicalStock, setLocationChemicalStock] = useState<ChemicalStock[]>([]);
 
   useEffect(() => {
     loadLocations();
@@ -176,6 +191,42 @@ export function MaterialReturnFormComponent() {
     }
   };
 
+  const loadLocationChemicals = async (locationId: number) => {
+    try {
+      // Query chemical_stock table for the selected location
+      const { data, error } = await supabase
+        .from('chemical_stock')
+        .select(`
+          id,
+          chemical_id,
+          current_stock,
+          location_id,
+          chemicals (id, name)
+        `)
+        .eq('location_id', locationId)
+        .gt('current_stock', 0)
+        .order('chemicals.name', { ascending: true });
+
+      if (error) throw error;
+
+      // Transform data to flatten structure
+      const transformedData = (data || []).map((stock: any) => ({
+        id: stock.id,
+        chemical_id: stock.chemical_id,
+        chemical_name: stock.chemicals?.name || `Chemical #${stock.chemical_id}`,
+        current_stock: stock.current_stock,
+        unit_type: stock.unit_type || 'units',
+        location_id: stock.location_id,
+      }));
+
+      setLocationChemicalStock(transformedData);
+      console.log('[v0] Loaded chemicals for location:', locationId, transformedData);
+    } catch (error) {
+      console.error('[v0] Error loading location chemicals:', error);
+      toast({ title: 'Error', description: 'Failed to load chemicals for location', variant: 'destructive' });
+    }
+  };
+
   const loadReturns = async () => {
     try {
       const { data, error } = await supabase
@@ -251,7 +302,7 @@ export function MaterialReturnFormComponent() {
   const handleAddItem = () => {
     setFormData((prev) => ({
       ...prev,
-      items: [...prev.items, { description: '', quantity: 0, folio: '', remarks: '' }],
+      items: [...prev.items, { description: '', quantity: 0, folio: '', remarks: '', reason: '', condition: 'good', chemical_id: undefined, chemical_name: '' }],
     }));
   };
 
@@ -266,6 +317,20 @@ export function MaterialReturnFormComponent() {
     const newItems = [...formData.items];
     newItems[index] = { ...newItems[index], [field]: value };
     setFormData((prev) => ({ ...prev, items: newItems }));
+  };
+
+  const handleChemicalSelect = (index: number, chemicalId: number) => {
+    const selectedChemical = locationChemicalStock.find((c) => c.chemical_id === chemicalId);
+    if (selectedChemical) {
+      const newItems = [...formData.items];
+      newItems[index] = {
+        ...newItems[index],
+        chemical_id: chemicalId,
+        chemical_name: selectedChemical.chemical_name,
+        current_stock: selectedChemical.current_stock,
+      };
+      setFormData((prev) => ({ ...prev, items: newItems }));
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -300,27 +365,56 @@ export function MaterialReturnFormComponent() {
 
       if (formError) throw formError;
 
-      // Insert items
+      // Insert items with chemical details
       if (formData.items.length > 0) {
-        const itemsToInsert = formData.items.map((item) => ({
-          return_id: insertedForm[0].id,
-          description: item.description,
-          quantity: item.quantity,
-          ledger_folio: item.folio,
-          remarks: item.remarks,
-          created_at: new Date().toISOString(),
-        }));
+        const itemsToInsert = formData.items
+          .filter((item) => item.chemical_id) // Only insert items with selected chemicals
+          .map((item) => ({
+            return_id: insertedForm[0].id,
+            chemical_id: item.chemical_id,
+            description: item.description || item.chemical_name,
+            quantity: item.quantity,
+            ledger_folio: item.folio,
+            remarks: item.remarks,
+            condition: item.condition || 'good',
+            measurement_unit: 'units',
+            created_at: new Date().toISOString(),
+          }));
 
-        const { error: itemsError } = await supabase
-          .from('material_return_items')
-          .insert(itemsToInsert);
+        if (itemsToInsert.length > 0) {
+          const { error: itemsError } = await supabase
+            .from('material_return_items')
+            .insert(itemsToInsert);
 
-        if (itemsError) throw itemsError;
+          if (itemsError) throw itemsError;
+
+          // Process stock transfer: deduct from location, add to Head Office
+          for (const item of formData.items.filter((i) => i.chemical_id)) {
+            // Deduct from returning location
+            await supabase.rpc('deduct_chemical_stock', {
+              p_chemical_id: item.chemical_id,
+              p_location_id: formData.from_location_id,
+              p_quantity: item.quantity,
+              p_reason: `Return from ${locationName} - ${item.reason || 'unspecified'}`,
+            });
+
+            // Add to Head Office stock
+            const headOffice = locations.find((l) => l.type === 'head_office' || l.name.toLowerCase().includes('head office'));
+            if (headOffice) {
+              await supabase.rpc('add_chemical_stock', {
+                p_chemical_id: item.chemical_id,
+                p_location_id: headOffice.id,
+                p_quantity: item.quantity,
+                p_reason: `Returned from ${locationName} - ${item.reason || 'unspecified'}`,
+              });
+            }
+          }
+        }
       }
 
       toast({
         title: 'Success',
-        description: `Material Return Form ${formData.form_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully!`,
+        description: `Material Return ${formData.form_number} ${formData.status === 'draft' ? 'saved' : 'submitted'} successfully! Stock has been transferred.`,
       });
 
       // Reset form
@@ -334,13 +428,14 @@ export function MaterialReturnFormComponent() {
         receiving_officer_id: currentUser?.id || null,
         officer_in_charge: accountsHead?.full_name || '',
         officer_in_charge_id: accountsHead?.id || null,
-        items: [{ description: '', quantity: 0, folio: '', remarks: '' }],
+        items: [{ description: '', quantity: 0, folio: '', remarks: '', reason: '', condition: 'good', chemical_id: undefined, chemical_name: '' }],
         status: 'draft',
         created_by: currentUser?.full_name || '',
       });
+      setLocationChemicalStock([]);
       loadReturns();
     } catch (error) {
-      console.error('Error submitting form:', error);
+      console.error('[v0] Error submitting form:', error);
       toast({
         title: 'Error',
         description: 'Failed to submit form. Please try again.',
@@ -456,6 +551,7 @@ export function MaterialReturnFormComponent() {
                     from_location_id: locationId,
                     from_location_name: location?.name || ''
                   }))
+                  loadLocationChemicals(locationId);
                 }}
               >
                 <SelectTrigger>
@@ -493,10 +589,11 @@ export function MaterialReturnFormComponent() {
             <table className="w-full border-collapse border border-gray-300 text-sm">
               <thead>
                 <tr className="bg-gray-100">
-                  <th className="border border-gray-300 p-2 text-left">Date</th>
-                  <th className="border border-gray-300 p-2 text-left">Quantity</th>
-                  <th className="border border-gray-300 p-2 text-left">Description of Goods</th>
-                  <th className="border border-gray-300 p-2 text-left">Folio</th>
+                  <th className="border border-gray-300 p-2 text-left">Chemical</th>
+                  <th className="border border-gray-300 p-2 text-left">Qty (Current Stock)</th>
+                  <th className="border border-gray-300 p-2 text-left">Return Qty</th>
+                  <th className="border border-gray-300 p-2 text-left">Condition</th>
+                  <th className="border border-gray-300 p-2 text-left">Reason for Return</th>
                   <th className="border border-gray-300 p-2 text-left">Remarks</th>
                   <th className="border border-gray-300 p-2 text-center print:hidden">Action</th>
                 </tr>
@@ -504,45 +601,98 @@ export function MaterialReturnFormComponent() {
               <tbody>
                 {formData.items.map((item, index) => (
                   <tr key={index}>
+                    {/* Chemical Dropdown */}
+                    <td className="border border-gray-300 p-2">
+                      {!formData.from_location_id ? (
+                        <span className="text-xs text-gray-500 italic">Select location first</span>
+                      ) : (
+                        <Select 
+                          value={item.chemical_id?.toString() || ''} 
+                          onValueChange={(value) => handleChemicalSelect(index, parseInt(value))}
+                        >
+                          <SelectTrigger className="text-xs">
+                            <SelectValue placeholder="Select chemical" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {locationChemicalStock.length === 0 ? (
+                              <SelectItem value="" disabled>
+                                No chemicals in stock
+                              </SelectItem>
+                            ) : (
+                              locationChemicalStock.map((chemical) => (
+                                <SelectItem key={chemical.chemical_id} value={chemical.chemical_id.toString()}>
+                                  {chemical.chemical_name} ({chemical.current_stock} {chemical.unit_type})
+                                </SelectItem>
+                              ))
+                            )}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </td>
+                    {/* Current Stock */}
                     <td className="border border-gray-300 p-2">
                       <Input
-                        type="date"
-                        value={item.folio}
-                        onChange={(e) => handleItemChange(index, 'folio', e.target.value)}
-                        className="text-xs"
+                        type="number"
+                        value={item.current_stock || 0}
+                        disabled
+                        className="text-xs bg-gray-50"
                       />
                     </td>
+                    {/* Return Quantity */}
                     <td className="border border-gray-300 p-2">
                       <Input
                         type="number"
                         value={item.quantity}
-                        onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
+                        onChange={(e) => handleItemChange(index, 'quantity', parseInt(e.target.value) || 0)}
                         className="text-xs"
                         placeholder="0"
                       />
                     </td>
+                    {/* Condition */}
                     <td className="border border-gray-300 p-2">
-                      <Textarea
-                        value={item.description}
-                        onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                        className="text-xs min-h-12"
-                        placeholder="Description"
-                      />
+                      <Select 
+                        value={item.condition || 'good'} 
+                        onValueChange={(value) => handleItemChange(index, 'condition', value)}
+                      >
+                        <SelectTrigger className="text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="good">Good</SelectItem>
+                          <SelectItem value="damaged">Damaged</SelectItem>
+                          <SelectItem value="expired">Expired</SelectItem>
+                          <SelectItem value="contaminated">Contaminated</SelectItem>
+                          <SelectItem value="other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </td>
+                    {/* Reason for Return */}
                     <td className="border border-gray-300 p-2">
-                      <Input
-                        value={item.folio}
-                        onChange={(e) => handleItemChange(index, 'folio', e.target.value)}
-                        className="text-xs"
-                        placeholder="Folio"
-                      />
+                      <Select 
+                        value={item.reason} 
+                        onValueChange={(value) => handleItemChange(index, 'reason', value)}
+                      >
+                        <SelectTrigger className="text-xs">
+                          <SelectValue placeholder="Select reason" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="quality-issue">Quality Issue</SelectItem>
+                          <SelectItem value="excess-stock">Excess Stock</SelectItem>
+                          <SelectItem value="not-used">Not Used</SelectItem>
+                          <SelectItem value="damage">Damage in Transit</SelectItem>
+                          <SelectItem value="expiry">Approaching Expiry</SelectItem>
+                          <SelectItem value="storage-issue">Storage Issue</SelectItem>
+                          <SelectItem value="other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </td>
+                    {/* Remarks */}
                     <td className="border border-gray-300 p-2">
                       <Input
                         value={item.remarks}
                         onChange={(e) => handleItemChange(index, 'remarks', e.target.value)}
                         className="text-xs"
-                        placeholder="Remarks"
+                        placeholder="Additional details"
                       />
                     </td>
                     <td className="border border-gray-300 p-2 text-center print:hidden">
