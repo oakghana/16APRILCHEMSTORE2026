@@ -87,16 +87,24 @@ interface ReceiptRecord {
 
 interface MaterialReturnRecord {
   id: number
-  chemical_id: number
-  location_id: number
-  returned_by: number
-  quantity_returned: number
+  return_number: string
+  from_location_id: number
+  from_user_id: number | null
   return_date: string
-  reason: string
-  condition: string
-  notes: string
+  status: string
+  receiving_officer_signature: string | null
+  officer_in_charge_signature: string | null
+  notes: string | null
   created_at: string
-  chemicals?: { name: string; measurement_unit: string }
+  material_return_items?: Array<{
+    id: number
+    chemical_id: number
+    quantity: number
+    ledger_folio: string | null
+    remarks: string | null
+    condition: string | null
+    chemicals?: { name: string; measurement_unit: string }
+  }>
 }
 
 // Voucher row for issuance form
@@ -216,8 +224,6 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       // Set receiving officer to current user's name
       if (user?.full_name) {
         setReceivingOfficer(user.full_name)
-      } else {
-        console.log("[v0] User full_name not available:", user)
       }
 
       // Fetch and set officer in charge (Nsawam Store Head)
@@ -225,12 +231,9 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         try {
           const supabase = createClient()
           
-          // Find Nsawam location
+          // Find Nsawam location dynamically
           const nsawamLocation = locations.find(l => l.name?.includes("Nsawam") || l.name?.includes("Stores"))
-          if (!nsawamLocation) {
-            console.log("[v0] Nsawam location not found in locations array")
-            return
-          }
+          if (!nsawamLocation) return
           
           // Find any store staff at Nsawam location
           const { data: nsawamStaff, error } = await supabase
@@ -239,18 +242,11 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
             .eq("location_id", nsawamLocation.id)
             .limit(1)
 
-          if (error) {
-            console.log("[v0] Error fetching Nsawam staff:", error)
-            return
-          }
+          if (error || !nsawamStaff || nsawamStaff.length === 0) return
 
-          if (nsawamStaff && nsawamStaff.length > 0) {
-            setOfficerInCharge(nsawamStaff[0].full_name || "")
-          } else {
-            console.log("[v0] No staff found at Nsawam location ID", nsawamLocation.id)
-          }
-        } catch (error) {
-          console.log("[v0] Exception fetching officer:", error)
+          setOfficerInCharge(nsawamStaff[0].full_name || "")
+        } catch {
+          // Silently fail - user can enter manually
         }
       }
 
@@ -393,21 +389,30 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         .order("created_at", { ascending: false })
         .limit(100)
 
+      let returnQuery = supabase
+        .from("material_returns")
+        .select("id, return_number, from_location_id, from_user_id, return_date, status, receiving_officer_signature, officer_in_charge_signature, notes, created_at, material_return_items(id, chemical_id, quantity, ledger_folio, remarks, condition, chemicals(name, measurement_unit))")
+        .order("created_at", { ascending: false })
+        .limit(100)
+
       // Non-HO users see issuances FROM their location (they issued) OR TO their location
       // (received). DSK/RSK see vouchers issued to their location, not just ones they sent.
       if (!isHOUser() && userLocationId) {
         const filterStr = `from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`
         issuanceQuery = issuanceQuery.or(filterStr)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
+        returnQuery = returnQuery.eq("from_location_id", userLocationId)
       }
 
-      const [issuanceRes, receiptRes] = await Promise.all([issuanceQuery, receiptQuery])
+      const [issuanceRes, receiptRes, returnRes] = await Promise.all([issuanceQuery, receiptQuery, returnQuery])
 
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
+      if (returnRes.error) console.error("[v0] material_returns error:", returnRes.error)
 
       setIssuances((issuanceRes.data as IssuanceRecord[]) ?? [])
       setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
+      setMaterialReturns((returnRes.data as MaterialReturnRecord[]) ?? [])
     } finally {
       setLoading(false)
     }
@@ -839,11 +844,17 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       setSubmitting(true)
       const supabase = createClient()
 
+      // Generate a unique return number
+      const now = new Date()
+      const returnNumber = `MR-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}-${String(now.getTime()).slice(-4)}`
+
       // Create material return record
       const { data: returnRecord, error: returnError } = await supabase
         .from("material_returns")
         .insert({
+          return_number: returnNumber,
           from_location_id: returnLocationId,
+          from_user_id: user?.id ?? null,
           return_date: returnDate,
           status: "submitted",
           receiving_officer_signature: receivingOfficerTrimmed,
@@ -852,7 +863,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         })
         .select()
 
-      if (returnError) throw returnError
+      if (returnError) throw new Error(returnError.message || returnError.details || "Database error saving return")
       if (!returnRecord || returnRecord.length === 0) throw new Error("Failed to create return record")
 
       const returnId = returnRecord[0].id
@@ -1183,21 +1194,35 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead>Return No.</TableHead>
                       <TableHead>Date</TableHead>
-                      <TableHead>Chemical</TableHead>
-                      <TableHead>Qty Returned</TableHead>
-                      <TableHead>Condition</TableHead>
-                      <TableHead>Reason</TableHead>
+                      <TableHead>Items</TableHead>
+                      <TableHead>Receiving Officer</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {materialReturns.map((r) => (
                       <TableRow key={r.id}>
+                        <TableCell className="font-mono text-xs">{r.return_number || `MR-${r.id}`}</TableCell>
                         <TableCell>{r.return_date}</TableCell>
-                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell>{r.quantity_returned}</TableCell>
-                        <TableCell>{r.condition}</TableCell>
-                        <TableCell>{r.reason}</TableCell>
+                        <TableCell>
+                          {r.material_return_items && r.material_return_items.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {r.material_return_items.map((item) => (
+                                <div key={item.id} className="text-xs">
+                                  {item.chemicals?.name ?? `Chemical #${item.chemical_id}`} &times; {item.quantity}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">No items</span>
+                          )}
+                        </TableCell>
+                        <TableCell>{r.receiving_officer_signature || "—"}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-xs capitalize">{r.status || "submitted"}</Badge>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
