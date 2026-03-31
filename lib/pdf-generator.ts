@@ -59,7 +59,7 @@ export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
   pdf.text('Article', 75, yPosition)
   pdf.text('Ledger Folio', 130, yPosition)
   pdf.text('Rate', 155, yPosition)
-  pdf.text('Amount GH₵', 180, yPosition)
+  pdf.text('Amount GHc', 180, yPosition)
   yPosition += 5
 
   // Table Divider
@@ -92,7 +92,7 @@ export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
 
   // Total
   pdf.setFont(undefined, 'bold')
-  pdf.text(`TOTAL: GH₵ ${totalAmount.toFixed(2)}`, 180, yPosition, { align: 'right' })
+  pdf.text(`TOTAL: GHc ${totalAmount.toFixed(2)}`, 180, yPosition, { align: 'right' })
 
   yPosition += 15
 
@@ -146,8 +146,8 @@ export function generateChemicalReceiptPDF(receiptData: any) {
   pdf.text('Chemical Name', 20, yPosition)
   pdf.text('Quantity', 80, yPosition)
   pdf.text('Unit', 110, yPosition)
-  pdf.text('Unit Price (GH₵)', 130, yPosition)
-  pdf.text('Total (GH₵)', 165, yPosition)
+  pdf.text('Unit Price (GHc)', 130, yPosition)
+  pdf.text('Total (GHc)', 165, yPosition)
   yPosition += 5
 
   pdf.line(20, yPosition, 190, yPosition)
@@ -178,7 +178,7 @@ export function generateChemicalReceiptPDF(receiptData: any) {
 
   // Total
   pdf.setFont(undefined, 'bold')
-  pdf.text(`TOTAL: GH₵ ${totalAmount.toFixed(2)}`, 165, yPosition, { align: 'right' })
+  pdf.text(`TOTAL: GHc ${totalAmount.toFixed(2)}`, 165, yPosition, { align: 'right' })
 
   yPosition += 15
 
