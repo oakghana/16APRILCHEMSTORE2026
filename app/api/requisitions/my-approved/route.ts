@@ -29,7 +29,19 @@ export async function POST(request: Request) {
       `)
 
     // Filter based on role - get requisitions this user has approved
-    if (roleName === 'Head Office Executive') {
+    if (roleName === 'District Officer') {
+      query = query.eq('district_officer_id', userId)
+        .order('district_officer_approved_at', { ascending: false })
+    } else if (roleName === 'District Store Keeper') {
+      query = query.eq('district_store_keeper_id', userId)
+        .order('district_store_keeper_approved_at', { ascending: false })
+    } else if (roleName === 'Regional Manager') {
+      query = query.eq('regional_manager_id', userId)
+        .order('regional_manager_approved_at', { ascending: false })
+    } else if (roleName === 'Regional Store Keeper') {
+      query = query.eq('regional_store_keeper_id', userId)
+        .order('regional_store_keeper_approved_at', { ascending: false })
+    } else if (roleName === 'Head Office Executive') {
       query = query.eq('executive_id', userId)
         .order('executive_approved_at', { ascending: false })
     } else if (roleName === 'Head Office Account Head') {
@@ -48,8 +60,6 @@ export async function POST(request: Request) {
       console.error('[v0] Error fetching my approved requests:', error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
-
-    console.log('[v0] My approved requests fetched:', { roleName, count: data?.length || 0 })
 
     // Transform data to include readable names
     const transformed = (data || []).map((r: any) => ({

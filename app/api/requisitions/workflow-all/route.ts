@@ -57,8 +57,6 @@ export async function POST(req: Request) {
       next_approver: getNextApproverRole(r),
     }))
 
-    console.log('[v0] workflow-all fetched:', { locationId, count: transformed.length, isHeadOffice: locationId === 1 })
-
     return NextResponse.json({ requisitions: transformed })
   } catch (err: any) {
     console.error('[v0] Error in workflow-all:', err)
@@ -66,12 +64,26 @@ export async function POST(req: Request) {
   }
 }
 
+function isDistrictRequisition(req: any): boolean {
+  const role = req.requester?.user_roles?.name || ''
+  return (
+    role === 'District Staff' ||
+    role === 'District Store Keeper' ||
+    role === 'District Officer' ||
+    role === 'Officer in Charge' ||
+    role === 'District User' ||
+    role.toLowerCase().includes('district')
+  )
+}
+
 function isRegionalRequisition(req: any): boolean {
   const role = req.requester?.user_roles?.name || ''
   return (
     role === 'Regional Staff' ||
     role === 'Regional Store Keeper' ||
-    role === 'Regional Manager'
+    role === 'Regional Manager' ||
+    role === 'Regional User' ||
+    (role.toLowerCase().includes('regional') && !isDistrictRequisition(req))
   )
 }
 
@@ -80,10 +92,22 @@ function getCurrentStage(req: any): string {
   if (status === 'rejected') return 'Rejected'
   if (status === 'inactive') return 'Issued'
   if (status === 'approved') return 'Approved — Awaiting Issuance'
-  
-  // Pending — determine which stage based on which approvals are recorded
-  if (req.regional_store_keeper_id) return 'Regional Storekeeper Approved'
-  if (req.regional_manager_id) return 'Regional Manager Approved'
+
+  // District workflow stages
+  if (isDistrictRequisition(req)) {
+    if (req.district_store_keeper_id) return 'District Storekeeper Approved'
+    if (req.district_officer_id) return 'District Officer Approved'
+    return 'Submitted — Awaiting District Officer'
+  }
+
+  // Regional workflow stages
+  if (isRegionalRequisition(req)) {
+    if (req.regional_store_keeper_id) return 'Regional Storekeeper Approved'
+    if (req.regional_manager_id) return 'Regional Manager Approved'
+    return 'Submitted — Awaiting Regional Manager'
+  }
+
+  // HO workflow stages
   if (req.account_head_id) return 'Account Head Approved'
   if (req.executive_id) return 'Executive Approved'
   if (req.hod_id) return 'HOD Approved'
@@ -93,22 +117,32 @@ function getCurrentStage(req: any): string {
 function getNextApproverRole(req: any): string | null {
   const status = (req.status || '').toLowerCase()
   if (status === 'rejected' || status === 'inactive') return null
+
   if (status === 'approved') {
-    return isRegionalRequisition(req) ? 'Regional Store Keeper (Issuance)' : 'Central Store Keeper (Issuance)'
+    if (isDistrictRequisition(req)) return 'District Store Keeper (Issuance)'
+    if (isRegionalRequisition(req)) return 'Regional Store Keeper (Issuance)'
+    return 'Central Store Keeper (Issuance)'
   }
-  
+
+  // District workflow: District Officer → District SK → done
+  if (isDistrictRequisition(req)) {
+    if (!req.district_officer_id) return 'District Officer'
+    if (!req.district_store_keeper_id) return 'District Store Keeper'
+    return null
+  }
+
   // Regional workflow: Regional Manager → Regional SK → done
   if (isRegionalRequisition(req)) {
     if (!req.regional_manager_id) return 'Regional Manager'
     if (!req.regional_store_keeper_id) return 'Regional Store Keeper'
     return null
   }
-  
+
   // HO workflow: HOD → Executive → Account Head → Central SK
   const dept = (req.department || '').toLowerCase()
   const reqRole = req.requester?.user_roles?.name || ''
   const isAccountsOrSK = dept === 'accounts' || dept === 'finance' || reqRole === 'Head Office Central Stores Keeper'
-  
+
   if (!req.hod_id && !req.executive_id) {
     return isAccountsOrSK ? 'HO Executive' : 'HO Head of Department'
   }

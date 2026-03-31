@@ -77,12 +77,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return
       }
 
+      // Determine the correct role name to fetch for — District SK fetches their district's approved requisitions
+      const userRole: string = currentUser?.role_name || currentUser?.user_roles?.name || ''
+      const isDistrictSK = userRole === 'District Store Keeper' || userRole.toLowerCase().includes('district store')
+      const fetchRole = isDistrictSK ? 'District Store Keeper' : 'Head Office Central Stores Keeper'
+
       // Use API endpoint (bypasses RLS with service role) to fetch all approved requisitions
       const res = await fetch('/api/requisitions/fetch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          roleName: 'Head Office Central Stores Keeper',
+          roleName: fetchRole,
           userId: currentUser.id,
           locationId: currentUser.location_id,
           department: currentUser.department || '',
@@ -162,8 +167,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
 
-      // Fetch all issued (inactive) requisitions — CSK manages all locations, no location filter
-      const { data: issued, error: issError } = await supabase
+      // Fetch issued (inactive) requisitions — District SK scoped to their location, CSK sees all
+      let issuedQuery = supabase
         .from('chemical_requisitions')
         .select(`
           *,
@@ -175,6 +180,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .eq('status', 'inactive')
         .order('created_at', { ascending: false })
         .limit(50)
+
+      if (isDistrictSK && currentUser.location_id) {
+        issuedQuery = issuedQuery.eq('location_id', currentUser.location_id)
+      }
+
+      const { data: issued, error: issError } = await issuedQuery
 
       if (issError) throw issError
       setIssuedRequisitions(issued || [])
