@@ -261,26 +261,6 @@ export function InspectionTeamConfirmation() {
                     </div>
                   </div>
 
-                  {/* Chemicals Summary */}
-                  {inspection.inspection_entries && inspection.inspection_entries.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground uppercase">Chemicals to Inspect</p>
-                      <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {inspection.inspection_entries.map((item: any, idx: number) => (
-                          <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2 text-xs">
-                            <div className="flex justify-between items-start gap-2">
-                              <div>
-                                <p className="font-medium text-blue-900">{item.chemical?.name || 'Unknown'}</p>
-                                <p className="text-blue-700">{item.quantity_received} {item.unit_of_measure}</p>
-                              </div>
-                              <span className="text-blue-600 text-right whitespace-nowrap">{item.chemical?.chemical_code}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   {inspection.notes && (
                     <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
                       <strong>Notes:</strong> {inspection.notes}
@@ -438,29 +418,6 @@ export function InspectionTeamConfirmation() {
                 <p className="font-medium capitalize">{selectedInspection?.status}</p>
               </div>
             </div>
-
-            {/* Chemicals to Inspect */}
-            {selectedInspection?.inspection_entries && selectedInspection.inspection_entries.length > 0 && (
-              <div className="border rounded p-3">
-                <p className="font-medium text-sm mb-2">Chemicals in This Inspection Request ({selectedInspection.inspection_entries.length})</p>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {selectedInspection.inspection_entries.map((item: any, idx: number) => (
-                    <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2">
-                      <div className="flex justify-between items-start mb-1">
-                        <div>
-                          <p className="font-medium text-sm">{item.chemical?.name}</p>
-                          <p className="text-xs text-muted-foreground">Code: {item.chemical?.chemical_code}</p>
-                        </div>
-                        <span className="text-sm font-medium whitespace-nowrap">{item.quantity_received} {item.unit_of_measure}</span>
-                      </div>
-                      {item.inspection_notes && (
-                        <p className="text-xs text-muted-foreground italic">Note: {item.inspection_notes}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Inspection Instructions */}
             {selectedInspection?.notes && (
