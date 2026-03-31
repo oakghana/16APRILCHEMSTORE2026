@@ -559,19 +559,19 @@ export function IssuanceConfirmation() {
               <span className="font-semibold">{issuance.chemical_name}</span>
               {getStatusBadge(issuance.confirmation_status)}
             </div>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs sm:text-sm text-muted-foreground">
               <div>
-                <span className="font-medium">Quantity:</span>{" "}
+                <span className="font-medium">Qty:</span>{" "}
                 {issuance.quantity} {issuance.unit}
               </div>
               <div>
-                <span className="font-medium">REQ No:</span>{" "}
-                {issuance.requisition_number}
+                <span className="font-medium">REQ:</span>{" "}
+                <span className="font-mono">{issuance.requisition_number}</span>
               </div>
-              <div>
+              <div className="truncate">
                 <span className="font-medium">From:</span> {issuance.from_location}
               </div>
-              <div>
+              <div className="truncate">
                 <span className="font-medium">To:</span> {issuance.to_location}
               </div>
               {type === "received" && "issued_by_name" in issuance && (
@@ -682,26 +682,26 @@ export function IssuanceConfirmation() {
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="pending" className="relative">
-            <Inbox className="h-4 w-4 mr-2" />
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 gap-1 h-auto">
+          <TabsTrigger value="pending" className="relative text-xs sm:text-sm py-2">
+            <Inbox className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
             Pending
             {pendingConfirmations.length > 0 && (
-              <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
+              <span className="absolute -top-1 -right-1 h-4 w-4 sm:h-5 sm:w-5 rounded-full bg-amber-500 text-white text-[10px] sm:text-xs flex items-center justify-center">
                 {pendingConfirmations.length}
               </span>
             )}
           </TabsTrigger>
-          <TabsTrigger value="sent">
-            <Send className="h-4 w-4 mr-2" />
+          <TabsTrigger value="sent" className="text-xs sm:text-sm py-2">
+            <Send className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
             Sent
           </TabsTrigger>
-          <TabsTrigger value="confirmed">
-            <CheckCircle2 className="h-4 w-4 mr-2" />
+          <TabsTrigger value="confirmed" className="text-xs sm:text-sm py-2">
+            <CheckCircle2 className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
             Confirmed
           </TabsTrigger>
-          <TabsTrigger value="rejected">
-            <XCircle className="h-4 w-4 mr-2" />
+          <TabsTrigger value="rejected" className="text-xs sm:text-sm py-2">
+            <XCircle className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
             Rejected
           </TabsTrigger>
         </TabsList>

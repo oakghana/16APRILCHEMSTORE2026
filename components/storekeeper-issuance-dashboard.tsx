@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
 import { Button } from '@/components/ui/button'
@@ -64,7 +64,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     if (stored) setUser(JSON.parse(stored))
   }
 
-  const fetchRequisitions = async () => {
+  const fetchRequisitions = useCallback(async () => {
     try {
       let currentUser: any = null
       try {
@@ -203,9 +203,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       systemToasts.error('Failed to fetch requisitions')
       console.error(err)
     }
-  }
+  }, [supabase])
 
-  const handleIssueClick = (requisition: any) => {
+  const handleIssueClick = useCallback((requisition: any) => {
     // Check if already inactive (already issued)
     if (requisition.status === 'inactive') {
       systemToasts.error('Requisition Already Issued', 'This requisition has already been issued and is locked to prevent double issuance.')
@@ -237,9 +237,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       })
       setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
     }
-  }
+  }, [onStartIssuance])
 
-  const handleGenerateVoucher = async () => {
+  const handleGenerateVoucher = useCallback(async () => {
     if (!selectedRequisition || !issueFormData.batch_number) {
       systemToasts.error('Required Field Missing', 'Please enter a batch number for this issuance')
       return
@@ -480,22 +480,23 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       </div>
 
       <Tabs defaultValue="pending" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="pending">
-            Pending Issuances
-            <Badge variant="secondary" className="ml-2">
+        <TabsList className="flex flex-wrap gap-1 h-auto w-full justify-start">
+          <TabsTrigger value="pending" className="text-xs sm:text-sm py-2">
+            <span className="hidden sm:inline">Pending Issuances</span>
+            <span className="sm:hidden">Pending</span>
+            <Badge variant="secondary" className="ml-1 sm:ml-2">
               {pendingRequisitions.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="in-progress">
+          <TabsTrigger value="in-progress" className="text-xs sm:text-sm py-2">
             In Progress
-            <Badge variant="outline" className="ml-2">
+            <Badge variant="outline" className="ml-1 sm:ml-2">
               {inProgressRequisitions.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="issued">
+          <TabsTrigger value="issued" className="text-xs sm:text-sm py-2">
             Issued
-            <Badge variant="secondary" className="ml-2">
+            <Badge variant="secondary" className="ml-1 sm:ml-2">
               {issuedRequisitions.length}
             </Badge>
           </TabsTrigger>
