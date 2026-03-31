@@ -764,6 +764,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                 <div className="space-y-2">
                   {requisitions.map((req: any) => {
                     const isApproved = req.status === 'approved'
+                    const isIssued = req.status === 'inactive'
                     const canIssue = user?.user_roles?.name && [
                       'Head Office Central Stores Keeper',
                       'District Store Keeper',
@@ -773,7 +774,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     return (
                       <div
                         key={req.requisition_number}
-                        className={`py-2 border-b last:border-0 ${isApproved && canIssue ? 'hover:bg-accent/30 rounded px-2 -mx-2 cursor-pointer transition-colors' : ''}`}
+                        className={`py-2 border-b last:border-0 transition-colors rounded
+                          ${isApproved && canIssue ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
+                          ${isIssued ? 'opacity-70 px-2 -mx-2 bg-green-50' : ''}
+                        `}
                         onClick={isApproved && canIssue && onStartIssuance ? () => onStartIssuance(req.id) : undefined}
                       >
                         <div className="flex items-center justify-between">
@@ -783,13 +787,24 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                               {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
                             </p>
                           </div>
-                          <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
-                            {req.status}
-                          </Badge>
+                          {isIssued ? (
+                            <Badge className="text-xs bg-green-100 text-green-800 border-green-300">
+                              Issued
+                            </Badge>
+                          ) : (
+                            <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
+                              {req.status}
+                            </Badge>
+                          )}
                         </div>
                         {isApproved && canIssue && (
                           <p className="text-xs text-primary font-medium mt-1">
                             → Click to start chemical issuance
+                          </p>
+                        )}
+                        {isIssued && canIssue && (
+                          <p className="text-xs text-green-700 font-medium mt-1">
+                            Issuance complete — voucher already generated
                           </p>
                         )}
                       </div>

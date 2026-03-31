@@ -92,6 +92,11 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Failed to fetch requisitions')
 
+      console.log('[v0] CSK fetch API response:', {
+        count: json.requisitions?.length,
+        statuses: json.requisitions?.map((r: any) => ({ id: r.id, status: r.status, account_head_id: r.account_head_id }))
+      })
+
       // The API returns requisitions - fetch full details for each one
       const enrichedApproved = await Promise.all((json.requisitions || []).map(async (req: any) => {
         // Fetch full requisition details with items
@@ -155,10 +160,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
       }))
 
-      setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status) || [])
-      setInProgressRequisitions(enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || [])
+      const pending = enrichedApproved.filter(req => !req.issuance_status) || []
+      const inProgress = enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || []
+      console.log('[v0] CSK dashboard filter result:', { total: enrichedApproved.length, pending: pending.length, inProgress: inProgress.length })
+      setPendingRequisitions(pending)
+      setInProgressRequisitions(inProgress)
 
-      // Fetch already issued requisitions for this location only
+      // Fetch all issued (inactive) requisitions — CSK manages all locations, no location filter
       const { data: issued, error: issError } = await supabase
         .from('chemical_requisitions')
         .select(`
@@ -169,9 +177,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           )
         `)
         .eq('status', 'inactive')
-        .eq('location_id', currentUser.location_id)
         .order('created_at', { ascending: false })
-        .limit(10)
+        .limit(50)
 
       if (issError) throw issError
       setIssuedRequisitions(issued || [])

@@ -15,9 +15,9 @@ export async function GET(req: NextRequest) {
 
     let query = supabaseAdmin
       .from('chemical_requisitions')
-      .select('requisition_number, status, created_at, department, officer_name, location_id, requested_by')
+      .select('id, requisition_number, status, created_at, department, officer_name, location_id, requested_by')
       .order('created_at', { ascending: false })
-      .limit(20)
+      .limit(roleHOTracker ? 100 : 20)
 
     // Non-HO roles only see their own requisitions
     if (!roleHOTracker && userId) {
