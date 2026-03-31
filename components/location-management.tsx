@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/sortable-table"
 import {
   Dialog,
   DialogContent,
@@ -619,69 +620,45 @@ export function LocationManagement() {
         </div>
 
         <div className="rounded-md border border-border/50 overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Region</TableHead>
-                <TableHead>Contact Person</TableHead>
-                <TableHead>Phone</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredLocations.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8">
-                    <MapPin className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                    <h3 className="text-lg font-medium mb-2">No locations found</h3>
-                    <p className="text-muted-foreground mb-4">
-                      {searchTerm || typeFilter !== "all" || statusFilter !== "all"
-                        ? "No locations match your search criteria."
-                        : "Start by adding your first location to the system."}
-                    </p>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredLocations.map((location) => (
-                  <TableRow key={location.id}>
-                    <TableCell className="font-medium">{location.name}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">{location.type}</Badge>
-                    </TableCell>
-                    <TableCell>{location.qcc_regions?.name || "N/A"}</TableCell>
-                    <TableCell>{location.contact_person || "N/A"}</TableCell>
-                    <TableCell>{location.phone || "N/A"}</TableCell>
-                    <TableCell>
-                      <Badge variant={location.active ? "default" : "secondary"}>
-                        {location.active ? "Active" : "Inactive"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => handleView(location)} className="h-8 w-8 p-0">
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleEdit(location)} className="h-8 w-8 p-0">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(location.id)}
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+          <SortableTable<Location>
+            columns={[
+              { key: "name", label: "Name", sortable: true, filterable: true },
+              { key: "type", label: "Type", sortable: true, render: (v) => <Badge variant="outline">{v}</Badge> },
+              { key: "qcc_regions" as any, label: "Region", sortable: true, render: (v) => v?.name || "N/A" },
+              { key: "contact_person", label: "Contact Person", sortable: true, filterable: true },
+              { key: "phone", label: "Phone", sortable: true },
+              { key: "active", label: "Status", sortable: true, render: (v) => <Badge variant={v ? "default" : "secondary"}>{v ? "Active" : "Inactive"}</Badge> },
+              {
+                key: "id" as any,
+                label: "Actions",
+                sortable: false,
+                render: (_v, row) => (
+                  <div className="flex items-center justify-end gap-1">
+                    <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); handleView(row) }} className="h-8 w-8 p-0" title="View location">
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); handleEdit(row) }} className="h-8 w-8 p-0" title="Edit location">
+                      <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); handleDelete(row.id) }} className="h-8 w-8 p-0 text-destructive hover:text-destructive" title="Delete location">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+            data={filteredLocations}
+            title="Locations"
+            showSearch={true}
+            searchPlaceholder="Search locations..."
+            emptyMessage={
+              searchTerm || typeFilter !== "all" || statusFilter !== "all"
+                ? "No locations match your search criteria."
+                : "Start by adding your first location to the system."
+            }
+            pageSize={10}
+            onRowClick={handleView}
+          />
         </div>
           </TabsContent>
 

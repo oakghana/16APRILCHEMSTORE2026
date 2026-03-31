@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/sortable-table"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import { toast } from "sonner"
@@ -304,88 +305,75 @@ export function DepartmentManagement() {
         </div>
 
         {/* Department Table */}
-        <ScrollArea className="h-[500px]">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Department Name</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead className="text-center">Users</TableHead>
-                <TableHead className="text-center">Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {loading ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8">
-                    <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-muted-foreground" />
-                    <p className="text-muted-foreground">Loading departments...</p>
-                  </TableCell>
-                </TableRow>
-              ) : filteredDepartments.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={5} className="text-center py-8">
-                    <Building2 className="h-10 w-10 mx-auto mb-2 text-muted-foreground opacity-50" />
-                    <p className="text-muted-foreground">No departments found</p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {searchTerm ? "Try a different search term" : "Add a department to get started"}
-                    </p>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredDepartments.map((dept) => (
-                  <TableRow key={dept.id}>
-                    <TableCell className="font-medium">{dept.name}</TableCell>
-                    <TableCell className="text-muted-foreground">{dept.description || "—"}</TableCell>
-                    <TableCell className="text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <Users className="h-3 w-3 text-muted-foreground" />
-                        <span>{dept.user_count || 0}</span>
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <Badge
-                        variant={dept.is_active ? "default" : "secondary"}
-                        className={dept.is_active ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}
-                      >
-                        {dept.is_active ? "Active" : "Inactive"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleToggleActive(dept)}
-                          title={dept.is_active ? "Deactivate" : "Activate"}
-                        >
-                          <Switch checked={dept.is_active} className="pointer-events-none" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => openEditDialog(dept)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteDepartment(dept)}
-                          disabled={dept.user_count && dept.user_count > 0}
-                          className="text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </ScrollArea>
+        <div className="rounded-md border border-border/50 overflow-hidden">
+          <SortableTable<Department>
+            columns={[
+              { key: "name", label: "Department Name", sortable: true, filterable: true },
+              { key: "description", label: "Description", sortable: true, render: (v) => v || "—" },
+              {
+                key: "user_count" as any,
+                label: "Users",
+                sortable: true,
+                render: (v) => (
+                  <div className="flex items-center justify-center gap-1">
+                    <Users className="h-3 w-3 text-muted-foreground" />
+                    <span>{v || 0}</span>
+                  </div>
+                ),
+              },
+              {
+                key: "is_active",
+                label: "Status",
+                sortable: true,
+                render: (v) => (
+                  <Badge variant={v ? "default" : "secondary"} className={v ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"}>
+                    {v ? "Active" : "Inactive"}
+                  </Badge>
+                ),
+              },
+              {
+                key: "id" as any,
+                label: "Actions",
+                sortable: false,
+                render: (_v, row) => (
+                  <div className="flex items-center justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleToggleActive(row) }}
+                      title={row.is_active ? "Deactivate" : "Activate"}
+                    >
+                      <Switch checked={row.is_active} className="pointer-events-none" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); openEditDialog(row) }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleDeleteDepartment(row) }}
+                      disabled={row.user_count && row.user_count > 0}
+                      className="text-destructive hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+            data={filteredDepartments}
+            title="Departments"
+            showSearch={true}
+            searchPlaceholder="Search departments..."
+            emptyMessage={searchTerm ? "Try a different search term" : "Add a department to get started"}
+            pageSize={10}
+            onRowClick={openEditDialog}
+          />
+        </div>
 
         {/* Edit Dialog */}
         <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
