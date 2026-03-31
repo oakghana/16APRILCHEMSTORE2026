@@ -17,7 +17,7 @@ interface ApprovalStep {
 }
 
 interface ApprovalFlowProps {
-  documentType: 'chemical-receipt' | 'goods-return' | 'material-return';
+  documentType: 'chemical-receipt' | 'material-return';
   currentStatus: string;
   steps: ApprovalStep[];
   documentNumber?: string;
@@ -55,48 +55,6 @@ export function ApprovalWorkflowVisualization({ documentType, currentStatus, ste
           role: 'Head Office Executive',
           title: 'Final Approval',
           description: 'Executive authorization and stock confirmation',
-          status: 'pending',
-        },
-      ];
-    }
-
-    if (documentType === 'goods-return') {
-      return [
-        {
-          step: 1,
-          role: 'Location Manager',
-          title: 'Return Initiation',
-          description: 'Submit goods return request with reason',
-          status: 'approved',
-          approver: 'System',
-          approvedAt: new Date().toLocaleDateString(),
-        },
-        {
-          step: 2,
-          role: 'District Officer',
-          title: 'District Review',
-          description: 'Review return reason and condition assessment',
-          status: 'current',
-        },
-        {
-          step: 3,
-          role: 'Regional Store Keeper',
-          title: 'Regional Verification',
-          description: 'Verify goods condition and documentation',
-          status: 'pending',
-        },
-        {
-          step: 4,
-          role: 'Accounts Head',
-          title: 'Financial Adjustment',
-          description: 'Process financial deductions/adjustments',
-          status: 'pending',
-        },
-        {
-          step: 5,
-          role: 'Head Office Executive',
-          title: 'Final Authorization',
-          description: 'Approve return and update stock records',
           status: 'pending',
         },
       ];
@@ -261,16 +219,6 @@ export function ApprovalWorkflowVisualization({ documentType, currentStatus, ste
                   <p><strong>Timeline:</strong> Within 24 hours of receipt</p>
                   <p className="text-xs text-muted-foreground mt-2">
                     Access the Batch Inspection tab to review chemicals and record inspection results.
-                  </p>
-                </>
-              )}
-              {documentType === 'goods-return' && (
-                <>
-                  <p><strong>Who:</strong> District Officer</p>
-                  <p><strong>Action:</strong> Review return request and approve/reject</p>
-                  <p><strong>Timeline:</strong> Within 48 hours</p>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Check the Goods Return section for pending approvals.
                   </p>
                 </>
               )}

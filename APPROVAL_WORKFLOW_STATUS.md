@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-The QCC CHEMSTORE application has a **complete approval workflow system** integrated for managing Chemical Receipts, Goods Returns, and Material Returns with multi-level approvals and role-based access control.
+The QCC CHEMSTORE application has a **complete approval workflow system** integrated for managing Chemical Receipts and Material Returns with multi-level approvals and role-based access control.
 
 ---
 
@@ -37,68 +37,36 @@ Head Office Executive (Final Approval)
 
 ---
 
-### 2. **Goods Return Approval Workflow**
+### 2. **Material Return Approval Workflow**
 
-**Document Type:** Goods Return Request  
+**Document Type:** Material Return Book (MRB)  
 **Status:** ✅ FULLY IMPLEMENTED
 
 **Approval Chain:**
 ```
-Location Manager (Submit Return Request)
+Store Keeper (Create Material Return)
     ↓
-District Officer (District Review)
+Location Officer in Charge (Location Approval)
     ↓
-Regional Store Keeper (Regional Review)
+Regional Store Keeper (Regional Receipt)
     ↓
-Accounts Head (Financial Impact Review)
+Accounts Head (Account Reconciliation)
     ↓
-Head Office Executive (Final Authorization)
-```
-
+Head Office Executive (Final Confirmation)
 **Key Features:**
-- Multi-level regional and district approvals
-- Reason tracking for returns (quality issue, damage, expiry, etc.)
-- Bottleneck detection to flag approvals stuck in workflow
+- Receipt and verification of material returns with item tracking
 - Condition assessment (good, damaged, expired, contaminated)
-- Stock adjustment on final approval
-- Comprehensive audit trail
-
-**Component:** `components/ho-executive-approvals.tsx`  
-**Status Tracking Table:** `approval_workflows` table
-
----
-
-### 3. **Material Return Book Approval Workflow**
-
-**Document Type:** Material Return Book (MRB)  
-**Status:** ✅ FULLY INTEGRATED
-
-**Approval Chain:**
-```
-Store Keeper (Create Return)
-    ↓
-Receiving Officer (Receipt Verification)
-    ↓
-Officer in Charge (Location Verification)
-    ↓
-Regional Store Keeper (Regional Approval)
-    ↓
-Accounts Head (Financial Review)
-    ↓
-Head Office Executive (Final Approval & Stock Transfer)
-```
-
-**Key Features:**
+- Reason tracking for returns (quality issue, excess stock, damage, expiry, etc.)
 - Dynamic chemical filtering based on location stock
-- Condition and reason tracking for each item
-- Issue categorization (quality issue, excess stock, damage, expiry, etc.)
+- Issue categorization for each returned item
 - Auto-population of receiving officer and officer in charge
 - Automatic stock transfer from source location to Head Office
-- Transaction recording for audit trail
+- Transaction recording for complete audit trail
+- Bottleneck detection to flag approvals stuck in workflow
 
 **Component:** `components/issuance-tracking.tsx`  
 **Related Component:** `components/approval-workflow-visualization.tsx`  
-**Status Tracking Table:** `material_returns`, `material_return_items`, `transactions`
+**Status Tracking Tables:** `material_returns`, `material_return_items`, `transactions`, `approval_workflows`
 
 ---
 
