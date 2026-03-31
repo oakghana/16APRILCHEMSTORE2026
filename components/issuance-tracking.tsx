@@ -1227,7 +1227,116 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                             <SelectContent>
                               {getAvailableChemicals().map((c) => {
                                 const qty = getChemicalQuantity(c.id)
-                                return (
+  // ── Handle Material Return submission ──
+  const handleMaterialReturnSubmit = async () => {
+    if (!returnLocationId) {
+      toast.error("Please select a location")
+      return
+    }
+
+    if (!returnRows.some((r) => r.chemical_id)) {
+      toast.error("Please add at least one chemical item")
+      return
+    }
+
+    if (!receivingOfficer.trim() || !officerInCharge.trim()) {
+      toast.error("Please fill in receiving officer and officer in charge")
+      return
+    }
+
+    try {
+      setSubmitting(true)
+      console.log("[v0] Submitting material return:", {
+        location_id: returnLocationId,
+        date: returnDate,
+        items_count: returnRows.filter((r) => r.chemical_id).length,
+      })
+
+      // Create material return record
+      const { data: returnRecord, error: returnError } = await supabase
+        .from("material_returns")
+        .insert({
+          from_location_id: returnLocationId,
+          return_date: returnDate,
+          status: "submitted",
+          receiving_officer_signature: receivingOfficer,
+          officer_in_charge_signature: officerInCharge,
+          created_at: new Date().toISOString(),
+        })
+        .select()
+
+      if (returnError) throw returnError
+      if (!returnRecord || returnRecord.length === 0) throw new Error("Failed to create return record")
+
+      const returnId = returnRecord[0].id
+      console.log("[v0] Created material return with ID:", returnId)
+
+      // Insert return items
+      const itemsToInsert = returnRows
+        .filter((r) => r.chemical_id)
+        .map((row) => ({
+          return_id: returnId,
+          chemical_id: row.chemical_id,
+          quantity: row.quantity,
+          ledger_folio: row.ledger_folio,
+          remarks: row.remarks,
+          condition: "good",
+          created_at: new Date().toISOString(),
+        }))
+
+      const { error: itemsError } = await supabase
+        .from("material_return_items")
+        .insert(itemsToInsert)
+
+      if (itemsError) throw itemsError
+      console.log("[v0] Inserted", itemsToInsert.length, "material return items")
+
+      // Create stock transactions for tracking
+      for (const row of returnRows.filter((r) => r.chemical_id)) {
+        // Deduction from source location
+        await supabase.from("transactions").insert({
+          chemical_id: row.chemical_id,
+          location_id: returnLocationId,
+          quantity: -row.quantity,
+          type: "material_return_deduction",
+          remarks: `Material return - Folio: ${row.ledger_folio}. ${row.remarks}`,
+          created_at: new Date().toISOString(),
+        })
+
+        // Addition to Head Office
+        const headOffice = locations.find((l) => l.name?.toLowerCase().includes("head office"))
+        if (headOffice) {
+          await supabase.from("transactions").insert({
+            chemical_id: row.chemical_id,
+            location_id: headOffice.id,
+            quantity: row.quantity,
+            type: "material_return_addition",
+            remarks: `Returned from location - Folio: ${row.ledger_folio}`,
+            created_at: new Date().toISOString(),
+          })
+        }
+      }
+
+      toast.success("Material return record saved successfully!")
+      console.log("[v0] Material return submitted successfully")
+
+      // Reset form
+      setReturnDate(new Date().toISOString().split("T")[0])
+      setReturnFrom("")
+      setReturnRows(Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" })))
+      setReceivingOfficer("")
+      setOfficerInCharge("")
+      setShowReturnDialog(false)
+      loadRecords()
+    } catch (error) {
+      console.error("[v0] Error submitting material return:", error)
+      toast.error(error instanceof Error ? error.message : "Failed to save material return")
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
                                   <SelectItem key={c.id} value={String(c.id)}>
                                     {c.name} ({qty} {c.measurement_unit})
                                   </SelectItem>
@@ -1350,7 +1459,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     issuedByName={user?.full_name || "Central Store Keeper"}
   />
   
-  {/* ════════════════════════════════════════════════════
+  {/* ═══════════════════���════════════════════════════════
   STORE RECEIPT VOUCHER DIALOG (AV Number)
   ════════════════════════════════════════════════════ */}
       <Dialog open={showReceiptDialog} onOpenChange={(v) => { setShowReceiptDialog(v); if (!v) { setReceiptDialogExpanded(false); setEditingReceiptId(null); resetReceiptForm() } }}>
@@ -1661,8 +1770,15 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
 
           <DialogFooter className="pt-4 border-t">
             <Button variant="outline" onClick={() => setShowReturnDialog(false)}>Cancel</Button>
-            <Button disabled={submitting} onClick={() => toast.info("Material returns module coming soon")}>
-              Save Return Record
+            <Button disabled={submitting} onClick={handleMaterialReturnSubmit} className="bg-green-600 hover:bg-green-700">
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Saving...
+                </>
+              ) : (
+                "Save Return Record"
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
