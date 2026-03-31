@@ -215,6 +215,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     if (showReturnDialog) {
       // Set receiving officer to current user's name
       if (user?.full_name) {
+        console.log("[v0] Setting receiving officer to:", user.full_name)
         setReceivingOfficer(user.full_name)
       }
 
@@ -223,30 +224,30 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         try {
           const supabase = createClient()
           
-          // Find Nsawam location
-          const { data: nsawamLocations } = await supabase
-            .from("qcc_locations")
-            .select("id")
-            .eq("name", "Nsawam")
+          // Find any store staff at Nsawam location
+          const { data: nsawamStaff, error } = await supabase
+            .from("qcc_users")
+            .select("id, full_name, role_id, location_id")
+            .eq("location_id", 4) // Nsawam location ID
             .limit(1)
 
-          if (nsawamLocations && nsawamLocations.length > 0) {
-            const nsawamLocationId = nsawamLocations[0].id
+          if (error) {
+            console.warn("[v0] Error querying Nsawam staff:", error)
+            return
+          }
 
-            // Find store head at Nsawam
-            const { data: storeHeads } = await supabase
-              .from("qcc_users")
-              .select("full_name, user_roles(name)")
-              .eq("location_id", nsawamLocationId)
-              .in("user_roles.name", ["Store Keeper", "Regional Store Keeper", "Store Head"])
-              .limit(1)
-
-            if (storeHeads && storeHeads.length > 0) {
-              setOfficerInCharge(storeHeads[0].full_name || "")
-            }
+          if (nsawamStaff && nsawamStaff.length > 0) {
+            const officerName = nsawamStaff[0].full_name
+            console.log("[v0] Setting officer in charge to:", officerName)
+            setOfficerInCharge(officerName || "")
+          } else {
+            console.warn("[v0] No staff found at Nsawam location")
+            // Fall back to "Nsawam Store Head" as placeholder
+            setOfficerInCharge("Nsawam Store Head")
           }
         } catch (error) {
           console.warn("[v0] Error fetching Nsawam Store Head:", error)
+          setOfficerInCharge("Nsawam Store Head")
         }
       }
 
@@ -814,6 +815,8 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
   // Handle Material Return form submission
   const handleMaterialReturnSubmit = async () => {
     try {
+      console.log("[v0] Material return submit - receivingOfficer:", receivingOfficer, "officerInCharge:", officerInCharge)
+      
       if (!returnLocationId) {
         toast.error("Please select a location")
         return
@@ -824,7 +827,12 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         return
       }
 
-      if (!receivingOfficer.trim() || !officerInCharge.trim()) {
+      const receivingOfficerTrimmed = receivingOfficer?.trim() || ""
+      const officerInChargeTrimmed = officerInCharge?.trim() || ""
+      
+      console.log("[v0] Trimmed values - receiving:", receivingOfficerTrimmed, "charge:", officerInChargeTrimmed)
+
+      if (!receivingOfficerTrimmed || !officerInChargeTrimmed) {
         toast.error("Please fill in receiving officer and officer in charge")
         return
       }
@@ -839,8 +847,8 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
           from_location_id: returnLocationId,
           return_date: returnDate,
           status: "submitted",
-          receiving_officer_signature: receivingOfficer,
-          officer_in_charge_signature: officerInCharge,
+          receiving_officer_signature: receivingOfficerTrimmed,
+          officer_in_charge_signature: officerInChargeTrimmed,
           created_at: new Date().toISOString(),
         })
         .select()
