@@ -112,13 +112,13 @@ export class PermissionChecker {
     // Fallback to legacy permission structure for backward compatibility
     switch (tabKey) {
       case "analytics":
-        return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
       case "reports":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
       case "approvals":
-        return ["Head Office Executive", "Head Office Authority"].includes(this.user.user_roles.name)
+        return ["Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
       case "issuance":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
       default:
         return true // Default visibility if not explicitly restricted
     }
@@ -303,7 +303,7 @@ export class PermissionChecker {
 
   // Check if user has full audit trail access
   canAccessAuditTrail(): boolean {
-    return this.user?.user_roles?.name === "Admin"
+    return ["Admin", "Security Officer"].includes(this.user?.user_roles?.name || "")
   }
 
   // Check if user has full expiry dashboard access
@@ -383,6 +383,21 @@ export class PermissionChecker {
   canAccessAdmin(): boolean {
     if (!this.user) return false
     return this.user.user_roles.name === "Admin"
+  }
+
+  // Check if user is a Security Officer with read-only access
+  isSecurityOfficer(): boolean {
+    return this.user?.user_roles?.name === "Security Officer"
+  }
+
+  // Check if user can perform write operations (create, update, delete)
+  canPerformWriteOperation(module?: string): boolean {
+    if (!this.user) return false
+    // Security Officer has read-only access
+    if (this.isSecurityOfficer()) {
+      return false
+    }
+    return true
   }
 
   // Correct approval workflow permissions
