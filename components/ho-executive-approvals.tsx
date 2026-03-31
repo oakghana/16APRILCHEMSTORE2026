@@ -1061,8 +1061,8 @@ export function HOExecutiveApprovals() {
                           // District flow
                           (ur === "District Officer" && isDistrictFlow && !districtOfficerDone) ||
                           (ur === "District Store Keeper" && isDistrictFlow && districtOfficerDone && !districtSKDone) ||
-                          // HO flow
-                          (ur === "Head Office Head of Department" && isHOFlow && !hodDone) ||
+                          // HO flow — HOD is SKIPPED for Head Office requisitions, Executive approves first
+                          // (ur === "Head Office Head of Department" && isHOFlow && !hodDone) ||
                           (ur === "Head Office Executive" && isHOFlow && !execDone) ||
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
                         
@@ -1109,11 +1109,8 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${regionalSKDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>RSK</span>
                                 </>
                               ) : (
-                                // HO workflow: HOD → Exec → Accts
+                                // HO workflow: Exec → Accts → Central Store Keeper (HOD skipped)
                                 <>
-                                  {(needsHod || isDirect) && (
-                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${hodDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>HOD</span>
-                                  )}
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${execDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Exec</span>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${!!(req as any).account_head_id || req.head_office_account_head_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Accts</span>
                                 </>
@@ -1472,6 +1469,7 @@ export function HOExecutiveApprovals() {
                               myApprovedAt = req.district_store_keeper_approved_at
                               nextApprover = "Completed"
                             } else if (ur === "Head Office Head of Department") {
+                              // HOD step is skipped for HO requisitions, but kept for workflow requisitions
                               myApprovedAt = req.hod_approved_at
                               const execDone = !!req.executive_id
                               nextApprover = execDone ? (!!req.account_head_id ? (req.status?.toLowerCase() === 'issued' ? "Completed" : "Central Store Keeper") : "Account Head") : "HO Executive"
