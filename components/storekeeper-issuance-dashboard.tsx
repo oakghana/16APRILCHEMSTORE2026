@@ -1,6 +1,6 @@
 'use client'
 
-// Build cache buster: inter-transfer-workflow-20260331-v4
+// Build cache buster: double-issuance-fix-20260331-v5
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
