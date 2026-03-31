@@ -210,6 +210,54 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [officerInCharge, setOfficerInCharge] = useState("")
   const [returnLocationId, setReturnLocationId] = useState<number | null>(null)
 
+  // ── Auto-populate material return officers when dialog opens ──
+  useEffect(() => {
+    if (showReturnDialog) {
+      // Set receiving officer to current user's name
+      if (user?.full_name) {
+        setReceivingOfficer(user.full_name)
+      }
+
+      // Fetch and set officer in charge (Nsawam Store Head)
+      const fetchOfficerInCharge = async () => {
+        try {
+          const supabase = createClient()
+          
+          // Find Nsawam location
+          const { data: nsawamLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("name", "Nsawam")
+            .limit(1)
+
+          if (nsawamLocations && nsawamLocations.length > 0) {
+            const nsawamLocationId = nsawamLocations[0].id
+
+            // Find store head at Nsawam
+            const { data: storeHeads } = await supabase
+              .from("qcc_users")
+              .select("full_name, user_roles(name)")
+              .eq("location_id", nsawamLocationId)
+              .in("user_roles.name", ["Store Keeper", "Regional Store Keeper", "Store Head"])
+              .limit(1)
+
+            if (storeHeads && storeHeads.length > 0) {
+              setOfficerInCharge(storeHeads[0].full_name || "")
+            }
+          }
+        } catch (error) {
+          console.warn("[v0] Error fetching Nsawam Store Head:", error)
+        }
+      }
+
+      fetchOfficerInCharge()
+    } else {
+      // Clear when dialog closes
+      setReceivingOfficer("")
+      setOfficerInCharge("")
+    }
+  }, [showReturnDialog, user?.full_name])
+
   // ── Role / location helpers ──
   const userRole: string = user?.user_roles?.name ?? ""
   const userLocationId: number | null = (user as any)?.location_id ?? null
@@ -1751,11 +1799,11 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
             <div className="grid grid-cols-2 gap-4 pt-2 border-t">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Officer</Label>
-                <Input placeholder="Name &amp; signature" value={receivingOfficer} onChange={(e) => setReceivingOfficer(e.target.value)} className="mt-1" />
+                <Input placeholder="Auto-populated with your name" value={receivingOfficer} onChange={(e) => setReceivingOfficer(e.target.value)} className="mt-1" />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Officer in Charge</Label>
-                <Input placeholder="Name &amp; signature" value={officerInCharge} onChange={(e) => setOfficerInCharge(e.target.value)} className="mt-1" />
+                <Input placeholder="Auto-populated (Nsawam Store Head)" value={officerInCharge} onChange={(e) => setOfficerInCharge(e.target.value)} className="mt-1" />
               </div>
             </div>
           </div>
