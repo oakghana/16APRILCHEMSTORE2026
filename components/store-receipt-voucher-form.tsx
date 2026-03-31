@@ -91,25 +91,26 @@ export function StoreReceiptVoucherFormComponent() {
 
   const generateFormNumber = async () => {
     try {
+      const today = new Date().toISOString().split('T')[0].replace(/-/g, '');
+      
       const { data } = await supabase
         .from('store_receipt_vouchers')
-        .select('id')
+        .select('voucher_number')
+        .ilike('voucher_number', `AV${today}%`)
         .order('created_at', { ascending: false })
         .limit(1);
 
-      const nextNumber = (data?.length ? parseInt(data[0].id) + 1 : 1)
-        .toString()
-        .padStart(7, '0');
-      const num = `AV${nextNumber}`;
+      const nextSeq = data?.length ? parseInt(data[0].voucher_number.slice(-4)) + 1 : 1;
+      const seqStr = nextSeq.toString().padStart(4, '0');
+      const num = `AV-${today}-${seqStr}`;
       setFormNumber(num);
       setFormData((prev) => ({ ...prev, voucher_number: num }));
     } catch (error) {
       console.error('Error generating form number:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to generate form number',
-        variant: 'destructive',
-      });
+      // Generate a fallback number
+      const fallbackNum = `AV-${Date.now()}`;
+      setFormNumber(fallbackNum);
+      setFormData((prev) => ({ ...prev, voucher_number: fallbackNum }));
     }
   };
 
@@ -160,6 +161,7 @@ export function StoreReceiptVoucherFormComponent() {
     setLoading(true);
 
     try {
+      // Validate receiving location
       if (!formData.receiving_location_id) {
         toast({
           title: 'Error',
@@ -170,11 +172,37 @@ export function StoreReceiptVoucherFormComponent() {
         return;
       }
 
-      const stored = localStorage.getItem('qcc_user')
-      const user = stored ? JSON.parse(stored) : null
+      // Validate from source
+      if (!formData.from_source?.trim()) {
+        toast({
+          title: 'Error',
+          description: 'Please enter the source of materials',
+          variant: 'destructive',
+        });
+        setLoading(false);
+        return;
+      }
+
+      // Validate items - at least one item with valid data
+      const validItems = formData.items.filter(
+        (item) => item.description?.trim() && item.quantity > 0
+      );
+
+      if (validItems.length === 0) {
+        toast({
+          title: 'Error',
+          description: 'Please add at least one item with description and quantity',
+          variant: 'destructive',
+        });
+        setLoading(false);
+        return;
+      }
+
+      const stored = localStorage.getItem('qcc_user');
+      const user = stored ? JSON.parse(stored) : null;
       if (!user) throw new Error('User not found');
 
-      const totalCedis = calculateTotal()
+      const totalCedis = calculateTotal();
 
       const { data: insertedForm, error: formError } = await supabase
         .from('store_receipt_vouchers')
@@ -182,7 +210,7 @@ export function StoreReceiptVoucherFormComponent() {
           voucher_number: formData.voucher_number,
           voucher_date: formData.voucher_date,
           from_source: formData.from_source,
-          storekeeper_signature: formData.storekeeper_signature,
+          storekeeper_signature: formData.storekeeper_signature || null,
           storekeeper_id: user.id,
           location_id: formData.receiving_location_id,
           status: formData.status,
@@ -192,79 +220,148 @@ export function StoreReceiptVoucherFormComponent() {
         })
         .select();
 
-      if (formError) throw formError;
+      if (formError) {
+        console.error('Form insert error:', formError);
+        throw new Error(`Failed to save receipt: ${formError.message}`);
+      }
 
-      if (formData.items.length > 0) {
-        const itemsToInsert = formData.items.map((item) => ({
-          voucher_id: insertedForm[0].id,
-          ledger_folio: item.ledger_folio,
+      if (!insertedForm || insertedForm.length === 0) {
+        throw new Error('Failed to retrieve saved receipt');
+      }
+
+      const voucherId = insertedForm[0].id;
+
+      // Insert only valid items
+      if (validItems.length > 0) {
+        const itemsToInsert = validItems.map((item) => ({
+          voucher_id: voucherId,
+          ledger_folio: item.ledger_folio || null,
+          chemical_id: null, // Will be populated if chemical can be matched
           quantity: item.quantity,
           description: item.description,
-          rate: item.rate,
-          amount_cedis: item.amount,
-          amount_pesewas: Math.round(item.amount * 100),
-          credit_to_head: item.credit_to_head,
-          credit_to_item: item.credit_to_item,
+          rate: item.rate || 0,
+          amount_cedis: item.amount || 0,
+          amount_pesewas: Math.round((item.amount || 0) * 100),
+          credit_to_head: item.credit_to_head || null,
+          credit_to_item: item.credit_to_item || null,
         }));
 
         const { error: itemsError } = await supabase
           .from('store_receipt_voucher_items')
           .insert(itemsToInsert);
 
-        if (itemsError) throw itemsError;
+        if (itemsError) {
+          console.error('Items insert error:', itemsError);
+          throw new Error(`Failed to save receipt items: ${itemsError.message}`);
+        }
       }
 
-      // Per spec: receipt is self-approved — immediately add items to stock
-      for (const item of formData.items) {
-        if (!item.description || item.quantity <= 0) continue
+      // Update stock for each item - with better error handling
+      let stockUpdatedCount = 0;
+      let stockUpdateErrors = [];
 
-        // Try to find a matching chemical by description name
-        const { data: chemical } = await supabase
-          .from('chemicals')
-          .select('id')
-          .ilike('name', `%${item.description}%`)
-          .maybeSingle()
+      for (const item of validItems) {
+        if (!item.description?.trim() || item.quantity <= 0) continue;
 
-        if (chemical && formData.receiving_location_id) {
-          const { data: existingStock } = await supabase
+        try {
+          // Try to find a matching chemical by description name
+          const { data: chemical, error: chemicalError } = await supabase
+            .from('chemicals')
+            .select('id')
+            .ilike('name', `%${item.description}%`)
+            .maybeSingle();
+
+          if (chemicalError) {
+            console.warn(`Error searching for chemical "${item.description}":`, chemicalError);
+            stockUpdateErrors.push(`Could not find chemical: ${item.description}`);
+            continue;
+          }
+
+          if (!chemical) {
+            console.warn(`Chemical not found: ${item.description}`);
+            stockUpdateErrors.push(`Chemical not found: ${item.description}`);
+            continue;
+          }
+
+          // Update or create stock entry
+          const { data: existingStock, error: stockSelectError } = await supabase
             .from('chemical_stock')
             .select('id, current_stock')
             .eq('chemical_id', chemical.id)
             .eq('location_id', formData.receiving_location_id)
-            .maybeSingle()
+            .maybeSingle();
+
+          if (stockSelectError && stockSelectError.code !== 'PGRST116') {
+            console.warn(`Error fetching stock for chemical ${chemical.id}:`, stockSelectError);
+            stockUpdateErrors.push(`Error updating stock for ${item.description}`);
+            continue;
+          }
 
           if (existingStock) {
-            await supabase
+            const { error: updateError } = await supabase
               .from('chemical_stock')
               .update({ current_stock: existingStock.current_stock + item.quantity })
-              .eq('id', existingStock.id)
+              .eq('id', existingStock.id);
+
+            if (updateError) {
+              console.warn(`Error updating stock:`, updateError);
+              stockUpdateErrors.push(`Failed to update stock for ${item.description}`);
+              continue;
+            }
+
+            stockUpdatedCount++;
           } else {
-            await supabase.from('chemical_stock').insert({
-              chemical_id: chemical.id,
-              location_id: formData.receiving_location_id,
-              current_stock: item.quantity,
-              minimum_stock: 0,
-              maximum_stock: 10000,
-            })
+            const { error: insertError } = await supabase
+              .from('chemical_stock')
+              .insert({
+                chemical_id: chemical.id,
+                location_id: formData.receiving_location_id,
+                current_stock: item.quantity,
+                minimum_stock: 0,
+                maximum_stock: 10000,
+              });
+
+            if (insertError) {
+              console.warn(`Error inserting stock:`, insertError);
+              stockUpdateErrors.push(`Failed to create stock entry for ${item.description}`);
+              continue;
+            }
+
+            stockUpdatedCount++;
           }
+        } catch (error) {
+          console.error(`Unexpected error updating stock for ${item.description}:`, error);
+          stockUpdateErrors.push(`Unexpected error: ${item.description}`);
         }
       }
 
-      // Per spec: send notification to storekeeper (self) on save
-      await supabase.from('notifications').insert({
-        recipient_id: user.id,
-        notification_type_id: 'receipt_saved',
-        title: 'Receipt Voucher Saved',
-        message: `Store Receipt Voucher ${formData.voucher_number} has been saved and stock has been updated accordingly.`,
-        severity: 'INFO',
-        data: { voucher_id: insertedForm[0].id, voucher_number: formData.voucher_number },
-      })
+      // Send notification to storekeeper
+      try {
+        await supabase.from('notifications').insert({
+          recipient_id: user.id,
+          notification_type_id: 'receipt_saved',
+          title: 'Receipt Voucher Saved',
+          message: `Store Receipt Voucher ${formData.voucher_number} has been saved successfully${stockUpdatedCount > 0 ? ` and stock updated for ${stockUpdatedCount} item(s)` : ''}.`,
+          severity: 'INFO',
+          data: { voucher_id: voucherId, voucher_number: formData.voucher_number },
+        });
+      } catch (notifError) {
+        console.warn('Could not send notification:', notifError);
+        // Don't fail the entire operation if notification fails
+      }
+
+      // Show success message with stock update status
+      let successMessage = `Store Receipt Voucher ${formData.voucher_number} saved successfully.`;
+      if (stockUpdateErrors.length > 0) {
+        successMessage += ` Warning: Could not update stock for ${stockUpdateErrors.length} item(s).`;
+      }
 
       toast({
         title: 'Success',
-        description: `Store Receipt Voucher ${formData.voucher_number} saved. Stock has been updated.`,
+        description: successMessage,
       });
 
+      // Reset form
       generateFormNumber();
       setFormData({
         voucher_number: '',
@@ -290,7 +387,7 @@ export function StoreReceiptVoucherFormComponent() {
       console.error('Error submitting form:', error);
       toast({
         title: 'Error',
-        description: 'Failed to submit form. Please try again.',
+        description: error instanceof Error ? error.message : 'Failed to submit form. Please try again.',
         variant: 'destructive',
       });
     } finally {
@@ -302,6 +399,15 @@ export function StoreReceiptVoucherFormComponent() {
     window.print();
   };
 
+  // Helper function to check if form is valid
+  const isFormValid = () => {
+    return (
+      formData.receiving_location_id &&
+      formData.from_source?.trim() &&
+      formData.items.some((item) => item.description?.trim() && item.quantity > 0)
+    );
+  };
+
   return (
     <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
       <Card className="print:border-0 print:shadow-none">
@@ -310,7 +416,6 @@ export function StoreReceiptVoucherFormComponent() {
           <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL COMPANY LTD</h2>
           <h2 className="text-sm font-semibold text-gray-600">(COCOBOD)</h2>
           <h1 className="text-xl font-bold mt-2">STORE RECEIPT VOUCHER</h1>
-          <p className="text-xs mt-1 text-gray-600">P.I.D</p>
           <p className="text-xs font-semibold text-gray-600">Form Number: {formNumber}</p>
         </div>
 
@@ -490,14 +595,22 @@ export function StoreReceiptVoucherFormComponent() {
           <div className="flex gap-3 print:hidden">
             <Button
               type="submit"
-              disabled={loading}
-              className="flex-1 bg-blue-600 hover:bg-blue-700"
+              disabled={loading || !isFormValid()}
+              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? 'Saving...' : 'Save as Draft'}
             </Button>
             <Button
               type="button"
               onClick={() => {
+                if (!isFormValid()) {
+                  toast({
+                    title: 'Validation Error',
+                    description: 'Please fill in all required fields',
+                    variant: 'destructive',
+                  });
+                  return;
+                }
                 setFormData((prev) => ({ ...prev, status: 'submitted' }));
                 handleSubmit({ preventDefault: () => {} } as React.FormEvent);
               }}

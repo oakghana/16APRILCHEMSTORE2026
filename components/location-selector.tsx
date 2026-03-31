@@ -90,7 +90,15 @@ export function LocationSelector({
   }
 
   return (
-    <Select value={value?.toString()} onValueChange={(val) => onValueChange(Number.parseInt(val))} disabled={disabled}>
+    <Select 
+      value={value ? value.toString() : ""} 
+      onValueChange={(val) => {
+        if (val && val !== "") {
+          onValueChange(Number.parseInt(val))
+        }
+      }} 
+      disabled={disabled}
+    >
       <SelectTrigger className={className}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
