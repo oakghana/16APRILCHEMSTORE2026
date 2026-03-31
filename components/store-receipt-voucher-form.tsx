@@ -9,6 +9,7 @@ import { formatCurrency } from '@/lib/utils/currency';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer } from 'lucide-react';
+import { LocationSelector } from '@/components/location-selector';
 
 interface StoreReceiptItem {
   id?: string;
@@ -26,6 +27,7 @@ interface StoreReceiptVoucherForm {
   voucher_number: string;
   voucher_date: string;
   from_source: string;
+  receiving_location_id: number | null;
   storekeeper_signature: string;
   items: StoreReceiptItem[];
   status: 'draft' | 'submitted' | 'approved' | 'rejected';
@@ -39,6 +41,7 @@ export function StoreReceiptVoucherFormComponent() {
     voucher_number: '',
     voucher_date: new Date().toISOString().split('T')[0],
     from_source: '',
+    receiving_location_id: null,
     storekeeper_signature: '',
     items: [
       {
@@ -57,10 +60,34 @@ export function StoreReceiptVoucherFormComponent() {
 
   const [loading, setLoading] = useState(false);
   const [formNumber, setFormNumber] = useState('');
+  const [headOfficeLocationId, setHeadOfficeLocationId] = useState<number | null>(null);
 
   useEffect(() => {
     generateFormNumber();
+    fetchHeadOfficeLocation();
   }, []);
+
+  const fetchHeadOfficeLocation = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('qcc_locations')
+        .select('id')
+        .eq('type', 'Head Office')
+        .eq('active', true)
+        .limit(1)
+        .single();
+
+      if (error || !data) {
+        console.error('Error fetching Head Office location:', error);
+        return;
+      }
+
+      setHeadOfficeLocationId(data.id);
+      setFormData((prev) => ({ ...prev, receiving_location_id: data.id }));
+    } catch (error) {
+      console.error('Error fetching Head Office location:', error);
+    }
+  };
 
   const generateFormNumber = async () => {
     try {
@@ -133,6 +160,16 @@ export function StoreReceiptVoucherFormComponent() {
     setLoading(true);
 
     try {
+      if (!formData.receiving_location_id) {
+        toast({
+          title: 'Error',
+          description: 'Please select a receiving location',
+          variant: 'destructive',
+        });
+        setLoading(false);
+        return;
+      }
+
       const stored = localStorage.getItem('qcc_user')
       const user = stored ? JSON.parse(stored) : null
       if (!user) throw new Error('User not found');
@@ -147,7 +184,7 @@ export function StoreReceiptVoucherFormComponent() {
           from_source: formData.from_source,
           storekeeper_signature: formData.storekeeper_signature,
           storekeeper_id: user.id,
-          location_id: user.location_id || null,
+          location_id: formData.receiving_location_id,
           status: formData.status,
           notes: formData.notes || null,
           total_amount_cedis: totalCedis,
@@ -188,12 +225,12 @@ export function StoreReceiptVoucherFormComponent() {
           .ilike('name', `%${item.description}%`)
           .maybeSingle()
 
-        if (chemical && user.location_id) {
+        if (chemical && formData.receiving_location_id) {
           const { data: existingStock } = await supabase
             .from('chemical_stock')
             .select('id, current_stock')
             .eq('chemical_id', chemical.id)
-            .eq('location_id', user.location_id)
+            .eq('location_id', formData.receiving_location_id)
             .maybeSingle()
 
           if (existingStock) {
@@ -204,7 +241,7 @@ export function StoreReceiptVoucherFormComponent() {
           } else {
             await supabase.from('chemical_stock').insert({
               chemical_id: chemical.id,
-              location_id: user.location_id,
+              location_id: formData.receiving_location_id,
               current_stock: item.quantity,
               minimum_stock: 0,
               maximum_stock: 10000,
@@ -233,6 +270,7 @@ export function StoreReceiptVoucherFormComponent() {
         voucher_number: '',
         voucher_date: new Date().toISOString().split('T')[0],
         from_source: '',
+        receiving_location_id: headOfficeLocationId,
         storekeeper_signature: '',
         items: [
           {
@@ -296,6 +334,17 @@ export function StoreReceiptVoucherFormComponent() {
                 }
                 placeholder="Sender name and location"
                 required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1">Receiving Location (NSAWAM STORES):</label>
+              <LocationSelector
+                value={formData.receiving_location_id || undefined}
+                onValueChange={(value) =>
+                  setFormData((prev) => ({ ...prev, receiving_location_id: value }))
+                }
+                placeholder="Select receiving location"
               />
             </div>
 
