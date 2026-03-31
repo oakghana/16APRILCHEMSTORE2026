@@ -190,15 +190,18 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   // Inspection team: the four roles that must confirm batch inspections
   const isInspectionTeamMember = useCallback(() => {
+    const roleName = user?.user_roles?.name || ''
     return (
-      user?.user_roles?.name === "Audit" ||
-      user?.user_roles?.name === "Audit Inspector" ||
-      user?.user_roles?.name === "Procurement" ||
-      user?.user_roles?.name === "Procurement Inspector" ||
-      user?.user_roles?.name === "Security" ||
-      user?.user_roles?.name === "Security Inspector" ||
-      user?.user_roles?.name === "User Department" ||
-      user?.user_roles?.name === "User Department Inspector"
+      roleName === "Audit" ||
+      roleName === "Audit Inspector" ||
+      roleName === "Procurement" ||
+      roleName === "Procurement Inspector" ||
+      roleName === "Security" ||
+      roleName === "Security Inspector" ||
+      roleName === "Security Manager" ||
+      roleName === "Security Role" ||
+      roleName === "User Department" ||
+      roleName === "User Department Inspector"
     )
   }, [user?.user_roles?.name])
 

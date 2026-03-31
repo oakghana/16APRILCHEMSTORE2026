@@ -16,6 +16,7 @@ export async function POST(req: NextRequest) {
 
     // Normalize department names: map long form to short form
     // "Audit Inspector" → "Audit", "Procurement Inspector" → "Procurement", etc.
+    // Also handle role variants like "Security Manager", "Security Role"
     const departmentMap: { [key: string]: string } = {
       'Audit Inspector': 'Audit',
       'Audit': 'Audit',
@@ -23,6 +24,8 @@ export async function POST(req: NextRequest) {
       'Procurement': 'Procurement',
       'Security Inspector': 'Security',
       'Security': 'Security',
+      'Security Manager': 'Security',
+      'Security Role': 'Security',
       'User Department Inspector': 'User Department',
       'User Department': 'User Department',
     }

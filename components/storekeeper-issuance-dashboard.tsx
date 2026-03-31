@@ -163,9 +163,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   }
 
   const handleIssueClick = (requisition: any) => {
-    // Check if inspection is required and completed
+    // Check if inspection is required and completed for THIS BATCH
     if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
-      toast.error(`Batch inspection is ${requisition.inspection_status || 'pending'}. All inspection teams must confirm before issuance.`)
+      toast.error(`This batch inspection is ${requisition.inspection_status}. All inspection teams must confirm before this batch can be issued. Other batches can still be issued.`)
       return
     }
 

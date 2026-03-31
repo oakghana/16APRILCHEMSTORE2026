@@ -27,6 +27,20 @@ import { toast } from 'sonner'
 
 const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
 
+// Map all possible role name variants to canonical department names
+const roleToDepartmentMap: { [key: string]: string } = {
+  'Audit': 'Audit',
+  'Audit Inspector': 'Audit',
+  'Procurement': 'Procurement',
+  'Procurement Inspector': 'Procurement',
+  'Security': 'Security',
+  'Security Inspector': 'Security',
+  'Security Role': 'Security',
+  'Security Manager': 'Security',
+  'User Department': 'User Department',
+  'User Department Inspector': 'User Department',
+}
+
 export function InspectionTeamConfirmation() {
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
@@ -67,7 +81,10 @@ export function InspectionTeamConfirmation() {
     }
   }
 
-  const myDepartment = user?.user_roles?.name as string | undefined
+  const myDepartment = user?.user_roles?.name ? roleToDepartmentMap[user.user_roles.name] : undefined
+
+  // Check if user is a valid inspection team member
+  const isValidInspector = myDepartment && REQUIRED_DEPARTMENTS.includes(myDepartment)
 
   const hasMySelf = (inspection: any) => {
     const confirmed: string[] = inspection.confirmed_departments || []
@@ -76,7 +93,7 @@ export function InspectionTeamConfirmation() {
 
   const isPendingMyConfirmation = (inspection: any) => {
     if (inspection.status !== 'pending') return false
-    if (!myDepartment || !REQUIRED_DEPARTMENTS.includes(myDepartment)) return false
+    if (!isValidInspector) return false
     return !hasMySelf(inspection)
   }
 
@@ -143,12 +160,12 @@ export function InspectionTeamConfirmation() {
     )
   }
 
-  if (!myDepartment || !REQUIRED_DEPARTMENTS.includes(myDepartment)) {
+  if (!isValidInspector) {
     return (
       <Alert>
         <AlertTriangle className="h-4 w-4" />
         <AlertDescription>
-          Your role ({myDepartment || 'Unknown'}) is not part of the inspection team. Access denied.
+          Your role ({user?.user_roles?.name || 'Unknown'}) is not part of the inspection team. Access denied.
         </AlertDescription>
       </Alert>
     )
