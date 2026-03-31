@@ -63,6 +63,24 @@ interface DashboardStats {
   lowStockItems: number
   expiringItems: number
   totalLocations: number
+  lowStockDetails?: Array<{
+    name: string
+    location: string
+    current_stock: number
+    minimum_level: number
+  }>
+  expiringDetails?: Array<{
+    name: string
+    expiry_date: string
+    location: string
+    quantity: number
+  }>
+  locationDetails?: Array<{
+    name: string
+    type: string
+    region: string
+    chemical_count: number
+  }>
 }
 
 export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide?: () => void }) {
@@ -970,7 +988,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
       {/* Metrics Details Dialog */}
       <Dialog open={metricsDialogOpen} onOpenChange={setMetricsDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
               {selectedMetric === 'chemicals' && 'Total Chemicals'}
@@ -982,22 +1000,40 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           
           <div className="space-y-4">
             {selectedMetric === 'chemicals' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">Active chemicals currently in inventory</p>
                 <div className="bg-slate-50 rounded-lg p-4">
-                  <p className="text-3xl font-bold text-foreground">{stats.totalChemicals}</p>
-                  <p className="text-xs text-muted-foreground mt-2">Tracked across all locations</p>
+                  <p className="text-4xl font-bold text-foreground">{stats.totalChemicals}</p>
+                  <p className="text-xs text-muted-foreground mt-2">Tracked across {stats.totalLocations} locations</p>
                 </div>
               </div>
             )}
             
             {selectedMetric === 'lowstock' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">Chemicals below minimum stock levels</p>
                 <div className="bg-red-50 rounded-lg p-4">
-                  <p className="text-3xl font-bold text-destructive">{stats.lowStockItems}</p>
-                  <p className="text-xs text-destructive/75 mt-2">Require immediate attention</p>
+                  <p className="text-4xl font-bold text-destructive">{stats.lowStockItems}</p>
+                  <p className="text-xs text-destructive/75 mt-2">Require immediate replenishment</p>
                 </div>
+                {stats.lowStockDetails && stats.lowStockDetails.length > 0 ? (
+                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
+                    <p className="text-xs font-semibold mb-2 text-foreground">Low Stock Items:</p>
+                    <div className="space-y-2">
+                      {stats.lowStockDetails.map((item, idx) => (
+                        <div key={idx} className="text-xs p-2 bg-red-50 rounded border border-red-200">
+                          <div className="font-medium text-red-900">{item.name}</div>
+                          <div className="text-red-800 text-xs mt-1">
+                            <div>Location: {item.location}</div>
+                            <div>Current: {item.current_stock} | Minimum: {item.minimum_level}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                )}
                 <Alert>
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   <AlertDescription>
@@ -1008,12 +1044,31 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             )}
             
             {selectedMetric === 'expiring' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">Chemicals expiring within 30 days</p>
                 <div className="bg-amber-50 rounded-lg p-4">
-                  <p className="text-3xl font-bold text-warning">{stats.expiringItems}</p>
+                  <p className="text-4xl font-bold text-warning">{stats.expiringItems}</p>
                   <p className="text-xs text-warning/75 mt-2">Prioritize for immediate use</p>
                 </div>
+                {stats.expiringDetails && stats.expiringDetails.length > 0 ? (
+                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
+                    <p className="text-xs font-semibold mb-2 text-foreground">Expiring Items:</p>
+                    <div className="space-y-2">
+                      {stats.expiringDetails.map((item, idx) => (
+                        <div key={idx} className="text-xs p-2 bg-amber-50 rounded border border-amber-200">
+                          <div className="font-medium text-amber-900">{item.name}</div>
+                          <div className="text-amber-800 text-xs mt-1">
+                            <div>Expiry: {new Date(item.expiry_date).toLocaleDateString('en-GB')}</div>
+                            <div>Location: {item.location}</div>
+                            <div>Quantity: {item.quantity}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                )}
                 <Alert>
                   <TrendingUp className="h-4 w-4 text-warning" />
                   <AlertDescription>
@@ -1024,12 +1079,31 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             )}
             
             {selectedMetric === 'locations' && (
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">Active storage and distribution locations</p>
                 <div className="bg-blue-50 rounded-lg p-4">
-                  <p className="text-3xl font-bold text-secondary">{stats.totalLocations}</p>
+                  <p className="text-4xl font-bold text-secondary">{stats.totalLocations}</p>
                   <p className="text-xs text-secondary/75 mt-2">Across all regions and districts</p>
                 </div>
+                {stats.locationDetails && stats.locationDetails.length > 0 ? (
+                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
+                    <p className="text-xs font-semibold mb-2 text-foreground">Location Details:</p>
+                    <div className="space-y-2">
+                      {stats.locationDetails.map((loc, idx) => (
+                        <div key={idx} className="text-xs p-2 bg-blue-50 rounded border border-blue-200">
+                          <div className="font-medium text-blue-900">{loc.name}</div>
+                          <div className="text-blue-800 text-xs mt-1">
+                            <div>Type: {loc.type}</div>
+                            <div>Region: {loc.region}</div>
+                            <div>Chemicals Stored: {loc.chemical_count}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                )}
               </div>
             )}
           </div>

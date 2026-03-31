@@ -168,11 +168,13 @@ export default function HomePage() {
     <div className="min-h-screen bg-background">
       <ChemicalDashboard onShowWorkflowGuide={() => setShowWorkflowGuide(true)} />
       
-      {/* Workflow Guide — triggered by HelpCircle button in navbar */}
-      <WorkflowGuideDialog
-        open={showWorkflowGuide}
-        onOpenChange={setShowWorkflowGuide}
-      />
+      {/* Workflow Guide — only for admin users, triggered by HelpCircle button in navbar */}
+      {user?.user_roles?.name === 'Admin' && (
+        <WorkflowGuideDialog
+          open={showWorkflowGuide}
+          onOpenChange={setShowWorkflowGuide}
+        />
+      )}
 
       {/* Onboarding workflow dialog - first login + monthly reminder */}
       <UserOnboardingWorkflow
