@@ -176,7 +176,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
 
-      // Fetch issued (inactive) requisitions — District SK scoped to their location, CSK sees all
+      // Fetch issued requisitions — look for status='issued' OR 'inactive' (legacy)
       let issuedQuery = supabase
         .from('chemical_requisitions')
         .select(`
@@ -186,7 +186,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             chemicals(id, name, measurement_unit)
           )
         `)
-        .eq('status', 'inactive')
+        .or('status.eq.issued,status.eq.inactive')
         .order('created_at', { ascending: false })
         .limit(50)
 
