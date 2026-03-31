@@ -215,7 +215,6 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     if (showReturnDialog) {
       // Set receiving officer to current user's name
       if (user?.full_name) {
-        console.log("[v0] Setting receiving officer to:", user.full_name)
         setReceivingOfficer(user.full_name)
       }
 
@@ -225,29 +224,17 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
           const supabase = createClient()
           
           // Find any store staff at Nsawam location
-          const { data: nsawamStaff, error } = await supabase
+          const { data: nsawamStaff } = await supabase
             .from("qcc_users")
-            .select("id, full_name, role_id, location_id")
+            .select("id, full_name")
             .eq("location_id", 4) // Nsawam location ID
             .limit(1)
 
-          if (error) {
-            console.warn("[v0] Error querying Nsawam staff:", error)
-            return
-          }
-
           if (nsawamStaff && nsawamStaff.length > 0) {
-            const officerName = nsawamStaff[0].full_name
-            console.log("[v0] Setting officer in charge to:", officerName)
-            setOfficerInCharge(officerName || "")
-          } else {
-            console.warn("[v0] No staff found at Nsawam location")
-            // Fall back to "Nsawam Store Head" as placeholder
-            setOfficerInCharge("Nsawam Store Head")
+            setOfficerInCharge(nsawamStaff[0].full_name || "")
           }
         } catch (error) {
-          console.warn("[v0] Error fetching Nsawam Store Head:", error)
-          setOfficerInCharge("Nsawam Store Head")
+          // Silently fail - user can enter manually
         }
       }
 
@@ -815,9 +802,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
   // Handle Material Return form submission
   const handleMaterialReturnSubmit = async () => {
     try {
-      console.log("[v0] Material return submit - receivingOfficer:", receivingOfficer, "officerInCharge:", officerInCharge)
-      console.log("[v0] Form values:", { returnLocationId, returnDate, itemCount: returnRows.filter((r) => r.chemical_id).length })
-      
       if (!returnLocationId) {
         toast.error("Please select a location")
         return
@@ -830,8 +814,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
 
       const receivingOfficerTrimmed = receivingOfficer?.trim() || ""
       const officerInChargeTrimmed = officerInCharge?.trim() || ""
-      
-      console.log("[v0] Trimmed values - receiving:", receivingOfficerTrimmed, "charge:", officerInChargeTrimmed)
 
       if (!receivingOfficerTrimmed || !officerInChargeTrimmed) {
         toast.error("Please fill in receiving officer and officer in charge")
@@ -842,7 +824,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       const supabase = createClient()
 
       // Create material return record
-      console.log("[v0] Creating material return record...")
       const { data: returnRecord, error: returnError } = await supabase
         .from("material_returns")
         .insert({
@@ -855,14 +836,10 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         })
         .select()
 
-      if (returnError) {
-        console.error("[v0] Insert error:", returnError)
-        throw returnError
-      }
+      if (returnError) throw returnError
       if (!returnRecord || returnRecord.length === 0) throw new Error("Failed to create return record")
 
       const returnId = returnRecord[0].id
-      console.log("[v0] Created material return with ID:", returnId)
 
       // Insert return items
       const itemsToInsert = returnRows
@@ -921,13 +898,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       
       if (loadRecords) await loadRecords()
     } catch (error) {
-      console.error("[v0] Material return error:", error)
-      console.error("[v0] Error details:", {
-        message: error instanceof Error ? error.message : String(error),
-        code: (error as any)?.code,
-        hint: (error as any)?.hint,
-        details: (error as any)?.details,
-      })
       toast.error(error instanceof Error ? error.message : "Failed to save material return")
     } finally {
       setSubmitting(false)
