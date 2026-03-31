@@ -251,25 +251,43 @@ export function DigitalRequisitionWorkflow() {
     return { paginatedData, totalPages, startIdx, endIdx }
   }
 
-  const getApprovalFlow = () => {
-    const locType = (user as any)?.qcc_locations?.type || (user as any)?.location_type || ''
+  // Determine the workflow chain for the current user based on role + location type
+  const getUserWorkflowType = (): 'regional' | 'district' | 'ho_accounts' | 'ho_standard' => {
+    const roleName = user?.user_roles?.name || ''
+    const locType = ((user as any)?.qcc_locations?.type || (user as any)?.location_type || '').toLowerCase().trim()
     const dept = ((user as any)?.department || '').toLowerCase()
     const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
-    const isHOCSK = user?.user_roles?.name === 'Head Office Central Stores Keeper'
+    const isHOCSK = roleName === 'Head Office Central Stores Keeper'
 
-    if (locType === 'region') {
+    // Regional: either location type is region/regional or role is RM/RSK/Regional Staff
+    const isRegionalRole = ['Regional Manager', 'Regional Store Keeper', 'Regional Staff'].includes(roleName)
+    const isRegionalLoc = locType === 'region' || locType === 'regional' || locType.includes('region')
+
+    // District: either location type is district or role is DO/DSK/District Staff
+    const isDistrictRole = ['District Officer', 'District Store Keeper', 'District Staff'].includes(roleName)
+    const isDistrictLoc = locType === 'district' || locType.includes('district')
+
+    if (isRegionalRole || isRegionalLoc) return 'regional'
+    if (isDistrictRole || isDistrictLoc) return 'district'
+    if (isAccountsDept || isHOCSK) return 'ho_accounts'
+    return 'ho_standard'
+  }
+
+  const getApprovalFlow = () => {
+    const wfType = getUserWorkflowType()
+    if (wfType === 'regional') {
       return [
         { step: 1, role: 'You submit', icon: '1' },
         { step: 2, role: 'Regional Manager', icon: '2' },
         { step: 3, role: 'Regional Store Keeper', icon: '3' },
       ]
-    } else if (locType === 'district') {
+    } else if (wfType === 'district') {
       return [
         { step: 1, role: 'You submit', icon: '1' },
         { step: 2, role: 'District Officer', icon: '2' },
         { step: 3, role: 'District Store Keeper', icon: '3' },
       ]
-    } else if (isAccountsDept || isHOCSK) {
+    } else if (wfType === 'ho_accounts') {
       return [
         { step: 1, role: 'You submit', icon: '1' },
         { step: 2, role: 'HO Executive', icon: '2' },
@@ -288,15 +306,11 @@ export function DigitalRequisitionWorkflow() {
   }
 
   const getApprovalSubtitle = () => {
-    const locType = (user as any)?.qcc_locations?.type || (user as any)?.location_type || ''
-    const dept = ((user as any)?.department || '').toLowerCase()
-    const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
-    const isHOCSK = user?.user_roles?.name === 'Head Office Central Stores Keeper'
-
-    if (locType === 'region') return 'RM -> Regional Store Keeper approval chain'
-    if (locType === 'district') return 'District Officer -> District Store Keeper approval chain'
-    if (isAccountsDept || isHOCSK) return 'HO Executive -> Account Head -> HO Central SK'
-    return 'HOD -> HO Executive -> Account Head -> HO Central SK'
+    const wfType = getUserWorkflowType()
+    if (wfType === 'regional') return 'Regional Manager → Regional Store Keeper'
+    if (wfType === 'district') return 'District Officer → District Store Keeper'
+    if (wfType === 'ho_accounts') return 'HO Executive → Account Head → HO Central SK'
+    return 'HOD → HO Executive → Account Head → HO Central SK'
   }
 
   // Determine next approver for a requisition based on the correct workflow chain
@@ -305,21 +319,24 @@ export function DigitalRequisitionWorkflow() {
     if (status === 'rejected' || status === 'issued' || status === 'inactive') return null
 
     const requesterRole = req.requester?.user_roles?.name || ''
-    const locType = (req.location?.type || '').toLowerCase()
+    const locType = (req.location?.type || req.location_type || '').toLowerCase().trim()
 
-    // Detect regional requisition: requester is regional staff or location type is region
+    // Detect regional requisition: requester is regional staff/RM/RSK or location type contains "region"
     const isRegional =
       requesterRole === 'Regional Store Keeper' ||
       requesterRole === 'Regional Staff' ||
+      requesterRole === 'Regional Manager' ||
       locType === 'region' ||
-      locType === 'regional'
+      locType === 'regional' ||
+      locType.includes('region')
 
-    // Detect district requisition: requester is district staff or location type is district
+    // Detect district requisition: requester is district staff/DO/DSK or location type contains "district"
     const isDistrict =
       requesterRole === 'District Officer' ||
       requesterRole === 'District Store Keeper' ||
       requesterRole === 'District Staff' ||
-      locType === 'district'
+      locType === 'district' ||
+      locType.includes('district')
 
     // Regional workflow: Regional Manager → Regional Store Keeper
     if (isRegional) {

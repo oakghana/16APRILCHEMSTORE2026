@@ -48,6 +48,7 @@ export async function POST(req: Request) {
       requester_name: r.requester?.full_name || 'Unknown',
       requester_role: r.requester?.user_roles?.name || 'Unknown',
       location_name: r.location?.name || 'Unknown',
+      location_type: r.location?.type || r.location_type || '',
       region_name: r.location?.qcc_regions?.name || r.location?.name || 'Unknown',
       hod_approver_name: r.hod_approver?.full_name || null,
       executive_approver_name: r.executive_approver?.full_name || null,
@@ -65,25 +66,25 @@ export async function POST(req: Request) {
 }
 
 function isDistrictRequisition(req: any): boolean {
-  const role = req.requester?.user_roles?.name || ''
+  const role = (req.requester?.user_roles?.name || '').toLowerCase()
+  const locType = (req.location?.type || req.location_type || '').toLowerCase().trim()
   return (
-    role === 'District Staff' ||
-    role === 'District Store Keeper' ||
-    role === 'District Officer' ||
-    role === 'Officer in Charge' ||
-    role === 'District User' ||
-    role.toLowerCase().includes('district')
+    role.includes('district') ||
+    locType === 'district' ||
+    locType.includes('district')
   )
 }
 
 function isRegionalRequisition(req: any): boolean {
-  const role = req.requester?.user_roles?.name || ''
+  const role = (req.requester?.user_roles?.name || '').toLowerCase()
+  const locType = (req.location?.type || req.location_type || '').toLowerCase().trim()
   return (
-    role === 'Regional Staff' ||
-    role === 'Regional Store Keeper' ||
-    role === 'Regional Manager' ||
-    role === 'Regional User' ||
-    (role.toLowerCase().includes('regional') && !isDistrictRequisition(req))
+    !isDistrictRequisition(req) && (
+      role.includes('regional') ||
+      locType === 'region' ||
+      locType === 'regional' ||
+      locType.includes('region')
+    )
   )
 }
 
