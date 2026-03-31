@@ -154,7 +154,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status || req.issuance_status === 'completed') || [])
       setInProgressRequisitions(enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || [])
 
-      // Fetch already issued requisitions
+      // Fetch already issued requisitions for this location only
       const { data: issued, error: issError } = await supabase
         .from('chemical_requisitions')
         .select(`
@@ -165,6 +165,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           )
         `)
         .eq('status', 'issued')
+        .eq('location_id', currentUser.location_id)
         .order('created_at', { ascending: false })
         .limit(10)
 
@@ -359,9 +360,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">Storekeeper Issuance Dashboard</h2>
-        <p className="text-sm text-muted-foreground">Issue approved chemical requisitions and generate vouchers</p>
+      <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-lg p-4">
+        <h2 className="text-2xl font-bold text-green-900">Storekeeper Issuance Dashboard</h2>
+        <p className="text-sm text-green-700 mt-1">Issue approved chemical requisitions and generate vouchers</p>
+        {user?.location_id && (
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-xs font-medium bg-green-200 text-green-900 px-3 py-1 rounded-full">
+              Location: {user?.location_name || `Location ${user.location_id}`}
+            </span>
+            {user?.region_name && (
+              <span className="text-xs font-medium bg-blue-100 text-blue-900 px-3 py-1 rounded-full">
+                Region: {user.region_name}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <Tabs defaultValue="pending" className="space-y-4">
