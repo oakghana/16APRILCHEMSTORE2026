@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
 import { Button } from '@/components/ui/button'
@@ -46,8 +46,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   useEffect(() => {
     fetchUser()
-    fetchRequisitions()
+    // fetchRequisitions is defined below via useCallback; called after mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (fetchRequisitions) fetchRequisitions()
+  }, [fetchRequisitions])
 
   // Auto-open dialog for preselected requisition
   useEffect(() => {
@@ -171,8 +176,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus, issuance_record: issuanceRecord }
       }))
 
-      const pending = enrichedApproved.filter(req => !req.issuance_status) || []
-      const inProgress = enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || []
+      // Exclude requisitions already issued/inactive from pending and in-progress buckets
+      const notYetIssued = enrichedApproved.filter(req => req.status !== 'issued' && req.status !== 'inactive')
+      const pending = notYetIssued.filter(req => !req.issuance_status)
+      const inProgress = notYetIssued.filter(req => req.issuance_status && req.issuance_status !== 'completed')
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
 
@@ -186,7 +193,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             chemicals(id, name, measurement_unit)
           )
         `)
-        .or('status.eq.issued,status.eq.inactive')
+        .in('status', ['issued', 'inactive'])
         .order('created_at', { ascending: false })
         .limit(50)
 
@@ -205,10 +212,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     }
   }, [supabase])
 
-  const handleIssueClick = useCallback((requisition: any) => {
-    // Check if already inactive (already issued)
-    if (requisition.status === 'inactive') {
-      systemToasts.error('Requisition Already Issued', 'This requisition has already been issued and is locked to prevent double issuance.')
+  const handleIssueClick = (requisition: any) => {
+    // Block if already issued — prevent double issuance. 'issued' = new status; 'inactive' = legacy
+    if (requisition.status === 'issued' || requisition.status === 'inactive') {
+      systemToasts.error('Already Issued', 'This requisition has already been issued. A voucher was already generated.')
       return
     }
 
@@ -237,9 +244,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       })
       setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
     }
-  }, [onStartIssuance])
+  }
 
-  const handleGenerateVoucher = useCallback(async () => {
+  const handleGenerateVoucher = async () => {
     if (!selectedRequisition || !issueFormData.batch_number) {
       systemToasts.error('Required Field Missing', 'Please enter a batch number for this issuance')
       return
@@ -458,7 +465,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     } finally {
       setIsGeneratingPDF(false)
     }
-  }, [supabase, fetchRequisitions])
+  }
 
   return (
     <div className="space-y-6">

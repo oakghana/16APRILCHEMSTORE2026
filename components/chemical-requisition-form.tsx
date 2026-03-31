@@ -763,8 +763,9 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
               ) : (
                 <div className="space-y-2">
                   {requisitions.map((req: any) => {
-                    const isApproved = req.status === 'approved'
-                    const isIssued = req.status === 'inactive'
+                    // 'issued' = new status after voucher generated; 'inactive' = legacy equivalent
+                    const isIssued = req.status === 'issued' || req.status === 'inactive'
+                    const isApproved = req.status === 'approved' && !isIssued
                     const canIssue = user?.user_roles?.name && [
                       'Head Office Central Stores Keeper',
                       'District Store Keeper',
@@ -776,7 +777,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                         key={req.requisition_number}
                         className={`py-2 border-b last:border-0 transition-colors rounded
                           ${isApproved && canIssue ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
-                          ${isIssued ? 'opacity-70 px-2 -mx-2 bg-green-50' : ''}
+                          ${isIssued ? 'opacity-60 px-2 -mx-2 bg-green-50 pointer-events-none' : ''}
                         `}
                         onClick={isApproved && canIssue && onStartIssuance ? () => onStartIssuance(req.id) : undefined}
                       >
@@ -797,12 +798,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             </Badge>
                           )}
                         </div>
+                        {/* Only show click-to-issue for approved (not yet issued) requisitions */}
                         {isApproved && canIssue && (
                           <p className="text-xs text-primary font-medium mt-1">
                             → Click to start chemical issuance
                           </p>
                         )}
-                        {isIssued && canIssue && (
+                        {isIssued && (
                           <p className="text-xs text-green-700 font-medium mt-1">
                             Issuance complete — voucher already generated
                           </p>

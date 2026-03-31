@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, memo, useMemo, useCallback } from "react"
+import { useState, useEffect, memo } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -641,8 +641,7 @@ export function IssuanceConfirmation() {
         </div>
       </CardContent>
     </Card>
-  })
-  ) // end IssuanceCard memo
+  ))
 
   return (
     <div className="space-y-4">
