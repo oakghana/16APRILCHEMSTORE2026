@@ -14,16 +14,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
+    // Normalize department names: map long form to short form
+    // "Audit Inspector" → "Audit", "Procurement Inspector" → "Procurement", etc.
+    // Also handle role variants like "Security Manager", "Security Role"
+    const departmentMap: { [key: string]: string } = {
+      'Audit Inspector': 'Audit',
+      'Audit': 'Audit',
+      'Procurement Inspector': 'Procurement',
+      'Procurement': 'Procurement',
+      'Security Inspector': 'Security',
+      'Security': 'Security',
+      'Security Manager': 'Security',
+      'Security Role': 'Security',
+      'User Department Inspector': 'User Department',
+      'User Department': 'User Department',
+    }
+
+    const normalizedDepartment = departmentMap[department] || department
+
     // Check if this department already confirmed
     const { data: existing } = await supabaseAdmin
       .from('inspection_confirmations')
       .select('id')
       .eq('inspection_id', inspectionId)
-      .eq('department', department)
+      .eq('department', normalizedDepartment)
       .maybeSingle()
 
     if (existing) {
-      return NextResponse.json({ error: `${department} has already confirmed this inspection` }, { status: 409 })
+      return NextResponse.json({ error: `${normalizedDepartment} has already confirmed this inspection` }, { status: 409 })
     }
 
     // Insert confirmation
@@ -32,8 +50,8 @@ export async function POST(req: NextRequest) {
       .insert({
         inspection_id: inspectionId,
         confirmed_by: userId,
-        department,
-        remarks: remarks || `${department} confirms inspection`,
+        department: normalizedDepartment,
+        remarks: remarks || `${normalizedDepartment} confirms inspection`,
         confirmed_at: new Date().toISOString(),
       })
 
