@@ -46,6 +46,12 @@ function DialogOverlay({
   )
 }
 
+// Context to expose expand state to dialog children
+const DialogExpandContext = React.createContext<{
+  expanded: boolean
+  setExpanded: (value: boolean) => void
+} | null>(null)
+
 function DialogContent({
   className,
   children,
@@ -57,42 +63,51 @@ function DialogContent({
   const [expanded, setExpanded] = React.useState(false)
 
   return (
-    <DialogPortal data-slot="dialog-portal">
-      <DialogOverlay />
-      <DialogPrimitive.Content
-        data-slot="dialog-content"
-        className={cn(
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed z-50 grid w-full gap-4 border shadow-lg duration-200",
-          // Always centered via translate
-          "top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%]",
-          expanded
-            ? "max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] h-[calc(100vh-2rem)] rounded-lg p-6 overflow-y-auto"
-            : "max-w-[calc(100%-2rem)] max-h-[90vh] rounded-lg p-6 sm:max-w-lg overflow-y-auto",
-          className
-        )}
-        {...props}
-      >
-        {children}
-        {/* Expand / Collapse button */}
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="absolute top-4 right-10 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          aria-label={expanded ? "Collapse dialog" : "Expand dialog"}
+    <DialogExpandContext.Provider value={{ expanded, setExpanded }}>
+      <DialogPortal data-slot="dialog-portal">
+        <DialogOverlay />
+        <DialogPrimitive.Content
+          data-slot="dialog-content"
+          className={cn(
+            "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed z-50 grid w-full gap-4 border shadow-lg duration-200 flex flex-col",
+            // Always centered via translate
+            "top-[50%] left-[50%] translate-x-[-50%] translate-y-[-50%]",
+            expanded
+              ? "max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] rounded-lg p-6 overflow-hidden"
+              : "max-w-[calc(100%-2rem)] max-h-[90vh] rounded-lg p-6 sm:max-w-lg overflow-hidden",
+            className
+          )}
+          {...props}
         >
-          {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
-        </button>
-        {showCloseButton && (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
-          >
-            <XIcon />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        )}
-      </DialogPrimitive.Content>
-    </DialogPortal>
+          {/* Content scroll area */}
+          <div className="overflow-y-auto flex-1">
+            {children}
+          </div>
+          
+          {/* Footer bar with expand button and close button */}
+          <div className="flex items-center justify-between gap-2 pt-4 border-t -mx-6 px-6 -mb-6 pb-6">
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:outline-hidden [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+              aria-label={expanded ? "Collapse dialog" : "Expand dialog"}
+              title={expanded ? "Collapse" : "Expand"}
+            >
+              {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
+            </button>
+            {showCloseButton && (
+              <DialogPrimitive.Close
+                data-slot="dialog-close"
+                className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+              >
+                <XIcon />
+                <span className="sr-only">Close</span>
+              </DialogPrimitive.Close>
+            )}
+          </div>
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    </DialogExpandContext.Provider>
   )
 }
 
@@ -150,6 +165,7 @@ export {
   DialogClose,
   DialogContent,
   DialogDescription,
+  DialogExpandContext,
   DialogFooter,
   DialogHeader,
   DialogOverlay,
