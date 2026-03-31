@@ -1,6 +1,6 @@
 'use client'
 
-// Build cache buster: double-issuance-fix-20260331-v5
+// Build cache buster: deployment-fix-20260331-v7
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -87,6 +87,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       console.error('PDF generation error:', error)
     }
   }
+
+  async function fetchRequisitions() {
     try {
       let currentUser: any = null
       try {
