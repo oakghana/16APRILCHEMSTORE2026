@@ -333,10 +333,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       const pdfBlob = pdf.output('blob')
       const fileName = `${voucherNumber}.pdf`
 
-      // Save PDF and update record
-      const pdfBlob = pdf.output('blob')
-      const fileName = `${voucherNumber}.pdf`
-
       // In a real app, upload to storage
       // For now, just mark as generated
       await supabase
