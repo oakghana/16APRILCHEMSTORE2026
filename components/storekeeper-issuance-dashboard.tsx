@@ -62,6 +62,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         handleIssueClick(req)
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preselectedRequisitionId, pendingRequisitions])
 
   const fetchUser = () => {

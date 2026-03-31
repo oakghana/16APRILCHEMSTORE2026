@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, memo } from "react"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -541,8 +541,8 @@ export function IssuanceConfirmation() {
     }
   }
 
-  // Memoized IssuanceCard component to prevent unnecessary re-renders when props don't change
-  const IssuanceCard = memo(({
+  // IssuanceCard component displays a single chemical issuance  
+  const IssuanceCard = ({
     issuance,
     showActions = false,
     type = "received",
@@ -641,7 +641,7 @@ export function IssuanceConfirmation() {
         </div>
       </CardContent>
     </Card>
-  ))
+  )
 
   return (
     <div className="space-y-4">
