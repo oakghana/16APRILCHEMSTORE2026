@@ -643,9 +643,12 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
   }
 
   const resetReceiptForm = () => {
-    setReceiptVoucherNo(""); setReceiptBatchNumber(""); setReceiptExpiryDate("")
-    setReceiptSupplierId(null); setReceiptAccountRef(""); setReceiptPid("")
-    setReceiptLocationId(null); setReceiptStorekeeperSig("")
+    setReceiptVoucherNo("")
+    setReceiptBatchNumber("")
+    setReceiptExpiryDate("")
+    setReceiptSupplierId(null)
+    setReceiptLocationId(null)
+    setReceiptStorekeeperSig("")
     setReceiptRows([emptyRow(), emptyRow(), emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
