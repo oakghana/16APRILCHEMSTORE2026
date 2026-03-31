@@ -1,9 +1,9 @@
 import { NextResponse, NextRequest } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
-export async function GET(req: NextRequest, { params }: { params: { inspectionId: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ inspectionId: string }> }) {
   try {
-    const { inspectionId } = params
+    const { inspectionId } = await params
 
     if (!inspectionId) {
       return NextResponse.json({ error: 'Inspection ID is required' }, { status: 400 })

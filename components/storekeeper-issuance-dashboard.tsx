@@ -318,9 +318,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       selectedRequisition.requisition_items.forEach((item: any) => {
         const itemRate = issueFormData.itemRates[item.id] || 0
         const itemAmount = itemRate * (item.quantity_figures || 0)
+        const chem = item.chemical || item.chemicals
         pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
-        pdf.text(item.chemicals?.measurement_unit || '', 50, yPosition)
-        pdf.text(item.chemicals?.name?.substring(0, 40) || '', 75, yPosition)
+        pdf.text(chem?.measurement_unit || '', 50, yPosition)
+        pdf.text(chem?.name?.substring(0, 40) || item.description?.substring(0, 40) || '', 75, yPosition)
         pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
         pdf.text(itemRate.toFixed(2), 155, yPosition)
         pdf.text(itemAmount.toFixed(2), 180, yPosition)
@@ -387,15 +388,22 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .eq('id', selectedRequisition.id)
 
       if (statusError) {
-        console.error('[v0] Error updating requisition status:', statusError)
+        console.error('[storekeeper] Error updating requisition status:', statusError)
       }
 
-      console.log('[v0] Issuance completed:', {
-        requisitionId: selectedRequisition.id,
-        voucherNumber,
-        issuedBy: user?.full_name,
-        timestamp: new Date().toISOString(),
-      })
+      // Insert in-app notification for the requester about issuance
+      if (selectedRequisition.requested_by || selectedRequisition.requester?.id) {
+        const requesterId = selectedRequisition.requested_by || selectedRequisition.requester?.id
+        await supabase.from('authorization_notifications' as any).insert({
+          user_id: requesterId,
+          title: `Chemicals Issued — Voucher ${voucherNumber}`,
+          description: `Your requisition ${selectedRequisition.requisition_number} has been issued. Voucher: ${voucherNumber}. Please collect from the store.`,
+          type: 'issuance_confirmation',
+          related_request_id: selectedRequisition.id,
+          action_url: '/dashboard?tab=my-approved',
+          read: false,
+        }).catch(() => null)
+      }
 
       // Download PDF
       const url = window.URL.createObjectURL(pdfBlob)
@@ -408,11 +416,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setIsIssueDialogOpen(false)
       fetchRequisitions()
     } catch (err: any) {
-      console.error('[v0] Voucher generation failed:', {
-        error: err.message,
-        requisitionId: selectedRequisition?.id,
-        timestamp: new Date().toISOString(),
-      })
       systemToasts.error('Voucher Generation Failed', err.message)
     } finally {
       setIsGeneratingPDF(false)
@@ -482,17 +485,37 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
-                    {/* Items List */}
+                    {/* Items List — chemical alias from fetch API join */}
                     <div className="space-y-2">
-                      <p className="font-medium text-sm">Items:</p>
-                      {req.requisition_items?.map((item: any, idx: number) => (
-                        <div key={idx} className="text-sm p-2 bg-muted rounded flex justify-between">
-                          <span>{item.chemicals?.name}</span>
-                          <span className="font-semibold">
-                            {item.quantity_figures} {item.chemicals?.measurement_unit}
-                          </span>
+                      <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
+                      {req.requisition_items?.length > 0 ? (
+                        <div className="border rounded-lg divide-y">
+                          {req.requisition_items.map((item: any, idx: number) => {
+                            const chem = item.chemical || item.chemicals
+                            return (
+                              <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
+                                <div className="flex-1 min-w-0">
+                                  <p className="font-medium text-sm text-foreground">{chem?.name || item.description || 'Unknown Chemical'}</p>
+                                  {item.description && chem?.name && item.description !== chem.name && (
+                                    <p className="text-xs text-muted-foreground">{item.description}</p>
+                                  )}
+                                  {item.works_order_no && (
+                                    <p className="text-xs text-muted-foreground">Works Order: {item.works_order_no}</p>
+                                  )}
+                                </div>
+                                <div className="text-right shrink-0 ml-3">
+                                  <p className="font-semibold text-sm">{item.quantity_figures} {chem?.measurement_unit || 'units'}</p>
+                                  {item.unit_rate > 0 && (
+                                    <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
-                      ))}
+                      ) : (
+                        <p className="text-xs text-muted-foreground italic p-2">No item details available</p>
+                      )}
                     </div>
 
                     {req.notes && (
@@ -656,14 +679,61 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           {selectedRequisition && (
             <div className="space-y-6">
               {/* Auto-populated fields */}
-              <div className="p-4 bg-muted rounded-lg space-y-2">
-                <p className="text-sm"><span className="font-semibold">Officer:</span> {selectedRequisition.officer_name}</p>
-                <p className="text-sm"><span className="font-semibold">Department:</span> {selectedRequisition.department}</p>
-                <p className="text-sm"><span className="font-semibold">Items:</span> {selectedRequisition.requisition_items?.length}</p>
+              {/* Requisition summary */}
+              <div className="p-4 bg-muted rounded-lg grid grid-cols-2 gap-2 text-sm">
+                <div><span className="font-semibold text-muted-foreground">Officer:</span> {selectedRequisition.officer_name}</div>
+                <div><span className="font-semibold text-muted-foreground">Department:</span> {selectedRequisition.department}</div>
+                <div><span className="font-semibold text-muted-foreground">Requisition No:</span> {selectedRequisition.requisition_number}</div>
+                <div><span className="font-semibold text-muted-foreground">Date:</span> {new Date(selectedRequisition.created_at).toLocaleDateString('en-GB')}</div>
+              </div>
+
+              {/* Chemical Items Table */}
+              <div className="space-y-2">
+                <Label className="text-sm font-semibold">Chemicals to Issue</Label>
+                <div className="border rounded-lg divide-y max-h-52 overflow-y-auto">
+                  {selectedRequisition.requisition_items?.map((item: any) => {
+                    const chem = item.chemical || item.chemicals
+                    return (
+                      <div key={item.id} className="p-3 flex items-center justify-between gap-3">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm">{chem?.name || item.description || 'Unknown Chemical'}</p>
+                          <div className="flex flex-wrap gap-2 mt-1">
+                            <span className="text-xs bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                              {item.quantity_figures} {chem?.measurement_unit || 'units'}
+                            </span>
+                            {item.stock_on_hand != null && (
+                              <span className={`text-xs px-2 py-0.5 rounded ${item.stock_on_hand >= item.quantity_figures ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                                Stock: {item.stock_on_hand} {chem?.measurement_unit || ''}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={issueFormData.itemRates[item.id] || ''}
+                            onChange={e => setIssueFormData({
+                              ...issueFormData,
+                              itemRates: {
+                                ...issueFormData.itemRates,
+                                [item.id]: parseFloat(e.target.value) || 0
+                              }
+                            })}
+                            placeholder="Rate GH₵"
+                            className="w-28 text-sm text-right"
+                          />
+                          <p className="text-xs text-muted-foreground mt-1">unit rate</p>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
 
               {/* Issuance Details */}
-              <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <Label htmlFor="batch_number">Batch Number *</Label>
                   <Input
@@ -673,60 +743,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     placeholder="Enter batch number"
                   />
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="ledger_folio">Ledger Folio</Label>
-                    <Input
-                      id="ledger_folio"
-                      value={issueFormData.ledger_folio}
-                      onChange={e => setIssueFormData({ ...issueFormData, ledger_folio: e.target.value })}
-                      placeholder="Enter ledger folio"
-                    />
-                  </div>
-                </div>
-
-                {/* Per-Item Unit Rates */}
-                <div className="space-y-3">
-                  <Label className="text-base font-semibold">Unit Rates by Chemical (GH₵)</Label>
-                  <div className="space-y-2 max-h-48 overflow-y-auto border rounded p-3 bg-muted/50">
-                    {selectedRequisition.requisition_items?.map((item: any) => (
-                      <div key={item.id} className="flex items-center gap-2">
-                        <span className="text-sm flex-1 min-w-0">
-                          <span className="font-medium">{item.chemicals?.name}</span>
-                          <span className="text-xs text-muted-foreground ml-1">
-                            ({item.quantity_figures} {item.chemicals?.measurement_unit})
-                          </span>
-                        </span>
-                        <Input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={issueFormData.itemRates[item.id] || ''}
-                          onChange={e => setIssueFormData({
-                            ...issueFormData,
-                            itemRates: {
-                              ...issueFormData.itemRates,
-                              [item.id]: parseFloat(e.target.value) || 0
-                            }
-                          })}
-                          placeholder="0.00"
-                          className="w-24 text-sm"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
                 <div>
-                  <Label htmlFor="notes">Additional Notes</Label>
+                  <Label htmlFor="ledger_folio">Ledger Folio</Label>
                   <Input
-                    id="notes"
-                    value={issueFormData.notes}
-                    onChange={e => setIssueFormData({ ...issueFormData, notes: e.target.value })}
-                    placeholder="Any notes for this issuance"
+                    id="ledger_folio"
+                    value={issueFormData.ledger_folio}
+                    onChange={e => setIssueFormData({ ...issueFormData, ledger_folio: e.target.value })}
+                    placeholder="Enter ledger folio"
                   />
                 </div>
+              </div>
+
+              <div>
+                <Label htmlFor="notes">Additional Notes</Label>
+                <Input
+                  id="notes"
+                  value={issueFormData.notes}
+                  onChange={e => setIssueFormData({ ...issueFormData, notes: e.target.value })}
+                  placeholder="Any notes for this issuance"
+                />
               </div>
 
               <Button

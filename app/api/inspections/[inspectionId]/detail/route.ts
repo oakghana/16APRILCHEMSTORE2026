@@ -9,10 +9,10 @@ const supabaseAdmin = createClient(
 
 export async function GET(
   _req: Request,
-  { params }: { params: { inspectionId: string } }
+  { params }: { params: Promise<{ inspectionId: string }> }
 ) {
   try {
-    const { inspectionId } = params
+    const { inspectionId } = await params
 
     if (!inspectionId) {
       return NextResponse.json({ error: 'Missing inspection ID' }, { status: 400 })

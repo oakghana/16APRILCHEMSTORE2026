@@ -104,7 +104,6 @@ export async function POST(req: NextRequest) {
 
     const { data, error } = await query
     if (error) {
-      console.error('[v0] requisitions/fetch error:', error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 

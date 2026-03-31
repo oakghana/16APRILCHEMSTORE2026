@@ -29,7 +29,7 @@ import {
   Eye,
   AlertCircle
 } from "lucide-react"
-import { toast as toastNotification } from "sonner"
+import { requisitionToasts, systemToasts, showModernToast } from "@/components/sleek-toast-notifications"
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -484,7 +484,7 @@ export function HOExecutiveApprovals() {
     } catch (err: any) {
       console.error("[v0] Error loading requests:", err?.message || err)
       console.error("[v0] Error stack:", err?.stack)
-      toastNotification.error("Failed to load requests")
+      systemToasts.error("Failed to load requests", "Please refresh the page or try again")
     } finally {
       setIsLoading(false)
       setIsRefreshing(false)
@@ -544,10 +544,7 @@ export function HOExecutiveApprovals() {
         .filter(({ bottleneck }) => bottleneck.isOverSLA)
         .slice(0, 1) // Show one at a time to avoid spam
         .forEach(({ req, bottleneck }) => {
-          toastNotification.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
-            description: `Pending for ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`,
-            duration: 8000
-          })
+          showModernToast('warning', `SLA Breach: ${bottleneck.approverRole}`, `${req.requisition_number} pending ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`, { duration: 8000 })
         })
     }
 
@@ -666,7 +663,11 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+        if (isApproval) {
+          showModernToast('approved', 'Workflow Request Approved', `${(selectedRequest as WorkflowRequest).request_type?.replace('_', ' ')} — next stage notified`)
+        } else {
+          showModernToast('error', 'Workflow Request Rejected', actionNotes || 'Request has been rejected')
+        }
         
       } else if ("required_approver_role" in selectedRequest) {
         // Authorization request
@@ -681,7 +682,7 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toastNotification.success(`Authorization ${isApproval ? "approved" : "rejected"} successfully`)
+        showModernToast(isApproval ? 'approved' : 'error', `Authorization ${isApproval ? 'Approved' : 'Rejected'}`, isApproval ? 'Authorization request has been approved' : (actionNotes || 'Authorization request rejected'))
         
       } else if ("storekeeper_id" in selectedRequest) {
         // Storekeeper request
@@ -696,7 +697,7 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+        showModernToast(isApproval ? 'approved' : 'error', `Storekeeper Request ${isApproval ? 'Approved' : 'Rejected'}`, isApproval ? 'Request approved and storekeeper notified' : (actionNotes || 'Request has been rejected'))
       } else if ("requisition_number" in selectedRequest) {
         // Direct chemical requisition from chemical_requisitions table
         // Use the server-side API to bypass RLS
@@ -715,7 +716,11 @@ export function HOExecutiveApprovals() {
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Failed to process approval')
         
-        toast.success(`Requisition ${isApproval ? "approved" : "rejected"} successfully`)
+        if (isApproval) {
+          requisitionToasts.approved((selectedRequest as any).requisition_number, user.full_name || user.name || 'Approver')
+        } else {
+          requisitionToasts.rejected((selectedRequest as any).requisition_number, actionNotes || 'Rejected by approver')
+        }
       }
 
       // Close dialog and reset state first
@@ -724,8 +729,8 @@ export function HOExecutiveApprovals() {
       setActionNotes("")
       
     } catch (err) {
-      console.error("[v0] Error processing request:", err)
-      toastNotification.error("Failed to process request")
+      console.error("[approval] Error processing request:", err)
+      systemToasts.error("Failed to process request", (err as Error).message)
     } finally {
       setIsProcessing(false)
       // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)

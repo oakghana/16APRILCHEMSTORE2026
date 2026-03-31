@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Bell, Loader2, CheckCircle2, AlertTriangle, Info, Clock, User, ArrowRight, MessageCircle, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { showModernToast } from '@/components/sleek-toast-notifications'
 
 interface Notification {
   id: number
@@ -49,21 +50,33 @@ export function ModernNotificationSystem() {
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'authorization_notifications' }, (payload: any) => {
         const n = payload.new
+        // Only show notifications that belong to the current user
+        const storedUser = localStorage.getItem('qcc_user')
+        const currentUserId = storedUser ? JSON.parse(storedUser)?.id : null
+        if (currentUserId && n.user_id !== currentUserId) return
+
         const normalized: Notification = {
           id: n.id,
           user_id: n.user_id,
-          type: (n.type === 'inspection_pending' ? 'batch_inspection' : n.type) as Notification['type'],
+          type: (n.type === 'inspection_pending' ? 'batch_inspection' :
+                 n.type === 'approval' ? 'requisition_approval' :
+                 n.type === 'rejection' ? 'requisition_approval' :
+                 n.type) as Notification['type'],
           title: n.title,
           message: n.description || n.title,
           action_link: n.action_url,
-          priority: 'medium',
+          priority: (n.type === 'rejection' ? 'high' : 'medium') as Notification['priority'],
           is_read: n.read,
           is_acknowledged: n.read,
           created_at: n.created_at,
           related_id: n.related_request_id,
-          related_table: 'inspection_requests',
+          related_table: 'authorization_notifications',
         }
         setNotifications(prev => [normalized, ...prev])
+
+        // Show sleek toast for real-time workflow notifications
+        const toastType = n.type === 'rejection' ? 'error' : n.type === 'approval' ? 'approved' : 'info'
+        showModernToast(toastType as any, n.title, n.description, { duration: 6000 })
       })
       .subscribe()
 
@@ -104,19 +117,23 @@ export function ModernNotificationSystem() {
       const authNotifs = authRes.ok ? await authRes.json() : []
 
       // Merge and normalize auth notifications into the same shape
+      // All authorization_notifications are tagged with 'authorization_notifications' so mark-read routes correctly
       const normalizedAuthNotifs: Notification[] = (authNotifs || []).map((n: any) => ({
         id: n.id,
         user_id: n.user_id,
-        type: (n.type === 'inspection_pending' ? 'batch_inspection' : n.type) as Notification['type'],
+        type: (n.type === 'inspection_pending' ? 'batch_inspection' :
+               n.type === 'approval' ? 'requisition_approval' :
+               n.type === 'rejection' ? 'requisition_approval' :
+               n.type) as Notification['type'],
         title: n.title,
         message: n.description || n.title,
         action_link: n.action_url,
-        priority: 'medium' as const,
+        priority: (n.type === 'rejection' ? 'high' : 'medium') as const,
         is_read: n.read,
         is_acknowledged: n.read,
         created_at: n.created_at,
         related_id: n.related_request_id,
-        related_table: 'inspection_requests',
+        related_table: 'authorization_notifications',
       }))
 
       setNotifications([...(data || []), ...normalizedAuthNotifs].sort(
@@ -133,7 +150,7 @@ export function ModernNotificationSystem() {
   const handleMarkAsRead = async (notification: Notification) => {
     try {
       setIsMarkingRead(true)
-      const isAuthNotif = notification.related_table === 'inspection_requests'
+      const isAuthNotif = notification.related_table === 'authorization_notifications' || notification.related_table === 'inspection_requests'
 
       if (isAuthNotif) {
         await fetch('/api/notifications/auth/mark-read', {
