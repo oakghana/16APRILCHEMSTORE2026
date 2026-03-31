@@ -57,7 +57,7 @@ export default function RootLayout({
       </head>
       <body className="font-sans bg-background text-foreground min-h-screen overflow-x-hidden">
         {children}
-        <Toaster position="bottom-left" richColors />
+        <Toaster position="bottom-right" richColors expand visibleToasts={5} closeButton />
       </body>
     </html>
   )

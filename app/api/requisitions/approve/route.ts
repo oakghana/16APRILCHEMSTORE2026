@@ -26,32 +26,38 @@ export async function POST(request: Request) {
     // NO *_approval text columns exist!
 
     if (roleName === 'Regional Manager') {
+      // Regional Manager is the FINAL approver for regional requisitions.
+      // Setting status = 'approved' immediately makes it available for RSK issuance.
       updateData = {
         regional_manager_id: userId,
         regional_manager_approved_at: now,
         regional_manager_remarks: remarks || null,
+        status: approve ? 'approved' : 'rejected',
       }
-      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Regional Store Keeper') {
+      // RSK is the issuance step — marks the requisition as fully issued (inactive)
       updateData = {
         regional_store_keeper_id: userId,
         regional_store_keeper_approved_at: now,
         regional_store_keeper_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
+        status: approve ? 'inactive' : 'rejected',
       }
     } else if (roleName === 'District Officer') {
+      // District Officer is the FINAL approver for district requisitions.
+      // Setting status = 'approved' immediately makes it available for DSK issuance.
       updateData = {
         district_officer_id: userId,
         district_officer_approved_at: now,
         district_officer_remarks: remarks || null,
+        status: approve ? 'approved' : 'rejected',
       }
-      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'District Store Keeper') {
+      // DSK is the issuance step — marks the requisition as fully issued (inactive)
       updateData = {
         district_store_keeper_id: userId,
         district_store_keeper_approved_at: now,
         district_store_keeper_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
+        status: approve ? 'inactive' : 'rejected',
       }
     } else if (roleName === 'Head Office Head of Department') {
       updateData = {
@@ -89,13 +95,40 @@ export async function POST(request: Request) {
     }
 
     // Update the requisition using service role (bypasses RLS)
-    const { error: updateError } = await supabaseAdmin
+    const { data: requisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
       .eq('id', requisitionId)
+      .select('requested_by, requisition_number, department, officer_name')
+      .single()
 
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 })
+    }
+
+    // Insert in-app notification for the requester
+    if (requisition?.requested_by) {
+      const notifTitle = approve
+        ? `Requisition ${requisition.requisition_number} Approved`
+        : `Requisition ${requisition.requisition_number} Rejected`
+      const notifDesc = approve
+        ? `Your ${requisition.department} requisition has been approved by ${roleName}. ${
+            updateData.status === 'approved' ? 'Ready for issuance.' : 'Awaiting further approval.'
+          }`
+        : `Your requisition was rejected by ${roleName}. ${remarks ? `Reason: ${remarks}` : ''}`
+
+      await supabaseAdmin
+        .from('authorization_notifications')
+        .insert({
+          user_id: requisition.requested_by,
+          title: notifTitle,
+          description: notifDesc,
+          type: approve ? 'approval' : 'rejection',
+          related_request_id: requisitionId,
+          action_url: '/dashboard?tab=my-approved',
+          read: false,
+        })
+        .catch(() => null) // Non-blocking — don't fail the approval if notification insert fails
     }
 
     return NextResponse.json({ success: true })

@@ -29,7 +29,7 @@ import {
   Eye,
   AlertCircle
 } from "lucide-react"
-import { toast as toastNotification } from "sonner"
+import { requisitionToasts, systemToasts, showModernToast } from "@/components/sleek-toast-notifications"
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -421,20 +421,20 @@ export function HOExecutiveApprovals() {
 
       // Count approvals from direct chemical_requisitions for HO roles
       let directApprovedToday = 0
-      if (isDistrictOfficer && directData) {
-        directApprovedToday = directData.filter((r: any) => r.district_officer_approved_at?.startsWith(today)).length
-      } else if (isDistrictSK && directData) {
-        directApprovedToday = directData.filter((r: any) => r.district_store_keeper_approved_at?.startsWith(today)).length
-      } else if (isRegionalManager && directData) {
-        directApprovedToday = directData.filter((r: any) => r.regional_manager_approved_at?.startsWith(today)).length
-      } else if (isRegionalSK && directData) {
-        directApprovedToday = directData.filter((r: any) => r.regional_store_keeper_approved_at?.startsWith(today)).length
-      } else if (isHOExecutive && directData) {
-        directApprovedToday = directData.filter((r: any) => r.executive_approved_at?.startsWith(today)).length
-      } else if (isHOAccountHead && directData) {
-        directApprovedToday = directData.filter((r: any) => r.account_head_approved_at?.startsWith(today)).length
-      } else if (isHOHOD && directData) {
-        directApprovedToday = directData.filter((r: any) => r.hod_approved_at?.startsWith(today)).length
+      if (isDistrictOfficer && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.district_officer_approved_at?.startsWith(today)).length
+      } else if (isDistrictSK && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.district_store_keeper_approved_at?.startsWith(today)).length
+      } else if (isRegionalManager && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.regional_manager_approved_at?.startsWith(today)).length
+      } else if (isRegionalSK && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.regional_store_keeper_approved_at?.startsWith(today)).length
+      } else if (isHOExecutive && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.executive_approved_at?.startsWith(today)).length
+      } else if (isHOAccountHead && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.account_head_approved_at?.startsWith(today)).length
+      } else if (isHOHOD && directReqs) {
+        directApprovedToday = directReqs.filter((r: any) => r.hod_approved_at?.startsWith(today)).length
       }
 
       const authApprovedToday = (authReqs || []).filter(a => a.status === "approved" && a.created_at?.startsWith(today)).length
@@ -463,8 +463,8 @@ export function HOExecutiveApprovals() {
 
       // Count rejections from direct chemical_requisitions (status = 'rejected')
       let directRejectedToday = 0
-      if ((isHOExecutive || isHOAccountHead || isHOHOD) && directData) {
-        directRejectedToday = directData.filter((r: any) => 
+      if ((isHOExecutive || isHOAccountHead || isHOHOD) && directReqs) {
+        directRejectedToday = directReqs.filter((r: any) => 
           r.status?.toLowerCase() === 'rejected' && r.created_at?.startsWith(today)
         ).length
       }
@@ -484,7 +484,7 @@ export function HOExecutiveApprovals() {
     } catch (err: any) {
       console.error("[v0] Error loading requests:", err?.message || err)
       console.error("[v0] Error stack:", err?.stack)
-      toastNotification.error("Failed to load requests")
+      systemToasts.error("Failed to load requests", "Please refresh the page or try again")
     } finally {
       setIsLoading(false)
       setIsRefreshing(false)
@@ -544,10 +544,7 @@ export function HOExecutiveApprovals() {
         .filter(({ bottleneck }) => bottleneck.isOverSLA)
         .slice(0, 1) // Show one at a time to avoid spam
         .forEach(({ req, bottleneck }) => {
-          toastNotification.error(`${bottleneck.approverRole} is holding back requisition ${req.requisition_number}`, {
-            description: `Pending for ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`,
-            duration: 8000
-          })
+          showModernToast('warning', `SLA Breach: ${bottleneck.approverRole}`, `${req.requisition_number} pending ${bottleneck.delayHours}h ${bottleneck.delayMinutes}m (SLA: ${bottleneck.slaHours}h)`, { duration: 8000 })
         })
     }
 
@@ -666,7 +663,11 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+        if (isApproval) {
+          showModernToast('approved', 'Workflow Request Approved', `${(selectedRequest as WorkflowRequest).request_type?.replace('_', ' ')} — next stage notified`)
+        } else {
+          showModernToast('error', 'Workflow Request Rejected', actionNotes || 'Request has been rejected')
+        }
         
       } else if ("required_approver_role" in selectedRequest) {
         // Authorization request
@@ -681,7 +682,7 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toastNotification.success(`Authorization ${isApproval ? "approved" : "rejected"} successfully`)
+        showModernToast(isApproval ? 'approved' : 'error', `Authorization ${isApproval ? 'Approved' : 'Rejected'}`, isApproval ? 'Authorization request has been approved' : (actionNotes || 'Authorization request rejected'))
         
       } else if ("storekeeper_id" in selectedRequest) {
         // Storekeeper request
@@ -696,7 +697,7 @@ export function HOExecutiveApprovals() {
           .eq("id", selectedRequest.id)
         
         if (error) throw error
-        toast.success(`Request ${isApproval ? "approved" : "rejected"} successfully`)
+        showModernToast(isApproval ? 'approved' : 'error', `Storekeeper Request ${isApproval ? 'Approved' : 'Rejected'}`, isApproval ? 'Request approved and storekeeper notified' : (actionNotes || 'Request has been rejected'))
       } else if ("requisition_number" in selectedRequest) {
         // Direct chemical requisition from chemical_requisitions table
         // Use the server-side API to bypass RLS
@@ -715,7 +716,11 @@ export function HOExecutiveApprovals() {
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Failed to process approval')
         
-        toast.success(`Requisition ${isApproval ? "approved" : "rejected"} successfully`)
+        if (isApproval) {
+          requisitionToasts.approved((selectedRequest as any).requisition_number, user.full_name || user.name || 'Approver')
+        } else {
+          requisitionToasts.rejected((selectedRequest as any).requisition_number, actionNotes || 'Rejected by approver')
+        }
       }
 
       // Close dialog and reset state first
@@ -724,8 +729,8 @@ export function HOExecutiveApprovals() {
       setActionNotes("")
       
     } catch (err) {
-      console.error("[v0] Error processing request:", err)
-      toastNotification.error("Failed to process request")
+      console.error("[approval] Error processing request:", err)
+      systemToasts.error("Failed to process request", (err as Error).message)
     } finally {
       setIsProcessing(false)
       // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
@@ -928,7 +933,7 @@ export function HOExecutiveApprovals() {
 
       {/* Request Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
+        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department", "Regional Manager", "District Officer", "Regional Store Keeper", "District Store Keeper"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
           <TabsTrigger value="workflow" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
             Workflow Requests
@@ -938,7 +943,11 @@ export function HOExecutiveApprovals() {
           </TabsTrigger>
           {(user?.user_roles?.name === "Head Office Executive" || 
             user?.user_roles?.name === "Head Office Account Head" ||
-            user?.user_roles?.name === "Head Office Head of Department") && (
+            user?.user_roles?.name === "Head Office Head of Department" ||
+            user?.user_roles?.name === "Regional Manager" ||
+            user?.user_roles?.name === "Regional Store Keeper" ||
+            user?.user_roles?.name === "District Officer" ||
+            user?.user_roles?.name === "District Store Keeper") && (
             <TabsTrigger value="myapproved" className="gap-2">
               <CheckCircle2 className="h-4 w-4" />
               My Approved
@@ -1397,16 +1406,26 @@ export function HOExecutiveApprovals() {
           </Card>
         </TabsContent>
 
-        {/* My Approved Tab - For HO Executive/Account Head/HOD to track their approvals */}
+        {/* My Approved Tab - For all approver roles to track their approvals */}
         {(user?.user_roles?.name === "Head Office Executive" || 
           user?.user_roles?.name === "Head Office Account Head" ||
-          user?.user_roles?.name === "Head Office Head of Department") && (
+          user?.user_roles?.name === "Head Office Head of Department" ||
+          user?.user_roles?.name === "Regional Manager" ||
+          user?.user_roles?.name === "Regional Store Keeper" ||
+          user?.user_roles?.name === "District Officer" ||
+          user?.user_roles?.name === "District Store Keeper") && (
           <TabsContent value="myapproved" className="mt-4">
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg">My Approved Requests</CardTitle>
                 <CardDescription>
-                  Requisitions you have approved that are now pending with Account Head or Central Store Keeper
+                  {user?.user_roles?.name === "Regional Manager"
+                    ? "Requisitions you approved — now pending issuance by the Regional Store Keeper"
+                    : user?.user_roles?.name === "District Officer"
+                    ? "Requisitions you approved — now pending issuance by the District Store Keeper"
+                    : user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper"
+                    ? "Requisitions you have issued"
+                    : "Requisitions you have approved — track their progress through the approval chain"}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -1423,35 +1442,54 @@ export function HOExecutiveApprovals() {
                           <TableHead>Requisition</TableHead>
                           <TableHead>Requester</TableHead>
                           <TableHead>Location</TableHead>
-                          <TableHead>Your Approval</TableHead>
+                          <TableHead>Your Action</TableHead>
                           <TableHead>Current Status</TableHead>
-                          <TableHead>Next Approver</TableHead>
+                          <TableHead>Next Step</TableHead>
                           <TableHead>Pending Since</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {(() => {
                           const { paginatedData } = paginateData(myApprovedRequests, myApprovedPage, myApprovedItemsPerPage)
+                          const ur = user?.user_roles?.name || ""
+
                           return paginatedData.map((req: any) => {
-                            // Determine next approver
-                            const accountHeadDone = !!req.account_head_id
-                            const cskDone = req.status?.toLowerCase() === 'issued'
-                            let nextApprover = "Account Head"
-                            let pendingSince = req.executive_approved_at
-                            
-                            if (accountHeadDone && !cskDone) {
-                              nextApprover = "Central Store Keeper"
-                              pendingSince = req.account_head_approved_at
-                            } else if (cskDone) {
+                            // Determine my approval timestamp and next step based on role
+                            let myApprovedAt: string | null = null
+                            let nextApprover = "Completed"
+
+                            if (ur === "Regional Manager") {
+                              myApprovedAt = req.regional_manager_approved_at
+                              const rskDone = !!req.regional_store_keeper_id
+                              nextApprover = rskDone ? "Completed" : "Regional Store Keeper"
+                            } else if (ur === "Regional Store Keeper") {
+                              myApprovedAt = req.regional_store_keeper_approved_at
                               nextApprover = "Completed"
+                            } else if (ur === "District Officer") {
+                              myApprovedAt = req.district_officer_approved_at
+                              const dskDone = !!req.district_store_keeper_id
+                              nextApprover = dskDone ? "Completed" : "District Store Keeper"
+                            } else if (ur === "District Store Keeper") {
+                              myApprovedAt = req.district_store_keeper_approved_at
+                              nextApprover = "Completed"
+                            } else if (ur === "Head Office Head of Department") {
+                              myApprovedAt = req.hod_approved_at
+                              const execDone = !!req.executive_id
+                              nextApprover = execDone ? (!!req.account_head_id ? (req.status?.toLowerCase() === 'issued' ? "Completed" : "Central Store Keeper") : "Account Head") : "HO Executive"
+                            } else if (ur === "Head Office Executive") {
+                              myApprovedAt = req.executive_approved_at
+                              const acctDone = !!req.account_head_id
+                              nextApprover = acctDone ? (req.status?.toLowerCase() === 'issued' ? "Completed" : "Central Store Keeper") : "Account Head"
+                            } else if (ur === "Head Office Account Head") {
+                              myApprovedAt = req.account_head_approved_at
+                              nextApprover = req.status?.toLowerCase() === 'issued' ? "Completed" : "Central Store Keeper"
                             }
-                            
-                            // Calculate time pending
-                            const pendingTime = pendingSince ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / (1000 * 60 * 60)) : 0
-                            const isOverdue = pendingTime > 24 // More than 24 hours
-                            
+
+                            const pendingTime = myApprovedAt ? Math.floor((Date.now() - new Date(myApprovedAt).getTime()) / (1000 * 60 * 60)) : 0
+                            const isOverdue = pendingTime > 24 && nextApprover !== "Completed"
+
                             return (
-                              <TableRow key={req.id} className={isOverdue && nextApprover !== "Completed" ? "bg-red-50" : ""}>
+                              <TableRow key={req.id} className={isOverdue ? "bg-red-50" : ""}>
                                 <TableCell>
                                   <span className="font-mono text-sm font-medium">{req.requisition_number}</span>
                                   <p className="text-xs text-muted-foreground">{req.department}</p>
@@ -1472,7 +1510,7 @@ export function HOExecutiveApprovals() {
                                 <TableCell>
                                   <div className="flex items-center gap-1 text-green-600">
                                     <CheckCircle2 className="h-4 w-4" />
-                                    <span className="text-xs">{req.executive_approved_at ? format(new Date(req.executive_approved_at), "MMM d, HH:mm") : "Approved"}</span>
+                                    <span className="text-xs">{myApprovedAt ? format(new Date(myApprovedAt), "MMM d, HH:mm") : "Approved"}</span>
                                   </div>
                                 </TableCell>
                                 <TableCell>
@@ -1487,12 +1525,12 @@ export function HOExecutiveApprovals() {
                                   ) : (
                                     <div className={`flex items-center gap-1 ${isOverdue ? "text-red-600 font-medium" : "text-amber-600"}`}>
                                       {isOverdue && <AlertTriangle className="h-4 w-4" />}
-                                      <span>{nextApprover}</span>
+                                      <span className="text-xs">{nextApprover}</span>
                                     </div>
                                   )}
                                 </TableCell>
                                 <TableCell>
-                                  {nextApprover !== "Completed" && pendingSince && (
+                                  {nextApprover !== "Completed" && myApprovedAt && (
                                     <div className={`text-xs ${isOverdue ? "text-red-600 font-medium" : "text-muted-foreground"}`}>
                                       {pendingTime}h pending
                                       {isOverdue && <span className="block text-red-500">Overdue!</span>}
