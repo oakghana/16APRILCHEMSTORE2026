@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
-import { toast } from 'sonner'
+import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 
 interface StorekeeperIssuanceDashboardProps {
@@ -172,7 +172,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       if (issError) throw issError
       setIssuedRequisitions(issued || [])
     } catch (err) {
-      toast.error('Failed to fetch requisitions')
+      systemToasts.error('Failed to fetch requisitions')
       console.error(err)
     }
   }
@@ -180,19 +180,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const handleIssueClick = (requisition: any) => {
     // Check if already inactive (already issued)
     if (requisition.status === 'inactive') {
-      toast.error(`This requisition has already been issued and is locked to prevent double issuance.`)
+      systemToasts.error('Requisition Already Issued', 'This requisition has already been issued and is locked to prevent double issuance.')
       return
     }
 
     // Check if inspection is required and completed for THIS BATCH
     if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
-      toast.error(`This batch inspection is ${requisition.inspection_status}. All inspection teams must confirm before this batch can be issued. Other batches can still be issued.`)
+      systemToasts.error('Inspection Pending', `All inspection teams must confirm before this batch can be issued. ${requisition.inspection_status}`)
       return
     }
 
     // Check if requisition is already being worked on (issuance in progress)
     if (requisition.issuance_status && requisition.issuance_status !== 'completed') {
-      toast.error(`This requisition is already being worked on (status: ${requisition.issuance_status}). An issuance record already exists for this requisition.`)
+      systemToasts.error('Requisition In Progress', `This requisition is already being worked on (${requisition.issuance_status}). An issuance record already exists.`)
       return
     }
 
@@ -213,7 +213,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   const handleGenerateVoucher = async () => {
     if (!selectedRequisition || !issueFormData.batch_number) {
-      toast.error('Please fill in batch number')
+      systemToasts.error('Required Field Missing', 'Please enter a batch number for this issuance')
       return
     }
 
@@ -386,7 +386,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       link.download = fileName
       link.click()
 
-      toast.success(`Voucher ${voucherNumber} generated successfully. Requisition locked to prevent double issuance.`)
+      requisitionToasts.issued(selectedRequisition.id, voucherNumber)
       setIsIssueDialogOpen(false)
       fetchRequisitions()
     } catch (err: any) {
@@ -395,7 +395,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         requisitionId: selectedRequisition?.id,
         timestamp: new Date().toISOString(),
       })
-      toast.error(`Failed to generate voucher: ${err.message}`)
+      systemToasts.error('Voucher Generation Failed', err.message)
     } finally {
       setIsGeneratingPDF(false)
     }
