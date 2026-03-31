@@ -216,6 +216,8 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       // Set receiving officer to current user's name
       if (user?.full_name) {
         setReceivingOfficer(user.full_name)
+      } else {
+        console.log("[v0] User full_name not available:", user)
       }
 
       // Fetch and set officer in charge (Nsawam Store Head)
@@ -223,18 +225,32 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         try {
           const supabase = createClient()
           
+          // Find Nsawam location
+          const nsawamLocation = locations.find(l => l.name?.includes("Nsawam") || l.name?.includes("Stores"))
+          if (!nsawamLocation) {
+            console.log("[v0] Nsawam location not found in locations array")
+            return
+          }
+          
           // Find any store staff at Nsawam location
-          const { data: nsawamStaff } = await supabase
+          const { data: nsawamStaff, error } = await supabase
             .from("qcc_users")
             .select("id, full_name")
-            .eq("location_id", 4) // Nsawam location ID
+            .eq("location_id", nsawamLocation.id)
             .limit(1)
+
+          if (error) {
+            console.log("[v0] Error fetching Nsawam staff:", error)
+            return
+          }
 
           if (nsawamStaff && nsawamStaff.length > 0) {
             setOfficerInCharge(nsawamStaff[0].full_name || "")
+          } else {
+            console.log("[v0] No staff found at Nsawam location ID", nsawamLocation.id)
           }
         } catch (error) {
-          // Silently fail - user can enter manually
+          console.log("[v0] Exception fetching officer:", error)
         }
       }
 
@@ -244,7 +260,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       setReceivingOfficer("")
       setOfficerInCharge("")
     }
-  }, [showReturnDialog, user?.full_name])
+  }, [showReturnDialog, user?.full_name, locations])
 
   // ── Role / location helpers ──
   const userRole: string = user?.user_roles?.name ?? ""
@@ -1685,7 +1701,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         </DialogContent>
       </Dialog>
 
-      {/* ════════════════════════════════════════════════════
+      {/* ════════════════════════════════════════════���═══════
           MATERIAL RETURN BOOK DIALOG
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
