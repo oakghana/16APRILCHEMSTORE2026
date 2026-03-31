@@ -338,18 +338,18 @@ export function DigitalRequisitionWorkflow() {
       locType === 'district' ||
       locType.includes('district')
 
-    // Regional workflow: Regional Manager → Regional Store Keeper
+    // Regional workflow: Regional Manager is the FINAL APPROVER.
+    // RSK only issues — they do not appear as an approval step here.
     if (isRegional) {
       if (!req.regional_manager_id) return { role: 'Regional Manager', field: 'regional_manager_id' }
-      if (!req.regional_store_keeper_id) return { role: 'Regional Store Keeper', field: 'regional_store_keeper_id' }
-      return null
+      return null  // RM approved → ready for issuance by RSK (no further approval needed)
     }
 
-    // District workflow: District Officer → District Store Keeper
+    // District workflow: District Officer is the FINAL APPROVER.
+    // DSK only issues — they do not appear as an approval step here.
     if (isDistrict) {
       if (!req.district_officer_id) return { role: 'District Officer', field: 'district_officer_id' }
-      if (!req.district_store_keeper_id) return { role: 'District Store Keeper', field: 'district_store_keeper_id' }
-      return null
+      return null  // DO approved → ready for issuance by DSK (no further approval needed)
     }
 
     // HO workflow: HOD → Executive → Account Head → Central Store Keeper
@@ -388,8 +388,13 @@ export function DigitalRequisitionWorkflow() {
     const s = (r.status || '').toLowerCase()
     return s === 'pending' || s === 'submitted'
   })
+  // 'approved' = RM/DO/HO approved and awaiting issuance
   const approvedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'approved')
-  const issuedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'issued')
+  // 'inactive' = issued by RSK/DSK/HO Central SK; 'issued' kept for legacy records
+  const issuedReqs = requisitions.filter(r => {
+    const s = (r.status || '').toLowerCase()
+    return s === 'issued' || s === 'inactive'
+  })
   const rejectedReqs = requisitions.filter(r => (r.status || '').toLowerCase() === 'rejected')
 
   return (
@@ -635,6 +640,18 @@ export function DigitalRequisitionWorkflow() {
                     <div className="pt-3 border-t space-y-2">
                       <p className="text-xs font-medium text-muted-foreground">Approval Trail:</p>
                       <div className="flex flex-wrap gap-2 text-xs">
+                        {req.regional_manager_id && (
+                          <Badge variant="outline" className="bg-white">
+                            <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
+                            Regional Manager: {req.regional_manager_approver_name || 'Approved'}
+                          </Badge>
+                        )}
+                        {req.district_officer_id && (
+                          <Badge variant="outline" className="bg-white">
+                            <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
+                            District Officer: {req.district_officer_approver_name || 'Approved'}
+                          </Badge>
+                        )}
                         {req.hod_id && (
                           <Badge variant="outline" className="bg-white">
                             <CheckCircle2 className="h-3 w-3 mr-1 text-green-600" />
@@ -656,7 +673,11 @@ export function DigitalRequisitionWorkflow() {
                       </div>
                       <p className="text-xs text-amber-600 font-medium flex items-center gap-1">
                         <Clock className="h-3 w-3" />
-                        Awaiting issuance by Central Store Keeper
+                        {req.regional_manager_id
+                          ? 'Awaiting issuance by Regional Store Keeper'
+                          : req.district_officer_id
+                          ? 'Awaiting issuance by District Store Keeper'
+                          : 'Awaiting issuance by Central Store Keeper'}
                       </p>
                     </div>
                     
@@ -923,19 +944,49 @@ export function DigitalRequisitionWorkflow() {
               </div>
             </div>
 
-            {/* Next Approver Alert */}
+            {/* Next Approver / Status Alert */}
             {(() => {
               const nextApproverForDialog = getNextApprover(selectedRequisition)
-              return nextApproverForDialog ? (
-                <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 text-amber-600" />
-                    <span className="text-sm font-medium text-amber-800">
-                      Awaiting approval from: {nextApproverForDialog.role}
-                    </span>
+              const status = (selectedRequisition.status || '').toLowerCase()
+              const isReadyForIssuance = !nextApproverForDialog && status === 'approved'
+              const isIssued = status === 'issued' || status === 'inactive'
+              if (nextApproverForDialog) {
+                return (
+                  <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="h-4 w-4 text-amber-600" />
+                      <span className="text-sm font-medium text-amber-800">
+                        Awaiting approval from: {nextApproverForDialog.role}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ) : null
+                )
+              }
+              if (isReadyForIssuance) {
+                return (
+                  <div className="p-3 bg-green-50 rounded-lg border border-green-200">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                      <span className="text-sm font-medium text-green-800">
+                        Approved — pending issuance by Store Keeper
+                      </span>
+                    </div>
+                  </div>
+                )
+              }
+              if (isIssued) {
+                return (
+                  <div className="p-3 bg-green-50 rounded-lg border border-green-200">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                      <span className="text-sm font-medium text-green-800">
+                        Issued and completed
+                      </span>
+                    </div>
+                  </div>
+                )
+              }
+              return null
             })()}
 
             {/* Approval Remarks Input */}
