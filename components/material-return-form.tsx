@@ -27,13 +27,29 @@ interface ReturnItem {
   remarks: string;
 }
 
+interface Location {
+  id: number;
+  name: string;
+  type: string;
+}
+
+interface User {
+  id: number;
+  full_name: string;
+  email: string;
+  role_id: number;
+}
+
 interface MaterialReturnForm {
   id?: string;
   form_number: string;
-  from_location: string;
+  from_location_id: number | null;
+  from_location_name: string;
   date_created: string;
   receiving_officer: string;
+  receiving_officer_id: number | null;
   officer_in_charge: string;
+  officer_in_charge_id: number | null;
   items: ReturnItem[];
   status: 'draft' | 'submitted' | 'approved' | 'rejected';
   created_by: string;
@@ -42,12 +58,16 @@ interface MaterialReturnForm {
 export function MaterialReturnFormComponent() {
   const { toast } = useToast();
   const supabase = createClient();
+  
   const [formData, setFormData] = useState<MaterialReturnForm>({
     form_number: '',
-    from_location: '',
+    from_location_id: null,
+    from_location_name: '',
     date_created: new Date().toISOString().split('T')[0],
     receiving_officer: '',
+    receiving_officer_id: null,
     officer_in_charge: '',
+    officer_in_charge_id: null,
     items: [{ description: '', quantity: 0, folio: '', remarks: '' }],
     status: 'draft',
     created_by: '',
@@ -57,11 +77,104 @@ export function MaterialReturnFormComponent() {
   const [formNumber, setFormNumber] = useState('');
   const [returnsList, setReturnsList] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState('list');
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [accountsHead, setAccountsHead] = useState<User | null>(null);
 
   useEffect(() => {
+    loadLocations();
+    loadCurrentUser();
     generateFormNumber();
     loadReturns();
   }, []);
+
+  const loadLocations = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('qcc_locations')
+        .select('id, name, type')
+        .eq('active', true)
+        .order('name', { ascending: true });
+      
+      if (error) throw error;
+      setLocations(data || []);
+    } catch (error) {
+      console.error('Error loading locations:', error);
+      toast({ title: 'Error', description: 'Failed to load locations', variant: 'destructive' });
+    }
+  };
+
+  const loadCurrentUser = async () => {
+    try {
+      const stored = localStorage.getItem('qcc_user');
+      if (stored) {
+        const user = JSON.parse(stored);
+        const { data, error } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, email, role_id')
+          .eq('id', user.user.id)
+          .single();
+        
+        if (error) throw error;
+        if (data) {
+          setCurrentUser(data);
+          // Auto-populate receiving officer with current user
+          setFormData((prev) => ({
+            ...prev,
+            receiving_officer: data.full_name,
+            receiving_officer_id: data.id,
+            created_by: data.full_name,
+          }));
+          // Load Accounts Head
+          loadAccountsHead();
+        }
+      }
+    } catch (error) {
+      console.error('Error loading current user:', error);
+    }
+  };
+
+  const loadAccountsHead = async () => {
+    try {
+      // Get the role_id for "Accounts Head" role
+      const { data: roleData, error: roleError } = await supabase
+        .from('user_roles')
+        .select('id')
+        .ilike('name', '%account%head%')
+        .single();
+      
+      if (roleError && roleError.code !== 'PGRST116') throw roleError;
+      
+      const roleId = roleData?.id;
+      
+      // Get the first user with that role
+      const { data: userData, error: userError } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, email, role_id')
+        .eq('role_id', roleId)
+        .eq('status', 'active')
+        .limit(1)
+        .single();
+      
+      if (userError && userError.code !== 'PGRST116') throw userError;
+      
+      if (userData) {
+        setAccountsHead(userData);
+        setFormData((prev) => ({
+          ...prev,
+          officer_in_charge: userData.full_name,
+          officer_in_charge_id: userData.id,
+        }));
+      }
+    } catch (error) {
+      console.error('Error loading Accounts Head:', error);
+      // Fallback: set a default message if role not found
+      setFormData((prev) => ({
+        ...prev,
+        officer_in_charge: 'Accounts Head (TBD)',
+      }));
+    }
+  };
 
   const loadReturns = async () => {
     try {
@@ -87,7 +200,7 @@ export function MaterialReturnFormComponent() {
         .update({ status: 'processed', processed_by: user?.id, processed_at: new Date().toISOString() })
         .eq('id', returnRecord.id);
       if (error) throw error;
-      toast({ title: 'Success', description: `Return ${returnRecord.form_number} has been processed.` });
+      toast({ title: 'Success', description: `Return ${returnRecord.return_number} has been processed.` });
       loadReturns();
     } catch (error: any) {
       toast({ title: 'Error', description: 'Failed to process return.', variant: 'destructive' });
@@ -164,17 +277,24 @@ export function MaterialReturnFormComponent() {
       const user = stored ? JSON.parse(stored) : null
       if (!user) throw new Error('User not found');
 
+      // Get selected location name
+      const selectedLocation = locations.find(loc => loc.id === formData.from_location_id);
+      const locationName = selectedLocation?.name || 'Unknown Location';
+
       // Insert main form
       const { data: insertedForm, error: formError } = await supabase
         .from('material_returns')
         .insert({
-          form_number: formData.form_number,
-          from_location: formData.from_location,
-          date_created: formData.date_created,
-          receiving_officer: formData.receiving_officer,
-          officer_in_charge: formData.officer_in_charge,
+          return_number: formData.form_number,
+          from_location_id: formData.from_location_id,
+          return_date: formData.date_created,
+          receiving_officer_id: formData.receiving_officer_id,
+          officer_in_charge_id: formData.officer_in_charge_id,
+          receiving_officer_signature: formData.receiving_officer,
+          officer_in_charge_signature: formData.officer_in_charge,
           status: formData.status,
-          created_by: user.user.id,
+          from_user_id: user.user.id,
+          created_at: new Date().toISOString(),
         })
         .select();
 
@@ -183,11 +303,12 @@ export function MaterialReturnFormComponent() {
       // Insert items
       if (formData.items.length > 0) {
         const itemsToInsert = formData.items.map((item) => ({
-          material_return_id: insertedForm[0].id,
+          return_id: insertedForm[0].id,
           description: item.description,
           quantity: item.quantity,
-          folio: item.folio,
+          ledger_folio: item.folio,
           remarks: item.remarks,
+          created_at: new Date().toISOString(),
         }));
 
         const { error: itemsError } = await supabase
@@ -206,14 +327,18 @@ export function MaterialReturnFormComponent() {
       generateFormNumber();
       setFormData({
         form_number: '',
-        from_location: '',
+        from_location_id: null,
+        from_location_name: '',
         date_created: new Date().toISOString().split('T')[0],
-        receiving_officer: '',
-        officer_in_charge: '',
+        receiving_officer: currentUser?.full_name || '',
+        receiving_officer_id: currentUser?.id || null,
+        officer_in_charge: accountsHead?.full_name || '',
+        officer_in_charge_id: accountsHead?.id || null,
         items: [{ description: '', quantity: 0, folio: '', remarks: '' }],
         status: 'draft',
-        created_by: user.user.id,
+        created_by: currentUser?.full_name || '',
       });
+      loadReturns();
     } catch (error) {
       console.error('Error submitting form:', error);
       toast({
@@ -272,13 +397,13 @@ export function MaterialReturnFormComponent() {
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
-                            <span className="font-semibold text-sm">{ret.form_number}</span>
+                            <span className="font-semibold text-sm">{ret.return_number}</span>
                             {getStatusBadge(ret.status)}
                           </div>
                           <div className="text-sm text-muted-foreground space-y-0.5">
-                            <p>From: {ret.from_location || '—'}</p>
-                            <p>Date: {ret.date_created ? new Date(ret.date_created).toLocaleDateString() : '—'}</p>
-                            {ret.receiving_officer && <p>Receiving Officer: {ret.receiving_officer}</p>}
+                            <p>From Location ID: {ret.from_location_id || '—'}</p>
+                            <p>Date: {ret.return_date ? new Date(ret.return_date).toLocaleDateString() : '—'}</p>
+                            {ret.receiving_officer_signature && <p>Receiving Officer: {ret.receiving_officer_signature}</p>}
                           </div>
                         </div>
                         {canProcess && (
@@ -320,18 +445,33 @@ export function MaterialReturnFormComponent() {
           {/* Header Fields */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">From Location:</label>
-              <Input
-                value={formData.from_location}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, from_location: e.target.value }))
-                }
-                placeholder="Enter location"
-                required
-              />
+              <label className="block text-sm font-medium mb-1">From Location: *</label>
+              <Select 
+                value={formData.from_location_id?.toString() || ''} 
+                onValueChange={(value) => {
+                  const locationId = parseInt(value);
+                  const location = locations.find(l => l.id === locationId);
+                  setFormData((prev) => ({ 
+                    ...prev, 
+                    from_location_id: locationId,
+                    from_location_name: location?.name || ''
+                  }))
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select location" />
+                </SelectTrigger>
+                <SelectContent>
+                  {locations.map((location) => (
+                    <SelectItem key={location.id} value={location.id.toString()}>
+                      {location.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium mb-1">Date:</label>
+              <label className="block text-sm font-medium mb-1">Return Date: *</label>
               <Input
                 type="date"
                 value={formData.date_created}
@@ -435,11 +575,13 @@ export function MaterialReturnFormComponent() {
           {/* Officer Fields */}
           <div className="grid grid-cols-2 gap-8 mt-8 pt-8 border-t">
             <div>
-              <p className="text-sm mb-8">Receiving Officer................................................</p>
+              <p className="text-sm mb-2">Receiving Officer: <span className="font-semibold">{formData.receiving_officer}</span></p>
+              <p className="text-sm mb-8">Signature....................................................</p>
               <p className="text-xs text-gray-600">Date..................................20........</p>
             </div>
             <div>
-              <p className="text-sm mb-8">Officer in Charge................................................</p>
+              <p className="text-sm mb-2">Officer in Charge: <span className="font-semibold">{formData.officer_in_charge}</span></p>
+              <p className="text-sm mb-8">Signature....................................................</p>
             </div>
           </div>
 
