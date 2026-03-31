@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { SortableTable, type SortableColumn } from "@/components/sortable-table"
+import { SearchableSelect } from "@/components/searchable-select"
 import {
   Dialog,
   DialogContent,
@@ -503,27 +504,61 @@ export function UserManagement() {
               </CardDescription>
             </div>
           </div>
-          <div className="flex gap-2">
+          {/* Toolbar: Export / Import / Add User / Theme toggle — all in one row */}
+          <div className="flex items-center gap-2 flex-wrap">
             <Button
               size="sm"
-              onClick={() => {
-                setEditingUser(null)
-                setFormData({
-                  full_name: "",
-                  email: "",
-                  employee_id: "",
-                  role_id: "",
-                  location_id: "",
-                  department: "",
-                  password: "",
-                })
-                setDialogOpen(true)
+              variant="outline"
+              onClick={async () => {
+                const supabase = createClient()
+                const { data, error } = await supabase.from("qcc_users").select("*")
+                if (error) { toast.error("Error exporting users: " + error.message); return }
+                const csvRows = [
+                  ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
+                  ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
+                ]
+                const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
+                const blob = new Blob([csvContent], { type: "text/csv" })
+                const url = window.URL.createObjectURL(blob)
+                const a = document.createElement("a"); a.href = url; a.download = "users.csv"
+                document.body.appendChild(a); a.click(); document.body.removeChild(a)
+                window.URL.revokeObjectURL(url)
               }}
-              className="gap-2 bg-primary hover:bg-primary/90"
+              className="gap-2"
             >
-              <Plus className="h-4 w-4" />
-              Add User
+              Export CSV
             </Button>
+
+            <Button size="sm" variant="outline" asChild className="gap-2">
+              <label className="cursor-pointer">
+                Import CSV
+                <input
+                  type="file"
+                  accept=".csv"
+                  style={{ display: "none" }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]; if (!file) return
+                    const text = await file.text()
+                    const lines = text.split("\n").filter(Boolean)
+                    const [header, ...rows] = lines
+                    const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
+                    const users = rows.map((row) => {
+                      const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
+                      const obj: Record<string,string> = {}
+                      columns.forEach((col, idx) => { obj[col] = values[idx] })
+                      return obj
+                    })
+                    const supabase = createClient()
+                    const { error } = await supabase.from("qcc_users").insert(users)
+                    if (error) { toast.error("Error importing users: " + error.message) }
+                    else { toast.success("Users imported successfully!"); loadUsers() }
+                  }}
+                />
+              </label>
+            </Button>
+
+            <div className="flex-1" />
+
             <Button
               size="sm"
               variant="outline"
@@ -531,92 +566,22 @@ export function UserManagement() {
               className="gap-2"
               title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
             >
-              {theme === "light" ? (
-                <Moon className="h-4 w-4" />
-              ) : (
-                <Sun className="h-4 w-4" />
-              )}
+              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingUser(null)
+                setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
+                setDialogOpen(true)
+              }}
+              className="gap-2 bg-primary hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" />
+              Add User
             </Button>
           </div>
-        </div>
-        <div className="flex gap-2 mt-4">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    const supabase = createClient();
-                    const { data, error } = await supabase.from("qcc_users").select("*");
-                    if (error) {
-                      alert("Error exporting users: " + error.message);
-                      return;
-                    }
-                    const csvRows = [
-                      ["id", "full_name", "email", "employee_id", "role_id", "location_id", "department", "status", "created_at", "updated_at"],
-                      ...(data || []).map((u) => [
-                        u.id,
-                        u.full_name,
-                        u.email,
-                        u.employee_id,
-                        u.role_id,
-                        u.location_id,
-                        u.department,
-                        u.status,
-                        u.created_at,
-                        u.updated_at,
-                      ]),
-                    ];
-                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-                    const blob = new Blob([csvContent], { type: "text/csv" });
-                    const url = window.URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = "users.csv";
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    window.URL.revokeObjectURL(url);
-                  }}
-                >
-                  Export CSV
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  asChild
-                >
-                  <label>
-                    Import CSV
-                    <input
-                      type="file"
-                      accept=".csv"
-                      style={{ display: "none" }}
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const text = await file.text();
-                        const lines = text.split("\n").filter(Boolean);
-                        const [header, ...rows] = lines;
-                        const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
-                        const users = rows.map((row) => {
-                          const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
-                          const obj = {};
-                          columns.forEach((col, idx) => {
-                            obj[col] = values[idx];
-                          });
-                          return obj;
-                        });
-                        const supabase = createClient();
-                        const { error } = await supabase.from("qcc_users").insert(users);
-                        if (error) {
-                          alert("Error importing users: " + error.message);
-                        } else {
-                          alert("Users imported successfully!");
-                          loadUsers();
-                        }
-                      }}
-                    />
-                  </label>
-                </Button>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
@@ -680,67 +645,41 @@ export function UserManagement() {
                   <Label htmlFor="role" className="text-sm font-medium">
                     Role *
                   </Label>
-                  <Select
+                  <SearchableSelect
+                    options={roles.map((r) => ({ value: r.id.toString(), label: r.name }))}
                     value={formData.role_id}
                     onValueChange={(value) => setFormData({ ...formData, role_id: value })}
-                  >
-                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
-                      <SelectValue placeholder="Select role" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      {roles.map((role) => (
-                        <SelectItem key={role.id} value={role.id.toString()}>
-                          {role.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Select role"
+                    searchPlaceholder="Search roles..."
+                    emptyMessage="No roles found."
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="location" className="text-sm font-medium flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-muted-foreground" />
                     Location *
                   </Label>
-                  <Select
+                  <SearchableSelect
+                    options={locations.map((l) => ({ value: l.id.toString(), label: l.name }))}
                     value={formData.location_id}
                     onValueChange={(value) => setFormData({ ...formData, location_id: value })}
-                  >
-                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
-                      <SelectValue placeholder="Select location" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      {locations.map((location) => (
-                        <SelectItem key={location.id} value={location.id.toString()}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Select location"
+                    searchPlaceholder="Search locations..."
+                    emptyMessage="No locations found."
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="department" className="text-sm font-medium">
                     Department *
                   </Label>
-                  <Select
+                  <SearchableSelect
+                    options={departments.map((d) => ({ value: d.name, label: d.name }))}
                     value={formData.department}
                     onValueChange={(val) => setFormData({ ...formData, department: val })}
-                    required
-                  >
-                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
-                      <SelectValue placeholder="Select department" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50 max-h-56 overflow-y-auto">
-                      {departments.length === 0 ? (
-                        <SelectItem value="_none" disabled>No active departments found</SelectItem>
-                      ) : (
-                        departments.map((dept) => (
-                          <SelectItem key={dept.id} value={dept.name}>
-                            {dept.name}
-                          </SelectItem>
-                        ))
-                      )}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Select department"
+                    searchPlaceholder="Search departments..."
+                    emptyMessage="No active departments found."
+                  />
                 </div>
                 {!editingUser && (
                   <div className="space-y-2">
