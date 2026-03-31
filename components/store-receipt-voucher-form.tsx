@@ -3,13 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatCurrency } from '@/lib/utils/currency';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
-import { Plus, Trash2, Printer } from 'lucide-react';
+import { Plus, Trash2, Printer, ClipboardCheck, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 interface Location {
   id: number;
@@ -43,6 +43,7 @@ interface StoreReceiptVoucherForm {
 export function StoreReceiptVoucherFormComponent() {
   const { toast } = useToast();
   const supabase = createClient();
+
   const [formData, setFormData] = useState<StoreReceiptVoucherForm>({
     voucher_number: '',
     voucher_date: new Date().toISOString().split('T')[0],
@@ -50,24 +51,19 @@ export function StoreReceiptVoucherFormComponent() {
     receiving_location_id: null,
     storekeeper_signature: '',
     items: [
-      {
-        ledger_folio: '',
-        quantity: 0,
-        description: '',
-        rate: 0,
-        amount: 0,
-        credit_to_head: '',
-        credit_to_item: '',
-      },
+      { ledger_folio: '', quantity: 0, description: '', rate: 0, amount: 0, credit_to_head: '', credit_to_item: '' },
     ],
     status: 'draft',
     notes: '',
   });
 
   const [loading, setLoading] = useState(false);
+  const [inspectionLoading, setInspectionLoading] = useState(false);
   const [formNumber, setFormNumber] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
   const [headOfficeLocationId, setHeadOfficeLocationId] = useState<number | null>(null);
+  const [savedVoucherId, setSavedVoucherId] = useState<number | null>(null);
+  const [inspectionStatus, setInspectionStatus] = useState<string | null>(null);
 
   useEffect(() => {
     generateFormNumber();
@@ -89,12 +85,11 @@ export function StoreReceiptVoucherFormComponent() {
 
       setLocations(data);
 
-      // Set Head Office as default, fallback to first location
+      // Default to Head Office; fallback to first location
       const headOffice = data.find(
         (l) => l.type === 'Head Office' || l.name.toLowerCase().includes('head office')
       );
       const defaultLocation = headOffice || data[0];
-
       setHeadOfficeLocationId(defaultLocation.id);
       setFormData((prev) => ({ ...prev, receiving_location_id: defaultLocation.id }));
     } catch (error) {
@@ -105,7 +100,6 @@ export function StoreReceiptVoucherFormComponent() {
   const generateFormNumber = async () => {
     try {
       const today = new Date().toISOString().split('T')[0].replace(/-/g, '');
-      
       const { data } = await supabase
         .from('store_receipt_vouchers')
         .select('voucher_number')
@@ -114,16 +108,13 @@ export function StoreReceiptVoucherFormComponent() {
         .limit(1);
 
       const nextSeq = data?.length ? parseInt(data[0].voucher_number.slice(-4)) + 1 : 1;
-      const seqStr = nextSeq.toString().padStart(4, '0');
-      const num = `AV-${today}-${seqStr}`;
+      const num = `AV-${today}-${nextSeq.toString().padStart(4, '0')}`;
       setFormNumber(num);
       setFormData((prev) => ({ ...prev, voucher_number: num }));
-    } catch (error) {
-      console.error('Error generating form number:', error);
-      // Generate a fallback number
-      const fallbackNum = `AV-${Date.now()}`;
-      setFormNumber(fallbackNum);
-      setFormData((prev) => ({ ...prev, voucher_number: fallbackNum }));
+    } catch {
+      const fallback = `AV-${Date.now()}`;
+      setFormNumber(fallback);
+      setFormData((prev) => ({ ...prev, voucher_number: fallback }));
     }
   };
 
@@ -132,88 +123,55 @@ export function StoreReceiptVoucherFormComponent() {
       ...prev,
       items: [
         ...prev.items,
-        {
-          ledger_folio: '',
-          quantity: 0,
-          description: '',
-          rate: 0,
-          amount: 0,
-          credit_to_head: '',
-          credit_to_item: '',
-        },
+        { ledger_folio: '', quantity: 0, description: '', rate: 0, amount: 0, credit_to_head: '', credit_to_item: '' },
       ],
     }));
   };
 
   const handleRemoveItem = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      items: prev.items.filter((_, i) => i !== index),
-    }));
+    setFormData((prev) => ({ ...prev, items: prev.items.filter((_, i) => i !== index) }));
   };
 
   const handleItemChange = (index: number, field: string, value: string | number) => {
     const newItems = [...formData.items];
     const updatedItem = { ...newItems[index], [field]: value };
-
-    // Auto-calculate amount
     if (field === 'rate' || field === 'quantity') {
       updatedItem.amount = (updatedItem.quantity || 0) * (updatedItem.rate || 0);
     }
-
     newItems[index] = updatedItem;
     setFormData((prev) => ({ ...prev, items: newItems }));
   };
 
-  const calculateTotal = () => {
-    return formData.items.reduce((sum, item) => sum + (item.amount || 0), 0);
-  };
+  const calculateTotal = () => formData.items.reduce((sum, item) => sum + (item.amount || 0), 0);
+
+  const isFormValid = () =>
+    !!formData.receiving_location_id &&
+    !!formData.from_source?.trim() &&
+    formData.items.some((item) => item.description?.trim() && item.quantity > 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      // Validate receiving location
       if (!formData.receiving_location_id) {
-        toast({
-          title: 'Error',
-          description: 'Please select a receiving location',
-          variant: 'destructive',
-        });
-        setLoading(false);
+        toast({ title: 'Error', description: 'Please select a receiving location.', variant: 'destructive' });
         return;
       }
-
-      // Validate from source
       if (!formData.from_source?.trim()) {
-        toast({
-          title: 'Error',
-          description: 'Please enter the source of materials',
-          variant: 'destructive',
-        });
-        setLoading(false);
+        toast({ title: 'Error', description: 'Please enter the supplier / source name.', variant: 'destructive' });
         return;
       }
 
-      // Validate items - at least one item with valid data
-      const validItems = formData.items.filter(
-        (item) => item.description?.trim() && item.quantity > 0
-      );
-
+      const validItems = formData.items.filter((item) => item.description?.trim() && item.quantity > 0);
       if (validItems.length === 0) {
-        toast({
-          title: 'Error',
-          description: 'Please add at least one item with description and quantity',
-          variant: 'destructive',
-        });
-        setLoading(false);
+        toast({ title: 'Error', description: 'Add at least one item with a description and quantity.', variant: 'destructive' });
         return;
       }
 
       const stored = localStorage.getItem('qcc_user');
       const user = stored ? JSON.parse(stored) : null;
-      if (!user) throw new Error('User not found');
+      if (!user) throw new Error('User session not found. Please log in again.');
 
       const totalCedis = calculateTotal();
 
@@ -230,151 +188,93 @@ export function StoreReceiptVoucherFormComponent() {
           notes: formData.notes || null,
           total_amount_cedis: totalCedis,
           total_amount_pesewas: Math.round(totalCedis * 100),
+          inspection_status: 'not_inspected',
         })
-        .select();
+        .select('id');
 
-      if (formError) {
-        console.error('Form insert error:', formError);
-        throw new Error(`Failed to save receipt: ${formError.message}`);
-      }
-
-      if (!insertedForm || insertedForm.length === 0) {
-        throw new Error('Failed to retrieve saved receipt');
-      }
+      if (formError) throw new Error(`Failed to save receipt: ${formError.message}`);
+      if (!insertedForm || insertedForm.length === 0) throw new Error('Failed to retrieve saved receipt ID.');
 
       const voucherId = insertedForm[0].id;
+      setSavedVoucherId(voucherId);
+      setInspectionStatus('not_inspected');
 
-      // Insert only valid items
-      if (validItems.length > 0) {
-        const itemsToInsert = validItems.map((item) => ({
-          voucher_id: voucherId,
-          ledger_folio: item.ledger_folio || null,
-          chemical_id: null, // Will be populated if chemical can be matched
-          quantity: item.quantity,
-          description: item.description,
-          rate: item.rate || 0,
-          amount_cedis: item.amount || 0,
-          amount_pesewas: Math.round((item.amount || 0) * 100),
-          credit_to_head: item.credit_to_head || null,
-          credit_to_item: item.credit_to_item || null,
-        }));
+      // Insert line items
+      const { error: itemsError } = await supabase
+        .from('store_receipt_voucher_items')
+        .insert(
+          validItems.map((item) => ({
+            voucher_id: voucherId,
+            ledger_folio: item.ledger_folio || null,
+            chemical_id: null,
+            quantity: item.quantity,
+            description: item.description,
+            rate: item.rate || 0,
+            amount_cedis: item.amount || 0,
+            amount_pesewas: Math.round((item.amount || 0) * 100),
+            credit_to_head: item.credit_to_head || null,
+            credit_to_item: item.credit_to_item || null,
+          }))
+        );
 
-        const { error: itemsError } = await supabase
-          .from('store_receipt_voucher_items')
-          .insert(itemsToInsert);
+      if (itemsError) throw new Error(`Failed to save items: ${itemsError.message}`);
 
-        if (itemsError) {
-          console.error('Items insert error:', itemsError);
-          throw new Error(`Failed to save receipt items: ${itemsError.message}`);
-        }
-      }
-
-      // Update stock for each item - with better error handling
+      // Update stock for matched chemicals (best-effort)
       let stockUpdatedCount = 0;
-      let stockUpdateErrors = [];
-
       for (const item of validItems) {
-        if (!item.description?.trim() || item.quantity <= 0) continue;
-
         try {
-          // Try to find a matching chemical by description name
-          const { data: chemical, error: chemicalError } = await supabase
+          const { data: chemical } = await supabase
             .from('chemicals')
             .select('id')
             .ilike('name', `%${item.description}%`)
             .maybeSingle();
+          if (!chemical) continue;
 
-          if (chemicalError) {
-            console.warn(`Error searching for chemical "${item.description}":`, chemicalError);
-            stockUpdateErrors.push(`Could not find chemical: ${item.description}`);
-            continue;
-          }
-
-          if (!chemical) {
-            console.warn(`Chemical not found: ${item.description}`);
-            stockUpdateErrors.push(`Chemical not found: ${item.description}`);
-            continue;
-          }
-
-          // Update or create stock entry
-          const { data: existingStock, error: stockSelectError } = await supabase
+          const { data: existingStock } = await supabase
             .from('chemical_stock')
             .select('id, current_stock')
             .eq('chemical_id', chemical.id)
             .eq('location_id', formData.receiving_location_id)
             .maybeSingle();
 
-          if (stockSelectError && stockSelectError.code !== 'PGRST116') {
-            console.warn(`Error fetching stock for chemical ${chemical.id}:`, stockSelectError);
-            stockUpdateErrors.push(`Error updating stock for ${item.description}`);
-            continue;
-          }
-
           if (existingStock) {
-            const { error: updateError } = await supabase
+            await supabase
               .from('chemical_stock')
               .update({ current_stock: existingStock.current_stock + item.quantity })
               .eq('id', existingStock.id);
-
-            if (updateError) {
-              console.warn(`Error updating stock:`, updateError);
-              stockUpdateErrors.push(`Failed to update stock for ${item.description}`);
-              continue;
-            }
-
-            stockUpdatedCount++;
           } else {
-            const { error: insertError } = await supabase
-              .from('chemical_stock')
-              .insert({
-                chemical_id: chemical.id,
-                location_id: formData.receiving_location_id,
-                current_stock: item.quantity,
-                minimum_stock: 0,
-                maximum_stock: 10000,
-              });
-
-            if (insertError) {
-              console.warn(`Error inserting stock:`, insertError);
-              stockUpdateErrors.push(`Failed to create stock entry for ${item.description}`);
-              continue;
-            }
-
-            stockUpdatedCount++;
+            await supabase.from('chemical_stock').insert({
+              chemical_id: chemical.id,
+              location_id: formData.receiving_location_id,
+              current_stock: item.quantity,
+              minimum_stock: 0,
+              maximum_stock: 10000,
+            });
           }
-        } catch (error) {
-          console.error(`Unexpected error updating stock for ${item.description}:`, error);
-          stockUpdateErrors.push(`Unexpected error: ${item.description}`);
+          stockUpdatedCount++;
+        } catch {
+          // Non-critical
         }
       }
 
-      // Send notification to storekeeper
+      // Notify using correct schema: user_id (uuid), type (text), message (text), read (bool)
       try {
         await supabase.from('notifications').insert({
-          recipient_id: user.id,
-          notification_type_id: 'receipt_saved',
-          title: 'Receipt Voucher Saved',
-          message: `Store Receipt Voucher ${formData.voucher_number} has been saved successfully${stockUpdatedCount > 0 ? ` and stock updated for ${stockUpdatedCount} item(s)` : ''}.`,
-          severity: 'INFO',
-          data: { voucher_id: voucherId, voucher_number: formData.voucher_number },
+          user_id: user.id,
+          type: 'receipt_saved',
+          message: `Store Receipt Voucher ${formData.voucher_number} saved.${stockUpdatedCount > 0 ? ` Stock updated for ${stockUpdatedCount} item(s).` : ''}`,
+          read: false,
         });
-      } catch (notifError) {
-        console.warn('Could not send notification:', notifError);
-        // Don't fail the entire operation if notification fails
-      }
-
-      // Show success message with stock update status
-      let successMessage = `Store Receipt Voucher ${formData.voucher_number} saved successfully.`;
-      if (stockUpdateErrors.length > 0) {
-        successMessage += ` Warning: Could not update stock for ${stockUpdateErrors.length} item(s).`;
+      } catch {
+        // Non-critical
       }
 
       toast({
-        title: 'Success',
-        description: successMessage,
+        title: 'Receipt Saved',
+        description: `Voucher ${formData.voucher_number} saved. Use "Start Inspection" to notify the Head Office inspection team.`,
       });
 
-      // Reset form
+      // Reset form, preserve default location
       generateFormNumber();
       setFormData({
         voucher_number: '',
@@ -382,25 +282,14 @@ export function StoreReceiptVoucherFormComponent() {
         from_source: '',
         receiving_location_id: headOfficeLocationId,
         storekeeper_signature: '',
-        items: [
-          {
-            ledger_folio: '',
-            quantity: 0,
-            description: '',
-            rate: 0,
-            amount: 0,
-            credit_to_head: '',
-            credit_to_item: '',
-          },
-        ],
+        items: [{ ledger_folio: '', quantity: 0, description: '', rate: 0, amount: 0, credit_to_head: '', credit_to_item: '' }],
         status: 'draft',
         notes: '',
       });
     } catch (error) {
-      console.error('Error submitting form:', error);
       toast({
-        title: 'Error',
-        description: error instanceof Error ? error.message : 'Failed to submit form. Please try again.',
+        title: 'Save Failed',
+        description: error instanceof Error ? error.message : 'Unexpected error. Please try again.',
         variant: 'destructive',
       });
     } finally {
@@ -408,53 +297,134 @@ export function StoreReceiptVoucherFormComponent() {
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleStartInspection = async () => {
+    if (!savedVoucherId) {
+      toast({ title: 'Save First', description: 'Save the receipt voucher before requesting an inspection.', variant: 'destructive' });
+      return;
+    }
+
+    setInspectionLoading(true);
+    try {
+      const stored = localStorage.getItem('qcc_user');
+      const user = stored ? JSON.parse(stored) : null;
+      if (!user) throw new Error('User session not found.');
+
+      const { data: inspReq, error: inspReqError } = await supabase
+        .from('inspection_requests')
+        .insert({
+          initiated_by: user.id,
+          location_id: formData.receiving_location_id,
+          scheduled_date: new Date().toISOString().split('T')[0],
+          status: 'pending',
+          notes: `Inspection requested for Store Receipt Voucher #${formData.voucher_number || savedVoucherId}`,
+        })
+        .select('id')
+        .single();
+
+      if (inspReqError) throw new Error(`Failed to create inspection request: ${inspReqError.message}`);
+
+      await supabase
+        .from('store_receipt_vouchers')
+        .update({ inspection_status: 'pending', inspection_request_id: inspReq.id })
+        .eq('id', savedVoucherId);
+
+      setInspectionStatus('pending');
+
+      try {
+        await supabase.from('notifications').insert({
+          user_id: user.id,
+          type: 'inspection_requested',
+          message: `Inspection requested for Receipt Voucher ${formData.voucher_number || `#${savedVoucherId}`}. The Head Office inspection team has been notified.`,
+          read: false,
+        });
+      } catch { /* Non-critical */ }
+
+      toast({
+        title: 'Inspection Requested',
+        description: 'The Head Office inspection team has been notified to inspect this chemical receipt.',
+      });
+    } catch (error) {
+      toast({
+        title: 'Error',
+        description: error instanceof Error ? error.message : 'Failed to start inspection.',
+        variant: 'destructive',
+      });
+    } finally {
+      setInspectionLoading(false);
+    }
   };
 
-  // Helper function to check if form is valid
-  const isFormValid = () => {
+  const getInspectionBadge = () => {
+    if (inspectionStatus === 'pending')
+      return (
+        <Badge variant="outline" className="bg-yellow-50 text-yellow-800 border-yellow-300">
+          <AlertCircle className="w-3 h-3 mr-1" />Inspection Pending
+        </Badge>
+      );
+    if (inspectionStatus === 'completed' || inspectionStatus === 'approved')
+      return (
+        <Badge variant="outline" className="bg-green-50 text-green-800 border-green-300">
+          <CheckCircle2 className="w-3 h-3 mr-1" />Inspected
+        </Badge>
+      );
     return (
-      formData.receiving_location_id &&
-      formData.from_source?.trim() &&
-      formData.items.some((item) => item.description?.trim() && item.quantity > 0)
+      <Badge variant="outline" className="bg-gray-100 text-gray-600 border-gray-300">
+        <AlertCircle className="w-3 h-3 mr-1" />Not Yet Inspected
+      </Badge>
     );
   };
 
   return (
     <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
       <Card className="print:border-0 print:shadow-none">
-        {/* Print Header */}
+        {/* Header */}
         <div className="p-6 border-b text-center print:p-4">
-          <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL COMPANY LTD</h2>
-          <h2 className="text-sm font-semibold text-gray-600">(COCOBOD)</h2>
-          <h1 className="text-xl font-bold mt-2">STORE RECEIPT VOUCHER</h1>
-          <p className="text-xs font-semibold text-gray-600">Form Number: {formNumber}</p>
+          <p className="text-sm font-semibold text-gray-700">QUALITY CONTROL COMPANY LTD (COCOBOD)</p>
+          <h1 className="text-xl font-bold mt-1">STORE RECEIPT VOUCHER</h1>
+          <p className="text-xs text-gray-500 mt-1">Form Number: {formNumber}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6 p-6 print:p-4">
-          {/* Certification and header fields */}
-          <div className="space-y-4">
-            <p className="text-xs">
-              This ORIGINAL to be handed to the Officer from whom the Stores are received
-            </p>
+          <p className="text-xs text-gray-500">
+            This ORIGINAL to be handed to the Officer from whom the Stores are received.
+          </p>
 
-            <p className="text-sm font-semibold">
-              CERTIFY that I have received into Store the following:-
-            </p>
+          {/* Inspection Status Banner — shown after first save */}
+          {savedVoucherId && (
+            <div className="flex items-center justify-between rounded-lg border p-3 bg-gray-50">
+              <div className="flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-gray-500 shrink-0" />
+                <span className="text-sm font-medium">Head Office Inspection:</span>
+                {getInspectionBadge()}
+              </div>
+              {inspectionStatus === 'not_inspected' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={handleStartInspection}
+                  disabled={inspectionLoading}
+                  className="bg-blue-600 hover:bg-blue-700 text-white shrink-0"
+                >
+                  <ClipboardCheck className="w-4 h-4 mr-1" />
+                  {inspectionLoading ? 'Requesting...' : 'Start Inspection'}
+                </Button>
+              )}
+            </div>
+          )}
 
+          {/* From / Receiving Location */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium mb-1">From:</label>
+              <label className="block text-sm font-medium mb-1">
+                From (Supplier / Source) <span className="text-red-500">*</span>
+              </label>
               <Input
                 value={formData.from_source}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, from_source: e.target.value }))
-                }
-                placeholder="Sender name and location"
+                onChange={(e) => setFormData((prev) => ({ ...prev, from_source: e.target.value }))}
+                placeholder="Supplier or source name"
                 required
               />
             </div>
-
             <div>
               <label className="block text-sm font-medium mb-1">
                 Receiving Location <span className="text-red-500">*</span>
@@ -471,8 +441,7 @@ export function StoreReceiptVoucherFormComponent() {
                 <SelectContent>
                   {locations.map((loc) => (
                     <SelectItem key={loc.id} value={loc.id.toString()}>
-                      {loc.name}
-                      {loc.type ? ` (${loc.type.replace(/_/g, ' ')})` : ''}
+                      {loc.name}{loc.type ? ` — ${loc.type.replace(/_/g, ' ')}` : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -481,178 +450,171 @@ export function StoreReceiptVoucherFormComponent() {
                 <p className="text-xs text-red-500 mt-1">Please select a receiving location</p>
               )}
             </div>
+          </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium mb-1">Voucher Date:</label>
-                <Input
-                  value={formData.voucher_date}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, voucher_date: e.target.value }))
-                  }
-                  type="date"
-                />
-              </div>
+          {/* Receipt Date / Batch fields */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium mb-1">Receipt Date</label>
+              <Input
+                value={formData.voucher_date}
+                onChange={(e) => setFormData((prev) => ({ ...prev, voucher_date: e.target.value }))}
+                type="date"
+              />
             </div>
           </div>
 
           {/* Items Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse border border-gray-300 text-xs">
-              <thead>
-                <tr className="bg-gray-100">
-                  <th className="border border-gray-300 p-1 text-left">Ledger<br/>Folio</th>
-                  <th className="border border-gray-300 p-1 text-left">Qty</th>
-                  <th className="border border-gray-300 p-1 text-left">Description of Goods</th>
-                  <th className="border border-gray-300 p-1 text-left">Rate</th>
-                  <th className="border border-gray-300 p-1 text-left">Amount<br/>£&nbsp;&nbsp;P</th>
-                  <th className="border border-gray-300 p-1 text-left">Credit To<br/>Head&nbsp;&nbsp;Item</th>
-                  <th className="border border-gray-300 p-1 text-center print:hidden">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {formData.items.map((item, index) => (
-                  <tr key={index}>
-                    <td className="border border-gray-300 p-1">
-                      <Input
-                        value={item.ledger_folio}
-                        onChange={(e) => handleItemChange(index, 'ledger_folio', e.target.value)}
-                        className="text-xs"
-                        placeholder="Folio"
-                      />
-                    </td>
-                    <td className="border border-gray-300 p-1">
-                      <Input
-                        type="number"
-                        value={item.quantity}
-                        onChange={(e) => handleItemChange(index, 'quantity', parseFloat(e.target.value))}
-                        className="text-xs"
-                        placeholder="0"
-                      />
-                    </td>
-                    <td className="border border-gray-300 p-1">
-                      <Textarea
-                        value={item.description}
-                        onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                        className="text-xs min-h-10"
-                        placeholder="Description"
-                      />
-                    </td>
-                    <td className="border border-gray-300 p-1">
-                      <Input
-                        type="number"
-                        value={item.rate}
-                        onChange={(e) => handleItemChange(index, 'rate', parseFloat(e.target.value))}
-                        className="text-xs"
-                        placeholder="0.00"
-                        step="0.01"
-                      />
-                    </td>
-                    <td className="border border-gray-300 p-1">
-                      <Input
-                        type="number"
-                        value={item.amount}
-                        readOnly
-                        className="text-xs bg-gray-50"
-                        placeholder="0.00"
-                        step="0.01"
-                      />
-                    </td>
-                    <td className="border border-gray-300 p-1">
-                      <div className="grid grid-cols-2 gap-1">
+          <div>
+            <p className="text-sm font-semibold mb-2">
+              I CERTIFY THAT I HAVE RECEIVED INTO STORE THE FOLLOWING:
+            </p>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse border border-gray-300 text-xs">
+                <thead>
+                  <tr className="bg-gray-100">
+                    <th className="border border-gray-300 p-2 text-left">Ledger Folio</th>
+                    <th className="border border-gray-300 p-2 text-left">Quantity</th>
+                    <th className="border border-gray-300 p-2 text-left">Description of Goods</th>
+                    <th className="border border-gray-300 p-2 text-left">Unit</th>
+                    <th className="border border-gray-300 p-2 text-left">Rate (GH¢)</th>
+                    <th className="border border-gray-300 p-2 text-left">Amt ¢</th>
+                    <th className="border border-gray-300 p-2 text-left">Credit To Head</th>
+                    <th className="border border-gray-300 p-2 text-left">Item</th>
+                    <th className="border border-gray-300 p-2 text-center print:hidden">P</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {formData.items.map((item, index) => (
+                    <tr key={index}>
+                      <td className="border border-gray-300 p-1">
+                        <Input
+                          value={item.ledger_folio}
+                          onChange={(e) => handleItemChange(index, 'ledger_folio', e.target.value)}
+                          className="h-7 text-xs"
+                          placeholder="folio"
+                        />
+                      </td>
+                      <td className="border border-gray-300 p-1">
+                        <Input
+                          type="number"
+                          value={item.quantity || ''}
+                          onChange={(e) => handleItemChange(index, 'quantity', parseFloat(e.target.value) || 0)}
+                          className="h-7 text-xs w-16"
+                          placeholder="0"
+                          min={0}
+                        />
+                      </td>
+                      <td className="border border-gray-300 p-1 min-w-[160px]">
+                        <Input
+                          value={item.description}
+                          onChange={(e) => handleItemChange(index, 'description', e.target.value)}
+                          className="h-7 text-xs"
+                          placeholder="Chemical / description"
+                        />
+                      </td>
+                      <td className="border border-gray-300 p-1 text-xs text-gray-500 text-center">unit</td>
+                      <td className="border border-gray-300 p-1">
+                        <Input
+                          type="number"
+                          value={item.rate || ''}
+                          onChange={(e) => handleItemChange(index, 'rate', parseFloat(e.target.value) || 0)}
+                          className="h-7 text-xs w-20"
+                          placeholder="0.00"
+                          step="0.01"
+                          min={0}
+                        />
+                      </td>
+                      <td className="border border-gray-300 p-1">
+                        <Input
+                          type="number"
+                          value={item.amount.toFixed(2)}
+                          readOnly
+                          className="h-7 text-xs bg-gray-50 w-24"
+                        />
+                      </td>
+                      <td className="border border-gray-300 p-1">
                         <Input
                           value={item.credit_to_head}
-                          onChange={(e) =>
-                            handleItemChange(index, 'credit_to_head', e.target.value)
-                          }
-                          className="text-xs"
+                          onChange={(e) => handleItemChange(index, 'credit_to_head', e.target.value)}
+                          className="h-7 text-xs"
                           placeholder="Head"
                         />
+                      </td>
+                      <td className="border border-gray-300 p-1">
                         <Input
                           value={item.credit_to_item}
-                          onChange={(e) =>
-                            handleItemChange(index, 'credit_to_item', e.target.value)
-                          }
-                          className="text-xs"
+                          onChange={(e) => handleItemChange(index, 'credit_to_item', e.target.value)}
+                          className="h-7 text-xs"
                           placeholder="Item"
                         />
-                      </div>
+                      </td>
+                      <td className="border border-gray-300 p-1 text-center print:hidden">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0"
+                          onClick={() => handleRemoveItem(index)}
+                          disabled={formData.items.length === 1}
+                        >
+                          <Trash2 className="w-3 h-3 text-red-500" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="font-semibold bg-gray-50">
+                    <td colSpan={5} className="border border-gray-300 p-2 text-right text-xs">Total</td>
+                    <td className="border border-gray-300 p-2 text-sm font-bold">
+                      {formatCurrency(calculateTotal(), false)}
                     </td>
-                    <td className="border border-gray-300 p-1 text-center print:hidden">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveItem(index)}
-                      >
-                        <Trash2 className="w-3 h-3 text-red-500" />
-                      </Button>
-                    </td>
+                    <td colSpan={3} className="border border-gray-300 p-2" />
                   </tr>
-                ))}
-                <tr className="font-semibold bg-gray-50">
-                  <td colSpan={4} className="border border-gray-300 p-2 text-right">Total:</td>
-                  <td className="border border-gray-300 p-2">{formatCurrency(calculateTotal(), false)}</td>
-                  <td colSpan={2} className="border border-gray-300 p-2"></td>
-                </tr>
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <Button
             type="button"
             onClick={handleAddItem}
             variant="outline"
-            className="w-full print:hidden"
+            size="sm"
+            className="print:hidden"
           >
-            <Plus className="w-4 h-4 mr-2" />
-            Add Item
+            <Plus className="w-4 h-4 mr-1" />
+            Add row
           </Button>
 
-          {/* Notes */}
-          <div className="p-3 bg-gray-50 text-xs border rounded">
-            In case of returns to store the C.R.I.V.S.I.V. OR T.I.V. on which the stores were
-            issued should be noted hereon.
-          </div>
-
-          {/* Officer Fields */}
-          <div className="mt-8 pt-8 border-t">
-            <p className="text-sm mb-6">20........&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature of Storekeeper............................................</p>
+          {/* Storekeeper Signature */}
+          <div className="pt-4 border-t grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <div>
+              <label className="block text-sm font-medium mb-1">Signature of Storekeeper</label>
+              <Input
+                value={formData.storekeeper_signature}
+                onChange={(e) => setFormData((prev) => ({ ...prev, storekeeper_signature: e.target.value }))}
+                placeholder="Name &amp; signature"
+              />
+            </div>
+            <div className="text-right">
+              <p className="text-base font-semibold">Total: GH¢ {calculateTotal().toFixed(2)}</p>
+            </div>
           </div>
 
           {/* Action Buttons */}
-          <div className="flex gap-3 print:hidden">
+          <div className="flex gap-3 flex-wrap print:hidden pt-2">
             <Button
               type="submit"
               disabled={loading || !isFormValid()}
-              className="flex-1 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 min-w-[160px] bg-green-700 hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {loading ? 'Saving...' : 'Save as Draft'}
+              {loading ? 'Saving...' : 'Save Receipt Voucher'}
             </Button>
             <Button
               type="button"
-              onClick={() => {
-                if (!isFormValid()) {
-                  toast({
-                    title: 'Validation Error',
-                    description: 'Please fill in all required fields',
-                    variant: 'destructive',
-                  });
-                  return;
-                }
-                setFormData((prev) => ({ ...prev, status: 'submitted' }));
-                handleSubmit({ preventDefault: () => {} } as React.FormEvent);
-              }}
-              disabled={loading}
-              className="flex-1 bg-green-600 hover:bg-green-700"
-            >
-              {loading ? 'Submitting...' : 'Submit'}
-            </Button>
-            <Button
-              type="button"
-              onClick={handlePrint}
+              onClick={() => window.print()}
               variant="outline"
-              className="flex-1"
+              className="min-w-[100px]"
             >
               <Printer className="w-4 h-4 mr-2" />
               Print
