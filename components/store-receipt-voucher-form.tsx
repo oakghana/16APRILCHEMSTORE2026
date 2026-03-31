@@ -5,11 +5,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Card } from '@/components/ui/card';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatCurrency } from '@/lib/utils/currency';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer } from 'lucide-react';
-import { LocationSelector } from '@/components/location-selector';
+
+interface Location {
+  id: number;
+  name: string;
+  type: string;
+}
 
 interface StoreReceiptItem {
   id?: string;
@@ -60,32 +66,39 @@ export function StoreReceiptVoucherFormComponent() {
 
   const [loading, setLoading] = useState(false);
   const [formNumber, setFormNumber] = useState('');
+  const [locations, setLocations] = useState<Location[]>([]);
   const [headOfficeLocationId, setHeadOfficeLocationId] = useState<number | null>(null);
 
   useEffect(() => {
     generateFormNumber();
-    fetchHeadOfficeLocation();
+    fetchAllLocations();
   }, []);
 
-  const fetchHeadOfficeLocation = async () => {
+  const fetchAllLocations = async () => {
     try {
       const { data, error } = await supabase
         .from('qcc_locations')
-        .select('id')
-        .eq('type', 'Head Office')
+        .select('id, name, type')
         .eq('active', true)
-        .limit(1)
-        .single();
+        .order('name', { ascending: true });
 
-      if (error || !data) {
-        console.error('Error fetching Head Office location:', error);
+      if (error || !data || data.length === 0) {
+        console.error('Error fetching locations:', error);
         return;
       }
 
-      setHeadOfficeLocationId(data.id);
-      setFormData((prev) => ({ ...prev, receiving_location_id: data.id }));
+      setLocations(data);
+
+      // Set Head Office as default, fallback to first location
+      const headOffice = data.find(
+        (l) => l.type === 'Head Office' || l.name.toLowerCase().includes('head office')
+      );
+      const defaultLocation = headOffice || data[0];
+
+      setHeadOfficeLocationId(defaultLocation.id);
+      setFormData((prev) => ({ ...prev, receiving_location_id: defaultLocation.id }));
     } catch (error) {
-      console.error('Error fetching Head Office location:', error);
+      console.error('Error fetching locations:', error);
     }
   };
 
@@ -443,14 +456,30 @@ export function StoreReceiptVoucherFormComponent() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">Receiving Location (NSAWAM STORES):</label>
-              <LocationSelector
-                value={formData.receiving_location_id || undefined}
-                onValueChange={(value) =>
-                  setFormData((prev) => ({ ...prev, receiving_location_id: value }))
+              <label className="block text-sm font-medium mb-1">
+                Receiving Location <span className="text-red-500">*</span>
+              </label>
+              <Select
+                value={formData.receiving_location_id ? formData.receiving_location_id.toString() : ''}
+                onValueChange={(val) =>
+                  setFormData((prev) => ({ ...prev, receiving_location_id: parseInt(val, 10) }))
                 }
-                placeholder="Select receiving location"
-              />
+              >
+                <SelectTrigger className={!formData.receiving_location_id ? 'border-red-300' : ''}>
+                  <SelectValue placeholder="Select receiving location" />
+                </SelectTrigger>
+                <SelectContent>
+                  {locations.map((loc) => (
+                    <SelectItem key={loc.id} value={loc.id.toString()}>
+                      {loc.name}
+                      {loc.type ? ` (${loc.type.replace(/_/g, ' ')})` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {!formData.receiving_location_id && (
+                <p className="text-xs text-red-500 mt-1">Please select a receiving location</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
