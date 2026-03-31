@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/sortable-table"
 import {
   Dialog,
   DialogContent,
@@ -798,89 +799,80 @@ export function UserManagement() {
         </div>
 
         <div className="rounded-md border border-border/50 overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Employee ID</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredUsers.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8">
-                    <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                    <h3 className="text-lg font-medium mb-2">No users found</h3>
-                    <p className="text-muted-foreground mb-4">
-                      {searchTerm || statusFilter !== "all" || roleFilter !== "all"
-                        ? "No users match your search criteria."
-                        : "Start by adding your first user to the system."}
-                    </p>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredUsers.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">{user.full_name}</TableCell>
-                    <TableCell>{user.email}</TableCell>
-                    <TableCell>{user.employee_id}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{user.user_roles?.name}</Badge>
-                    </TableCell>
-                    <TableCell>{user.qcc_locations?.name}</TableCell>
-                    <TableCell>{user.department}</TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleToggleStatus(user.id, user.full_name, user.status)}
-                        className="h-6"
-                      >
-                        <Badge 
-                          variant={user.status === "active" ? "default" : "secondary"}
-                          className="cursor-pointer hover:opacity-80"
-                        >
-                          {user.status}
-                        </Badge>
-                      </Button>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => handleView(user)} className="h-8 w-8 p-0">
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleEdit(user)} className="h-8 w-8 p-0">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handlePasswordResetOpen(user)}
-                          className="h-8 w-8 p-0"
-                        >
-                          <Key className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(user.id)}
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+          <SortableTable<User>
+            columns={[
+              {
+                key: "full_name",
+                label: "Name",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "email",
+                label: "Email",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "employee_id",
+                label: "Employee ID",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "user_roles" as any,
+                label: "Role",
+                sortable: true,
+                render: (value) => <Badge variant="secondary">{value?.name || "N/A"}</Badge>,
+              },
+              {
+                key: "qcc_locations" as any,
+                label: "Location",
+                sortable: true,
+                render: (value) => value?.name || "N/A",
+              },
+              {
+                key: "department",
+                label: "Department",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "status",
+                label: "Status",
+                sortable: true,
+                render: (value, row) => (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleToggleStatus(row.id, row.full_name, row.status)
+                    }}
+                    className="h-6"
+                  >
+                    <Badge 
+                      variant={value === "active" ? "default" : "secondary"}
+                      className="cursor-pointer hover:opacity-80"
+                    >
+                      {value}
+                    </Badge>
+                  </Button>
+                ),
+              },
+            ]}
+            data={filteredUsers}
+            title="User Management"
+            showSearch={true}
+            searchPlaceholder="Search users..."
+            emptyMessage={
+              searchTerm || statusFilter !== "all" || roleFilter !== "all"
+                ? "No users match your search criteria."
+                : "Start by adding your first user to the system."
+            }
+            pageSize={10}
+            onRowClick={(user) => setViewingUser(user)}
+          />
         </div>
           </TabsContent>
 
