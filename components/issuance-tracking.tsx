@@ -816,6 +816,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
   const handleMaterialReturnSubmit = async () => {
     try {
       console.log("[v0] Material return submit - receivingOfficer:", receivingOfficer, "officerInCharge:", officerInCharge)
+      console.log("[v0] Form values:", { returnLocationId, returnDate, itemCount: returnRows.filter((r) => r.chemical_id).length })
       
       if (!returnLocationId) {
         toast.error("Please select a location")
@@ -841,6 +842,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       const supabase = createClient()
 
       // Create material return record
+      console.log("[v0] Creating material return record...")
       const { data: returnRecord, error: returnError } = await supabase
         .from("material_returns")
         .insert({
@@ -853,10 +855,14 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         })
         .select()
 
-      if (returnError) throw returnError
+      if (returnError) {
+        console.error("[v0] Insert error:", returnError)
+        throw returnError
+      }
       if (!returnRecord || returnRecord.length === 0) throw new Error("Failed to create return record")
 
       const returnId = returnRecord[0].id
+      console.log("[v0] Created material return with ID:", returnId)
 
       // Insert return items
       const itemsToInsert = returnRows
@@ -916,6 +922,12 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       if (loadRecords) await loadRecords()
     } catch (error) {
       console.error("[v0] Material return error:", error)
+      console.error("[v0] Error details:", {
+        message: error instanceof Error ? error.message : String(error),
+        code: (error as any)?.code,
+        hint: (error as any)?.hint,
+        details: (error as any)?.details,
+      })
       toast.error(error instanceof Error ? error.message : "Failed to save material return")
     } finally {
       setSubmitting(false)
