@@ -88,8 +88,6 @@ export async function POST(request: Request) {
       updateData = { status: approve ? 'approved' : 'rejected' }
     }
 
-    console.log('[v0] Approving requisition:', { requisitionId, roleName, approve, updateData })
-
     // Update the requisition using service role (bypasses RLS)
     const { error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
@@ -97,14 +95,11 @@ export async function POST(request: Request) {
       .eq('id', requisitionId)
 
     if (updateError) {
-      console.error('[v0] Approval update error:', updateError)
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
 
-    console.log('[v0] Requisition approved successfully:', requisitionId)
     return NextResponse.json({ success: true })
   } catch (err: any) {
-    console.error('[v0] Approval API error:', err)
     return NextResponse.json({ error: err.message || 'Failed to process approval' }, { status: 500 })
   }
 }

@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock, User, AlertCircle, TrendingUp } from 'lucide-react'
-import { toast } from 'sonner'
+import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from '@/utils/approval-bottleneck'
 import { PaginationControls } from '@/components/pagination-controls'
 
@@ -124,7 +124,7 @@ export function DigitalRequisitionWorkflow() {
       setRequisitions(json.requisitions || [])
     } catch (error) {
       console.error('Error fetching requisitions:', error)
-      toast.error('Failed to load requisitions')
+      systemToasts.error('Failed to load requisitions')
     } finally {
       setIsLoading(false)
     }
@@ -146,7 +146,7 @@ export function DigitalRequisitionWorkflow() {
 
   const handleCreateRequisition = async () => {
     if (!user || newRequisition.items.length === 0) {
-      toast.error('Please add at least one item')
+      systemToasts.error('Validation Required', 'Please add at least one item to the requisition')
       return
     }
 
@@ -183,13 +183,13 @@ export function DigitalRequisitionWorkflow() {
           status: 'Pending',
         })
 
-      toast.success(`Requisition ${requisitionNumber} created successfully`)
+      requisitionToasts.pending(requisitionNumber, newRequisition.department || 'ITD')
       setNewRequisition({ department: '', purpose: '', items: [] })
       setIsDialogOpen(false)
       fetchRequisitions()
     } catch (error) {
       console.error('Error creating requisition:', error)
-      toast.error('Failed to create requisition')
+      systemToasts.error('Creation Failed', 'Failed to create requisition')
     } finally {
       setIsSubmitting(false)
     }
@@ -215,13 +215,15 @@ export function DigitalRequisitionWorkflow() {
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Failed to process approval')
 
-      toast.success(`Requisition ${approve ? 'approved' : 'rejected'} successfully`)
+      approve 
+        ? requisitionToasts.approved(selectedRequisition?.id || 'N/A', user?.full_name || 'System')
+        : requisitionToasts.rejected(selectedRequisition?.id || 'N/A', approvalRemarks || 'Rejected')
       setApprovalRemarks('')
       setSelectedRequisition(null)
       fetchRequisitions()
     } catch (error: any) {
       console.error('Error processing approval:', error)
-      toast.error(error.message || 'Failed to process approval')
+      systemToasts.error('Approval Processing Failed', error.message)
     } finally {
       setIsSubmitting(false)
     }

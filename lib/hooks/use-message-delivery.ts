@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useCallback, useRef } from "react"
-import { toast } from "sonner"
+import { messageToasts } from "@/components/sleek-toast-notifications"
 
 export function useMessageDelivery(user: any) {
   // Track IDs already toasted THIS session to avoid duplicate toasts during the same login
@@ -28,23 +28,24 @@ export function useMessageDelivery(user: any) {
       )
 
       if (newUnread.length > 0) {
-        // Single summary toast
-        toast.info(
-          `You have ${newUnread.length} unread broadcast message${newUnread.length !== 1 ? "s" : ""}`,
-          { duration: 6000 }
-        )
-
-        // Individual urgent toasts
-        const urgent = newUnread.filter((msg: any) => msg.priority === "urgent")
-        urgent.forEach((msg: any) => {
-          toast.error(`URGENT: ${msg.title}`, {
-            description: msg.content?.substring(0, 120),
-            duration: 10000,
-          })
-        })
-
         // Mark these as toasted so they don't repeat within the same login session
         newUnread.forEach((msg: any) => toastedThisSession.current.add(msg.id))
+
+        // Show modern, meaningful toasts
+        const urgent = newUnread.filter((msg: any) => msg.priority === "urgent")
+        const normal = newUnread.filter((msg: any) => msg.priority !== "urgent")
+
+        // Show urgent messages individually with sleek toast
+        urgent.forEach((msg: any) => {
+          messageToasts.urgent(msg.title, msg.content?.substring(0, 80) || 'Check your messages')
+        })
+
+        // Show summary for normal messages
+        if (normal.length > 0) {
+          messageToasts.bulkNotification(normal.length + urgent.length)
+        } else if (urgent.length === 1) {
+          // Already shown urgent individually, no need for summary
+        }
 
         // Automatically mark all toasted messages as read in the database
         // This prevents them from showing toasts again on next login

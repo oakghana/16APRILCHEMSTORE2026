@@ -132,64 +132,56 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
 
     const submitterRole: string = submitterData?.user_roles?.name || ''
 
-    const isDistrictInitiator = ['District Staff', 'District Store Keeper', 'District Officer', 'Officer in Charge'].some(r => submitterRole.includes(r.split(' ').pop()!) || submitterRole === r)
-    const isRegionalInitiator = ['Regional Staff', 'Regional Store Keeper', 'Regional Manager'].some(r => submitterRole === r)
+    const isDistrictInitiator = [
+      'District Staff', 'District Store Keeper', 'District Officer', 'Officer in Charge', 'District User'
+    ].some(r => submitterRole === r || submitterRole.toLowerCase().includes('district'))
+    const isRegionalInitiator = [
+      'Regional Staff', 'Regional Store Keeper', 'Regional Manager', 'Regional User'
+    ].some(r => submitterRole === r || (submitterRole.toLowerCase().includes('regional') && !isDistrictInitiator))
     const isHOInitiator = ['Head Office Staff', 'Head Office Central Stores Keeper', 'Head Office Executive', 'Head Office Authority', 'Head Office Account Head'].some(r => submitterRole === r)
 
     if (isDistrictInitiator) {
-      // Chain 1: Regional Manager (source region) → Regional SK → District Officer → District SK → HO Executive → HO Accounts Head → HO Central SK
-      const regionId = await getRegionForLocation(client, locationId)
-      const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
-
-      // Step 1 → Regional Manager
-      const rmUsers = regionalLocationId
-        ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
-        : await getUsersByRole(client, 'Regional Manager')
-      for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
-
-      // Step 2 → Regional Store Keeper
-      const rskUsers = regionalLocationId
-        ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
-        : []
-      for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
-
-      // Step 3 → District Officer
+      // Chain 1 (District): District Officer (same district) → District Store Keeper (same district) → Complete
+      // District requisitions are self-contained — they do NOT escalate to Regional or Head Office
+      
+      // Step 1 → District Officer of the same district location
       const doUsers = await getUsersByRole(client, 'District Officer', locationId)
-      for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 3)
+      if (doUsers.length === 0) {
+        // Fallback: search without location constraint if none found at exact location
+        const doFallback = await getUsersByRole(client, 'District Officer')
+        for (const u of doFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1)
+      } else {
+        for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1)
+      }
 
-      // Step 4 → District Store Keeper
+      // Step 2 → District Store Keeper of the same district — issues chemicals and closes the requisition
       const dskUsers = await getUsersByRole(client, 'District Store Keeper', locationId)
-      for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 4)
-
-      // Steps 5-7 → HO chain
-      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
-      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 5)
-      const ahUsers = await getUsersByRole(client, 'Accounts Head')
-      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 6)
-      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
-      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 7)
+      if (dskUsers.length === 0) {
+        const dskFallback = await getUsersByRole(client, 'District Store Keeper')
+        for (const u of dskFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2)
+      } else {
+        for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2)
+      }
+      // No regional or HO chain — workflow ends at District Storekeeper issuance
 
     } else if (isRegionalInitiator) {
-      // Chain 2: Regional Manager → Regional SK → HO Executive → HO Accounts Head → HO Central SK
+      // Chain 2 (Regional): Regional Manager (same region) → Regional Store Keeper (same region) → Complete
+      // Regional requisitions are self-contained — they do NOT escalate to Head Office
       const regionId = await getRegionForLocation(client, locationId)
       const regionalLocationId = regionId ? await getRegionalLocationId(client, regionId) : null
 
+      // Step 1 → Regional Manager of the same region
       const rmUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
         : await getUsersByRole(client, 'Regional Manager')
       for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
 
+      // Step 2 → Regional Store Keeper of the same region — issues the chemicals and closes the requisition
       const rskUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
-        : []
+        : await getUsersByRole(client, 'Regional Store Keeper')
       for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
-
-      const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
-      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 3)
-      const ahUsers = await getUsersByRole(client, 'Accounts Head')
-      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 4)
-      const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
-      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 5)
+      // No HO chain — workflow ends at Regional Storekeeper issuance
 
     } else {
       // Chain 3 (HO Initiator or unknown): HO Executive → HO Accounts Head → HO Central SK

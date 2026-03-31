@@ -31,16 +31,34 @@ export async function POST(req: NextRequest) {
       .order('created_at', { ascending: false })
 
     if (roleName === 'Regional Manager') {
-      query = query.eq('location_id', locationId).is('regional_manager_id', null)
+      // Regional Manager sees their location's requisitions that have NOT yet been RM-approved
+      query = query
+        .eq('location_id', locationId)
+        .is('regional_manager_id', null)
+        .neq('status', 'rejected')
 
     } else if (roleName === 'Regional Store Keeper') {
-      query = query.eq('location_id', locationId).not('regional_manager_id', 'is', null)
+      // Regional SK sees RM-approved requisitions that have NOT yet been issued by RSK
+      query = query
+        .eq('location_id', locationId)
+        .not('regional_manager_id', 'is', null)
+        .is('regional_store_keeper_id', null)
+        .neq('status', 'rejected')
 
     } else if (roleName === 'District Officer') {
-      query = query.eq('location_id', locationId).is('district_officer_id', null)
+      // District Officer sees their district's requisitions awaiting DO approval
+      query = query
+        .eq('location_id', locationId)
+        .is('district_officer_id', null)
+        .neq('status', 'rejected')
 
     } else if (roleName === 'District Store Keeper') {
-      query = query.eq('location_id', locationId).not('district_officer_id', 'is', null)
+      // District SK sees DO-approved requisitions awaiting issuance by DSK
+      query = query
+        .eq('location_id', locationId)
+        .not('district_officer_id', 'is', null)
+        .is('district_store_keeper_id', null)
+        .neq('status', 'rejected')
 
     } else if (roleName === 'Head Office Head of Department') {
       // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
@@ -65,7 +83,6 @@ export async function POST(req: NextRequest) {
     } else if (roleName === 'Head Office Executive') {
       // HO Executive sees ALL requisitions where executive has not yet acted.
       // Covers: HO staff (after HOD), HO Store Keepers (bypass HOD), Greater Accra users.
-      console.log('[v0] HO Executive fetch — filtering executive_id IS NULL')
       query = query.is('executive_id', null)
 
     } else if (roleName === 'Head Office Account Head') {
@@ -73,8 +90,12 @@ export async function POST(req: NextRequest) {
       query = query.not('executive_id', 'is', null).is('account_head_id', null)
 
     } else if (roleName === 'Head Office Central Stores Keeper') {
-      // CSK sees fully approved requisitions ready for issuance, filtered by their location
-      query = query.not('account_head_id', 'is', null).eq('location_id', locationId)
+      // CSK sees all fully approved (account_head signed off) requisitions with status 'approved'
+      // Do NOT filter by location_id here — the CSK manages all approved requisitions
+      // Exclude already-issued (inactive) requisitions from the pending feed
+      query = query
+        .not('account_head_id', 'is', null)
+        .eq('status', 'approved')
 
     } else {
       // Any other role — show only their own submissions
@@ -87,10 +108,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    console.log('[v0] requisitions/fetch result:', { roleName, count: data?.length, ids: data?.map((r: any) => r.id) })
     return NextResponse.json({ requisitions: data || [] })
   } catch (err: any) {
-    console.error('[v0] requisitions/fetch exception:', err)
+    console.error('[requisitions/fetch] Exception:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })
   }
 }

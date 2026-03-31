@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
-import { toast } from 'sonner'
+import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 
 interface StorekeeperIssuanceDashboardProps {
@@ -77,12 +77,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return
       }
 
+      // Determine the correct role name to fetch for — District SK fetches their district's approved requisitions
+      const userRole: string = currentUser?.role_name || currentUser?.user_roles?.name || ''
+      const isDistrictSK = userRole === 'District Store Keeper' || userRole.toLowerCase().includes('district store')
+      const fetchRole = isDistrictSK ? 'District Store Keeper' : 'Head Office Central Stores Keeper'
+
       // Use API endpoint (bypasses RLS with service role) to fetch all approved requisitions
       const res = await fetch('/api/requisitions/fetch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          roleName: 'Head Office Central Stores Keeper',
+          roleName: fetchRole,
           userId: currentUser.id,
           locationId: currentUser.location_id,
           department: currentUser.department || '',
@@ -138,24 +143,32 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         
         // Fetch issuance status - check if this requisition is already in progress
         let issuanceStatus = null
-        const { data: existingIssuance } = await supabase
-          .from('issuance_records')
-          .select('id, status')
-          .eq('requisition_id', fullReq.id)
-          .maybeSingle()
-        
-        if (existingIssuance) {
-          issuanceStatus = existingIssuance.status
+        let issuanceRecord = null
+        try {
+          const { data: existingIssuance, error: issuanceErr } = await supabase
+            .from('issuance_records')
+            .select('id, status, issue_voucher_number')
+            .eq('requisition_id', fullReq.id)
+            .maybeSingle()
+
+          if (!issuanceErr && existingIssuance) {
+            issuanceStatus = existingIssuance.status
+            issuanceRecord = existingIssuance
+          }
+        } catch {
+          // issuance_records table may not exist yet — silently skip
         }
 
-        return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
+        return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus, issuance_record: issuanceRecord }
       }))
 
-      setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status || req.issuance_status === 'completed') || [])
-      setInProgressRequisitions(enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || [])
+      const pending = enrichedApproved.filter(req => !req.issuance_status) || []
+      const inProgress = enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || []
+      setPendingRequisitions(pending)
+      setInProgressRequisitions(inProgress)
 
-      // Fetch already issued requisitions for this location only
-      const { data: issued, error: issError } = await supabase
+      // Fetch issued (inactive) requisitions — District SK scoped to their location, CSK sees all
+      let issuedQuery = supabase
         .from('chemical_requisitions')
         .select(`
           *,
@@ -164,15 +177,20 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             chemicals(id, name, measurement_unit)
           )
         `)
-        .eq('status', 'issued')
-        .eq('location_id', currentUser.location_id)
+        .eq('status', 'inactive')
         .order('created_at', { ascending: false })
-        .limit(10)
+        .limit(50)
+
+      if (isDistrictSK && currentUser.location_id) {
+        issuedQuery = issuedQuery.eq('location_id', currentUser.location_id)
+      }
+
+      const { data: issued, error: issError } = await issuedQuery
 
       if (issError) throw issError
       setIssuedRequisitions(issued || [])
     } catch (err) {
-      toast.error('Failed to fetch requisitions')
+      systemToasts.error('Failed to fetch requisitions')
       console.error(err)
     }
   }
@@ -180,19 +198,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const handleIssueClick = (requisition: any) => {
     // Check if already inactive (already issued)
     if (requisition.status === 'inactive') {
-      toast.error(`This requisition has already been issued and is locked to prevent double issuance.`)
+      systemToasts.error('Requisition Already Issued', 'This requisition has already been issued and is locked to prevent double issuance.')
       return
     }
 
     // Check if inspection is required and completed for THIS BATCH
     if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
-      toast.error(`This batch inspection is ${requisition.inspection_status}. All inspection teams must confirm before this batch can be issued. Other batches can still be issued.`)
+      systemToasts.error('Inspection Pending', `All inspection teams must confirm before this batch can be issued. ${requisition.inspection_status}`)
       return
     }
 
     // Check if requisition is already being worked on (issuance in progress)
     if (requisition.issuance_status && requisition.issuance_status !== 'completed') {
-      toast.error(`This requisition is already being worked on (status: ${requisition.issuance_status}). An issuance record already exists for this requisition.`)
+      systemToasts.error('Requisition In Progress', `This requisition is already being worked on (${requisition.issuance_status}). An issuance record already exists.`)
       return
     }
 
@@ -213,7 +231,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   const handleGenerateVoucher = async () => {
     if (!selectedRequisition || !issueFormData.batch_number) {
-      toast.error('Please fill in batch number')
+      systemToasts.error('Required Field Missing', 'Please enter a batch number for this issuance')
       return
     }
 
@@ -302,7 +320,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         const itemAmount = itemRate * (item.quantity_figures || 0)
         pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
         pdf.text(item.chemicals?.measurement_unit || '', 50, yPosition)
-        pdf.text(item.chemicals?.chemical_name?.substring(0, 40) || '', 75, yPosition)
+        pdf.text(item.chemicals?.name?.substring(0, 40) || '', 75, yPosition)
         pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
         pdf.text(itemRate.toFixed(2), 155, yPosition)
         pdf.text(itemAmount.toFixed(2), 180, yPosition)
@@ -341,21 +359,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .eq('id', voucher.id)
 
       // Create issuance record to prevent double issuance
+      // Column names match the issuance_records schema: issued_by_id, issue_voucher_number, issued_date
       const { error: issuanceError } = await supabase
         .from('issuance_records')
         .insert([
           {
             requisition_id: selectedRequisition.id,
             status: 'completed',
-            issued_by: user?.id,
-            issued_at: new Date().toISOString(),
-            voucher_number: voucherNumber,
-            notes: `Voucher generated by ${user?.full_name}`,
+            issued_by_id: user?.id,
+            issued_date: new Date().toISOString(),
+            issue_voucher_number: voucherNumber,
+            issued_location_id: user?.location_id,
           },
         ])
 
       if (issuanceError) {
-        console.error('[v0] Error creating issuance record:', issuanceError)
         // Continue anyway - voucher is created, this is just a safety record
       }
 
@@ -364,7 +382,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .from('chemical_requisitions')
         .update({ 
           status: 'inactive',
-          issued_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         })
         .eq('id', selectedRequisition.id)
 
@@ -386,7 +404,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       link.download = fileName
       link.click()
 
-      toast.success(`Voucher ${voucherNumber} generated successfully. Requisition locked to prevent double issuance.`)
+      requisitionToasts.issued(selectedRequisition.id, voucherNumber)
       setIsIssueDialogOpen(false)
       fetchRequisitions()
     } catch (err: any) {
@@ -395,7 +413,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         requisitionId: selectedRequisition?.id,
         timestamp: new Date().toISOString(),
       })
-      toast.error(`Failed to generate voucher: ${err.message}`)
+      systemToasts.error('Voucher Generation Failed', err.message)
     } finally {
       setIsGeneratingPDF(false)
     }
@@ -409,7 +427,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         {user?.location_id && (
           <div className="mt-3 flex items-center gap-2">
             <span className="text-xs font-medium bg-green-200 text-green-900 px-3 py-1 rounded-full">
-              Location: {user?.location_name || `Location ${user.location_id}`}
+              Location: {user?.qcc_locations?.name || user?.location_name || `Location ${user.location_id}`}
             </span>
             {user?.region_name && (
               <span className="text-xs font-medium bg-blue-100 text-blue-900 px-3 py-1 rounded-full">
@@ -469,7 +487,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       <p className="font-medium text-sm">Items:</p>
                       {req.requisition_items?.map((item: any, idx: number) => (
                         <div key={idx} className="text-sm p-2 bg-muted rounded flex justify-between">
-                          <span>{item.chemicals?.chemical_name}</span>
+                          <span>{item.chemicals?.name}</span>
                           <span className="font-semibold">
                             {item.quantity_figures} {item.chemicals?.measurement_unit}
                           </span>
@@ -502,24 +520,28 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       </div>
                     )}
 
-                    {/* Issuance status indicator */}
+                    {/* Issuance status indicator — in progress */}
                     {req.issuance_status && req.issuance_status !== 'completed' && (
                       <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
                         <p className="font-medium text-blue-900">
-                          ⚠ Already In Progress
+                          Issuance In Progress
                         </p>
-                        <p className="text-xs text-blue-700">This requisition is already being worked on (status: {req.issuance_status})</p>
+                        <p className="text-xs text-blue-700">This requisition is already being processed (status: {req.issuance_status})</p>
                       </div>
                     )}
 
-                    {/* Issued/Inactive indicator */}
-                    {req.status === 'inactive' && (
+                    {/* Issued/Locked indicator — completed */}
+                    {(req.status === 'inactive' || req.issuance_status === 'completed') && (
                       <div className="text-sm p-2 border rounded bg-green-50 border-green-300">
                         <p className="font-medium text-green-900 flex items-center gap-2">
                           <CheckCircle2 className="h-4 w-4" />
-                          Issuance Complete
+                          Issuance Complete — Voucher Already Generated
                         </p>
-                        <p className="text-xs text-green-700">This requisition has been issued and locked to prevent double issuance.</p>
+                        <p className="text-xs text-green-700">
+                          {req.issuance_status === 'completed'
+                            ? `Voucher: ${req.issuance_record?.issue_voucher_number || 'Generated'}`
+                            : 'This requisition has been issued and locked to prevent double issuance.'}
+                        </p>
                       </div>
                     )}
 
@@ -528,12 +550,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       className="w-full gap-2"
                       disabled={
                         req.status === 'inactive' ||
+                        req.issuance_status === 'completed' ||
                         (req.inspection_status && req.inspection_status !== 'completed') ||
                         (req.issuance_status && req.issuance_status !== 'completed')
                       }
                     >
                       <FileText className="h-4 w-4" />
-                      Issue & Generate Voucher
+                      {req.status === 'inactive' || req.issuance_status === 'completed'
+                        ? 'Voucher Already Issued'
+                        : 'Issue & Generate Voucher'}
                     </Button>
                   </CardContent>
                 </Card>

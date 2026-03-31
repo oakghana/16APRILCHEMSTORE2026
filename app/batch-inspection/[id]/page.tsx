@@ -2,8 +2,6 @@
 
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { useAuth } from '@/lib/auth'
-import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -20,6 +18,7 @@ import {
   MapPin,
   FileText,
   Loader2,
+  Package,
 } from 'lucide-react'
 
 const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
@@ -27,13 +26,11 @@ const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Departme
 export default function BatchInspectionDetailPage() {
   const params = useParams()
   const router = useRouter()
-  const { user } = useAuth()
-  const supabase = createClient()
   const inspectionId = params.id as string
 
   const [inspection, setInspection] = useState<any>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [confirmations, setConfirmations] = useState<any[]>([])
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (inspectionId) {
@@ -44,32 +41,26 @@ export default function BatchInspectionDetailPage() {
   const loadInspectionDetails = async () => {
     try {
       setIsLoading(true)
+      setError(null)
 
-      // Fetch inspection request details
-      const { data: inspectionData, error: inspectionError } = await supabase
-        .from('inspection_requests')
-        .select('*')
-        .eq('id', inspectionId)
-        .single()
-
-      if (inspectionError) throw inspectionError
-
-      // Fetch confirmations for this inspection
-      const { data: confirmationData, error: confirmationError } = await supabase
-        .from('inspection_confirmations')
-        .select('*')
-        .eq('inspection_id', inspectionId)
-
-      if (confirmationError) throw confirmationError
-
-      setInspection(inspectionData)
-      setConfirmations(confirmationData || [])
-    } catch (error) {
-      console.error('Error loading inspection details:', error)
+      // Use service-role API to bypass RLS restrictions on inspection_requests
+      const res = await fetch(`/api/inspections/${inspectionId}/detail`)
+      if (!res.ok) {
+        const err = await res.json()
+        throw new Error(err.error || 'Failed to load inspection')
+      }
+      const data = await res.json()
+      setInspection(data)
+    } catch (err: any) {
+      console.error('Error loading inspection details:', err)
+      setError(err.message || 'Failed to load inspection details')
     } finally {
       setIsLoading(false)
     }
   }
+
+  // Derive confirmations from the enriched inspection object
+  const confirmations = inspection?.inspection_confirmations || []
 
   if (isLoading) {
     return (
@@ -86,14 +77,16 @@ export default function BatchInspectionDetailPage() {
 
   if (!inspection) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 p-6">
         <Button variant="ghost" onClick={() => router.back()} className="gap-2">
           <ArrowLeft className="h-4 w-4" />
           Back
         </Button>
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
-          <AlertDescription>Inspection not found</AlertDescription>
+          <AlertDescription>
+            {error || 'Inspection not found. It may have been deleted or you may not have permission to view it.'}
+          </AlertDescription>
         </Alert>
       </div>
     )
@@ -243,7 +236,7 @@ export default function BatchInspectionDetailPage() {
                   <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                     <User className="h-4 w-4" /> Initiated By
                   </p>
-                  <p className="text-lg font-semibold">{inspection.initiated_by || 'N/A'}</p>
+                  <p className="text-lg font-semibold">{inspection.initiated_by_name || 'N/A'}</p>
                 </div>
 
                 {inspection.scheduled_date && (
@@ -255,15 +248,35 @@ export default function BatchInspectionDetailPage() {
                   </div>
                 )}
 
-                {inspection.location_id && (
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
-                      <MapPin className="h-4 w-4" /> Location
-                    </p>
-                    <p className="text-lg font-semibold">{inspection.location_id}</p>
-                  </div>
-                )}
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                    <MapPin className="h-4 w-4" /> Location
+                  </p>
+                  <p className="text-lg font-semibold">{inspection.location_name || 'N/A'}</p>
+                </div>
               </div>
+
+              {/* Batches Section */}
+              {inspection.inspection_batches && inspection.inspection_batches.length > 0 && (
+                <div className="border-t pt-6">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-3">
+                    <Package className="h-4 w-4" /> Batches Under Inspection
+                  </p>
+                  <div className="space-y-2">
+                    {inspection.inspection_batches.map((batch: any) => (
+                      <div key={batch.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border">
+                        <div>
+                          <p className="font-medium text-sm">{batch.chemicals?.name || 'Unknown Chemical'}</p>
+                          <p className="text-xs text-muted-foreground">Batch: {batch.batch_number} &middot; Qty: {batch.expected_quantity} {batch.chemicals?.measurement_unit || ''}</p>
+                        </div>
+                        <Badge variant="outline" className={batch.is_locked ? 'bg-green-50 text-green-700 border-green-300' : 'bg-amber-50 text-amber-700 border-amber-300'}>
+                          {batch.is_locked ? 'Locked' : 'Open'}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Notes Section */}
               {inspection.notes && (
@@ -438,7 +451,7 @@ export default function BatchInspectionDetailPage() {
                     <p className="text-xs text-muted-foreground">
                       {new Date(inspection.created_at).toLocaleString('en-GB')}
                     </p>
-                    <p className="text-sm text-gray-600 mt-1">by {inspection.initiated_by || 'System'}</p>
+                    <p className="text-sm text-gray-600 mt-1">by {inspection.initiated_by_name || 'System'}</p>
                   </div>
                 </div>
 

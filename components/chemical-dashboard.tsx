@@ -68,12 +68,16 @@ interface DashboardStats {
     location: string
     current_stock: number
     minimum_level: number
+    unit?: string
   }>
   expiringDetails?: Array<{
     name: string
     expiry_date: string
     location: string
     quantity: number
+    unit?: string
+    batch_number?: string
+    days_remaining?: number
   }>
   locationDetails?: Array<{
     name: string
@@ -270,50 +274,108 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       const chemicalResult = await chemicalQuery
       const { count: chemicalCount } = chemicalResult
 
-      let stockQuery = supabase
+      // Low stock — count + details
+      let stockDetailQuery = supabase
         .from("chemical_stock")
-        .select("*", { count: "exact", head: true })
+        .select(`
+          current_stock,
+          minimum_stock,
+          location_id,
+          chemicals!chemical_stock_chemical_id_fkey(name, measurement_unit),
+          qcc_locations!chemical_stock_location_id_fkey(name)
+        `)
         .lt("current_stock", "minimum_stock")
       if (isLocationRestricted && user?.location_id) {
-        stockQuery = stockQuery.eq("location_id", user.location_id)
+        stockDetailQuery = stockDetailQuery.eq("location_id", user.location_id)
       } else if (!isCentralKeeper) {
-        stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
+        stockDetailQuery = dataFilter.applyLocationFilter(stockDetailQuery, "location_id")
       }
-
-      const stockResult = await stockQuery
-      const { count: lowStockCount } = stockResult
+      const { data: stockDetailData } = await stockDetailQuery
+      const lowStockCount = stockDetailData?.length || 0
+      const lowStockDetails = (stockDetailData || []).map((s: any) => ({
+        name: s.chemicals?.name || 'Unknown',
+        location: s.qcc_locations?.name || `Location ${s.location_id}`,
+        current_stock: s.current_stock,
+        minimum_level: s.minimum_stock,
+        unit: s.chemicals?.measurement_unit || '',
+      }))
 
       const thirtyDaysFromNow = new Date()
       thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30)
 
-      let expiringQuery = supabase
+      // Expiring — count + details with chemical names and location names
+      let expiringDetailQuery = supabase
         .from("chemical_receipts")
-        .select("*", { count: "exact", head: true })
+        .select(`
+          expiry_date,
+          number_of_units,
+          unit_type,
+          location_id,
+          batch_number,
+          chemicals!chemical_receipts_chemical_id_fkey(name, measurement_unit),
+          qcc_locations!chemical_receipts_location_id_fkey(name)
+        `)
         .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
+        .order("expiry_date", { ascending: true })
       if (isLocationRestricted && user?.location_id) {
-        expiringQuery = expiringQuery.eq("location_id", user.location_id)
+        expiringDetailQuery = expiringDetailQuery.eq("location_id", user.location_id)
       } else if (!isCentralKeeper) {
-        expiringQuery = dataFilter.applyLocationFilter(expiringQuery, "location_id")
+        expiringDetailQuery = dataFilter.applyLocationFilter(expiringDetailQuery, "location_id")
       }
+      const { data: expiringDetailData } = await expiringDetailQuery
+      const expiringCount = expiringDetailData?.length || 0
+      const expiringDetails = (expiringDetailData || []).map((r: any) => ({
+        name: r.chemicals?.name || 'Unknown',
+        expiry_date: r.expiry_date,
+        location: r.qcc_locations?.name || `Location ${r.location_id}`,
+        quantity: r.number_of_units,
+        unit: r.unit_type || r.chemicals?.measurement_unit || '',
+        batch_number: r.batch_number || 'N/A',
+        days_remaining: Math.ceil((new Date(r.expiry_date).getTime() - Date.now()) / 86400000),
+      }))
 
-      const expiringResult = await expiringQuery
-      const { count: expiringCount } = expiringResult
-
-      let locationQuery = supabase.from("qcc_locations").select("*", { count: "exact", head: true }).eq("active", true)
+      // Locations — count + details
+      let locationDetailQuery = supabase
+        .from("qcc_locations")
+        .select(`
+          id,
+          name,
+          type,
+          qcc_regions!qcc_locations_region_id_fkey(name)
+        `)
+        .eq("active", true)
       if (isLocationRestricted && user?.location_id) {
-        locationQuery = locationQuery.eq("id", user.location_id)
+        locationDetailQuery = locationDetailQuery.eq("id", user.location_id)
       } else if (!isCentralKeeper) {
-        locationQuery = dataFilter.applyLocationFilter(locationQuery, "id")
+        locationDetailQuery = dataFilter.applyLocationFilter(locationDetailQuery, "id")
       }
+      const { data: locationDetailData } = await locationDetailQuery
+      const locationCount = locationDetailData?.length || 0
 
-      const locationResult = await locationQuery
-      const { count: locationCount } = locationResult
+      // For each location, count chemicals stored
+      const locationDetails = await Promise.all(
+        (locationDetailData || []).slice(0, 10).map(async (loc: any) => {
+          const { count: chemCount } = await supabase
+            .from("chemical_receipts")
+            .select("id", { count: "exact", head: true })
+            .eq("location_id", loc.id)
+          return {
+            name: loc.name,
+            type: loc.type || 'Store',
+            region: loc.qcc_regions?.name || 'N/A',
+            chemical_count: chemCount || 0,
+          }
+        })
+      )
 
       setStats({
         totalChemicals: chemicalCount || 0,
-        lowStockItems: lowStockCount || 0,
-        expiringItems: expiringCount || 0,
-        totalLocations: locationCount || 0,
+        lowStockItems: lowStockCount,
+        expiringItems: expiringCount,
+        totalLocations: locationCount,
+        lowStockDetails,
+        expiringDetails,
+        locationDetails,
       })
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
@@ -1011,33 +1073,37 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             
             {selectedMetric === 'lowstock' && (
               <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">Chemicals below minimum stock levels</p>
-                <div className="bg-red-50 rounded-lg p-4">
-                  <p className="text-4xl font-bold text-destructive">{stats.lowStockItems}</p>
-                  <p className="text-xs text-destructive/75 mt-2">Require immediate replenishment</p>
+                <p className="text-sm text-muted-foreground">Chemicals currently below minimum stock levels</p>
+                <div className="bg-red-50 rounded-lg p-4 flex items-start justify-between">
+                  <div>
+                    <p className="text-4xl font-bold text-destructive">{stats.lowStockItems}</p>
+                    <p className="text-xs text-destructive/75 mt-1">Items require immediate replenishment</p>
+                  </div>
                 </div>
                 {stats.lowStockDetails && stats.lowStockDetails.length > 0 ? (
-                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
-                    <p className="text-xs font-semibold mb-2 text-foreground">Low Stock Items:</p>
-                    <div className="space-y-2">
-                      {stats.lowStockDetails.map((item, idx) => (
-                        <div key={idx} className="text-xs p-2 bg-red-50 rounded border border-red-200">
-                          <div className="font-medium text-red-900">{item.name}</div>
-                          <div className="text-red-800 text-xs mt-1">
-                            <div>Location: {item.location}</div>
-                            <div>Current: {item.current_stock} | Minimum: {item.minimum_level}</div>
-                          </div>
+                  <div className="border rounded-lg bg-white max-h-72 overflow-y-auto divide-y">
+                    {stats.lowStockDetails.map((item: any, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between p-3 hover:bg-red-50/50">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm text-foreground truncate">{item.name}</p>
+                          <p className="text-xs text-muted-foreground">{item.location}</p>
                         </div>
-                      ))}
-                    </div>
+                        <div className="text-right shrink-0 ml-3">
+                          <p className="text-xs font-semibold text-destructive">{item.current_stock} {item.unit}</p>
+                          <p className="text-xs text-muted-foreground">Min: {item.minimum_level} {item.unit}</p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                  <div className="flex items-center justify-center p-8 text-muted-foreground border rounded-lg bg-slate-50">
+                    <p className="text-sm">All stock levels are above minimum thresholds</p>
+                  </div>
                 )}
                 <Alert>
                   <AlertTriangle className="h-4 w-4 text-destructive" />
                   <AlertDescription>
-                    Consider placing purchase orders to replenish low stock items.
+                    Place purchase orders promptly to avoid operational disruption.
                   </AlertDescription>
                 </Alert>
               </div>
@@ -1045,34 +1111,39 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             
             {selectedMetric === 'expiring' && (
               <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">Chemicals expiring within 30 days</p>
+                <p className="text-sm text-muted-foreground">Chemical batches expiring within the next 30 days</p>
                 <div className="bg-amber-50 rounded-lg p-4">
                   <p className="text-4xl font-bold text-warning">{stats.expiringItems}</p>
-                  <p className="text-xs text-warning/75 mt-2">Prioritize for immediate use</p>
+                  <p className="text-xs text-warning/75 mt-1">Batches expiring — prioritize for immediate issuance</p>
                 </div>
                 {stats.expiringDetails && stats.expiringDetails.length > 0 ? (
-                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
-                    <p className="text-xs font-semibold mb-2 text-foreground">Expiring Items:</p>
-                    <div className="space-y-2">
-                      {stats.expiringDetails.map((item, idx) => (
-                        <div key={idx} className="text-xs p-2 bg-amber-50 rounded border border-amber-200">
-                          <div className="font-medium text-amber-900">{item.name}</div>
-                          <div className="text-amber-800 text-xs mt-1">
-                            <div>Expiry: {new Date(item.expiry_date).toLocaleDateString('en-GB')}</div>
-                            <div>Location: {item.location}</div>
-                            <div>Quantity: {item.quantity}</div>
-                          </div>
+                  <div className="border rounded-lg bg-white max-h-72 overflow-y-auto divide-y">
+                    {stats.expiringDetails.map((item: any, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between p-3 hover:bg-amber-50/50">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm text-foreground truncate">{item.name}</p>
+                          <p className="text-xs text-muted-foreground">{item.location} &middot; Batch: {item.batch_number}</p>
                         </div>
-                      ))}
-                    </div>
+                        <div className="text-right shrink-0 ml-3">
+                          <p className="text-xs font-semibold text-amber-700">
+                            {new Date(item.expiry_date).toLocaleDateString('en-GB')}
+                          </p>
+                          <p className={`text-xs font-medium ${item.days_remaining <= 7 ? 'text-destructive' : 'text-amber-600'}`}>
+                            {item.days_remaining <= 0 ? 'Expired' : `${item.days_remaining}d left`}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                  <div className="flex items-center justify-center p-8 text-muted-foreground border rounded-lg bg-slate-50">
+                    <p className="text-sm">No items expiring within the next 30 days</p>
+                  </div>
                 )}
                 <Alert>
                   <TrendingUp className="h-4 w-4 text-warning" />
                   <AlertDescription>
-                    These items should be used first to minimize waste and ensure compliance.
+                    Issue expiring batches first (FEFO) to minimise waste and ensure regulatory compliance.
                   </AlertDescription>
                 </Alert>
               </div>
@@ -1083,26 +1154,27 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 <p className="text-sm text-muted-foreground">Active storage and distribution locations</p>
                 <div className="bg-blue-50 rounded-lg p-4">
                   <p className="text-4xl font-bold text-secondary">{stats.totalLocations}</p>
-                  <p className="text-xs text-secondary/75 mt-2">Across all regions and districts</p>
+                  <p className="text-xs text-secondary/75 mt-1">Active locations across all regions and districts</p>
                 </div>
                 {stats.locationDetails && stats.locationDetails.length > 0 ? (
-                  <div className="border rounded-lg p-3 bg-white max-h-64 overflow-y-auto">
-                    <p className="text-xs font-semibold mb-2 text-foreground">Location Details:</p>
-                    <div className="space-y-2">
-                      {stats.locationDetails.map((loc, idx) => (
-                        <div key={idx} className="text-xs p-2 bg-blue-50 rounded border border-blue-200">
-                          <div className="font-medium text-blue-900">{loc.name}</div>
-                          <div className="text-blue-800 text-xs mt-1">
-                            <div>Type: {loc.type}</div>
-                            <div>Region: {loc.region}</div>
-                            <div>Chemicals Stored: {loc.chemical_count}</div>
-                          </div>
+                  <div className="border rounded-lg bg-white max-h-72 overflow-y-auto divide-y">
+                    {stats.locationDetails.map((loc: any, idx: number) => (
+                      <div key={idx} className="flex items-center justify-between p-3 hover:bg-blue-50/50">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm text-foreground truncate">{loc.name}</p>
+                          <p className="text-xs text-muted-foreground capitalize">{loc.type} &middot; {loc.region}</p>
                         </div>
-                      ))}
-                    </div>
+                        <div className="text-right shrink-0 ml-3">
+                          <p className="text-xs font-semibold text-secondary">{loc.chemical_count}</p>
+                          <p className="text-xs text-muted-foreground">chemicals</p>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground italic">No detailed data available</p>
+                  <div className="flex items-center justify-center p-8 text-muted-foreground border rounded-lg bg-slate-50">
+                    <p className="text-sm">No location data available</p>
+                  </div>
                 )}
               </div>
             )}

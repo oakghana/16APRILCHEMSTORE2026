@@ -25,7 +25,7 @@ import {
   Info,
   Eye,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { inspectionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 
 const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
 
@@ -93,7 +93,7 @@ export function InspectionTeamConfirmation() {
       
       setInspections(enrichedData || [])
     } catch (err) {
-      toast.error('Failed to load inspection requests')
+      systemToasts.error('Failed to load inspection requests')
     } finally {
       setIsLoading(false)
     }
@@ -143,16 +143,12 @@ export function InspectionTeamConfirmation() {
       if (!res.ok) throw new Error(result.error || 'Failed to confirm')
 
       if (result.all_confirmed) {
-        toast.success(
-          'All departments have confirmed. Chemicals are now cleared for issuance.',
-        )
-      } else {
-        toast.success(`${myDepartment} confirmation recorded for ${selectedInspection.request_number}`)
+      inspectionToasts.confirmed(myDepartment)
       }
       setIsDialogOpen(false)
       fetchInspections()
     } catch (err: any) {
-      toast.error(err.message || 'Failed to submit confirmation')
+      systemToasts.error('Confirmation Failed', err.message || 'Failed to submit confirmation')
     } finally {
       setIsSubmitting(false)
     }
