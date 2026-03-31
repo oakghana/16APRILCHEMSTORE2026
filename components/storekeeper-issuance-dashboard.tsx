@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
 import { Button } from '@/components/ui/button'
@@ -46,13 +46,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   useEffect(() => {
     fetchUser()
-    // fetchRequisitions is defined below via useCallback; called after mount
+    fetchRequisitions()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  useEffect(() => {
-    if (fetchRequisitions) fetchRequisitions()
-  }, [fetchRequisitions])
 
   // Auto-open dialog for preselected requisition
   useEffect(() => {
@@ -70,7 +66,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     if (stored) setUser(JSON.parse(stored))
   }
 
-  const fetchRequisitions = useCallback(async () => {
+  async function fetchRequisitions() {
     try {
       let currentUser: any = null
       try {
@@ -211,7 +207,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       systemToasts.error('Failed to fetch requisitions')
       console.error(err)
     }
-  }, [supabase])
+  }
 
   const handleIssueClick = (requisition: any) => {
     // Block if already issued — prevent double issuance. 'issued' = new status; 'inactive' = legacy
