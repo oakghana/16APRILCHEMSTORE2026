@@ -10,9 +10,8 @@ export async function POST(req: Request) {
   try {
     const { locationId, userId } = await req.json()
 
-    // Fetch ALL requisitions for the workflow view (not role-filtered)
-    // This allows users to see the full picture of all requisitions and their status
-    const { data, error } = await supabaseAdmin
+    // Fetch requisitions filtered by user's location (shows only their location's requisitions)
+    let query = supabaseAdmin
       .from('chemical_requisitions')
       .select(`
         *,
@@ -28,10 +27,18 @@ export async function POST(req: Request) {
         account_head_approver:qcc_users!chemical_requisitions_account_head_id_fkey(full_name)
       `)
       .order('created_at', { ascending: false })
-      .limit(100) // Limit to recent 100 for performance
+      .limit(100)
+
+    // Filter by location for non-HO users
+    // Head Office (location_id = 1) can see all requisitions; others see only their location
+    if (locationId && locationId !== 1) {
+      query = query.eq('location_id', locationId)
+    }
+
+    const { data, error } = await query
 
     if (error) {
-      console.error('[v0] Error fetching all requisitions:', error)
+      console.error('[v0] Error fetching requisitions:', error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
@@ -50,7 +57,7 @@ export async function POST(req: Request) {
       next_approver: getNextApproverRole(r),
     }))
 
-    console.log('[v0] workflow-all fetched:', { count: transformed.length })
+    console.log('[v0] workflow-all fetched:', { locationId, count: transformed.length, isHeadOffice: locationId === 1 })
 
     return NextResponse.json({ requisitions: transformed })
   } catch (err: any) {

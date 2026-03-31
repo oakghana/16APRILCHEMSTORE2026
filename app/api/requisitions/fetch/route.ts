@@ -73,8 +73,8 @@ export async function POST(req: NextRequest) {
       query = query.not('executive_id', 'is', null).is('account_head_id', null)
 
     } else if (roleName === 'Head Office Central Stores Keeper') {
-      // CSK sees fully approved requisitions ready for issuance
-      query = query.not('account_head_id', 'is', null)
+      // CSK sees fully approved requisitions ready for issuance, filtered by their location
+      query = query.not('account_head_id', 'is', null).eq('location_id', locationId)
 
     } else {
       // Any other role — show only their own submissions
