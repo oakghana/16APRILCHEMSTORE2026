@@ -916,6 +916,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                       <TableHead className="whitespace-nowrap hidden sm:table-cell">Total (GH¢)</TableHead>
                       <TableHead className="whitespace-nowrap hidden md:table-cell">Receipt Date</TableHead>
                       <TableHead className="whitespace-nowrap">Expiry</TableHead>
+                      <TableHead className="whitespace-nowrap">Inspection Status</TableHead>
                       {isHOCentralKeeper() && <TableHead className="text-center whitespace-nowrap">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -933,6 +934,32 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                           <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
                           <TableCell className="hidden md:table-cell whitespace-nowrap">{r.receipt_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">{r.expiry_date || "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap">
+                            {r.inspection_status === 'pending' && (
+                              <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-300">
+                                <span className="inline-block w-2 h-2 rounded-full bg-yellow-600 mr-1"></span>
+                                Pending
+                              </Badge>
+                            )}
+                            {r.inspection_status === 'approved' && (
+                              <Badge className="bg-green-100 text-green-800 border border-green-300">
+                                <span className="inline-block w-2 h-2 rounded-full bg-green-600 mr-1"></span>
+                                Approved
+                              </Badge>
+                            )}
+                            {r.inspection_status === 'rejected' && (
+                              <Badge className="bg-red-100 text-red-800 border border-red-300">
+                                <span className="inline-block w-2 h-2 rounded-full bg-red-600 mr-1"></span>
+                                Rejected
+                              </Badge>
+                            )}
+                            {!r.inspection_status && (
+                              <Badge className="bg-gray-100 text-gray-800 border border-gray-300">
+                                <span className="inline-block w-2 h-2 rounded-full bg-gray-600 mr-1"></span>
+                                Not Inspected
+                              </Badge>
+                            )}
+                          </TableCell>
                           {isHOCentralKeeper() && (
                             <TableCell className="text-center flex gap-1 justify-center">
                               <Button
