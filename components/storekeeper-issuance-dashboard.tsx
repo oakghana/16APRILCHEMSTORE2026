@@ -458,7 +458,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     } finally {
       setIsGeneratingPDF(false)
     }
-  }
+  }, [supabase, fetchRequisitions])
 
   return (
     <div className="space-y-6">
