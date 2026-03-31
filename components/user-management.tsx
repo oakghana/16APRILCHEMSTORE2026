@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/sortable-table"
+import { SearchableSelect } from "@/components/searchable-select"
 import {
   Dialog,
   DialogContent,
@@ -65,6 +67,7 @@ export function UserManagement() {
   const [activeTab, setActiveTab] = useState("active")
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [viewDialogOpen, setViewDialogOpen] = useState(false)
@@ -95,6 +98,7 @@ export function UserManagement() {
     loadUsers()
     loadRoles()
     loadLocations()
+    loadDepartments()
     const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
     if (savedTheme) { setTheme(savedTheme); applyTheme(savedTheme) }
   }, [])
@@ -221,6 +225,21 @@ export function UserManagement() {
       setLocations(data || [])
     } catch (error) {
       console.error("Error loading locations:", error)
+    }
+  }
+
+  const loadDepartments = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("departments")
+        .select("id, name")
+        .eq("is_active", true)
+        .order("name", { ascending: true })
+      if (error) throw error
+      setDepartments(data || [])
+    } catch (error) {
+      console.error("Error loading departments:", error)
     }
   }
 
@@ -485,27 +504,61 @@ export function UserManagement() {
               </CardDescription>
             </div>
           </div>
-          <div className="flex gap-2">
+          {/* Toolbar: Export / Import / Add User / Theme toggle — all in one row */}
+          <div className="flex items-center gap-2 flex-wrap">
             <Button
               size="sm"
-              onClick={() => {
-                setEditingUser(null)
-                setFormData({
-                  full_name: "",
-                  email: "",
-                  employee_id: "",
-                  role_id: "",
-                  location_id: "",
-                  department: "",
-                  password: "",
-                })
-                setDialogOpen(true)
+              variant="outline"
+              onClick={async () => {
+                const supabase = createClient()
+                const { data, error } = await supabase.from("qcc_users").select("*")
+                if (error) { toast.error("Error exporting users: " + error.message); return }
+                const csvRows = [
+                  ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
+                  ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
+                ]
+                const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
+                const blob = new Blob([csvContent], { type: "text/csv" })
+                const url = window.URL.createObjectURL(blob)
+                const a = document.createElement("a"); a.href = url; a.download = "users.csv"
+                document.body.appendChild(a); a.click(); document.body.removeChild(a)
+                window.URL.revokeObjectURL(url)
               }}
-              className="gap-2 bg-primary hover:bg-primary/90"
+              className="gap-2"
             >
-              <Plus className="h-4 w-4" />
-              Add User
+              Export CSV
             </Button>
+
+            <Button size="sm" variant="outline" asChild className="gap-2">
+              <label className="cursor-pointer">
+                Import CSV
+                <input
+                  type="file"
+                  accept=".csv"
+                  style={{ display: "none" }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]; if (!file) return
+                    const text = await file.text()
+                    const lines = text.split("\n").filter(Boolean)
+                    const [header, ...rows] = lines
+                    const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
+                    const users = rows.map((row) => {
+                      const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
+                      const obj: Record<string,string> = {}
+                      columns.forEach((col, idx) => { obj[col] = values[idx] })
+                      return obj
+                    })
+                    const supabase = createClient()
+                    const { error } = await supabase.from("qcc_users").insert(users)
+                    if (error) { toast.error("Error importing users: " + error.message) }
+                    else { toast.success("Users imported successfully!"); loadUsers() }
+                  }}
+                />
+              </label>
+            </Button>
+
+            <div className="flex-1" />
+
             <Button
               size="sm"
               variant="outline"
@@ -513,92 +566,22 @@ export function UserManagement() {
               className="gap-2"
               title={`Switch to ${theme === "light" ? "dark" : "light"} mode`}
             >
-              {theme === "light" ? (
-                <Moon className="h-4 w-4" />
-              ) : (
-                <Sun className="h-4 w-4" />
-              )}
+              {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </Button>
+
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditingUser(null)
+                setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
+                setDialogOpen(true)
+              }}
+              className="gap-2 bg-primary hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" />
+              Add User
             </Button>
           </div>
-        </div>
-        <div className="flex gap-2 mt-4">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    const supabase = createClient();
-                    const { data, error } = await supabase.from("qcc_users").select("*");
-                    if (error) {
-                      alert("Error exporting users: " + error.message);
-                      return;
-                    }
-                    const csvRows = [
-                      ["id", "full_name", "email", "employee_id", "role_id", "location_id", "department", "status", "created_at", "updated_at"],
-                      ...(data || []).map((u) => [
-                        u.id,
-                        u.full_name,
-                        u.email,
-                        u.employee_id,
-                        u.role_id,
-                        u.location_id,
-                        u.department,
-                        u.status,
-                        u.created_at,
-                        u.updated_at,
-                      ]),
-                    ];
-                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-                    const blob = new Blob([csvContent], { type: "text/csv" });
-                    const url = window.URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    a.download = "users.csv";
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                    window.URL.revokeObjectURL(url);
-                  }}
-                >
-                  Export CSV
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  asChild
-                >
-                  <label>
-                    Import CSV
-                    <input
-                      type="file"
-                      accept=".csv"
-                      style={{ display: "none" }}
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const text = await file.text();
-                        const lines = text.split("\n").filter(Boolean);
-                        const [header, ...rows] = lines;
-                        const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
-                        const users = rows.map((row) => {
-                          const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
-                          const obj = {};
-                          columns.forEach((col, idx) => {
-                            obj[col] = values[idx];
-                          });
-                          return obj;
-                        });
-                        const supabase = createClient();
-                        const { error } = await supabase.from("qcc_users").insert(users);
-                        if (error) {
-                          alert("Error importing users: " + error.message);
-                        } else {
-                          alert("Users imported successfully!");
-                          loadUsers();
-                        }
-                      }}
-                    />
-                  </label>
-                </Button>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
@@ -662,53 +645,40 @@ export function UserManagement() {
                   <Label htmlFor="role" className="text-sm font-medium">
                     Role *
                   </Label>
-                  <Select
+                  <SearchableSelect
+                    options={roles.map((r) => ({ value: r.id.toString(), label: r.name }))}
                     value={formData.role_id}
                     onValueChange={(value) => setFormData({ ...formData, role_id: value })}
-                  >
-                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
-                      <SelectValue placeholder="Select role" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      {roles.map((role) => (
-                        <SelectItem key={role.id} value={role.id.toString()}>
-                          {role.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Select role"
+                    searchPlaceholder="Search roles..."
+                    emptyMessage="No roles found."
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="location" className="text-sm font-medium flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-muted-foreground" />
                     Location *
                   </Label>
-                  <Select
+                  <SearchableSelect
+                    options={locations.map((l) => ({ value: l.id.toString(), label: l.name }))}
                     value={formData.location_id}
                     onValueChange={(value) => setFormData({ ...formData, location_id: value })}
-                  >
-                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
-                      <SelectValue placeholder="Select location" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
-                      {locations.map((location) => (
-                        <SelectItem key={location.id} value={location.id.toString()}>
-                          {location.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    placeholder="Select location"
+                    searchPlaceholder="Search locations..."
+                    emptyMessage="No locations found."
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="department" className="text-sm font-medium">
                     Department *
                   </Label>
-                  <Input
-                    id="department"
+                  <SearchableSelect
+                    options={departments.map((d) => ({ value: d.name, label: d.name }))}
                     value={formData.department}
-                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required
+                    onValueChange={(val) => setFormData({ ...formData, department: val })}
+                    placeholder="Select department"
+                    searchPlaceholder="Search departments..."
+                    emptyMessage="No active departments found."
                   />
                 </div>
                 {!editingUser && (
@@ -798,89 +768,127 @@ export function UserManagement() {
         </div>
 
         <div className="rounded-md border border-border/50 overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Employee ID</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Department</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {filteredUsers.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={8} className="text-center py-8">
-                    <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-                    <h3 className="text-lg font-medium mb-2">No users found</h3>
-                    <p className="text-muted-foreground mb-4">
-                      {searchTerm || statusFilter !== "all" || roleFilter !== "all"
-                        ? "No users match your search criteria."
-                        : "Start by adding your first user to the system."}
-                    </p>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                filteredUsers.map((user) => (
-                  <TableRow key={user.id}>
-                    <TableCell className="font-medium">{user.full_name}</TableCell>
-                    <TableCell>{user.email}</TableCell>
-                    <TableCell>{user.employee_id}</TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">{user.user_roles?.name}</Badge>
-                    </TableCell>
-                    <TableCell>{user.qcc_locations?.name}</TableCell>
-                    <TableCell>{user.department}</TableCell>
-                    <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleToggleStatus(user.id, user.full_name, user.status)}
-                        className="h-6"
-                      >
-                        <Badge 
-                          variant={user.status === "active" ? "default" : "secondary"}
-                          className="cursor-pointer hover:opacity-80"
-                        >
-                          {user.status}
-                        </Badge>
-                      </Button>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button variant="ghost" size="sm" onClick={() => handleView(user)} className="h-8 w-8 p-0">
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleEdit(user)} className="h-8 w-8 p-0">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handlePasswordResetOpen(user)}
-                          className="h-8 w-8 p-0"
-                        >
-                          <Key className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDelete(user.id)}
-                          className="h-8 w-8 p-0 text-destructive hover:text-destructive"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
+          <SortableTable<User>
+            columns={[
+              {
+                key: "full_name",
+                label: "Name",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "email",
+                label: "Email",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "employee_id",
+                label: "Employee ID",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "user_roles" as any,
+                label: "Role",
+                sortable: true,
+                render: (value) => <Badge variant="secondary">{value?.name || "N/A"}</Badge>,
+              },
+              {
+                key: "qcc_locations" as any,
+                label: "Location",
+                sortable: true,
+                render: (value) => value?.name || "N/A",
+              },
+              {
+                key: "department",
+                label: "Department",
+                sortable: true,
+                filterable: true,
+              },
+              {
+                key: "status",
+                label: "Status",
+                sortable: true,
+                render: (value, row) => (
+                  <Badge
+                    variant={value === "active" ? "default" : "secondary"}
+                    className="cursor-default"
+                  >
+                    {value}
+                  </Badge>
+                ),
+              },
+              {
+                key: "id" as any,
+                label: "Actions",
+                sortable: false,
+                render: (_value, row) => (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleView(row) }}
+                      className="h-8 w-8 p-0"
+                      title="View user"
+                    >
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleEdit(row) }}
+                      className="h-8 w-8 p-0"
+                      title="Edit user"
+                    >
+                      <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handlePasswordResetOpen(row) }}
+                      className="h-8 w-8 p-0"
+                      title="Reset password"
+                    >
+                      <Key className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleToggleStatus(row.id, row.full_name, row.status)
+                      }}
+                      className="h-8 w-8 p-0"
+                      title={row.status === "active" ? "Deactivate user" : "Activate user"}
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleDelete(row.id) }}
+                      className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                      title="Delete user"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ),
+              },
+            ]}
+            data={filteredUsers}
+            title="User Management"
+            showSearch={true}
+            searchPlaceholder="Search users..."
+            emptyMessage={
+              searchTerm || statusFilter !== "all" || roleFilter !== "all"
+                ? "No users match your search criteria."
+                : "Start by adding your first user to the system."
+            }
+            pageSize={10}
+            onRowClick={(user) => setViewingUser(user)}
+          />
         </div>
           </TabsContent>
 

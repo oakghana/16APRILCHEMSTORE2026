@@ -1,6 +1,6 @@
 "use client"
 
-// Build cache buster: 20260331-v8-all-fixes
+// Build cache buster: pragmatic-plan-complete-20260331-v9
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ChemicalDashboard } from "@/components/chemical-dashboard"
