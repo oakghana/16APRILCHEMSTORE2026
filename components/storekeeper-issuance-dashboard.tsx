@@ -108,6 +108,18 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
         if (!fullReq) return req
 
+        // Fetch inspection status
+        let inspectionStatus = null
+        const { data: inspection } = await supabase
+          .from('inspection_requests')
+          .select('id, status')
+          .eq('requisition_id', fullReq.id)
+          .maybeSingle()
+        
+        if (inspection) {
+          inspectionStatus = inspection.status
+        }
+
         // Fetch unit prices from chemical_stock for each item
         const enrichedItems = await Promise.all(fullReq.requisition_items.map(async (item: any) => {
           const { data: stock } = await supabase
@@ -123,7 +135,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           }
         }))
         
-        return { ...fullReq, requisition_items: enrichedItems }
+        return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus }
       }))
 
       setPendingRequisitions(enrichedApproved || [])
@@ -151,6 +163,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   }
 
   const handleIssueClick = (requisition: any) => {
+    // Check if inspection is required and completed
+    if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
+      toast.error(`Batch inspection is ${requisition.inspection_status || 'pending'}. All inspection teams must confirm before issuance.`)
+      return
+    }
+
     if (onStartIssuance) {
       // Delegate to parent (chemical-dashboard) which will open the full IssuanceTracking form pre-populated
       onStartIssuance(requisition)
@@ -384,9 +402,28 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       </div>
                     )}
 
+                    {/* Inspection status indicator */}
+                    {req.inspection_status && (
+                      <div className={`text-sm p-2 border rounded ${
+                        req.inspection_status === 'completed' 
+                          ? 'bg-green-50 border-green-200' 
+                          : 'bg-amber-50 border-amber-200'
+                      }`}>
+                        <p className="font-medium">
+                          {req.inspection_status === 'completed' 
+                            ? '✓ Batch Inspection Completed' 
+                            : `⚠ Batch Inspection ${req.inspection_status}`}
+                        </p>
+                        {req.inspection_status !== 'completed' && (
+                          <p className="text-xs">Waiting for all inspection teams to confirm</p>
+                        )}
+                      </div>
+                    )}
+
                     <Button
                       onClick={() => handleIssueClick(req)}
                       className="w-full gap-2"
+                      disabled={req.inspection_status && req.inspection_status !== 'completed'}
                     >
                       <FileText className="h-4 w-4" />
                       Issue & Generate Voucher
