@@ -888,27 +888,31 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         if (itemsError) throw itemsError
       }
 
-      // Create stock transactions for audit trail
+      // Create stock transactions for audit trail (best-effort, don't fail the whole save)
       for (const row of returnRows.filter((r) => r.chemical_id)) {
-        await supabase.from("transactions").insert({
-          chemical_id: row.chemical_id,
-          location_id: returnLocationId,
-          quantity: -row.quantity,
-          type: "material_return",
-          remarks: `Return: ${row.remarks}`,
-          created_at: new Date().toISOString(),
-        }).catch(() => null)
-
-        const headOfficeLocation = locations.find((l) => l.name?.toLowerCase().includes("head office"))
-        if (headOfficeLocation) {
+        try {
           await supabase.from("transactions").insert({
             chemical_id: row.chemical_id,
-            location_id: headOfficeLocation.id,
-            quantity: row.quantity,
+            location_id: returnLocationId,
+            quantity: -row.quantity,
             type: "material_return",
-            remarks: `Returned item: ${row.remarks}`,
+            remarks: `Return: ${row.remarks}`,
             created_at: new Date().toISOString(),
-          }).catch(() => null)
+          })
+
+          const headOfficeLocation = locations.find((l) => l.name?.toLowerCase().includes("head office"))
+          if (headOfficeLocation) {
+            await supabase.from("transactions").insert({
+              chemical_id: row.chemical_id,
+              location_id: headOfficeLocation.id,
+              quantity: row.quantity,
+              type: "material_return",
+              remarks: `Returned item: ${row.remarks}`,
+              created_at: new Date().toISOString(),
+            })
+          }
+        } catch {
+          // Audit trail failure is non-critical — continue
         }
       }
 

@@ -23,21 +23,16 @@ export async function GET() {
         ho_storekeeper_id,
         ho_storekeeper_present,
         ho_storekeeper_confirmed_at,
-        chemical_batches (
+        inspection_batches (
           id,
           batch_number,
-          quantity_expected,
-          chemical_receipts (
-            number_of_units,
-            receipt_date,
-            expiry_date,
-            weight_kg,
-            suppliers (
-              name
-            ),
-            chemicals (
-              name
-            )
+          expected_quantity,
+          chemical_id,
+          location_id,
+          is_locked,
+          chemicals (
+            name,
+            measurement_unit
           )
         )
       `)
