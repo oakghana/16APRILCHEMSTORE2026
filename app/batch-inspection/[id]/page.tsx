@@ -1,0 +1,487 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { useAuth } from '@/lib/auth'
+import { createClient } from '@/lib/supabase/client'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
+  Info,
+  ArrowLeft,
+  Calendar,
+  User,
+  MapPin,
+  FileText,
+  Loader2,
+} from 'lucide-react'
+
+const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
+
+export default function BatchInspectionDetailPage() {
+  const params = useParams()
+  const router = useRouter()
+  const { user } = useAuth()
+  const supabase = createClient()
+  const inspectionId = params.id as string
+
+  const [inspection, setInspection] = useState<any>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [confirmations, setConfirmations] = useState<any[]>([])
+
+  useEffect(() => {
+    if (inspectionId) {
+      loadInspectionDetails()
+    }
+  }, [inspectionId])
+
+  const loadInspectionDetails = async () => {
+    try {
+      setIsLoading(true)
+
+      // Fetch inspection request details
+      const { data: inspectionData, error: inspectionError } = await supabase
+        .from('inspection_requests')
+        .select('*')
+        .eq('id', inspectionId)
+        .single()
+
+      if (inspectionError) throw inspectionError
+
+      // Fetch confirmations for this inspection
+      const { data: confirmationData, error: confirmationError } = await supabase
+        .from('inspection_confirmations')
+        .select('*')
+        .eq('inspection_id', inspectionId)
+
+      if (confirmationError) throw confirmationError
+
+      setInspection(inspectionData)
+      setConfirmations(confirmationData || [])
+    } catch (error) {
+      console.error('Error loading inspection details:', error)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <Card>
+          <CardContent className="pt-6 flex items-center gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <p>Loading inspection details...</p>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
+
+  if (!inspection) {
+    return (
+      <div className="space-y-4">
+        <Button variant="ghost" onClick={() => router.back()} className="gap-2">
+          <ArrowLeft className="h-4 w-4" />
+          Back
+        </Button>
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>Inspection not found</AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
+  // Calculate confirmation progress
+  const confirmationMap: { [key: string]: any } = {}
+  confirmations.forEach(conf => {
+    confirmationMap[conf.department] = conf
+  })
+
+  const confirmedCount = Object.keys(confirmationMap).filter(dept => confirmationMap[dept].confirmed_at).length
+  const totalRequired = REQUIRED_DEPARTMENTS.length
+  const allConfirmed = confirmedCount === totalRequired
+
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return 'bg-green-100 text-green-800 border-green-300'
+      case 'pending':
+        return 'bg-yellow-100 text-yellow-800 border-yellow-300'
+      case 'in_progress':
+        return 'bg-blue-100 text-blue-800 border-blue-300'
+      default:
+        return 'bg-gray-100 text-gray-800 border-gray-300'
+    }
+  }
+
+  const getStatusBadgeVariant = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return 'bg-green-50 text-green-700 border-green-200'
+      case 'pending':
+        return 'bg-yellow-50 text-yellow-700 border-yellow-200'
+      case 'in_progress':
+        return 'bg-blue-50 text-blue-700 border-blue-200'
+      default:
+        return 'bg-gray-50 text-gray-700 border-gray-200'
+    }
+  }
+
+  return (
+    <div className="space-y-6 pb-8">
+      {/* Header with Back Button */}
+      <div className="flex items-center justify-between">
+        <Button variant="ghost" onClick={() => router.back()} className="gap-2">
+          <ArrowLeft className="h-4 w-4" />
+          Back to Batch Inspection
+        </Button>
+        <Badge variant="outline" className={getStatusBadgeVariant(inspection.status)}>
+          {inspection.status?.toUpperCase()}
+        </Badge>
+      </div>
+
+      {/* Main Title and Summary */}
+      <div>
+        <h1 className="text-4xl font-bold tracking-tight mb-2">{inspection.request_number}</h1>
+        <p className="text-gray-600">Batch inspection request and confirmation tracking</p>
+      </div>
+
+      {/* Summary Cards Grid */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Request ID</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{inspection.request_number}</div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Date Raised</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {new Date(inspection.created_at).toLocaleDateString('en-GB')}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Confirmations</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">
+              {confirmedCount}/{totalRequired}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Overall Status</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {allConfirmed ? (
+              <Badge className="bg-green-600">Completed</Badge>
+            ) : (
+              <Badge variant="outline" className="bg-yellow-50">In Progress</Badge>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs defaultValue="details" className="w-full">
+        <TabsList className="grid w-full grid-cols-3">
+          <TabsTrigger value="details">Details</TabsTrigger>
+          <TabsTrigger value="confirmations">Confirmations</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
+        </TabsList>
+
+        {/* Details Tab */}
+        <TabsContent value="details" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Inspection Request Details</CardTitle>
+              <CardDescription>Complete information about this batch inspection</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Request Information */}
+              <div className="grid gap-6 md:grid-cols-2">
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground">Request Number</p>
+                  <p className="text-lg font-semibold">{inspection.request_number}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground">Status</p>
+                  <Badge className={getStatusColor(inspection.status)}>
+                    {inspection.status?.toUpperCase()}
+                  </Badge>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                    <Calendar className="h-4 w-4" /> Date Raised
+                  </p>
+                  <p className="text-lg font-semibold">
+                    {new Date(inspection.created_at).toLocaleDateString('en-GB')}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                    <User className="h-4 w-4" /> Initiated By
+                  </p>
+                  <p className="text-lg font-semibold">{inspection.initiated_by || 'N/A'}</p>
+                </div>
+
+                {inspection.scheduled_date && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-muted-foreground">Scheduled Date</p>
+                    <p className="text-lg font-semibold">
+                      {new Date(inspection.scheduled_date).toLocaleDateString('en-GB')}
+                    </p>
+                  </div>
+                )}
+
+                {inspection.location_id && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                      <MapPin className="h-4 w-4" /> Location
+                    </p>
+                    <p className="text-lg font-semibold">{inspection.location_id}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Notes Section */}
+              {inspection.notes && (
+                <div className="border-t pt-6">
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                      <FileText className="h-4 w-4" /> Notes
+                    </p>
+                    <div className="bg-slate-50 rounded-lg p-4 text-sm text-slate-700 whitespace-pre-wrap">
+                      {inspection.notes}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Storekeeper Confirmation Status */}
+              {inspection.ho_storekeeper_id && (
+                <div className="border-t pt-6">
+                  <div className="space-y-3">
+                    <p className="text-sm font-medium text-muted-foreground">Head Office Storekeeper</p>
+                    <div className="flex items-center gap-2">
+                      {inspection.ho_storekeeper_present ? (
+                        <>
+                          <CheckCircle2 className="h-5 w-5 text-green-600" />
+                          <span className="text-green-700 font-medium">Present during inspection</span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-5 w-5 text-gray-400" />
+                          <span className="text-gray-600">Storekeeper status pending</span>
+                        </>
+                      )}
+                    </div>
+                    {inspection.ho_storekeeper_confirmed_at && (
+                      <p className="text-xs text-muted-foreground">
+                        Confirmed on {new Date(inspection.ho_storekeeper_confirmed_at).toLocaleString('en-GB')}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Confirmations Tab */}
+        <TabsContent value="confirmations" className="space-y-4">
+          <Alert>
+            <Info className="h-4 w-4" />
+            <AlertDescription>
+              All four departments (Audit, Procurement, Security, and User Department) must confirm before batch is released for staff issuance.
+            </AlertDescription>
+          </Alert>
+
+          <div className="grid gap-4">
+            {REQUIRED_DEPARTMENTS.map(dept => {
+              const confirmation = confirmationMap[dept]
+              const isConfirmed = confirmation?.confirmed_at
+
+              return (
+                <Card
+                  key={dept}
+                  className={`border-2 transition-all ${
+                    isConfirmed
+                      ? 'border-green-200 bg-green-50/50'
+                      : 'border-amber-200 bg-amber-50/50'
+                  }`}
+                >
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-lg">{dept} Department</CardTitle>
+                      {isConfirmed ? (
+                        <Badge className="bg-green-600 gap-1">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Confirmed
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="bg-amber-100">
+                          <Clock className="h-3 w-3 mr-1" />
+                          Pending
+                        </Badge>
+                      )}
+                    </div>
+                  </CardHeader>
+
+                  {confirmation && (
+                    <CardContent className="space-y-3 text-sm">
+                      {isConfirmed && (
+                        <>
+                          <div className="flex items-center gap-2 text-green-700">
+                            <CheckCircle2 className="h-4 w-4" />
+                            <span>Confirmed</span>
+                          </div>
+                          {confirmation.inspector_name && (
+                            <div>
+                              <p className="font-medium">Inspector: {confirmation.inspector_name}</p>
+                            </div>
+                          )}
+                          <p className="text-xs text-muted-foreground">
+                            {new Date(confirmation.confirmed_at).toLocaleString('en-GB')}
+                          </p>
+                        </>
+                      )}
+                      {confirmation.remarks && (
+                        <div className="bg-white rounded p-2 border border-amber-200">
+                          <p className="text-xs font-medium text-muted-foreground mb-1">Remarks</p>
+                          <p className="text-sm text-slate-700">{confirmation.remarks}</p>
+                        </div>
+                      )}
+                    </CardContent>
+                  )}
+
+                  {!confirmation && (
+                    <CardContent>
+                      <p className="text-sm text-amber-700">Waiting for {dept} confirmation...</p>
+                    </CardContent>
+                  )}
+                </Card>
+              )
+            })}
+          </div>
+
+          {/* Overall Completion Status */}
+          <Card className={allConfirmed ? 'border-green-300 bg-green-50' : 'border-amber-300 bg-amber-50'}>
+            <CardHeader>
+              <CardTitle className="text-lg">Overall Confirmation Status</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {allConfirmed ? (
+                <div className="flex items-center gap-3 text-green-700">
+                  <CheckCircle2 className="h-8 w-8" />
+                  <div>
+                    <p className="font-semibold">All Confirmations Complete</p>
+                    <p className="text-sm">This batch is ready for release to staff issuance.</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="font-semibold text-amber-900">Awaiting Confirmations</p>
+                  <div className="w-full bg-amber-200 rounded-full h-2">
+                    <div
+                      className="bg-green-600 h-2 rounded-full transition-all"
+                      style={{ width: `${(confirmedCount / totalRequired) * 100}%` }}
+                    />
+                  </div>
+                  <p className="text-sm text-amber-800">
+                    {confirmedCount} of {totalRequired} departments confirmed
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Timeline Tab */}
+        <TabsContent value="timeline" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Inspection Timeline</CardTitle>
+              <CardDescription>Key events and confirmations</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-6">
+                {/* Created Event */}
+                <div className="flex gap-4">
+                  <div className="flex flex-col items-center">
+                    <div className="h-3 w-3 rounded-full bg-blue-600 mt-2" />
+                    <div className="h-16 w-0.5 bg-gray-300 my-2" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Inspection Request Created</p>
+                    <p className="text-xs text-muted-foreground">
+                      {new Date(inspection.created_at).toLocaleString('en-GB')}
+                    </p>
+                    <p className="text-sm text-gray-600 mt-1">by {inspection.initiated_by || 'System'}</p>
+                  </div>
+                </div>
+
+                {/* Department Confirmations */}
+                {REQUIRED_DEPARTMENTS.map((dept, idx) => {
+                  const confirmation = confirmationMap[dept]
+                  const isLast = idx === REQUIRED_DEPARTMENTS.length - 1
+
+                  return (
+                    <div key={dept} className="flex gap-4">
+                      <div className="flex flex-col items-center">
+                        <div
+                          className={`h-3 w-3 rounded-full ${
+                            confirmation?.confirmed_at ? 'bg-green-600' : 'bg-gray-300'
+                          } mt-2`}
+                        />
+                        {!isLast && <div className="h-16 w-0.5 bg-gray-300 my-2" />}
+                      </div>
+                      <div>
+                        <p className="font-semibold text-sm">
+                          {dept} {confirmation?.confirmed_at ? 'Confirmed' : 'Pending'}
+                        </p>
+                        {confirmation?.confirmed_at ? (
+                          <>
+                            <p className="text-xs text-muted-foreground">
+                              {new Date(confirmation.confirmed_at).toLocaleString('en-GB')}
+                            </p>
+                            {confirmation.inspector_name && (
+                              <p className="text-sm text-gray-600 mt-1">by {confirmation.inspector_name}</p>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-xs text-amber-600">Awaiting confirmation</p>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}

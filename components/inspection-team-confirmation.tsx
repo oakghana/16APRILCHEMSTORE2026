@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +23,7 @@ import {
   ClipboardCheck,
   AlertTriangle,
   Info,
+  Eye,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -42,6 +44,7 @@ const roleToDepartmentMap: { [key: string]: string } = {
 }
 
 export function InspectionTeamConfirmation() {
+  const router = useRouter()
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -261,26 +264,6 @@ export function InspectionTeamConfirmation() {
                     </div>
                   </div>
 
-                  {/* Chemicals Summary */}
-                  {inspection.inspection_items && inspection.inspection_items.length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-xs font-medium text-muted-foreground uppercase">Chemicals to Inspect</p>
-                      <div className="space-y-2 max-h-40 overflow-y-auto">
-                        {inspection.inspection_items.map((item: any, idx: number) => (
-                          <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2 text-xs">
-                            <div className="flex justify-between items-start gap-2">
-                              <div>
-                                <p className="font-medium text-blue-900">{item.chemical?.name || 'Unknown'}</p>
-                                <p className="text-blue-700">{item.quantity_received} {item.unit_of_measure}</p>
-                              </div>
-                              <span className="text-blue-600 text-right whitespace-nowrap">{item.chemical?.chemical_code}</span>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   {inspection.notes && (
                     <p className="text-sm text-muted-foreground bg-muted/50 rounded p-2">
                       <strong>Notes:</strong> {inspection.notes}
@@ -340,8 +323,8 @@ export function InspectionTeamConfirmation() {
           {confirmedByMe.map(inspection => {
             const progress = getConfirmationProgress(inspection)
             return (
-              <Card key={inspection.id} className="border-green-200 bg-green-50/30">
-                <CardContent className="pt-4 pb-4">
+              <Card key={inspection.id} className="border-green-200 bg-green-50/30 hover:shadow-lg transition-all cursor-pointer">
+                <CardContent className="pt-4 pb-4" onClick={() => router.push(`/batch-inspection/${inspection.id}`)}>
                   <div className="flex items-center justify-between mb-3">
                     <div>
                       <p className="font-medium text-sm">{inspection.request_number}</p>
@@ -351,16 +334,30 @@ export function InspectionTeamConfirmation() {
                         })}
                       </p>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className={
-                        inspection.status === 'completed'
-                          ? 'border-green-500 text-green-700 bg-green-50'
-                          : 'border-blue-400 text-blue-700 bg-blue-50'
-                      }
-                    >
-                      {inspection.status === 'completed' ? 'All Confirmed' : 'In Progress'}
-                    </Badge>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          router.push(`/batch-inspection/${inspection.id}`)
+                        }}
+                        className="gap-1"
+                      >
+                        <Eye className="h-4 w-4" />
+                        View
+                      </Button>
+                      <Badge
+                        variant="outline"
+                        className={
+                          inspection.status === 'completed'
+                            ? 'border-green-500 text-green-700 bg-green-50'
+                            : 'border-blue-400 text-blue-700 bg-blue-50'
+                        }
+                      >
+                        {inspection.status === 'completed' ? 'All Confirmed' : 'In Progress'}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {REQUIRED_DEPARTMENTS.map(dept => {
@@ -438,29 +435,6 @@ export function InspectionTeamConfirmation() {
                 <p className="font-medium capitalize">{selectedInspection?.status}</p>
               </div>
             </div>
-
-            {/* Chemicals to Inspect */}
-            {selectedInspection?.inspection_items && selectedInspection.inspection_items.length > 0 && (
-              <div className="border rounded p-3">
-                <p className="font-medium text-sm mb-2">Chemicals in This Inspection Request ({selectedInspection.inspection_items.length})</p>
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {selectedInspection.inspection_items.map((item: any, idx: number) => (
-                    <div key={idx} className="bg-blue-50 border border-blue-200 rounded p-2">
-                      <div className="flex justify-between items-start mb-1">
-                        <div>
-                          <p className="font-medium text-sm">{item.chemical?.name}</p>
-                          <p className="text-xs text-muted-foreground">Code: {item.chemical?.chemical_code}</p>
-                        </div>
-                        <span className="text-sm font-medium whitespace-nowrap">{item.quantity_received} {item.unit_of_measure}</span>
-                      </div>
-                      {item.inspection_notes && (
-                        <p className="text-xs text-muted-foreground italic">Note: {item.inspection_notes}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
 
             {/* Inspection Instructions */}
             {selectedInspection?.notes && (
