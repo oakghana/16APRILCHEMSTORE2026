@@ -86,7 +86,11 @@ export function IssuanceConfirmation() {
       setLoading(true)
       const supabase = createClient()
 
-      // Load issuances where current user is the recipient and status is pending
+      // Load issuances where the destination location matches the user's location and not yet confirmed.
+      // DSK/RSK see all issuances sent TO their location, regardless of the specific issued_to user ID.
+      const userLocationId = user.location_id
+      const isAdmin = user.user_roles?.name?.includes("Admin")
+
       let query = supabase
         .from("chemical_issuances")
         .select(`
@@ -105,12 +109,14 @@ export function IssuanceConfirmation() {
           confirmed,
           created_at
         `)
-        .eq("issued_to", user.id)
         .eq("confirmed", false)
-      
-      // Add location filter: only see issuances for their location (if not admin)
-      if ((user as any).location_id && !(user as any).user_roles?.name?.includes("Admin")) {
-        query = query.eq("to_location_id", (user as any).location_id)
+
+      if (!isAdmin && userLocationId) {
+        // Filter by destination location so DSK/RSK see issuances for their location
+        query = query.eq("to_location_id", userLocationId)
+      } else if (!isAdmin) {
+        // Fallback: filter by issued_to user ID if no location_id available
+        query = query.eq("issued_to", user.id)
       }
       
       const { data: issuances, error } = await query
@@ -190,8 +196,8 @@ export function IssuanceConfirmation() {
         .eq("issued_by", user.id)
       
       // Add location filter: only see issuances from their location (if not admin)
-      if ((user as any).location_id && !(user as any).user_roles?.name?.includes("Admin")) {
-        query = query.eq("from_location_id", (user as any).location_id)
+      if (user.location_id && !user.user_roles?.name?.includes("Admin")) {
+        query = query.eq("from_location_id", user.location_id)
       }
       
       const { data: issuances, error } = await query
@@ -247,7 +253,11 @@ export function IssuanceConfirmation() {
     try {
       const supabase = createClient()
 
-      const { data: issuances, error } = await supabase
+      // Query confirmed issuances by to_location_id (same logic as pending)
+      const confirmedLocationId = user.location_id
+      const confirmedIsAdmin = user.user_roles?.name?.includes("Admin")
+
+      let confirmedQuery = supabase
         .from("chemical_issuances")
         .select(`
           id,
@@ -265,12 +275,17 @@ export function IssuanceConfirmation() {
           confirmed,
           created_at
         `)
-        .eq("issued_to", user.id)
         .eq("confirmed", true)
+
+      if (!confirmedIsAdmin && confirmedLocationId) {
+        confirmedQuery = confirmedQuery.eq("to_location_id", confirmedLocationId)
+      } else if (!confirmedIsAdmin) {
+        confirmedQuery = confirmedQuery.eq("issued_to", user.id)
+      }
+
+      const { data: issuances, error } = await confirmedQuery
         .order("created_at", { ascending: false })
         .limit(50)
-
-      console.log("[v0] Confirmed issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
 
       if (error) throw error
 
@@ -421,6 +436,20 @@ export function IssuanceConfirmation() {
           })
           
           if (insertError) console.error("[v0] Insert stock error:", insertError)
+        }
+      }
+
+      // Mark the chemical_requisition as fully 'inactive' now that receipt is confirmed.
+      // Find the requisition by requisition_number from the issuance record.
+      if (selectedIssuance.requisition_number) {
+        const { error: reqStatusError } = await supabase
+          .from("chemical_requisitions")
+          .update({ status: "inactive", updated_at: new Date().toISOString() })
+          .eq("requisition_number", selectedIssuance.requisition_number)
+          .eq("status", "issued") // only update if still in 'issued' state
+
+        if (reqStatusError) {
+          console.error("[v0] Error finalizing requisition status:", reqStatusError)
         }
       }
 
