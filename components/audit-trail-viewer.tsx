@@ -1,5 +1,6 @@
 "use client"
 
+// Build cache buster: audit-trail-fix-20260331-v1
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -24,20 +25,20 @@ import { usePermissions } from "@/lib/permissions"
 import { useToast } from "@/hooks/use-toast"
 
 interface AuditLog {
-  id: string | number
+  id: number
   user_id: number | null
-  user_email?: string
+  user_email: string | null
   action: string
-  table_name?: string
-  record_id?: string | number
-  old_values?: any
-  new_values?: any
+  table_name: string | null
+  record_id: number | null
+  old_values: any | null
+  new_values: any | null
   description: string
   severity: string
   created_at: string
-  ip_address?: string
-  user_agent?: string
-  session_id?: string
+  ip_address: string | null
+  user_agent: string | null
+  session_id: string | null
 }
 
 interface AuditFilters {
@@ -72,6 +73,7 @@ export function AuditTrailViewer() {
   const loadAuditLogs = async () => {
     try {
       setLoading(true)
+      console.log("[v0] loadAuditLogs called, hasPermission:", hasPermission("audit_trail", "read"))
 
       const searchFilters = {
         ...filters,
@@ -79,12 +81,14 @@ export function AuditTrailViewer() {
         offset: (currentPage - 1) * pageSize,
       }
 
+      console.log("[v0] Searching audit logs with filters:", searchFilters)
       const { data, count } = await auditLogger.searchAuditLogs(searchFilters)
+      console.log("[v0] Audit logs loaded:", { count, dataLength: data?.length })
 
       setAuditLogs(data)
       setTotalCount(count)
     } catch (error) {
-      console.error("Error loading audit logs:", error)
+      console.error("[v0] Error loading audit logs:", error)
       toast({
         title: "Error",
         description: "Failed to load audit logs",
@@ -132,26 +136,26 @@ export function AuditTrailViewer() {
   const convertAuditLogsToCSV = (logs: AuditLog[]) => {
     const headers = [
       "Date/Time",
-      "User",
+      "User Email",
       "Action",
-      "Module",
       "Table",
       "Record ID",
       "Description",
       "Severity",
       "IP Address",
+      "Session ID",
     ]
 
     const rows = logs.map((log) => [
       format(new Date(log.created_at), "yyyy-MM-dd HH:mm:ss"),
-      log.qcc_users?.full_name || "System",
+      log.user_email || "System",
       log.action,
-      log.module,
       log.table_name || "",
       log.record_id || "",
       log.description,
       log.severity,
       log.ip_address || "",
+      log.session_id || "",
     ])
 
     return [headers, ...rows].map((row) => row.map((cell) => `"${cell}"`).join(",")).join("\n")
@@ -442,11 +446,11 @@ export function AuditTrailViewer() {
                                   </div>
                                 )}
 
-                                {selectedLog.metadata && (
+                                {selectedLog.user_agent && (
                                   <div>
-                                    <Label className="text-sm font-medium">Additional Metadata</Label>
+                                    <Label className="text-sm font-medium">User Agent</Label>
                                     <pre className="mt-1 p-3 bg-muted rounded-md text-sm overflow-x-auto">
-                                      {JSON.stringify(selectedLog.metadata, null, 2)}
+                                      {selectedLog.user_agent}
                                     </pre>
                                   </div>
                                 )}

@@ -7,7 +7,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
-import { Plus, Trash2, Printer } from 'lucide-react';
+import { Plus, Trash2, Printer, Download } from 'lucide-react';
+import { generateWaybillPDF, downloadPDF } from '@/lib/pdf-generator';
 
 interface WaybillItem {
   id?: string;
@@ -176,6 +177,33 @@ export function WaybillFormComponent() {
     window.print();
   };
 
+  const handleDownloadWaybill = () => {
+    try {
+      const waybillData = {
+        form_number: formData.form_number,
+        date_created: formData.date_created,
+        dispatched_by: formData.dispatched_by,
+        driver_name: formData.driver_name,
+        vehicle: formData.vehicle,
+        recipient: formData.recipient,
+        items: formData.items,
+      };
+      const pdf = generateWaybillPDF(waybillData);
+      downloadPDF(pdf, `Waybill-${formData.form_number}.pdf`);
+      toast({
+        title: 'Success',
+        description: `Waybill ${formData.form_number} downloaded successfully!`,
+      });
+    } catch (error) {
+      console.error('PDF generation error:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to generate waybill PDF',
+        variant: 'destructive',
+      });
+    }
+  };
+
   return (
     <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
       <Card className="print:border-0 print:shadow-none">
@@ -342,6 +370,15 @@ export function WaybillFormComponent() {
               className="flex-1 bg-green-600 hover:bg-green-700"
             >
               {loading ? 'Submitting...' : 'Submit'}
+            </Button>
+            <Button
+              type="button"
+              onClick={handleDownloadWaybill}
+              variant="outline"
+              className="flex-1"
+            >
+              <Download className="w-4 h-4 mr-2" />
+              Download
             </Button>
             <Button
               type="button"

@@ -16,8 +16,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download } from "lucide-react"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
+import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -844,6 +845,26 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                           <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)} title="View details">
                             <Eye className="h-4 w-4" />
                           </Button>
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            onClick={() => {
+                              const voucherData = {
+                                voucherNumber: r.waybill_number || r.requisition_number || `QCC-${r.id}`,
+                                department: r.department || 'N/A',
+                                officer_rank: r.officer_rank || 'N/A',
+                                officer_name: r.officer_name || 'N/A',
+                                date_issued: r.issuance_date,
+                                items: [{ quantity_figures: r.number_of_units, unit: r.unit_type, description: (r.chemicals as any)?.name, ledger_folio: '', rate: 0 }],
+                              }
+                              const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
+                              downloadPDF(pdf, `Chemical-Issuance-${r.requisition_number || r.id}.pdf`)
+                              toast.success('Voucher downloaded')
+                            }}
+                            title="Download voucher"
+                          >
+                            <Download className="h-4 w-4" />
+                          </Button>
                           {!readOnly && !r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
                             <Button variant="ghost" size="sm" onClick={() => editIssuance(r)} title="Edit issuance">
                               <Pencil className="h-4 w-4" />
@@ -915,7 +936,26 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                           <TableCell className="hidden md:table-cell whitespace-nowrap">{r.receipt_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">{r.expiry_date || "—"}</TableCell>
                           {isHOCentralKeeper() && (
-                            <TableCell className="text-center">
+                            <TableCell className="text-center flex gap-1 justify-center">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  const receiptData = {
+                                    receipt_number: r.batch_number || `RCP-${r.id}`,
+                                    receipt_date: r.receipt_date,
+                                    location_name: 'Head Office',
+                                    supplier_name: r.supplier_name || 'N/A',
+                                    items: [{ chemical_name: (r.chemicals as any)?.name, quantity: r.number_of_units, unit: r.unit || 'units', unit_price: r.unit_price, total: r.number_of_units * r.unit_price }],
+                                  }
+                                  const pdf = generateChemicalReceiptPDF(receiptData)
+                                  downloadPDF(pdf, `Chemical-Receipt-${r.batch_number || r.id}.pdf`)
+                                  toast.success('Receipt downloaded')
+                                }}
+                                title="Download receipt"
+                              >
+                                <Download className="h-4 w-4" />
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"

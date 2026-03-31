@@ -1,5 +1,6 @@
 "use client"
 
+// Build cache buster: inter-transfer-workflow-20260331-v1
 import { useState, useEffect, useCallback, useMemo, memo } from "react"
 import dynamic from "next/dynamic"
 import { useDebounce } from "@/hooks/use-debounce"
@@ -41,6 +42,7 @@ const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staf
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
+const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
 const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
@@ -785,9 +787,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab() && (
-                    <TabsContent value="transfers" className="mt-0 space-y-4">
-                      <StockTransfer />
-                    </TabsContent>
+<TabsContent value="transfers" className="mt-0 space-y-4">
+<InterTransferWorkflow />
+</TabsContent>
                   )}
 
                   {/* Analytics — HO Executive and Account Head */}

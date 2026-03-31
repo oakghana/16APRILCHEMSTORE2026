@@ -1,8 +1,10 @@
 'use client'
 
+// Build cache buster: double-issuance-fix-20260331-v5
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { getApprovalWorkflow, getWorkflowSummary } from '@/utils/location-approval-workflow'
+import { generateRequisitionPDF, downloadPDF } from '@/lib/pdf-generator'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -17,7 +19,7 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface StockEntry {
@@ -788,15 +790,39 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                               {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
                             </p>
                           </div>
-                          {isIssued ? (
-                            <Badge className="text-xs bg-green-100 text-green-800 border-green-300">
-                              Issued
-                            </Badge>
-                          ) : (
-                            <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
-                              {req.status}
-                            </Badge>
-                          )}
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                const requisitionData = {
+                                  requisition_number: req.requisition_number,
+                                  created_at: req.created_at,
+                                  officer_name: req.officer_name,
+                                  officer_rank: req.officer_rank,
+                                  department: req.department,
+                                  status: req.status,
+                                  items: [],
+                                }
+                                const pdf = generateRequisitionPDF(requisitionData)
+                                downloadPDF(pdf, `Requisition-${req.requisition_number}.pdf`)
+                              }}
+                              className="h-6 w-6 p-0"
+                              title="Download requisition"
+                            >
+                              <Download className="h-3 w-3" />
+                            </Button>
+                            {isIssued ? (
+                              <Badge className="text-xs bg-green-100 text-green-800 border-green-300">
+                                Issued
+                              </Badge>
+                            ) : (
+                              <Badge variant={statusVariant(req.status)} className="text-xs capitalize">
+                                {req.status}
+                              </Badge>
+                            )}
+                          </div>
                         </div>
                         {/* Only show click-to-issue for approved (not yet issued) requisitions */}
                         {isApproved && canIssue && (

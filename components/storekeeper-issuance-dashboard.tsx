@@ -1,9 +1,6 @@
 'use client'
 
-// Build cache buster: standardize-date-formats-20260331-v3
-'use client'
-
-// Build cache buster: v0-ohemengappiah-2060-rebuild-20260331
+// Build cache buster: deployment-fix-20260331-v7
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -25,6 +22,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
+import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
@@ -69,6 +67,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const fetchUser = () => {
     const stored = localStorage.getItem('qcc_user')
     if (stored) setUser(JSON.parse(stored))
+  }
+
+  const handleDownloadVoucher = async (requisition: any) => {
+    try {
+      const voucherData = {
+        voucherNumber: requisition.voucher_number || `QCC-${requisition.id}`,
+        department: requisition.department,
+        officer_rank: requisition.officer_rank,
+        officer_name: requisition.officer_name,
+        date_issued: requisition.updated_at,
+        items: requisition.items || [],
+      }
+      const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
+      downloadPDF(pdf, `Chemical-Issuance-${requisition.requisition_number}.pdf`)
+      systemToasts.success('Downloaded', `Voucher ${requisition.requisition_number} downloaded successfully`)
+    } catch (error) {
+      systemToasts.error('Download Failed', 'Failed to generate voucher PDF')
+      console.error('PDF generation error:', error)
+    }
   }
 
   async function fetchRequisitions() {
@@ -696,10 +713,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                           Officer: {req.officer_name} • Department: {req.department}
                         </CardDescription>
                       </div>
-                      <Badge className="gap-1">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Issued
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleDownloadVoucher(req)}
+                          className="gap-1"
+                        >
+                          <Download className="h-4 w-4" />
+                          Download
+                        </Button>
+                        <Badge className="gap-1">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Issued
+                        </Badge>
+                      </div>
                     </div>
                   </CardHeader>
                   <CardContent>

@@ -1,5 +1,6 @@
 "use client"
 
+// Build cache buster: ho-workflow-override-20260331-v6
 import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -1062,9 +1063,11 @@ export function HOExecutiveApprovals() {
                           // District flow
                           (ur === "District Officer" && isDistrictFlow && !districtOfficerDone) ||
                           (ur === "District Store Keeper" && isDistrictFlow && districtOfficerDone && !districtSKDone) ||
-                          // HO flow — HOD is SKIPPED for Head Office requisitions, Executive approves first
-                          // (ur === "Head Office Head of Department" && isHOFlow && !hodDone) ||
+                          // HO flow — Executive approval can override HOD (if Exec approves first, skip to Account Head)
+                          // HOD can still approve if they act first, but Executive approval takes precedence
+                          (ur === "Head Office Head of Department" && isHOFlow && !hodDone && !execDone) ||
                           (ur === "Head Office Executive" && isHOFlow && !execDone) ||
+                          // Account Head sees it when Executive approves (regardless of HOD status)
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
                         
                         const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
@@ -1110,8 +1113,10 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${regionalSKDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>RSK</span>
                                 </>
                               ) : (
-                                // HO workflow: Exec → Accts → Central Store Keeper (HOD skipped)
+                                // HO workflow: HOD (optional) → Exec → Accts → Central Store Keeper
+                                // Executive approval can override/bypass HOD
                                 <>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${hodDone ? "bg-green-50 text-green-700 border-green-200" : execDone ? "bg-slate-100 text-slate-500 border-slate-200 line-through" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`} title={execDone && !hodDone ? "Bypassed by Executive" : "HOD Approval"}>HOD</span>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${execDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Exec</span>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${!!(req as any).account_head_id || req.head_office_account_head_approval === "approved" ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Accts</span>
                                 </>
