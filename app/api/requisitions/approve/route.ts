@@ -26,32 +26,38 @@ export async function POST(request: Request) {
     // NO *_approval text columns exist!
 
     if (roleName === 'Regional Manager') {
+      // Regional Manager is the FINAL approver for regional requisitions.
+      // Setting status = 'approved' immediately makes it available for RSK issuance.
       updateData = {
         regional_manager_id: userId,
         regional_manager_approved_at: now,
         regional_manager_remarks: remarks || null,
+        status: approve ? 'approved' : 'rejected',
       }
-      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'Regional Store Keeper') {
+      // RSK is the issuance step — marks the requisition as fully issued (inactive)
       updateData = {
         regional_store_keeper_id: userId,
         regional_store_keeper_approved_at: now,
         regional_store_keeper_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
+        status: approve ? 'inactive' : 'rejected',
       }
     } else if (roleName === 'District Officer') {
+      // District Officer is the FINAL approver for district requisitions.
+      // Setting status = 'approved' immediately makes it available for DSK issuance.
       updateData = {
         district_officer_id: userId,
         district_officer_approved_at: now,
         district_officer_remarks: remarks || null,
+        status: approve ? 'approved' : 'rejected',
       }
-      if (!approve) updateData.status = 'rejected'
     } else if (roleName === 'District Store Keeper') {
+      // DSK is the issuance step — marks the requisition as fully issued (inactive)
       updateData = {
         district_store_keeper_id: userId,
         district_store_keeper_approved_at: now,
         district_store_keeper_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
+        status: approve ? 'inactive' : 'rejected',
       }
     } else if (roleName === 'Head Office Head of Department') {
       updateData = {

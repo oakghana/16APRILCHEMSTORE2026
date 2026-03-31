@@ -77,10 +77,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return
       }
 
-      // Determine the correct role name to fetch for — District SK fetches their district's approved requisitions
+      // Determine the correct role name to fetch for based on the user's actual role
       const userRole: string = currentUser?.role_name || currentUser?.user_roles?.name || ''
+      const isRegionalSK = userRole === 'Regional Store Keeper' || userRole.toLowerCase().includes('regional store')
       const isDistrictSK = userRole === 'District Store Keeper' || userRole.toLowerCase().includes('district store')
-      const fetchRole = isDistrictSK ? 'District Store Keeper' : 'Head Office Central Stores Keeper'
+
+      let fetchRole: string
+      if (isRegionalSK) {
+        fetchRole = 'Regional Store Keeper'
+      } else if (isDistrictSK) {
+        fetchRole = 'District Store Keeper'
+      } else {
+        fetchRole = 'Head Office Central Stores Keeper'
+      }
 
       // Use API endpoint (bypasses RLS with service role) to fetch all approved requisitions
       const res = await fetch('/api/requisitions/fetch', {
@@ -181,7 +190,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .order('created_at', { ascending: false })
         .limit(50)
 
-      if (isDistrictSK && currentUser.location_id) {
+      // Scope issued history to the SK's own location (Regional SK and District SK)
+      if ((isRegionalSK || isDistrictSK) && currentUser.location_id) {
         issuedQuery = issuedQuery.eq('location_id', currentUser.location_id)
       }
 
@@ -721,7 +731,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                                 [item.id]: parseFloat(e.target.value) || 0
                               }
                             })}
-                            placeholder="Rate GH₵"
+                            placeholder="Rate GH��"
                             className="w-28 text-sm text-right"
                           />
                           <p className="text-xs text-muted-foreground mt-1">unit rate</p>
