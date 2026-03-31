@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -22,6 +23,7 @@ import {
   ClipboardCheck,
   AlertTriangle,
   Info,
+  Eye,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -42,6 +44,7 @@ const roleToDepartmentMap: { [key: string]: string } = {
 }
 
 export function InspectionTeamConfirmation() {
+  const router = useRouter()
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
@@ -320,8 +323,8 @@ export function InspectionTeamConfirmation() {
           {confirmedByMe.map(inspection => {
             const progress = getConfirmationProgress(inspection)
             return (
-              <Card key={inspection.id} className="border-green-200 bg-green-50/30">
-                <CardContent className="pt-4 pb-4">
+              <Card key={inspection.id} className="border-green-200 bg-green-50/30 hover:shadow-lg transition-all cursor-pointer">
+                <CardContent className="pt-4 pb-4" onClick={() => router.push(`/batch-inspection/${inspection.id}`)}>
                   <div className="flex items-center justify-between mb-3">
                     <div>
                       <p className="font-medium text-sm">{inspection.request_number}</p>
@@ -331,16 +334,30 @@ export function InspectionTeamConfirmation() {
                         })}
                       </p>
                     </div>
-                    <Badge
-                      variant="outline"
-                      className={
-                        inspection.status === 'completed'
-                          ? 'border-green-500 text-green-700 bg-green-50'
-                          : 'border-blue-400 text-blue-700 bg-blue-50'
-                      }
-                    >
-                      {inspection.status === 'completed' ? 'All Confirmed' : 'In Progress'}
-                    </Badge>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          router.push(`/batch-inspection/${inspection.id}`)
+                        }}
+                        className="gap-1"
+                      >
+                        <Eye className="h-4 w-4" />
+                        View
+                      </Button>
+                      <Badge
+                        variant="outline"
+                        className={
+                          inspection.status === 'completed'
+                            ? 'border-green-500 text-green-700 bg-green-50'
+                            : 'border-blue-400 text-blue-700 bg-blue-50'
+                        }
+                      >
+                        {inspection.status === 'completed' ? 'All Confirmed' : 'In Progress'}
+                      </Badge>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {REQUIRED_DEPARTMENTS.map(dept => {
