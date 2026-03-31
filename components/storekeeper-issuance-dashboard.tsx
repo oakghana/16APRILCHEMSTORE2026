@@ -30,6 +30,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const supabase = createClient()
   const [user, setUser] = useState<any>(null)
   const [pendingRequisitions, setPendingRequisitions] = useState<any[]>([])
+  const [inProgressRequisitions, setInProgressRequisitions] = useState<any[]>([])
   const [issuedRequisitions, setIssuedRequisitions] = useState<any[]>([])
   const [selectedRequisition, setSelectedRequisition] = useState<any>(null)
   const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false)
@@ -150,7 +151,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
       }))
 
-      setPendingRequisitions(enrichedApproved || [])
+      setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status || req.issuance_status === 'completed') || [])
+      setInProgressRequisitions(enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || [])
 
       // Fetch already issued requisitions
       const { data: issued, error: issError } = await supabase
@@ -370,6 +372,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               {pendingRequisitions.length}
             </Badge>
           </TabsTrigger>
+          <TabsTrigger value="in-progress">
+            In Progress
+            <Badge variant="outline" className="ml-2">
+              {inProgressRequisitions.length}
+            </Badge>
+          </TabsTrigger>
           <TabsTrigger value="issued">
             Issued
             <Badge variant="secondary" className="ml-2">
@@ -459,6 +467,46 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       <FileText className="h-4 w-4" />
                       Issue & Generate Voucher
                     </Button>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        {/* In Progress Requisitions */}
+        <TabsContent value="in-progress" className="space-y-4">
+          {inProgressRequisitions.length === 0 ? (
+            <Alert>
+              <AlertDescription>No requisitions currently in progress</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="grid gap-4">
+              {inProgressRequisitions.map(req => (
+                <Card key={req.id} className="border-amber-200 bg-amber-50/30">
+                  <CardHeader>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                        <CardDescription>
+                          Officer: {req.officer_name} • Department: {req.department}
+                        </CardDescription>
+                      </div>
+                      <Badge variant="outline" className="bg-amber-100 text-amber-900 border-amber-300">
+                        In Progress
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="text-sm p-3 bg-amber-100 border border-amber-200 rounded text-amber-900">
+                      <p className="font-medium mb-1">⏳ Being Processed</p>
+                      <p className="text-xs">Status: {req.issuance_status}</p>
+                      <p className="text-xs mt-1">This requisition is currently being worked on. It will move to the Issued tab once completed.</p>
+                    </div>
+                    <div className="text-sm">
+                      <p><strong>Items:</strong> {req.requisition_items?.length}</p>
+                      <p><strong>Total Qty:</strong> {req.requisition_items?.reduce((sum: number, item: any) => sum + item.quantity_required, 0) || 0}</p>
+                    </div>
                   </CardContent>
                 </Card>
               ))}
