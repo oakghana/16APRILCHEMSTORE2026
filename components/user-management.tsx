@@ -3,6 +3,7 @@
 import type React from "react"
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -989,7 +990,7 @@ export function UserManagement() {
                 </div>
                 <div>
                   <strong>Created:</strong>
-                  <div className="text-muted-foreground">{new Date(viewingUser.created_at).toLocaleDateString()}</div>
+                  <div className="text-muted-foreground">{formatDateToDDMMYYYY(viewingUser.created_at)}</div>
                 </div>
               </div>
               {viewingUser.user_roles?.description && (

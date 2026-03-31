@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Edit, Trash2, Building2, Eye, Plus, RotateCcw } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
@@ -217,7 +218,7 @@ export function SupplierManagement({ searchTerm }: SupplierManagementProps) {
               <TableCell className="max-w-xs truncate">{supplier.address}</TableCell>
               {isDeactivated && (
                 <TableCell className="text-sm text-muted-foreground">
-                  {supplier.deactivated_at ? new Date(supplier.deactivated_at).toLocaleDateString() : "—"}
+                  {supplier.deactivated_at ? formatDateToDDMMYYYY(supplier.deactivated_at) : "—"}
                 </TableCell>
               )}
               <TableCell className="text-right">

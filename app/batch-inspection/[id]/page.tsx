@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { formatDateToDDMMYYYY, formatDateTimeToDDMMYYYY } from '@/lib/date-formatter'
 import {
   CheckCircle2,
   Clock,
@@ -228,7 +229,7 @@ export default function BatchInspectionDetailPage() {
                     <Calendar className="h-4 w-4" /> Date Raised
                   </p>
                   <p className="text-lg font-semibold">
-                    {new Date(inspection.created_at).toLocaleDateString('en-GB')}
+                    {formatDateToDDMMYYYY(inspection.created_at)}
                   </p>
                 </div>
 
@@ -243,7 +244,7 @@ export default function BatchInspectionDetailPage() {
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-muted-foreground">Scheduled Date</p>
                     <p className="text-lg font-semibold">
-                      {new Date(inspection.scheduled_date).toLocaleDateString('en-GB')}
+                      {formatDateToDDMMYYYY(inspection.scheduled_date)}
                     </p>
                   </div>
                 )}
@@ -312,7 +313,7 @@ export default function BatchInspectionDetailPage() {
                     </div>
                     {inspection.ho_storekeeper_confirmed_at && (
                       <p className="text-xs text-muted-foreground">
-                        Confirmed on {new Date(inspection.ho_storekeeper_confirmed_at).toLocaleString('en-GB')}
+                        Confirmed on {formatDateTimeToDDMMYYYY(inspection.ho_storekeeper_confirmed_at)}
                       </p>
                     )}
                   </div>
@@ -376,7 +377,7 @@ export default function BatchInspectionDetailPage() {
                             </div>
                           )}
                           <p className="text-xs text-muted-foreground">
-                            {new Date(confirmation.confirmed_at).toLocaleString('en-GB')}
+                            {formatDateTimeToDDMMYYYY(confirmation.confirmed_at)}
                           </p>
                         </>
                       )}
@@ -477,7 +478,7 @@ export default function BatchInspectionDetailPage() {
                         {confirmation?.confirmed_at ? (
                           <>
                             <p className="text-xs text-muted-foreground">
-                              {new Date(confirmation.confirmed_at).toLocaleString('en-GB')}
+                              {formatDateTimeToDDMMYYYY(confirmation.confirmed_at)}
                             </p>
                             {confirmation.inspector_name && (
                               <p className="text-sm text-gray-600 mt-1">by {confirmation.inspector_name}</p>
