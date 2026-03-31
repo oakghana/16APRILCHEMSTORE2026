@@ -195,8 +195,6 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [receiptBatchNumber, setReceiptBatchNumber] = useState("")
   const [receiptExpiryDate, setReceiptExpiryDate] = useState("")
   const [receiptSupplierId, setReceiptSupplierId] = useState<number | null>(null)
-  const [receiptAccountRef, setReceiptAccountRef] = useState("")
-  const [receiptPid, setReceiptPid] = useState("")
   const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
   const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
@@ -595,7 +593,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
           batch_number: receiptBatchNumber,
           expiry_date: receiptExpiryDate || null,
           receipt_date: receiptDate,
-          notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+          notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
         }
         const { error } = await supabase.from("chemical_receipts").update(updates).eq("id", editingReceiptId)
         if (error) throw error
@@ -611,7 +609,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
           batch_number: receiptBatchNumber,
           expiry_date: receiptExpiryDate || null,
           receipt_date: receiptDate,
-          notes: `Voucher: ${receiptVoucherNo}. A/C: ${receiptAccountRef}. P.I.D: ${receiptPid}. Storekeeper: ${receiptStorekeeperSig}.`,
+          notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
           is_deactivated: false,
           received_by: user.id,
         }))
@@ -1366,19 +1364,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
               </div>
             </div>
 
-            {/* Row 2: P.I.D + Account Reference */}
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">P.I.D</Label>
-                <Input placeholder="P.I.D reference" value={receiptPid} onChange={(e) => setReceiptPid(e.target.value)} className="mt-1" />
-              </div>
-              <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">A/C of (Account Reference)</Label>
-                <Input placeholder="Account reference" value={receiptAccountRef} onChange={(e) => setReceiptAccountRef(e.target.value)} className="mt-1" />
-              </div>
-            </div>
-
-            {/* Row 2B: Batch Number + Expiry Date */}
+            {/* Row 1B: Batch Number + Expiry Date */}
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Batch Number *</Label>
@@ -1390,7 +1376,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
               </div>
             </div>
 
-            {/* Row 3: Supplier + Location */}
+            {/* Row 2: Supplier + Location */}
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">From (Supplier / Source) *</Label>
@@ -1406,14 +1392,17 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                 </Select>
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location (Nsawam Stores)</Label>
-                <Input
-                  className="mt-1 bg-muted cursor-not-allowed"
-                  value="Nsawam Stores"
-                  readOnly
-                  disabled
-                  title="All receipts are received at Nsawam Stores"
-                />
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Location *</Label>
+                <Select value={receiptLocationId ? String(receiptLocationId) : ""} onValueChange={(v) => setReceiptLocationId(Number(v))}>
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select location" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={String(l.id)}>{l.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

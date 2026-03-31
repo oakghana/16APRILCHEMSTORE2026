@@ -26,6 +26,11 @@ interface BatchInspection {
   inspected_by: number | null
   inspected_at: string | null
   created_at: string
+  chemical_name?: string
+  supplier_name?: string
+  quantity_received?: number
+  receipt_date?: string
+  expiry_date?: string
 }
 
 export function BatchInspectionWorkflow() {
@@ -62,15 +67,35 @@ export function BatchInspectionWorkflow() {
     try {
       setIsLoading(true)
       
-      // Fetch uninspected batches for head office (no user lookup needed for batches list)
+      // Fetch uninspected batches with chemical and receipt details
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
-        .select('*')
+        .select(`
+          *,
+          chemicals (name),
+          chemical_receipts (
+            number_of_units,
+            receipt_date,
+            expiry_date,
+            suppliers (name)
+          )
+        `)
         .is('inspection_status', null)
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      setBatches(data || [])
+      
+      // Transform the data to flatten nested structures
+      const transformedBatches = (data || []).map((batch: any) => ({
+        ...batch,
+        chemical_name: batch.chemicals?.name || `Chemical #${batch.chemical_id}`,
+        supplier_name: batch.chemical_receipts?.[0]?.suppliers?.name || 'Unknown Supplier',
+        quantity_received: batch.chemical_receipts?.[0]?.number_of_units || batch.quantity_expected,
+        receipt_date: batch.chemical_receipts?.[0]?.receipt_date,
+        expiry_date: batch.chemical_receipts?.[0]?.expiry_date,
+      }))
+      
+      setBatches(transformedBatches)
     } catch (error) {
       console.error('[v0] Error fetching batches:', error)
       toast.error('Failed to load batch inspections')
@@ -198,10 +223,33 @@ export function BatchInspectionWorkflow() {
                 <CardContent className="pt-6">
                   <div className="space-y-4">
                     <div className="flex items-start justify-between">
-                      <div className="space-y-2">
-                        <h3 className="font-semibold text-lg">Batch {batch.batch_number}</h3>
-                        <p className="text-sm text-muted-foreground">Chemical ID: {batch.chemical_id}</p>
-                        <p className="text-sm">Quantity Expected: <Badge variant="outline">{batch.quantity_expected} units</Badge></p>
+                      <div className="space-y-3">
+                        <div>
+                          <h3 className="font-semibold text-lg">{batch.chemical_name}</h3>
+                          <p className="text-xs text-muted-foreground">Batch #{batch.batch_number}</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 text-sm">
+                          <div>
+                            <span className="font-medium text-muted-foreground">Supplier:</span>
+                            <p className="text-base">{batch.supplier_name}</p>
+                          </div>
+                          <div>
+                            <span className="font-medium text-muted-foreground">Qty Received:</span>
+                            <p className="text-base"><Badge variant="outline">{batch.quantity_received} units</Badge></p>
+                          </div>
+                          {batch.receipt_date && (
+                            <div>
+                              <span className="font-medium text-muted-foreground">Receipt Date:</span>
+                              <p className="text-sm">{new Date(batch.receipt_date).toLocaleDateString()}</p>
+                            </div>
+                          )}
+                          {batch.expiry_date && (
+                            <div>
+                              <span className="font-medium text-muted-foreground">Expiry Date:</span>
+                              <p className="text-sm">{new Date(batch.expiry_date).toLocaleDateString()}</p>
+                            </div>
+                          )}
+                        </div>
                       </div>
                       {getStatusBadge(batch.inspection_status)}
                     </div>
