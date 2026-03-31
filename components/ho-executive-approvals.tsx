@@ -1063,8 +1063,7 @@ export function HOExecutiveApprovals() {
                           (ur === "District Store Keeper" && isDistrictFlow && districtOfficerDone && !districtSKDone) ||
                           // HO flow
                           (ur === "Head Office Head of Department" && isHOFlow && !hodDone) ||
-                          (ur === "Head Office Executive" && isHOFlow && !execDone &&
-                            (hodDone || (req.request_details as any)?.needs_hod === false || (req.request_details as any)?.needs_hod === undefined)) ||
+                          (ur === "Head Office Executive" && isHOFlow && !execDone) ||
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
                         
                         const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
