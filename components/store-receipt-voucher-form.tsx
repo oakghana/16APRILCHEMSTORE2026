@@ -416,7 +416,6 @@ export function StoreReceiptVoucherFormComponent() {
           <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL COMPANY LTD</h2>
           <h2 className="text-sm font-semibold text-gray-600">(COCOBOD)</h2>
           <h1 className="text-xl font-bold mt-2">STORE RECEIPT VOUCHER</h1>
-          <p className="text-xs mt-1 text-gray-600">P.I.D</p>
           <p className="text-xs font-semibold text-gray-600">Form Number: {formNumber}</p>
         </div>
 
