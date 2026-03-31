@@ -761,7 +761,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       ? <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
       : <Badge variant="outline" className="text-xs">Pending</Badge>
 
-  // ─── Render ─────────────────────────────────────────────────────────────────
+  // ─── Render ──────────────────────────────���──────────────────────────────────
 
   return (
     <div className="space-y-4">
@@ -818,28 +818,27 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                   <p>No issuances recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
+                <div className="overflow-x-auto -mx-4 md:mx-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>SIV / Req. No.</TableHead>
-                      <TableHead>Chemical</TableHead>
-                      <TableHead>Qty</TableHead>
-                      <TableHead>Unit Price (GH¢)</TableHead>
-                      <TableHead>Total (GH¢)</TableHead>
-                      <TableHead>Date</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-center">Actions</TableHead>
+                      <TableHead className="whitespace-nowrap">SIV / Req. No.</TableHead>
+                      <TableHead className="whitespace-nowrap">Chemical</TableHead>
+                      <TableHead className="whitespace-nowrap">Qty</TableHead>
+                      <TableHead className="whitespace-nowrap hidden sm:table-cell">Sent To</TableHead>
+                      <TableHead className="whitespace-nowrap">Date</TableHead>
+                      <TableHead className="whitespace-nowrap">Status</TableHead>
+                      <TableHead className="text-center whitespace-nowrap">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {issuances.map((r) => (
                       <TableRow key={r.id}>
-                        <TableCell className="font-mono text-sm">{r.waybill_number || r.requisition_number || `#${r.id}`}</TableCell>
-                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell>{r.number_of_units} {r.unit_type}</TableCell>
-                        <TableCell>{r.unit_price != null ? r.unit_price.toFixed(2) : "—"}</TableCell>
-                        <TableCell>{r.total_cost != null ? r.total_cost.toFixed(2) : "—"}</TableCell>
-                        <TableCell>{r.issuance_date}</TableCell>
+                        <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">{r.waybill_number || r.requisition_number || `#${r.id}`}</TableCell>
+                        <TableCell className="max-w-[120px] truncate">{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                        <TableCell className="whitespace-nowrap">{r.number_of_units} {r.unit_type}</TableCell>
+                        <TableCell className="hidden sm:table-cell text-xs truncate">{(r.to_qcc_locations as any)?.name || "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">{r.issuance_date}</TableCell>
                         <TableCell>{statusBadge(r.confirmed)}</TableCell>
                         <TableCell className="text-center flex gap-1 justify-center">
                           <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)} title="View details">
@@ -866,6 +865,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                     ))}
                   </TableBody>
                 </Table>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -886,17 +886,18 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                   <p>No receipts recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
+                <div className="overflow-x-auto -mx-4 md:mx-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Batch / Voucher No.</TableHead>
-                      <TableHead>Chemical</TableHead>
-                      <TableHead>Qty Received</TableHead>
-                      <TableHead>Unit Price (GH¢)</TableHead>
-                      <TableHead>Total (GH¢)</TableHead>
-                      <TableHead>Receipt Date</TableHead>
-                      <TableHead>Expiry Date</TableHead>
-                      {isHOCentralKeeper() && <TableHead className="text-center">Actions</TableHead>}
+                      <TableHead className="whitespace-nowrap">Batch / Voucher No.</TableHead>
+                      <TableHead className="whitespace-nowrap">Chemical</TableHead>
+                      <TableHead className="whitespace-nowrap">Qty</TableHead>
+                      <TableHead className="whitespace-nowrap hidden sm:table-cell">Unit Price (GH¢)</TableHead>
+                      <TableHead className="whitespace-nowrap hidden sm:table-cell">Total (GH¢)</TableHead>
+                      <TableHead className="whitespace-nowrap hidden md:table-cell">Receipt Date</TableHead>
+                      <TableHead className="whitespace-nowrap">Expiry</TableHead>
+                      {isHOCentralKeeper() && <TableHead className="text-center whitespace-nowrap">Actions</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -906,13 +907,13 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                       const total = qty * price
                       return (
                         <TableRow key={r.id}>
-                          <TableCell className="font-mono text-sm">{r.batch_number || `#${r.id}`}</TableCell>
-                          <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                          <TableCell>{qty}</TableCell>
-                          <TableCell>{formatCurrency(price)}</TableCell>
-                          <TableCell>{formatCurrency(total)}</TableCell>
-                          <TableCell>{r.receipt_date || "—"}</TableCell>
-                          <TableCell>{r.expiry_date || "—"}</TableCell>
+                          <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">{r.batch_number || `#${r.id}`}</TableCell>
+                          <TableCell className="max-w-[120px] truncate">{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
+                          <TableCell className="whitespace-nowrap">{qty}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{formatCurrency(price)}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
+                          <TableCell className="hidden md:table-cell whitespace-nowrap">{r.receipt_date || "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap">{r.expiry_date || "—"}</TableCell>
                           {isHOCentralKeeper() && (
                             <TableCell className="text-center">
                               <Button
@@ -930,6 +931,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                     })}
                   </TableBody>
                 </Table>
+                </div>
               )}
             </CardContent>
           </Card>

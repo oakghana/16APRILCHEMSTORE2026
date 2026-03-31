@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
 import { Button } from '@/components/ui/button'
@@ -46,8 +46,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   useEffect(() => {
     fetchUser()
-    fetchRequisitions()
+    // fetchRequisitions is defined below via useCallback; called after mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (fetchRequisitions) fetchRequisitions()
+  }, [fetchRequisitions])
 
   // Auto-open dialog for preselected requisition
   useEffect(() => {
@@ -64,7 +69,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     if (stored) setUser(JSON.parse(stored))
   }
 
-  const fetchRequisitions = async () => {
+  const fetchRequisitions = useCallback(async () => {
     try {
       let currentUser: any = null
       try {
@@ -171,8 +176,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus, issuance_record: issuanceRecord }
       }))
 
-      const pending = enrichedApproved.filter(req => !req.issuance_status) || []
-      const inProgress = enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || []
+      // Exclude requisitions already issued/inactive from pending and in-progress buckets
+      const notYetIssued = enrichedApproved.filter(req => req.status !== 'issued' && req.status !== 'inactive')
+      const pending = notYetIssued.filter(req => !req.issuance_status)
+      const inProgress = notYetIssued.filter(req => req.issuance_status && req.issuance_status !== 'completed')
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
 
@@ -186,7 +193,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             chemicals(id, name, measurement_unit)
           )
         `)
-        .or('status.eq.issued,status.eq.inactive')
+        .in('status', ['issued', 'inactive'])
         .order('created_at', { ascending: false })
         .limit(50)
 
@@ -203,12 +210,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       systemToasts.error('Failed to fetch requisitions')
       console.error(err)
     }
-  }
+  }, [supabase])
 
   const handleIssueClick = (requisition: any) => {
-    // Check if already inactive (already issued)
-    if (requisition.status === 'inactive') {
-      systemToasts.error('Requisition Already Issued', 'This requisition has already been issued and is locked to prevent double issuance.')
+    // Block if already issued — prevent double issuance. 'issued' = new status; 'inactive' = legacy
+    if (requisition.status === 'issued' || requisition.status === 'inactive') {
+      systemToasts.error('Already Issued', 'This requisition has already been issued. A voucher was already generated.')
       return
     }
 
@@ -480,22 +487,23 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       </div>
 
       <Tabs defaultValue="pending" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="pending">
-            Pending Issuances
-            <Badge variant="secondary" className="ml-2">
+        <TabsList className="flex flex-wrap gap-1 h-auto w-full justify-start">
+          <TabsTrigger value="pending" className="text-xs sm:text-sm py-2">
+            <span className="hidden sm:inline">Pending Issuances</span>
+            <span className="sm:hidden">Pending</span>
+            <Badge variant="secondary" className="ml-1 sm:ml-2">
               {pendingRequisitions.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="in-progress">
+          <TabsTrigger value="in-progress" className="text-xs sm:text-sm py-2">
             In Progress
-            <Badge variant="outline" className="ml-2">
+            <Badge variant="outline" className="ml-1 sm:ml-2">
               {inProgressRequisitions.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="issued">
+          <TabsTrigger value="issued" className="text-xs sm:text-sm py-2">
             Issued
-            <Badge variant="secondary" className="ml-2">
+            <Badge variant="secondary" className="ml-1 sm:ml-2">
               {issuedRequisitions.length}
             </Badge>
           </TabsTrigger>
