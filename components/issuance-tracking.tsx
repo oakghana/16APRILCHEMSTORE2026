@@ -87,16 +87,24 @@ interface ReceiptRecord {
 
 interface MaterialReturnRecord {
   id: number
-  chemical_id: number
-  location_id: number
-  returned_by: number
-  quantity_returned: number
+  return_number: string
+  from_location_id: number
+  from_user_id: number | null
   return_date: string
-  reason: string
-  condition: string
-  notes: string
+  status: string
+  receiving_officer_signature: string | null
+  officer_in_charge_signature: string | null
+  notes: string | null
   created_at: string
-  chemicals?: { name: string; measurement_unit: string }
+  material_return_items?: Array<{
+    id: number
+    chemical_id: number
+    quantity: number
+    ledger_folio: string | null
+    remarks: string | null
+    condition: string | null
+    chemicals?: { name: string; measurement_unit: string }
+  }>
 }
 
 // Voucher row for issuance form
@@ -223,30 +231,22 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         try {
           const supabase = createClient()
           
-          // Find Nsawam location
-          const { data: nsawamLocations } = await supabase
-            .from("qcc_locations")
-            .select("id")
-            .eq("name", "Nsawam")
+          // Find Nsawam location dynamically
+          const nsawamLocation = locations.find(l => l.name?.includes("Nsawam") || l.name?.includes("Stores"))
+          if (!nsawamLocation) return
+          
+          // Find any store staff at Nsawam location
+          const { data: nsawamStaff, error } = await supabase
+            .from("qcc_users")
+            .select("id, full_name")
+            .eq("location_id", nsawamLocation.id)
             .limit(1)
 
-          if (nsawamLocations && nsawamLocations.length > 0) {
-            const nsawamLocationId = nsawamLocations[0].id
+          if (error || !nsawamStaff || nsawamStaff.length === 0) return
 
-            // Find store head at Nsawam
-            const { data: storeHeads } = await supabase
-              .from("qcc_users")
-              .select("full_name, user_roles(name)")
-              .eq("location_id", nsawamLocationId)
-              .in("user_roles.name", ["Store Keeper", "Regional Store Keeper", "Store Head"])
-              .limit(1)
-
-            if (storeHeads && storeHeads.length > 0) {
-              setOfficerInCharge(storeHeads[0].full_name || "")
-            }
-          }
-        } catch (error) {
-          console.warn("[v0] Error fetching Nsawam Store Head:", error)
+          setOfficerInCharge(nsawamStaff[0].full_name || "")
+        } catch {
+          // Silently fail - user can enter manually
         }
       }
 
@@ -256,7 +256,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       setReceivingOfficer("")
       setOfficerInCharge("")
     }
-  }, [showReturnDialog, user?.full_name])
+  }, [showReturnDialog, user?.full_name, locations])
 
   // ── Role / location helpers ──
   const userRole: string = user?.user_roles?.name ?? ""
@@ -389,21 +389,30 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         .order("created_at", { ascending: false })
         .limit(100)
 
+      let returnQuery = supabase
+        .from("material_returns")
+        .select("id, return_number, from_location_id, from_user_id, return_date, status, receiving_officer_signature, officer_in_charge_signature, notes, created_at, material_return_items(id, chemical_id, quantity, ledger_folio, remarks, condition, chemicals(name, measurement_unit))")
+        .order("created_at", { ascending: false })
+        .limit(100)
+
       // Non-HO users see issuances FROM their location (they issued) OR TO their location
       // (received). DSK/RSK see vouchers issued to their location, not just ones they sent.
       if (!isHOUser() && userLocationId) {
         const filterStr = `from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`
         issuanceQuery = issuanceQuery.or(filterStr)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
+        returnQuery = returnQuery.eq("from_location_id", userLocationId)
       }
 
-      const [issuanceRes, receiptRes] = await Promise.all([issuanceQuery, receiptQuery])
+      const [issuanceRes, receiptRes, returnRes] = await Promise.all([issuanceQuery, receiptQuery, returnQuery])
 
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
+      if (returnRes.error) console.error("[v0] material_returns error:", returnRes.error)
 
       setIssuances((issuanceRes.data as IssuanceRecord[]) ?? [])
       setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
+      setMaterialReturns((returnRes.data as MaterialReturnRecord[]) ?? [])
     } finally {
       setLoading(false)
     }
@@ -824,7 +833,10 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         return
       }
 
-      if (!receivingOfficer.trim() || !officerInCharge.trim()) {
+      const receivingOfficerTrimmed = receivingOfficer?.trim() || ""
+      const officerInChargeTrimmed = officerInCharge?.trim() || ""
+
+      if (!receivingOfficerTrimmed || !officerInChargeTrimmed) {
         toast.error("Please fill in receiving officer and officer in charge")
         return
       }
@@ -832,20 +844,26 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       setSubmitting(true)
       const supabase = createClient()
 
+      // Generate a unique return number
+      const now = new Date()
+      const returnNumber = `MR-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}-${String(now.getTime()).slice(-4)}`
+
       // Create material return record
       const { data: returnRecord, error: returnError } = await supabase
         .from("material_returns")
         .insert({
+          return_number: returnNumber,
           from_location_id: returnLocationId,
+          from_user_id: user?.id ?? null,
           return_date: returnDate,
           status: "submitted",
-          receiving_officer_signature: receivingOfficer,
-          officer_in_charge_signature: officerInCharge,
+          receiving_officer_signature: receivingOfficerTrimmed,
+          officer_in_charge_signature: officerInChargeTrimmed,
           created_at: new Date().toISOString(),
         })
         .select()
 
-      if (returnError) throw returnError
+      if (returnError) throw new Error(returnError.message || returnError.details || "Database error saving return")
       if (!returnRecord || returnRecord.length === 0) throw new Error("Failed to create return record")
 
       const returnId = returnRecord[0].id
@@ -870,27 +888,31 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         if (itemsError) throw itemsError
       }
 
-      // Create stock transactions for audit trail
+      // Create stock transactions for audit trail (best-effort, don't fail the whole save)
       for (const row of returnRows.filter((r) => r.chemical_id)) {
-        await supabase.from("transactions").insert({
-          chemical_id: row.chemical_id,
-          location_id: returnLocationId,
-          quantity: -row.quantity,
-          type: "material_return",
-          remarks: `Return: ${row.remarks}`,
-          created_at: new Date().toISOString(),
-        }).catch(() => null)
-
-        const headOfficeLocation = locations.find((l) => l.name?.toLowerCase().includes("head office"))
-        if (headOfficeLocation) {
+        try {
           await supabase.from("transactions").insert({
             chemical_id: row.chemical_id,
-            location_id: headOfficeLocation.id,
-            quantity: row.quantity,
+            location_id: returnLocationId,
+            quantity: -row.quantity,
             type: "material_return",
-            remarks: `Returned item: ${row.remarks}`,
+            remarks: `Return: ${row.remarks}`,
             created_at: new Date().toISOString(),
-          }).catch(() => null)
+          })
+
+          const headOfficeLocation = locations.find((l) => l.name?.toLowerCase().includes("head office"))
+          if (headOfficeLocation) {
+            await supabase.from("transactions").insert({
+              chemical_id: row.chemical_id,
+              location_id: headOfficeLocation.id,
+              quantity: row.quantity,
+              type: "material_return",
+              remarks: `Returned item: ${row.remarks}`,
+              created_at: new Date().toISOString(),
+            })
+          }
+        } catch {
+          // Audit trail failure is non-critical — continue
         }
       }
 
@@ -907,7 +929,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       
       if (loadRecords) await loadRecords()
     } catch (error) {
-      console.error("[v0] Material return error:", error)
       toast.error(error instanceof Error ? error.message : "Failed to save material return")
     } finally {
       setSubmitting(false)
@@ -1177,21 +1198,35 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead>Return No.</TableHead>
                       <TableHead>Date</TableHead>
-                      <TableHead>Chemical</TableHead>
-                      <TableHead>Qty Returned</TableHead>
-                      <TableHead>Condition</TableHead>
-                      <TableHead>Reason</TableHead>
+                      <TableHead>Items</TableHead>
+                      <TableHead>Receiving Officer</TableHead>
+                      <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {materialReturns.map((r) => (
                       <TableRow key={r.id}>
+                        <TableCell className="font-mono text-xs">{r.return_number || `MR-${r.id}`}</TableCell>
                         <TableCell>{r.return_date}</TableCell>
-                        <TableCell>{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell>{r.quantity_returned}</TableCell>
-                        <TableCell>{r.condition}</TableCell>
-                        <TableCell>{r.reason}</TableCell>
+                        <TableCell>
+                          {r.material_return_items && r.material_return_items.length > 0 ? (
+                            <div className="space-y-0.5">
+                              {r.material_return_items.map((item) => (
+                                <div key={item.id} className="text-xs">
+                                  {item.chemicals?.name ?? `Chemical #${item.chemical_id}`} &times; {item.quantity}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground text-xs">No items</span>
+                          )}
+                        </TableCell>
+                        <TableCell>{r.receiving_officer_signature || "—"}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="text-xs capitalize">{r.status || "submitted"}</Badge>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -1695,7 +1730,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         </DialogContent>
       </Dialog>
 
-      {/* ════════════════════════════════════════════════════
+      {/* ════════════════════════════════════════════���═══════
           MATERIAL RETURN BOOK DIALOG
           ════════════════════════════════════════════════════ */}
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>

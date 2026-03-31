@@ -242,6 +242,29 @@ export function BatchInspectionRequest() {
                       </div>
                     </div>
 
+                    {/* Batch info chips — chemical name, qty, lock status */}
+                    {inspection.inspection_batches && inspection.inspection_batches.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {inspection.inspection_batches.map((batch: any) => (
+                          <span
+                            key={batch.id}
+                            className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full"
+                          >
+                            <span className="font-medium">{batch.chemicals?.name ?? `Chemical #${batch.chemical_id}`}</span>
+                            {batch.expected_quantity > 0 && (
+                              <span className="text-blue-600">— {batch.expected_quantity} {batch.chemicals?.measurement_unit ?? ''}</span>
+                            )}
+                            {batch.batch_number && (
+                              <span className="text-blue-500 font-mono">({batch.batch_number})</span>
+                            )}
+                            {batch.is_locked && (
+                              <span className="ml-0.5 text-orange-500" title="Batch locked for inspection">&#128274;</span>
+                            )}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Next actor info for pending inspections */}
                     {inspection.status === 'pending' && inspection.next_actor && (
                       <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-2 space-y-1">

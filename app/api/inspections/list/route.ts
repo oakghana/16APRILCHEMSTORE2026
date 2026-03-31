@@ -22,7 +22,19 @@ export async function GET() {
         location_id,
         ho_storekeeper_id,
         ho_storekeeper_present,
-        ho_storekeeper_confirmed_at
+        ho_storekeeper_confirmed_at,
+        inspection_batches (
+          id,
+          batch_number,
+          expected_quantity,
+          chemical_id,
+          location_id,
+          is_locked,
+          chemicals (
+            name,
+            measurement_unit
+          )
+        )
       `)
       .order('created_at', { ascending: false })
       .limit(20)
