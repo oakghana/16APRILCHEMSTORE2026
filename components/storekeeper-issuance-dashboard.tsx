@@ -388,17 +388,45 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         // Continue anyway - voucher is created, this is just a safety record
       }
 
-      // Update requisition status to 'inactive' to prevent further operations
+      // Update requisition status to 'issued' — awaiting recipient confirmation.
+      // This prevents double issuance while keeping it visible to the DSK/RSK for confirmation.
+      // Status will move to 'inactive' only after the recipient confirms receipt.
       const { error: statusError } = await supabase
         .from('chemical_requisitions')
         .update({ 
-          status: 'inactive',
+          status: 'issued',
           updated_at: new Date().toISOString(),
         })
         .eq('id', selectedRequisition.id)
 
       if (statusError) {
         console.error('[storekeeper] Error updating requisition status:', statusError)
+      }
+
+      // Create a chemical_issuances record so the destination DSK/RSK can see it
+      // in their Confirmations tab. to_location_id = requisition's location, issued_to = requester.
+      const firstItem = selectedRequisition.requisition_items?.[0]
+      const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id || null
+      const quantityIssued = firstItem?.quantity_figures || firstItem?.quantity_issued || 0
+      if (chemicalId) {
+        const { error: ciError } = await supabase
+          .from('chemical_issuances')
+          .insert([{
+            requisition_number: selectedRequisition.requisition_number,
+            chemical_id: chemicalId,
+            number_of_units: quantityIssued,
+            issued_by: user?.id,
+            issued_to: selectedRequisition.requested_by || null,
+            from_location_id: user?.location_id || null,
+            to_location_id: selectedRequisition.location_id || null,
+            issuance_date: new Date().toISOString().split('T')[0],
+            confirmed: false,
+            purpose: selectedRequisition.purpose || '',
+            notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
+          }])
+        if (ciError) {
+          console.error('[storekeeper] Error creating chemical_issuances record:', ciError)
+        }
       }
 
       // Insert in-app notification for the requester about issuance

@@ -86,7 +86,11 @@ export function IssuanceConfirmation() {
       setLoading(true)
       const supabase = createClient()
 
-      // Load issuances where current user is the recipient and status is pending
+      // Load issuances where the destination location matches the user's location and not yet confirmed.
+      // DSK/RSK see all issuances sent TO their location, regardless of the specific issued_to user ID.
+      const userLocationId = (user as any).location_id
+      const isAdmin = (user as any).user_roles?.name?.includes("Admin")
+
       let query = supabase
         .from("chemical_issuances")
         .select(`
@@ -105,12 +109,14 @@ export function IssuanceConfirmation() {
           confirmed,
           created_at
         `)
-        .eq("issued_to", user.id)
         .eq("confirmed", false)
-      
-      // Add location filter: only see issuances for their location (if not admin)
-      if ((user as any).location_id && !(user as any).user_roles?.name?.includes("Admin")) {
-        query = query.eq("to_location_id", (user as any).location_id)
+
+      if (!isAdmin && userLocationId) {
+        // Filter by destination location so DSK/RSK see issuances for their location
+        query = query.eq("to_location_id", userLocationId)
+      } else if (!isAdmin) {
+        // Fallback: filter by issued_to user ID if no location_id available
+        query = query.eq("issued_to", user.id)
       }
       
       const { data: issuances, error } = await query
@@ -421,6 +427,20 @@ export function IssuanceConfirmation() {
           })
           
           if (insertError) console.error("[v0] Insert stock error:", insertError)
+        }
+      }
+
+      // Mark the chemical_requisition as fully 'inactive' now that receipt is confirmed.
+      // Find the requisition by requisition_number from the issuance record.
+      if (selectedIssuance.requisition_number) {
+        const { error: reqStatusError } = await supabase
+          .from("chemical_requisitions")
+          .update({ status: "inactive", updated_at: new Date().toISOString() })
+          .eq("requisition_number", selectedIssuance.requisition_number)
+          .eq("status", "issued") // only update if still in 'issued' state
+
+        if (reqStatusError) {
+          console.error("[v0] Error finalizing requisition status:", reqStatusError)
         }
       }
 

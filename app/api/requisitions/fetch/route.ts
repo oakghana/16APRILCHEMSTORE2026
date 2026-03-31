@@ -38,13 +38,13 @@ export async function POST(req: NextRequest) {
         .neq('status', 'rejected')
 
     } else if (roleName === 'Regional Store Keeper') {
-      // Regional SK sees RM-approved (status='approved') requisitions at their location
-      // that have NOT yet been issued (regional_store_keeper_id is null)
+      // Regional SK sees RM-approved requisitions at their location.
+      // Exclude 'issued' (voucher generated, awaiting confirmation) and 'inactive' (fully done).
       query = query
         .eq('location_id', locationId)
         .not('regional_manager_id', 'is', null)
         .is('regional_store_keeper_id', null)
-        .eq('status', 'approved')
+        .in('status', ['approved'])
 
     } else if (roleName === 'District Officer') {
       // District Officer sees their district's requisitions awaiting DO approval
@@ -54,13 +54,13 @@ export async function POST(req: NextRequest) {
         .neq('status', 'rejected')
 
     } else if (roleName === 'District Store Keeper') {
-      // District SK sees DO-approved (status='approved') requisitions at their location
-      // that have NOT yet been issued (district_store_keeper_id is null)
+      // District SK sees DO-approved requisitions at their location.
+      // Exclude 'issued' (voucher generated, awaiting confirmation) and 'inactive' (fully done).
       query = query
         .eq('location_id', locationId)
         .not('district_officer_id', 'is', null)
         .is('district_store_keeper_id', null)
-        .eq('status', 'approved')
+        .in('status', ['approved'])
 
     } else if (roleName === 'Head Office Head of Department') {
       // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
@@ -92,12 +92,11 @@ export async function POST(req: NextRequest) {
       query = query.not('executive_id', 'is', null).is('account_head_id', null)
 
     } else if (roleName === 'Head Office Central Stores Keeper') {
-      // CSK sees all fully approved (account_head signed off) requisitions with status 'approved'
-      // Do NOT filter by location_id here — the CSK manages all approved requisitions
-      // Exclude already-issued (inactive) requisitions from the pending feed
+      // CSK sees all account_head-approved requisitions with status 'approved' only.
+      // 'issued' = voucher generated awaiting confirmation, 'inactive' = fully done — both excluded.
       query = query
         .not('account_head_id', 'is', null)
-        .eq('status', 'approved')
+        .in('status', ['approved'])
 
     } else {
       // Any other role — show only their own submissions
