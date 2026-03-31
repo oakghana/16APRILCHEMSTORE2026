@@ -9,19 +9,22 @@ export async function POST(request: NextRequest) {
       { auth: { autoRefreshToken: false, persistSession: false } }
     )
 
-    const { messageId, recipientId, userId, userEmail } = await request.json()
+    const { messageId, message_ids, recipientId, userId, userEmail } = await request.json()
 
-    if (!messageId) {
-      return NextResponse.json({ error: "Message ID required" }, { status: 400 })
+    // Support both single message and batch processing
+    const messageIds = message_ids || (messageId ? [messageId] : [])
+
+    if (!messageIds || messageIds.length === 0) {
+      return NextResponse.json({ error: "Message ID(s) required" }, { status: 400 })
     }
 
     // Determine the recipient ID
-    let actualRecipientId = recipientId
-    if (!actualRecipientId && (userId || userEmail)) {
+    let actualRecipientId = recipientId || userId
+    if (!actualRecipientId && userEmail) {
       const { data: user } = await supabaseAdmin
         .from("qcc_users")
         .select("id")
-        .eq(userId ? "id" : "email", userId || userEmail?.toLowerCase())
+        .eq("email", userEmail.toLowerCase())
         .single()
 
       if (user) {
@@ -30,27 +33,31 @@ export async function POST(request: NextRequest) {
     }
 
     if (!actualRecipientId) {
-      return NextResponse.json({ error: "Recipient ID required" }, { status: 400 })
+      return NextResponse.json({ error: "Recipient ID or user identifier required" }, { status: 400 })
     }
 
-    // Update the broadcast_recipients record
-    const { data, error } = await supabaseAdmin
+    // Update all broadcast_recipients records in batch
+    const { error } = await supabaseAdmin
       .from("broadcast_recipients")
       .update({
         is_read: true,
         read_at: new Date().toISOString()
       })
-      .eq("broadcast_message_id", messageId)
       .eq("recipient_id", actualRecipientId)
-      .select()
-      .single()
+      .in("broadcast_message_id", messageIds)
 
     if (error) throw error
 
+    console.log("[v0] Marked broadcasts as read:", {
+      recipient_id: actualRecipientId,
+      message_count: messageIds.length,
+      timestamp: new Date().toISOString(),
+    })
+
     return NextResponse.json({
       success: true,
-      message: "Message marked as read",
-      data: data
+      message: `${messageIds.length} message(s) marked as read`,
+      marked_count: messageIds.length
     })
   } catch (error: any) {
     console.error("[v0] Mark read error:", error)

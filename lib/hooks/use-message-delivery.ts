@@ -45,6 +45,22 @@ export function useMessageDelivery(user: any) {
 
         // Mark these as toasted so they don't repeat within the same login session
         newUnread.forEach((msg: any) => toastedThisSession.current.add(msg.id))
+
+        // Automatically mark all toasted messages as read in the database
+        // This prevents them from showing toasts again on next login
+        try {
+          const messageIds = newUnread.map((msg: any) => msg.broadcast_message_id)
+          await fetch('/api/broadcasts/mark-read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ 
+              message_ids: messageIds,
+              user_id: user.id,
+            }),
+          })
+        } catch (err) {
+          console.error('[v0] Failed to mark messages as read:', err)
+        }
       }
     } catch {
       // Silently ignore network errors for background polling
