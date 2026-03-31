@@ -151,7 +151,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
       }))
 
-      setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status || req.issuance_status === 'completed') || [])
+      setPendingRequisitions(enrichedApproved.filter(req => !req.issuance_status) || [])
       setInProgressRequisitions(enrichedApproved.filter(req => req.issuance_status && req.issuance_status !== 'completed') || [])
 
       // Fetch already issued requisitions for this location only
@@ -164,7 +164,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             chemicals(id, name, measurement_unit)
           )
         `)
-        .eq('status', 'issued')
+        .eq('status', 'inactive')
         .eq('location_id', currentUser.location_id)
         .order('created_at', { ascending: false })
         .limit(10)
@@ -364,7 +364,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .from('chemical_requisitions')
         .update({ 
           status: 'inactive',
-          issued_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
         })
         .eq('id', selectedRequisition.id)
 
