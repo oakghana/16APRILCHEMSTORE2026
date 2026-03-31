@@ -66,6 +66,7 @@ export function UserManagement() {
   const [activeTab, setActiveTab] = useState("active")
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [viewDialogOpen, setViewDialogOpen] = useState(false)
@@ -96,6 +97,7 @@ export function UserManagement() {
     loadUsers()
     loadRoles()
     loadLocations()
+    loadDepartments()
     const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
     if (savedTheme) { setTheme(savedTheme); applyTheme(savedTheme) }
   }, [])
@@ -222,6 +224,21 @@ export function UserManagement() {
       setLocations(data || [])
     } catch (error) {
       console.error("Error loading locations:", error)
+    }
+  }
+
+  const loadDepartments = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("departments")
+        .select("id, name")
+        .eq("is_active", true)
+        .order("name", { ascending: true })
+      if (error) throw error
+      setDepartments(data || [])
+    } catch (error) {
+      console.error("Error loading departments:", error)
     }
   }
 
@@ -704,13 +721,26 @@ export function UserManagement() {
                   <Label htmlFor="department" className="text-sm font-medium">
                     Department *
                   </Label>
-                  <Input
-                    id="department"
+                  <Select
                     value={formData.department}
-                    onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                    className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                    onValueChange={(val) => setFormData({ ...formData, department: val })}
                     required
-                  />
+                  >
+                    <SelectTrigger className="bg-background/50 border-border/50 focus:bg-background">
+                      <SelectValue placeholder="Select department" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50 max-h-56 overflow-y-auto">
+                      {departments.length === 0 ? (
+                        <SelectItem value="_none" disabled>No active departments found</SelectItem>
+                      ) : (
+                        departments.map((dept) => (
+                          <SelectItem key={dept.id} value={dept.name}>
+                            {dept.name}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
                 </div>
                 {!editingUser && (
                   <div className="space-y-2">
@@ -842,22 +872,69 @@ export function UserManagement() {
                 label: "Status",
                 sortable: true,
                 render: (value, row) => (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleToggleStatus(row.id, row.full_name, row.status)
-                    }}
-                    className="h-6"
+                  <Badge
+                    variant={value === "active" ? "default" : "secondary"}
+                    className="cursor-default"
                   >
-                    <Badge 
-                      variant={value === "active" ? "default" : "secondary"}
-                      className="cursor-pointer hover:opacity-80"
+                    {value}
+                  </Badge>
+                ),
+              },
+              {
+                key: "id" as any,
+                label: "Actions",
+                sortable: false,
+                render: (_value, row) => (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleView(row) }}
+                      className="h-8 w-8 p-0"
+                      title="View user"
                     >
-                      {value}
-                    </Badge>
-                  </Button>
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleEdit(row) }}
+                      className="h-8 w-8 p-0"
+                      title="Edit user"
+                    >
+                      <Edit className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handlePasswordResetOpen(row) }}
+                      className="h-8 w-8 p-0"
+                      title="Reset password"
+                    >
+                      <Key className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleToggleStatus(row.id, row.full_name, row.status)
+                      }}
+                      className="h-8 w-8 p-0"
+                      title={row.status === "active" ? "Deactivate user" : "Activate user"}
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => { e.stopPropagation(); handleDelete(row.id) }}
+                      className="h-8 w-8 p-0 text-destructive hover:text-destructive"
+                      title="Delete user"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 ),
               },
             ]}
