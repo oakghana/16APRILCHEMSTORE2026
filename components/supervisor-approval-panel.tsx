@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -177,7 +178,7 @@ export function SupervisorApprovalPanel() {
                         <div>
                           <p className="text-xs text-amber-700 font-medium">Requested</p>
                           <p className="text-sm text-gray-600 mt-1">
-                            {new Date(alloc.requested_at).toLocaleDateString()}
+                            {formatDateToDDMMYYYY(alloc.requested_at)}
                           </p>
                         </div>
                         <div>
@@ -301,7 +302,7 @@ export function SupervisorApprovalPanel() {
                         <div>
                           <p className="text-xs text-blue-700 font-medium">Date Used</p>
                           <p className="text-sm text-gray-600 mt-1">
-                            {new Date(usage.date_used).toLocaleDateString()}
+                            {formatDateToDDMMYYYY(usage.date_used)}
                           </p>
                         </div>
                         <div>
@@ -374,7 +375,7 @@ export function SupervisorApprovalPanel() {
                         <div>
                           <p className="text-xs text-green-700 font-medium">Approved</p>
                           <p className="text-sm text-gray-600 mt-1">
-                            {new Date(alloc.approved_at).toLocaleDateString()}
+                            {formatDateToDDMMYYYY(alloc.approved_at)}
                           </p>
                         </div>
                         <div>

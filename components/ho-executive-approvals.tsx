@@ -34,6 +34,7 @@ import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { format } from "date-fns"
+import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { PaginationControls } from "@/components/pagination-controls"
 
 interface WorkflowRequest {
@@ -1123,7 +1124,7 @@ export function HOExecutiveApprovals() {
                           <TableCell>
                             <div className="flex items-center gap-1 text-sm text-muted-foreground">
                               <Calendar className="h-3 w-3" />
-                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                              {formatDateToDDMMYYYY(req.created_at)}
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
@@ -1237,7 +1238,7 @@ export function HOExecutiveApprovals() {
                           <TableCell>
                             <div className="flex items-center gap-1 text-sm text-muted-foreground">
                               <Calendar className="h-3 w-3" />
-                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                              {formatDateToDDMMYYYY(req.created_at)}
                             </div>
                           </TableCell>
                           <TableCell className="text-right">
@@ -1351,7 +1352,7 @@ export function HOExecutiveApprovals() {
                           <TableCell>
                             <div className="flex items-center gap-1 text-sm text-muted-foreground">
                               <Calendar className="h-3 w-3" />
-                              {format(new Date(req.created_at), "MMM d, yyyy")}
+                              {formatDateToDDMMYYYY(req.created_at)}
                             </div>
                           </TableCell>
                           <TableCell className="text-right">

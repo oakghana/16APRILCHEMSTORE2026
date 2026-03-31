@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -926,7 +927,7 @@ export function StockTransfer() {
                               <div><span className="font-medium">From:</span> {request.from_district_name}</div>
                               <div><span className="font-medium">To:</span> {request.to_district_name}</div>
                               <div><span className="font-medium">Requested By:</span> {request.requested_by_name}</div>
-                              <div><span className="font-medium">Date:</span> {new Date(request.created_at).toLocaleDateString()}</div>
+                              <div><span className="font-medium">Date:</span> {formatDateToDDMMYYYY(request.created_at)}</div>
                               {request.approved_by_name && (
                                 <div><span className="font-medium">Approved By:</span> {request.approved_by_name}</div>
                               )}

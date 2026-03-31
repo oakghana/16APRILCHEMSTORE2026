@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
+import { formatDateToDDMMYYYY, formatDateTimeToDDMMYYYY } from '@/lib/date-formatter'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -114,7 +115,7 @@ export function StorekeeperPresenceValidation({ inspectionId }: { inspectionId: 
               <CheckCircle2 className="h-4 w-4 text-green-600" />
               <AlertTitle className="text-green-900">Presence Confirmed</AlertTitle>
               <AlertDescription className="text-green-800">
-                Recorded at: {new Date(inspection.ho_storekeeper_confirmed_at).toLocaleString()}
+                Recorded at: {formatDateTimeToDDMMYYYY(inspection.ho_storekeeper_confirmed_at)}
               </AlertDescription>
             </Alert>
           )}
@@ -136,7 +137,7 @@ export function StorekeeperPresenceValidation({ inspectionId }: { inspectionId: 
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Created Date</p>
-              <p className="text-sm">{new Date(inspection.created_at).toLocaleDateString()}</p>
+                <p className="text-sm">{formatDateToDDMMYYYY(inspection.created_at)}</p>
             </div>
           </div>
 

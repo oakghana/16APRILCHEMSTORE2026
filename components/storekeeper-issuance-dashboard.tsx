@@ -1,9 +1,13 @@
 'use client'
 
+// Build cache buster: standardize-date-formats-20260331-v3
+'use client'
+
 // Build cache buster: v0-ohemengappiah-2060-rebuild-20260331
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
+import { formatDateToDDMMYYYY } from '@/lib/date-formatter'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -315,7 +319,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       yPosition += 6
       pdf.text(`Issue To: ${selectedRequisition.officer_name}`, 20, yPosition)
       yPosition += 6
-      pdf.text(`Date Issued: ${new Date().toLocaleDateString()}`, 20, yPosition)
+      pdf.text(`Date Issued: ${formatDateToDDMMYYYY(new Date())}`, 20, yPosition)
       yPosition += 12
 
       // Table headers
@@ -700,7 +704,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   </CardHeader>
                   <CardContent>
                     <p className="text-sm text-muted-foreground">
-                      Issued: {new Date(req.updated_at).toLocaleDateString()}
+                              Issued: {formatDateToDDMMYYYY(req.updated_at)}
                     </p>
                   </CardContent>
                 </Card>
@@ -728,7 +732,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                 <div><span className="font-semibold text-muted-foreground">Officer:</span> {selectedRequisition.officer_name}</div>
                 <div><span className="font-semibold text-muted-foreground">Department:</span> {selectedRequisition.department}</div>
                 <div><span className="font-semibold text-muted-foreground">Requisition No:</span> {selectedRequisition.requisition_number}</div>
-                <div><span className="font-semibold text-muted-foreground">Date:</span> {new Date(selectedRequisition.created_at).toLocaleDateString('en-GB')}</div>
+                              <div><span className="font-semibold text-muted-foreground">Date:</span> {formatDateToDDMMYYYY(selectedRequisition.created_at)}</div>
               </div>
 
               {/* Chemical Items Table */}
