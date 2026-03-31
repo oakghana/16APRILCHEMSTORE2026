@@ -73,8 +73,12 @@ export async function POST(req: NextRequest) {
       query = query.not('executive_id', 'is', null).is('account_head_id', null)
 
     } else if (roleName === 'Head Office Central Stores Keeper') {
-      // CSK sees fully approved requisitions ready for issuance, filtered by their location
-      query = query.not('account_head_id', 'is', null).eq('location_id', locationId)
+      // CSK sees all fully approved (account_head signed off) requisitions with status 'approved'
+      // Do NOT filter by location_id here — the CSK manages all approved requisitions
+      // Exclude already-issued (inactive) requisitions from the pending feed
+      query = query
+        .not('account_head_id', 'is', null)
+        .eq('status', 'approved')
 
     } else {
       // Any other role — show only their own submissions

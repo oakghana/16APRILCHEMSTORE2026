@@ -138,14 +138,18 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         
         // Fetch issuance status - check if this requisition is already in progress
         let issuanceStatus = null
-        const { data: existingIssuance } = await supabase
-          .from('issuance_records')
-          .select('id, status')
-          .eq('requisition_id', fullReq.id)
-          .maybeSingle()
-        
-        if (existingIssuance) {
-          issuanceStatus = existingIssuance.status
+        try {
+          const { data: existingIssuance, error: issuanceErr } = await supabase
+            .from('issuance_records')
+            .select('id, status')
+            .eq('requisition_id', fullReq.id)
+            .maybeSingle()
+
+          if (!issuanceErr && existingIssuance) {
+            issuanceStatus = existingIssuance.status
+          }
+        } catch {
+          // issuance_records table may not exist yet — silently skip
         }
 
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus }
