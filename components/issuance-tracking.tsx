@@ -1229,28 +1229,26 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                                 const qty = getChemicalQuantity(c.id)
   // ── Handle Material Return submission ──
   const handleMaterialReturnSubmit = async () => {
-    if (!returnLocationId) {
-      toast.error("Please select a location")
-      return
-    }
-
-    if (!returnRows.some((r) => r.chemical_id)) {
-      toast.error("Please add at least one chemical item")
-      return
-    }
-
-    if (!receivingOfficer.trim() || !officerInCharge.trim()) {
-      toast.error("Please fill in receiving officer and officer in charge")
-      return
-    }
-
     try {
+      if (!returnLocationId) {
+        toast.error("Please select a location")
+        return
+      }
+
+      if (!returnRows.some((r) => r.chemical_id)) {
+        toast.error("Please add at least one chemical item")
+        return
+      }
+
+      if (!receivingOfficer.trim() || !officerInCharge.trim()) {
+        toast.error("Please fill in receiving officer and officer in charge")
+        return
+      }
+
       setSubmitting(true)
-      console.log("[v0] Submitting material return:", {
-        location_id: returnLocationId,
-        date: returnDate,
-        items_count: returnRows.filter((r) => r.chemical_id).length,
-      })
+      const supabase = createClient()
+      
+      console.log("[v0] Submitting material return...")
 
       // Create material return record
       const { data: returnRecord, error: returnError } = await supabase
@@ -1289,47 +1287,44 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
         .insert(itemsToInsert)
 
       if (itemsError) throw itemsError
-      console.log("[v0] Inserted", itemsToInsert.length, "material return items")
 
-      // Create stock transactions for tracking
+      // Create stock transactions for audit trail
       for (const row of returnRows.filter((r) => r.chemical_id)) {
-        // Deduction from source location
         await supabase.from("transactions").insert({
           chemical_id: row.chemical_id,
           location_id: returnLocationId,
           quantity: -row.quantity,
-          type: "material_return_deduction",
-          remarks: `Material return - Folio: ${row.ledger_folio}. ${row.remarks}`,
+          type: "material_return",
+          remarks: `Return: ${row.remarks}`,
           created_at: new Date().toISOString(),
-        })
+        }).catch((err) => console.warn("Transaction warning:", err))
 
-        // Addition to Head Office
-        const headOffice = locations.find((l) => l.name?.toLowerCase().includes("head office"))
-        if (headOffice) {
+        const headOfficeLocation = locations.find((l) => l.name?.toLowerCase().includes("head office"))
+        if (headOfficeLocation) {
           await supabase.from("transactions").insert({
             chemical_id: row.chemical_id,
-            location_id: headOffice.id,
+            location_id: headOfficeLocation.id,
             quantity: row.quantity,
-            type: "material_return_addition",
-            remarks: `Returned from location - Folio: ${row.ledger_folio}`,
+            type: "material_return",
+            remarks: `Returned item: ${row.remarks}`,
             created_at: new Date().toISOString(),
-          })
+          }).catch((err) => console.warn("Transaction warning:", err))
         }
       }
 
       toast.success("Material return record saved successfully!")
-      console.log("[v0] Material return submitted successfully")
 
       // Reset form
       setReturnDate(new Date().toISOString().split("T")[0])
       setReturnFrom("")
+      setReturnLocationId(null)
       setReturnRows(Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" })))
       setReceivingOfficer("")
       setOfficerInCharge("")
       setShowReturnDialog(false)
-      loadRecords()
+      await loadRecords()
     } catch (error) {
-      console.error("[v0] Error submitting material return:", error)
+      console.error("[v0] Material return error:", error)
       toast.error(error instanceof Error ? error.message : "Failed to save material return")
     } finally {
       setSubmitting(false)
