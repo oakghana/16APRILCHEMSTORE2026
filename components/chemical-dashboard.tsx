@@ -19,7 +19,7 @@ import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 
 // Lazy loaded modules using dynamic imports with loading fallback
 const LoadingFallback = () => <ModuleLoadingFallback />
-const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod => ({ default: mod.ChemicalList })), { loading: LoadingFallback, ssr: false })
+const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod => mod.ChemicalList), { loading: LoadingFallback, ssr: false })
 const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })), { loading: LoadingFallback, ssr: false })
 const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
 const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
