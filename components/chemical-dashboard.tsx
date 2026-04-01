@@ -202,6 +202,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     return user?.user_roles?.name === "Regional Manager"
   }, [user?.user_roles?.name])
 
+  const isSecurityOfficer = useCallback(() => {
+    return user?.user_roles?.name === "Security Officer"
+  }, [user?.user_roles?.name])
+
+  const isDistrictOfficer = useCallback(() => {
+    return user?.user_roles?.name === "District Officer"
+  }, [user?.user_roles?.name])
+
   const canSeeApprovalTab = useCallback(() => {
     // Regional Managers, HO Head of Department, HO Executive, HO Account Heads, District Officer, and Security Officer can see approval tab
     return isRegionalManager() || isHOHeadOfDepartment() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isDistrictOfficer() || isSecurityOfficer()
@@ -232,14 +240,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       roleName === "User Department" ||
       roleName === "User Department Inspector"
     )
-  }, [user?.user_roles?.name])
-
-  const isSecurityOfficer = useCallback(() => {
-    return user?.user_roles?.name === "Security Officer"
-  }, [user?.user_roles?.name])
-
-  const isDistrictOfficer = useCallback(() => {
-    return user?.user_roles?.name === "District Officer"
   }, [user?.user_roles?.name])
 
   useEffect(() => {
