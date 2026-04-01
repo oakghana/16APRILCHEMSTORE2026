@@ -228,10 +228,10 @@ export function generateChemicalReceiptPDF(receiptData: any) {
   pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
   
   pdf.text('Chemical Name', margin + 2, yPosition + 1)
-  pdf.text('Qty', margin + 70, yPosition + 1)
-  pdf.text('Unit', margin + 85, yPosition + 1)
-  pdf.text('Unit Price (GHc)', margin + 100, yPosition + 1)
-  pdf.text('Total (GHc)', margin + 155, yPosition + 1)
+  pdf.text('Qty', margin + 60, yPosition + 1)
+  pdf.text('Unit', margin + 78, yPosition + 1)
+  pdf.text('Unit Price (GHc)', margin + 110, yPosition + 1)
+  pdf.text('Total (GHc)', margin + 160, yPosition + 1)
   
   yPosition += 7
 
@@ -243,17 +243,17 @@ export function generateChemicalReceiptPDF(receiptData: any) {
       const itemTotal = (item.quantity || 0) * (item.unit_price || 0)
       totalAmount += itemTotal
 
-      const chemicalName = (item.chemical_name || '').substring(0, 60)
+      const chemicalName = (item.chemical_name || '').substring(0, 50)
       const quantity = (item.quantity || 0).toString()
-      const unit = item.unit || ''
+      const unit = (item.unit || 'units').substring(0, 10)
       const unitPrice = formatCurrency(item.unit_price || 0, '', 2)
       const total = formatCurrency(itemTotal, '', 2)
 
       pdf.text(chemicalName, margin + 2, yPosition)
-      pdf.text(quantity, margin + 70, yPosition)
-      pdf.text(unit, margin + 85, yPosition)
-      pdf.text(unitPrice, margin + 100, yPosition, { align: 'right' })
-      pdf.text(total, margin + 155, yPosition, { align: 'right' })
+      pdf.text(quantity, margin + 60, yPosition, { align: 'center' })
+      pdf.text(unit, margin + 78, yPosition, { align: 'center' })
+      pdf.text(unitPrice, margin + 110, yPosition, { align: 'right' })
+      pdf.text(total, margin + 160, yPosition, { align: 'right' })
       
       yPosition += 5
 
