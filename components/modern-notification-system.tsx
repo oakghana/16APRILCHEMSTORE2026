@@ -83,7 +83,7 @@ export function ModernNotificationSystem() {
     return () => {
       subscription.unsubscribe()
     }
-  }, [])
+  }, [supabase])
 
   const fetchUser = () => {
     try {
@@ -100,7 +100,11 @@ export function ModernNotificationSystem() {
       const stored = localStorage.getItem('qcc_user')
       const currentUser = stored ? JSON.parse(stored) : null
       
-      if (!currentUser?.id) return
+      if (!currentUser?.id) {
+        console.error('[v0] Current user not found in localStorage')
+        setNotifications([])
+        return
+      }
 
       const { data, error } = await supabase
         .from('notifications')
@@ -140,8 +144,9 @@ export function ModernNotificationSystem() {
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       ))
     } catch (error) {
-      console.error('Error fetching notifications:', error)
+      console.error('[v0] Error fetching notifications:', error)
       toast.error('Failed to load notifications')
+      setNotifications([])
     } finally {
       setIsLoading(false)
     }
