@@ -119,6 +119,16 @@ export class PermissionChecker {
         return ["Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
       case "issuance":
         return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+      case "inventory":
+        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+      case "transfers":
+        return ["Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+      case "audit-logs":
+        return ["Admin", "Security Officer"].includes(this.user.user_roles.name)
+      case "batch-inspection":
+        return ["Head Office Central Stores Keeper", "Security Officer"].includes(this.user.user_roles.name)
+      case "requisitions":
+        return !["Admin"].includes(this.user.user_roles.name) || this.user.user_roles.name === "Security Officer"
       default:
         return true // Default visibility if not explicitly restricted
     }
@@ -398,6 +408,21 @@ export class PermissionChecker {
       return false
     }
     return true
+  }
+
+  // Check if Security Officer can access specific read-only modules
+  canAccessSecurityOfficerModules(): boolean {
+    if (!this.user) return false
+    return this.isSecurityOfficer()
+  }
+
+  // Security Officer read-only access to inventory, transfers, reports, approvals, requisition audit logs, batch inspection, requisitions
+  canViewSecurityOfficerReadOnlyData(dataType: "inventory" | "transfers" | "reports" | "approvals" | "audit_logs" | "batch_inspection" | "requisitions"): boolean {
+    if (!this.user) return false
+    if (!this.isSecurityOfficer()) return false
+    
+    const allowedDataTypes = ["inventory", "transfers", "reports", "approvals", "audit_logs", "batch_inspection", "requisitions"]
+    return allowedDataTypes.includes(dataType)
   }
 
   // Correct approval workflow permissions

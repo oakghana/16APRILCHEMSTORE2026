@@ -670,8 +670,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive or HO Account Head) */}
-                    {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive, HO Account Head, or HOD) */}
+                    {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && !isHOHeadOfDepartment() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
                       </TabsTrigger>
