@@ -110,6 +110,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
   const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
+  const [chemicalListKey, setChemicalListKey] = useState(0)
 
   const isKeeperRole = user?.user_roles?.name === "District Store Keeper" ||
     user?.user_roles?.name === "Regional Store Keeper" ||
@@ -768,6 +769,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 <>
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
+                      key={`chem-list-security-${chemicalListKey}`}
                       searchTerm={debouncedSearchTerm}
                       onStatsUpdate={loadDashboardStats}
                     />
@@ -825,6 +827,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* Chemicals — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
+                      key={`chem-list-general-${chemicalListKey}`}
                       searchTerm={debouncedSearchTerm}
                       onStatsUpdate={loadDashboardStats}
                     />
@@ -1043,6 +1046,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                           </CardHeader>
                           <CardContent>
                             <ChemicalList
+                              key={`chem-list-admin-${chemicalListKey}`}
                               searchTerm={searchTerm}
                               onStatsUpdate={loadDashboardStats}
                               showAddDialog={showAddDialog}
@@ -1123,6 +1127,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         onSuccess={() => {
           setShowAddDialog(false)
           loadDashboardStats()
+          // Trigger chemical list refresh by incrementing the key
+          setChemicalListKey(prev => prev + 1)
         }}
       />
       <UserProfileDialog open={showProfileDialog} onOpenChange={setShowProfileDialog} user={user} />
