@@ -140,6 +140,12 @@ export function RegionalStockTransfer() {
         .select("id, name")
         .eq("active", true)
 
+      // Regional Managers and Regional Store Keepers should only see their own region
+      if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
+        query = query.eq("id", user.region_id)
+      }
+      // Admin, HO roles can see all regions
+
       const { data, error } = await query
 
       if (error) throw error
@@ -171,7 +177,7 @@ export function RegionalStockTransfer() {
       const supabase = createClient()
 
       // Get stock levels aggregated by region
-      const { data: stockData, error } = await supabase
+      let query = supabase
         .from("chemical_stock")
         .select(`
           id,
@@ -182,6 +188,16 @@ export function RegionalStockTransfer() {
           qcc_locations(name, region_id, type)
         `)
         .gt("current_stock", 0)
+
+      // Filter by user's region if they are a Regional Manager or Regional Store Keeper
+      // Regional Managers and Regional Store Keepers should only see their own region's stock
+      if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
+        // Join through qcc_locations to filter by region_id
+        query = query.eq("qcc_locations.region_id", user.region_id)
+      }
+      // Admin and HO roles can see all regions
+
+      const { data: stockData, error } = await query
 
       if (error) throw error
 
@@ -209,9 +225,16 @@ export function RegionalStockTransfer() {
       })
 
       // Get region names
-      const { data: regionsData, error: regionsError } = await supabase
+      let regionsQuery = supabase
         .from("qcc_regions")
         .select("id, name")
+
+      // If Regional Manager or Regional Store Keeper, only get their region name
+      if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
+        regionsQuery = regionsQuery.eq("id", user.region_id)
+      }
+
+      const { data: regionsData, error: regionsError } = await regionsQuery
 
       if (regionsError) throw regionsError
 
@@ -241,6 +264,9 @@ export function RegionalStockTransfer() {
 
       if (isHOViewOnly || isAdmin) {
         // HO view-only roles and Admin see all transfers
+      } else if (isRegionalManager && user.region_id) {
+        // Regional Managers only see transfers from their region
+        query = query.eq("from_region_id", user.region_id)
       } else if (isRegionalStoreKeeper) {
         query = query.eq("requested_by", user.id)
       }
