@@ -43,6 +43,7 @@ const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
+const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
 const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
@@ -632,8 +633,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isDistrictOfficer() ? (
-                  // District Officer has approval and workflow tabs
+                  // District Officer has approval, transfer, and workflow tabs
                   <>
+                    <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
+                      <ArrowRightLeft className="h-3 w-3 mr-1" />
+                      Transfers
+                    </TabsTrigger>
                     <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
                       <CheckCircle2 className="h-3 w-3 mr-1" />
                       Approvals
@@ -733,6 +738,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                       <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                         Approval Workflow
+                      </TabsTrigger>
+                    )}
+
+                    {/* Transfer Tab — Regional Manager and District Store Keeper for initiating regional/district transfers */}
+                    {!isAdmin() && (isRegionalManager() || (user?.user_roles?.name === "District Store Keeper")) && (
+                      <TabsTrigger value="regional-transfers" className="text-xs md:text-sm py-2">
+                        <ArrowRightLeft className="h-3 w-3 mr-1" />
+                        Transfers
                       </TabsTrigger>
                     )}
 
@@ -849,6 +862,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               {/* District Officer has approval workflow tabs */}
               {isDistrictOfficer() && (
                 <>
+                  <TabsContent value="transfers" className="mt-0 space-y-4">
+                    <StockTransfer />
+                  </TabsContent>
                   <TabsContent value="approval" className="mt-0 space-y-4">
                     <HOExecutiveApprovals />
                   </TabsContent>
@@ -961,6 +977,20 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
                       <DigitalRequisitionWorkflow />
+                    </TabsContent>
+                  )}
+
+                  {/* Regional Manager Transfer Tab — for initiating regional stock transfers */}
+                  {!isAdmin() && isRegionalManager() && (
+                    <TabsContent value="regional-transfers" className="mt-0 space-y-4">
+                      <RegionalStockTransfer />
+                    </TabsContent>
+                  )}
+
+                  {/* District Store Keeper Transfer Tab — for initiating district transfers */}
+                  {!isAdmin() && (user?.user_roles?.name === "District Store Keeper") && (
+                    <TabsContent value="regional-transfers" className="mt-0 space-y-4">
+                      <StockTransfer />
                     </TabsContent>
                   )}
 
