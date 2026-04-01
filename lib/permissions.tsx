@@ -27,11 +27,15 @@ export class PermissionChecker {
 
   // Check if user has permission for a specific action on a module
   hasPermission(module: string, action: "create" | "read" | "update" | "delete"): boolean {
-    if (!this.user || !this.permissions[module]) return false
+    if (!this.user) return false
 
+    // Admin has full access to everything - check FIRST before any other checks
     if (this.user.user_roles.name === "Admin") {
       return true
     }
+
+    // If module permissions not defined, deny access (except for Admin who already passed above)
+    if (!this.permissions[module]) return false
 
     if (module === "chemicals") {
       return false
@@ -195,6 +199,11 @@ export class PermissionChecker {
 
   // Check if user can edit specific data (ownership-based)
   canEdit(dataOwnerId: number, module: string): boolean {
+    // Admin can edit everything - check first
+    if (this.user?.user_roles?.name === "Admin") {
+      return true
+    }
+
     if (!this.hasPermission(module, "update")) return false
 
     const permission = this.permissions[module]?.update
@@ -214,6 +223,11 @@ export class PermissionChecker {
 
   // Check if user can delete specific data
   canDelete(dataOwnerId: number, module: string): boolean {
+    // Admin can delete everything - check first
+    if (this.user?.user_roles?.name === "Admin") {
+      return true
+    }
+
     if (!this.hasPermission(module, "delete")) return false
 
     const permission = this.permissions[module]?.delete
