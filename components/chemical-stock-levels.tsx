@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { usePermissions } from "@/lib/permissions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -9,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
-import { Edit2, Save, X, Loader2, Settings } from "lucide-react"
+import { Edit2, Save, X, Loader2, Settings, AlertCircle } from "lucide-react"
 
 interface ChemicalStock {
   id: number
@@ -34,8 +35,20 @@ interface LocationTypeDefaults {
 const LOCATION_TYPES = ["Central", "Regional", "District"] as const
 
 export function ChemicalStockLevels() {
+  const { user } = usePermissions()
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState("individual")
+  
+  // Check permission - only Admin can access this
+  if (user?.user_roles?.name !== "Admin") {
+    console.log("[v0] ChemicalStockLevels: User is not Admin, denying access. Role:", user?.user_roles?.name)
+    return (
+      <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
+        <AlertCircle className="h-4 w-4" />
+        <span>Insufficient permissions</span>
+      </div>
+    )
+  }
   
   // Individual tab state
   const [stocks, setStocks] = useState<ChemicalStock[]>([])
