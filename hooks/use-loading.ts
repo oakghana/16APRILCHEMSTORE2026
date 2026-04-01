@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
-import { toast } from '@/lib/unified-toast-system'
+import { toast } from 'sonner'
 
 /**
  * Hook for managing async loading states with retry logic and toast feedback

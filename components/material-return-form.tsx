@@ -16,7 +16,6 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
-import { toast } from '@/lib/unified-toast-system';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw, Download, Edit2 } from 'lucide-react';
 

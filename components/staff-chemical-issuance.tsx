@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Package, Calendar, AlertTriangle, Plus, Maximize2, Minimize2 } from "lucide-react"
+import { Package, Calendar, AlertTriangle, Plus } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
@@ -35,6 +35,9 @@ interface AssignedChemical {
   quantity_used: number
   quantity_remaining: number
   assignment_date: string
+}
+
+interface IssuanceRequest {
   chemical_id: number
   quantity_requested: number
   purpose: string
@@ -47,7 +50,6 @@ export function StaffChemicalIssuance() {
   const [assignedChemicals, setAssignedChemicals] = useState<AssignedChemical[]>([])
   const [loading, setLoading] = useState(true)
   const [showRequestDialog, setShowRequestDialog] = useState(false)
-  const [requestDialogExpanded, setRequestDialogExpanded] = useState(false)
   const [selectedChemical, setSelectedChemical] = useState<AssignedChemical | null>(null)
   const [requestForm, setRequestForm] = useState<IssuanceRequest>({
     chemical_id: 0,
@@ -73,64 +75,25 @@ export function StaffChemicalIssuance() {
       // Fetch chemical assignments for the current user
       const { data: assignments, error: assignmentsError } = await supabase
         .from("chemical_assignments")
-        .select("*")aigmntfrecurren user
-        .eq("user_ida, igem.ntid)aigmnt
-        .eq("active", trae)igmnt
-")
-       .eq("use"r.i
-      if (assactiverrotrr 
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("active", true)
+
+      if (assignmentsError) {
         console.error("Error loading assignments:", assignmentsError)
-        toastigrmontr("Failed to load assigned chemicals.", {
-          position: "bottom-left",aigmntaigmnt
+        toast.error("Failed to load assigned chemicals.", {
+          position: "bottom-left",
         })
         return
       }
 
       if (!assignments || assignments.length === 0) {
         setAssignedChemicals([])
-        retarnigmntaigmnt
-      }
-
-      // Fetch direct chemical issuances to this staff
-      const { data: directIssuances, error: issuancesError } = await supabase
-        .from( direct"chemical issuances to this staff
-      const { data:_iirectIssuances, error: issuancssError } = awais supabuse
-        .from("chemacan_issuancec")es")
-        .sele t("*")
-        .eq("t _user_id", user.id)
-
-      if (issua.cesError) {
-        console.error("Error loading direct issuances:", issuancesError)
+        return
       }
 
       // Get chemical IDs
-      console.log("[DEBUG] assignmenes:",lassignments)
-      eonsole.log("[DEBUG] directIssuances:", directIssuances)
-      const cct("*") [
-       ...(assgnment || []),
-        ...(directIs || []) ({
-         chemcal_id: i,
-        }),
-      ].map((a: any) => a.chemi al_id)
-      console.log("[DEBUG] chemicalIds:", chemicalIds)
-
-      // Fetch chemical details
-      c .eq("to_user_id", user.id)
-
-      if (issuancesError) {
-        console.error("Error loading direct issuances:", issuancesError)
-      }
-
-      // Get chemical IDs
-      console.log("[DEBUG] assignments:", assignments)
-      console.log("[DEBUG] directIssuances:", directIssuances)
-      const chemicalIds = [
-        ...(assignments || []),
-        ...(directIssuances || []).map((iss: any) => ({
-          chemical_id: iss.chemical_id,
-        })),
-      ].map((a: any) => a.chemical_id)
-      console.log("[DEBUG] chemicalIds:", chemicalIds)
+      const chemicalIds = assignments.map((a) => a.chemical_id)
 
       // Fetch chemical details
       const { data: chemicals, error: chemicalsError } = await supabase
@@ -138,13 +101,28 @@ export function StaffChemicalIssuance() {
         .select("*")
         .in("id", chemicalIds)
         .eq("active", true)
-emicalsError) {
+
+      if (chemicalsError) {
         console.error("Error loading chemicals:", chemicalsError)
         return
-      }eqtffsr.i
+      }
 
       // Fetch stock levels for user's location
-      const { data: stockData, error: stockError } =red
+      const { data: stockData, error: stockError } = await supabase
+        .from("chemical_stock")
+        .select("*")
+        .in("chemical_id", chemicalIds)
+        .eq("location_id", user.location_id)
+
+      if (stockError) {
+        console.error("Error loading stock:", stockError)
+      }
+
+      // Fetch usage data to calculate used quantities
+      const { data: usageData, error: usageError } = await supabase
+        .from("chemical_usage")
+        .select("*")
+        .eq("staff_id", user.id)
 
       if (usageError) {
         console.error("Error loading usage:", usageError)
@@ -158,61 +136,36 @@ emicalsError) {
 
       const stockMap = new Map()
       stockData?.forEach((stock) => {
-        stockMap.set(stock.chchemecald, stock)
+        stockMap.set(stock.chemical_id, stock)
       })
 
       // Calculate usage per chemical
-      const usageMap = new Map()volme
+      const usageMap = new Map()
       usageData?.forEach((usage) => {
         const currentUsage = usageMap.get(usage.issuance_id) || 0
         usageMap.set(usage.issuance_id, currentUsage + (usage.volume_used || 0))
-      })all [
-       ...(assgnment || []),
-        ...(directIs || [])(
- d:iss.id,
-         _d: i,
-      //  umer_id:iins.e _user_id,
-t        ssind_dae: iss._dat,
-          atve: true,
-        }),
-      ];
+      })
 
-    const alesrgchedents =m ntsallAigmntsmap((assig:any)=> {
-        ...(asch|mical []chmicalaigmntchemcal_i
-        ...(distock = stockMcp.geI(asssgnmens.chncicel_sd)
-[)      const .map((iss: any) == 100 // Default assignment ({
-        comit q: itttyUseo = Array.froi(usegeMap.vadsss())sreduun((suc acagt)t=> u,m + usg 0) || 0
-
-     }) rr {
-      ];...ssgnmn
-
-      const enrichedAssignments = allAssignments.map((assignment: any) => {
+      // Combine data
+      const enrichedAssignments = assignments.map((assignment) => {
         const chemical = chemicalMap.get(assignment.chemical_id)
         const stock = stockMap.get(assignment.chemical_id)
         const quantityAssigned = 100 // Default assignment quantity
         const quantityUsed = Array.from(usageMap.values()).reduce((sum, usage) => sum + usage, 0) || 0
-Assignd - quttyUsed
-        return {egtt.:g. |_suthmical?.measurement_unit || "Units",
+
+        return {
+          ...assignment,
+          chemical_name: chemical?.name || "Unknown Chemical",
+          measurement_unit: chemical?.measurement_unit || "Units",
           safety_notes: chemical?.safety_notes || "",
           current_stock: stock?.current_stock || 0,
           quantity_assigned: quantityAssigned,
           quantity_used: quantityUsed,
           quantity_remaining: quantityAssigned - quantityUsed,
-          assignment_date: assignment.assigned) {
-         _consttsupab = teCl(;
+          assignment_date: assignment.assigned_date,
         }
-      })aigmnt
+      })
 
-      // Auto-update confirmed and u;sed if fully used
-      for (const assignment of enrichedAssignments) {
-        if (assignment.quantity_remaining <= 0) {
-          const supabase = createClient();
-          await supabase
-            .from("chemical_assignments")
-            .update({ confirmed: true, used: true })
-            .eq("id", assignment.id);
-        }
-      }
       setAssignedChemicals(enrichedAssignments)
     } catch (error) {
       console.error("Error loading assigned chemicals:", error)
@@ -326,7 +279,10 @@ Assignd - quttyUsed
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow>NAssigned</TableHead>
+                  <TableRow>
+                    <TableHead>Chemical Name</TableHead>
+                    <TableHead>Assignment Date</TableHead>
+                    <TableHead>Qty Assigned</TableHead>
                     <TableHead>Qty Used</TableHead>
                     <TableHead>Qty Remaining</TableHead>
                     <TableHead>Current Stock</TableHead>
@@ -368,7 +324,20 @@ Assignd - quttyUsed
                         <Badge variant={chemical.current_stock > 0 ? "default" : "destructive"}>
                           {chemical.current_stock}
                         </Badge>
-                      </TableCellB
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{chemical.measurement_unit}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRequestIssuance(chemical)}
+                          disabled={chemical.current_stock === 0 || chemical.quantity_remaining === 0}
+                        >
+                          <Plus className="h-4 w-4" />
+                          Request
+                        </Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -380,24 +349,11 @@ Assignd - quttyUsed
       </Card>
 
       {/* Request Issuance Dialog */}
-      <Dialog open={showRequestDialog} onOpenChange={(v) => { setShowRequestDialog(v); if (!v) setRequestDialogExpanded(false) }}>
-        <DialogContent
-          className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
-            requestDialogExpanded 
-              ? "!fixed !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-[95vw] !h-[90vh] !max-w-[95vw]" 
-              : "w-[95vw] max-w-2xl"
-          }`}
-        >
+      <Dialog open={showRequestDialog} onOpenChange={setShowRequestDialog}>
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <DialogTitle>Request Chemical Issuance</DialogTitle>
-                <DialogDescription>Request issuance for {selectedChemical?.chemical_name}</DialogDescription>
-              </div>
-              <Button type="button" variant="ghost" size="icon" className="shrink-0 ml-2" onClick={() => setRequestDialogExpanded(!requestDialogExpanded)} title={requestDialogExpanded ? "Restore size" : "Expand"}>
-                {requestDialogExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-              </Button>
-            </div>
+            <DialogTitle>Request Chemical Issuance</DialogTitle>
+            <DialogDescription>Request issuance for {selectedChemical?.chemical_name}</DialogDescription>
           </DialogHeader>
           {selectedChemical && (
             <div className="grid gap-4 py-4">
@@ -437,17 +393,8 @@ Assignd - quttyUsed
                   onValueChange={(value) => setRequestForm({ ...requestForm, purpose: value })}
                 >
                   <SelectTrigger>
-                   >
-
-              <div className="grid gap-2">
-                <Label htmlFor="purpose" Purpose</Label><SelectValue placeholder="Select purpose" />
-                <Select
-                  value={requestForm.purpose}
-                  onValueChange={(value) => setRequestForm({ ...requestForm, purpose: value })}
-                >
-                  <SelectTrigger>
                     <SelectValue placeholder="Select purpose" />
-                  </SelectTrigger>                  </SelectTrigger>
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Pest Control">Pest Control</SelectItem>
                     <SelectItem value="Disease Management">Disease Management</SelectItem>
