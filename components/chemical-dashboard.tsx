@@ -532,6 +532,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <CheckCircle2 className="h-3 w-3 mr-1" />
                       Confirmations
                     </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
+                    </TabsTrigger>
                   </>
                 ) : isInspectionTeamMember ? (
                   // Inspection team sees only Batch Inspection + Requisitions
@@ -746,6 +749,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                   <TabsContent value="confirmations" className="mt-0 space-y-4">
                     <IssuanceConfirmation />
+                  </TabsContent>
+                  <TabsContent value="requisitions" className="mt-0 space-y-4">
+                    <ChemicalRequisitionForm
+                      onStartIssuance={() => {}}
+                      isHOD={false}
+                    />
                   </TabsContent>
                 </>
               )}
