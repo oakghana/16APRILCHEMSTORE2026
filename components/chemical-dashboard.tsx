@@ -566,7 +566,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           <Tabs value={activeTab || (isAdmin ? "expiration" : isInspectionTeamMember() ? "batch-inspection" : "issuance")} onValueChange={setActiveTab} className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
-                {isStaff() ? (
+                {isStaff ? (
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
@@ -741,7 +741,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
-                    {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    {isKeeper && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
                         Issue Chemicals
                       </TabsTrigger>
@@ -783,7 +783,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             </div>
 
             <div className="p-3 md:p-6">
-              {isStaff() && (
+              {isStaff && (
                 <>
                   <TabsContent value="notifications" className="mt-0 space-y-4">
                     <ModernNotificationSystem />
@@ -870,7 +870,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {!isStaff() && !isInspectionTeamMember() && !isSecurityOfficer() && !isDistrictOfficer() && (
+              {!isStaff && !isInspectionTeamMember() && !isSecurityOfficer() && !isDistrictOfficer() && (
                 <>
                   {/* Chemicals — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
@@ -986,7 +986,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
-                  {isKeeper() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                  {isKeeper && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                     <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
                       <StorekeeperIssuanceDashboard
                         preselectedRequisitionId={preselectedRequisitionId}
