@@ -643,10 +643,10 @@ export function DigitalRequisitionWorkflow() {
                         <div className="grid gap-2">
                           {req.requisition_items.map((item: any, idx: number) => (
                             <div key={idx} className="flex items-center justify-between text-sm bg-white/50 p-2 rounded">
-                              <span className="font-medium">{item.chemicals?.name || item.description || 'Unknown Chemical'}</span>
+                              <span className="font-medium">{item.chemical?.name || item.description || 'Unknown Chemical'}</span>
                               <div className="flex items-center gap-3">
                                 <span className="text-xs bg-blue-100 text-blue-900 px-2 py-0.5 rounded">
-                                  {item.quantity_required || item.quantity_figures} {item.chemicals?.measurement_unit || 'units'}
+                                  {item.quantity_required || item.quantity_figures} {item.chemical?.measurement_unit || 'units'}
                                 </span>
                               </div>
                             </div>
