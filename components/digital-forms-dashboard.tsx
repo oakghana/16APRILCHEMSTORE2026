@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
-import { Eye, FileText, CheckCircle, Clock, XCircle } from 'lucide-react';
+import { Eye, FileText, CheckCircle, Clock, XCircle, Download } from 'lucide-react';
 
 interface FormRecord {
   id: string;
@@ -178,6 +178,44 @@ export function DigitalFormsDashboard() {
   const canApprove = ['Store Keeper', 'Supervisor', 'Admin', 'Officer in Charge'].includes(userRole);
   const canEdit = userRole === 'Staff' || userRole === 'Admin';
 
+  const handleDownloadForm = async (form: FormRecord) => {
+    try {
+      // Import PDF generator based on form type
+      const { generateChemicalReceiptPDF, generateMaterialGoodsReturnPDF, generateWaybillPDF, generateRequisitionPDF } = await import('@/lib/pdf-generator')
+      
+      let pdf: any
+      switch (form.form_type) {
+        case 'receipt_voucher':
+          pdf = generateChemicalReceiptPDF(form)
+          break
+        case 'material_return':
+          pdf = generateMaterialGoodsReturnPDF(form)
+          break
+        case 'waybill':
+          pdf = generateWaybillPDF(form)
+          break
+        case 'requisition':
+          pdf = generateRequisitionPDF(form)
+          break
+        default:
+          throw new Error('Unknown form type')
+      }
+      
+      pdf.save(`${form.form_number}.pdf`)
+      toast({
+        title: 'Success',
+        description: `${form.form_number} downloaded successfully`
+      })
+    } catch (error) {
+      console.error('[v0] Download error:', error)
+      toast({
+        title: 'Error',
+        description: 'Failed to download form',
+        variant: 'destructive'
+      })
+    }
+  }
+
   return (
     <div className="w-full space-y-6">
       <div className="flex justify-between items-center">
@@ -269,6 +307,10 @@ export function DigitalFormsDashboard() {
                   </div>
 
                   <div className="flex gap-2">
+                    <Button variant="outline" size="sm" onClick={() => handleDownloadForm(form)}>
+                      <Download className="w-4 h-4 mr-1" />
+                      Download
+                    </Button>
                     <Button variant="outline" size="sm">
                       <Eye className="w-4 h-4 mr-1" />
                       View

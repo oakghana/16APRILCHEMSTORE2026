@@ -378,7 +378,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       // Build base queries
       let issuanceQuery = supabase
         .from("chemical_issuances")
-        .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, waybill_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit)")
+        .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, waybill_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit), from_qcc_locations:from_location_id(name), to_qcc_locations:to_location_id(name)")
         .eq("is_deactivated", false)
         .order("created_at", { ascending: false })
         .limit(100)
@@ -997,6 +997,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                       <TableHead className="whitespace-nowrap">SIV / Req. No.</TableHead>
                       <TableHead className="whitespace-nowrap">Chemical</TableHead>
                       <TableHead className="whitespace-nowrap">Qty</TableHead>
+                      <TableHead className="whitespace-nowrap hidden sm:table-cell">From Location</TableHead>
                       <TableHead className="whitespace-nowrap hidden sm:table-cell">Sent To</TableHead>
                       <TableHead className="whitespace-nowrap">Date</TableHead>
                       <TableHead className="whitespace-nowrap">Status</TableHead>
@@ -1009,6 +1010,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                         <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">{r.waybill_number || r.requisition_number || `#${r.id}`}</TableCell>
                         <TableCell className="max-w-[120px] truncate">{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
                         <TableCell className="whitespace-nowrap">{r.number_of_units} {r.unit_type}</TableCell>
+                        <TableCell className="hidden sm:table-cell text-xs truncate">{(r.from_qcc_locations as any)?.name || "—"}</TableCell>
                         <TableCell className="hidden sm:table-cell text-xs truncate">{(r.to_qcc_locations as any)?.name || "—"}</TableCell>
                         <TableCell className="whitespace-nowrap">{r.issuance_date}</TableCell>
                         <TableCell>{statusBadge(r.confirmed)}</TableCell>
