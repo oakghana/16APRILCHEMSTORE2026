@@ -27,12 +27,6 @@ export class PermissionChecker {
 
   // Check if user has permission for a specific action on a module
   hasPermission(module: string, action: "create" | "read" | "update" | "delete"): boolean {
-    // TEMPORARY: Allow all authenticated users to perform all actions for now
-    // TODO: Implement proper role-based access control later
-    if (this.user) {
-      return true
-    }
-    
     if (!this.user || !this.permissions[module]) return false
 
     if (this.user.user_roles.name === "Admin") {
@@ -90,12 +84,6 @@ export class PermissionChecker {
 
   // Check if user can see a specific tab based on role permissions
   canSeeTab(tabKey: string): boolean {
-    // TEMPORARY: Allow all authenticated users to see all tabs for now
-    // TODO: Implement proper tab-level access control later
-    if (this.user) {
-      return true
-    }
-    
     if (!this.user) return false
     
     // Admin can see all tabs except user management (needs specific permission)
