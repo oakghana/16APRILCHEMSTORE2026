@@ -184,25 +184,6 @@ export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
   return pdf
 }
 
-  yPosition += 15
-
-  // Signatures
-  pdf.setFont(undefined, 'normal')
-  pdf.setFontSize(8)
-  pdf.line(20, yPosition, 60, yPosition)
-  yPosition += 2
-  pdf.text('Storekeeper Signature', 20, yPosition)
-
-  pdf.line(120, yPosition - 7, 160, yPosition - 7)
-  pdf.text('Receiving Officer Signature', 120, yPosition)
-
-  yPosition = pageHeight - 10
-  pdf.setFontSize(8)
-  pdf.text('Store Form 4', pageWidth / 2, yPosition, { align: 'center' })
-
-  return pdf
-}
-
 /**
  * Generate Chemical Receipt PDF
  */
