@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
+import { toast } from '@/lib/unified-toast-system';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw, Download, Edit2 } from 'lucide-react';
 
@@ -590,17 +591,10 @@ export function MaterialReturnFormComponent() {
         printWindow.print();
       }
 
-      toast({
-        title: 'Success',
-        description: `Downloaded Material Return ${returnNumber}`,
-      });
+      toast.success(`Downloaded Material Return ${returnNumber}`)
     } catch (error) {
       console.error('[v0] Error downloading return:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to download return document',
-        variant: 'destructive',
-      });
+      toast.error('Failed to download return document')
     }
   };
 
@@ -625,10 +619,7 @@ export function MaterialReturnFormComponent() {
     // Load items for this return
     loadReturnItems(ret.id);
     setActiveTab('new');
-    toast({
-      title: 'Edit Mode',
-      description: `Editing Material Return ${ret.return_number}`,
-    });
+    toast.info(`Editing Material Return ${ret.return_number}`)
   };
 
   const loadReturnItems = async (returnId: string) => {
