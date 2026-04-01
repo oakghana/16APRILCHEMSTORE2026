@@ -89,14 +89,10 @@ function showCustomToast(
 ) {
   const config = toastConfigs[type]
   const Icon = config.icon
-
-  // Determine if icon should animate (for loading toasts)
   const iconClassName = type === 'loading' ? 'h-5 w-5 animate-spin' : 'h-5 w-5'
 
   const customToast = (
-    <div
-      className={`flex items-start gap-3 p-4 rounded-lg border backdrop-blur-sm ${config.bgColor} ${config.borderColor} ${config.textColor} shadow-lg hover:shadow-xl transition-all`}
-    >
+    <div className={`flex items-start gap-3 p-4 rounded-lg border backdrop-blur-sm ${config.bgColor} ${config.borderColor} ${config.textColor} shadow-lg hover:shadow-xl transition-all`}>
       <div className={`flex-shrink-0 mt-0.5 ${config.accentColor}`}>
         <Icon className={iconClassName} />
       </div>
