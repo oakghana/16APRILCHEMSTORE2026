@@ -6,22 +6,18 @@ const nextConfig = {
   typescript: {
     ignoreBuildErrors: true,
   },
-  
-  // Performance optimizations
+
+  // Image optimization for production
   images: {
-    unoptimized: false, // Enable image optimization for production
-    formats: ['image/avif', 'image/webp'], // Use modern formats
+    unoptimized: false,
+    formats: ['image/avif', 'image/webp'],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
-    cache: 'maxage=31536000&immutable', // 1 year cache
   },
 
   // Compression and bundle optimization
   compress: true,
-  
-  // Optimization for build
-  swcMinify: true,
-  
+
   // Trailing slashes for better caching
   trailingSlash: false,
 
@@ -84,11 +80,10 @@ const nextConfig = {
   // React strict mode for development
   reactStrictMode: true,
 
-  // Webpack optimization
+  // Webpack optimization for vendor code splitting
   webpack: (config, { isServer }) => {
     config.optimization.splitChunks.cacheGroups = {
       ...config.optimization.splitChunks.cacheGroups,
-      // Split vendor code separately
       vendor: {
         test: /node_modules/,
         chunks: 'all',
@@ -98,11 +93,6 @@ const nextConfig = {
       },
     }
     return config
-  },
-
-  // Experiment with newer features
-  experimental: {
-    isrMemoryCacheSize: 52 * 1024 * 1024, // 52 MB for ISR cache
   },
 }
 
