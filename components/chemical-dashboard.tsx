@@ -91,9 +91,8 @@ interface DashboardStats {
 
 export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide?: () => void }) {
   const router = useRouter()
-  const { user, logout, hasPermission, isRole } = useAuth()
-  const isAdmin = isRole("Admin")
-  const isKeeper = isRole("District Store Keeper") || isRole("Regional Store Keeper") || isRole("Head Office Central Stores Keeper")
+  const { user, logout, hasPermission, isRole, isAdmin, isCentralKeeper, isRegionalKeeper, isDistrictKeeper } = useAuth()
+  const isKeeper = isDistrictKeeper || isRegionalKeeper || isCentralKeeper
   const isStaff = isRole("Head Office Staff") || isRole("Regional Staff") || isRole("District Staff")
   const [stats, setStats] = useState<DashboardStats>({
     totalChemicals: 0,
@@ -179,7 +178,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const canSeeExpirationTab = useCallback(() => {
     return (
-      isAdmin() ||
+      isAdmin ||
       isHeadOfficeExecutive() ||
       isHOCentralKeeper()
     )
