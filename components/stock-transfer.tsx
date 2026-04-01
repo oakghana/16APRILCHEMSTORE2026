@@ -627,13 +627,13 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOViewOnly && !isAdmin) {
+  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOViewOnly && !canApprove && !isAdmin) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers and Head Office staff.
+            Stock transfers are only available to Regional and District Store Keepers, District Officers, and Head Office staff.
           </p>
         </CardContent>
       </Card>
