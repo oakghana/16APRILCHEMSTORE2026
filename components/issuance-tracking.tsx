@@ -395,11 +395,11 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
         .order("created_at", { ascending: false })
         .limit(100)
 
-      // Non-HO users see issuances FROM their location (they issued) OR TO their location
-      // (received). DSK/RSK see vouchers issued to their location, not just ones they sent.
+      // Non-HO users see only issuances FROM their location (they issued) OR TO their location (they received)
+      // Regional Store Keepers and District Store Keepers see only vouchers for their assigned location
       if (!isHOUser() && userLocationId) {
-        const filterStr = `from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`
-        issuanceQuery = issuanceQuery.or(filterStr)
+        // Use explicit OR filter for from OR to location
+        issuanceQuery = issuanceQuery.or(`from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
         returnQuery = returnQuery.eq("from_location_id", userLocationId)
       }
