@@ -1,7 +1,6 @@
 'use client'
 
 import { toast } from 'sonner'
-import { CheckCircle2, AlertCircle, Info, Clock, AlertTriangle, Loader2 } from 'lucide-react'
 
 /**
  * Unified Toast Notification System
@@ -10,112 +9,9 @@ import { CheckCircle2, AlertCircle, Info, Clock, AlertTriangle, Loader2 } from '
 
 type ToastType = 'success' | 'error' | 'info' | 'warning' | 'loading' | 'pending'
 
-interface ToastConfig {
-  icon: React.ComponentType<{ className?: string }>
-  bgColor: string
-  borderColor: string
-  textColor: string
-  accentColor: string
-  label: string
-}
-
-const toastConfigs: Record<ToastType, ToastConfig> = {
-  success: {
-    icon: CheckCircle2,
-    bgColor: 'bg-green-50',
-    borderColor: 'border-green-300',
-    textColor: 'text-green-900',
-    accentColor: 'text-green-600',
-    label: 'Success',
-  },
-  error: {
-    icon: AlertCircle,
-    bgColor: 'bg-red-50',
-    borderColor: 'border-red-300',
-    textColor: 'text-red-900',
-    accentColor: 'text-red-600',
-    label: 'Error',
-  },
-  info: {
-    icon: Info,
-    bgColor: 'bg-blue-50',
-    borderColor: 'border-blue-300',
-    textColor: 'text-blue-900',
-    accentColor: 'text-blue-600',
-    label: 'Info',
-  },
-  warning: {
-    icon: AlertTriangle,
-    bgColor: 'bg-amber-50',
-    borderColor: 'border-amber-300',
-    textColor: 'text-amber-900',
-    accentColor: 'text-amber-600',
-    label: 'Warning',
-  },
-  loading: {
-    icon: Loader2,
-    bgColor: 'bg-blue-50',
-    borderColor: 'border-blue-300',
-    textColor: 'text-blue-900',
-    accentColor: 'text-blue-600',
-    label: 'Loading',
-  },
-  pending: {
-    icon: Clock,
-    bgColor: 'bg-blue-50',
-    borderColor: 'border-blue-300',
-    textColor: 'text-blue-900',
-    accentColor: 'text-blue-600',
-    label: 'Pending',
-  },
-}
-
 interface ToastOptions {
   duration?: number
-  action?: {
-    label: string
-    onClick: () => void
-  }
   description?: string
-}
-
-/**
- * Show a custom styled toast notification
- */
-function showCustomToast(
-  type: ToastType,
-  title: string,
-  options: ToastOptions = {}
-) {
-  const config = toastConfigs[type]
-  const Icon = config.icon
-  const iconClassName = type === 'loading' ? 'h-5 w-5 animate-spin' : 'h-5 w-5'
-
-  const customToast = (
-    <div className={`flex items-start gap-3 p-4 rounded-lg border backdrop-blur-sm ${config.bgColor} ${config.borderColor} ${config.textColor} shadow-lg hover:shadow-xl transition-all`}>
-      <div className={`flex-shrink-0 mt-0.5 ${config.accentColor}`}>
-        <Icon className={iconClassName} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-sm leading-tight">{title}</p>
-        {options.description && (
-          <p className="text-xs opacity-90 mt-1 leading-relaxed">{options.description}</p>
-        )}
-      </div>
-    </div>
-  )
-
-  const toastId = toast.custom(customToast, {
-    duration: options.duration || 4000,
-    position: 'bottom-center',
-    dismissible: true,
-    className: 'toast-container',
-    style: {
-      fontSize: '0.875rem',
-    },
-  })
-
-  return toastId
 }
 
 /**
@@ -123,27 +19,45 @@ function showCustomToast(
  */
 export const notify = {
   success: (title: string, options?: ToastOptions) => {
-    return showCustomToast('success', title, { duration: 3000, ...options })
+    return toast.success(title, {
+      description: options?.description,
+      duration: options?.duration || 3000,
+    })
   },
 
   error: (title: string, options?: ToastOptions) => {
-    return showCustomToast('error', title, { duration: 4000, ...options })
+    return toast.error(title, {
+      description: options?.description,
+      duration: options?.duration || 4000,
+    })
   },
 
   info: (title: string, options?: ToastOptions) => {
-    return showCustomToast('info', title, { duration: 3000, ...options })
+    return toast.info(title, {
+      description: options?.description,
+      duration: options?.duration || 3000,
+    })
   },
 
   warning: (title: string, options?: ToastOptions) => {
-    return showCustomToast('warning', title, { duration: 4000, ...options })
+    return toast.warning(title, {
+      description: options?.description,
+      duration: options?.duration || 4000,
+    })
   },
 
   loading: (title: string, options?: ToastOptions) => {
-    return showCustomToast('loading', title, { duration: Infinity, ...options })
+    return toast.loading(title, {
+      description: options?.description,
+      duration: options?.duration || Infinity,
+    })
   },
 
   pending: (title: string, options?: ToastOptions) => {
-    return showCustomToast('pending', title, { duration: Infinity, ...options })
+    return toast.loading(title, {
+      description: options?.description,
+      duration: options?.duration || Infinity,
+    })
   },
 
   /**
@@ -159,18 +73,9 @@ export const notify = {
     options?: Omit<ToastOptions, 'duration'>
   ) => {
     return toast.promise(promise, {
-      loading: {
-        title: messages.loading,
-        description: options?.description,
-      },
-      success: {
-        title: messages.success,
-        description: options?.description,
-      },
-      error: {
-        title: messages.error,
-        description: options?.description,
-      },
+      loading: messages.loading,
+      success: messages.success,
+      error: messages.error,
     } as any)
   },
 
@@ -306,4 +211,5 @@ export const domainToasts = {
 /**
  * Type-safe toast system export
  */
-export type { ToastType, ToastOptions, ToastConfig }
+export type { ToastType, ToastOptions }
+
