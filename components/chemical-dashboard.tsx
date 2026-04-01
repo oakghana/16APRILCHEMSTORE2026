@@ -563,7 +563,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Modules & Content */}
         <Card className="shadow-sm border-border bg-card">
-          <Tabs value={activeTab || (isAdmin() ? "expiration" : isInspectionTeamMember() ? "batch-inspection" : "issuance")} onValueChange={setActiveTab} className="w-full">
+          <Tabs value={activeTab || (isAdmin ? "expiration" : isInspectionTeamMember() ? "batch-inspection" : "issuance")} onValueChange={setActiveTab} className="w-full">
             <div className="border-b border-border px-3 md:px-6 pt-4 md:pt-6 overflow-x-auto">
               <TabsList className="flex flex-wrap gap-1 bg-muted/50 p-1 h-auto w-full justify-start">
                 {isStaff() ? (
@@ -644,21 +644,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 ) : (
                   <>
                     {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
-                    {!isAdmin() && !shouldRemoveInventoryFromKeepers() && (
+                    {!isAdmin && !shouldRemoveInventoryFromKeepers() && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
                     )}
 
                     {/* Issuance — Keepers, Regional/District store users (full); HO Executive, HO Account Head (view-only) */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
+                    {!isAdmin && (isKeeperRole() || isRegionalOrDistrictStoreUser() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="issuance" className="text-xs md:text-sm py-2">
                         Issuance {(isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>}
                       </TabsTrigger>
                     )}
 
                     {/* Confirmations — Keepers, Regional/District store users ONLY (NOT HO Executive or HO Account Head) */}
-                    {!isAdmin() && (isKeeperRole() || isRegionalOrDistrictStoreUser()) && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                    {!isAdmin && (isKeeperRole() || isRegionalOrDistrictStoreUser()) && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                       <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Confirmations
@@ -666,7 +666,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Transfers — Regional/District Keepers + HO roles */}
-                    {!isAdmin() && canSeeTransfersTab() && (
+                    {!isAdmin && canSeeTransfersTab() && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
@@ -674,21 +674,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Analytics — HO Central Keeper + HO Executive + Account Head */}
-                    {!isAdmin() && canSeeInventoryTab() && (
+                    {!isAdmin && canSeeInventoryTab() && (
                       <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
                         Analytics
                       </TabsTrigger>
                     )}
 
                     {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
-                    {!isAdmin() && (isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
+                    {!isAdmin && (isKeeperRole() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()) && (
                       <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
                         Reports & Allocations
                       </TabsTrigger>
                     )}
 
                     {/* Approval Tab — Regional Manager, HO Head of Department, HO Executive, HO Account Head */}
-                    {!isAdmin() && canSeeApprovalTab() && (
+                    {!isAdmin && canSeeApprovalTab() && (
                       <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Approvals
@@ -696,7 +696,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Requisitions tab — HOD sees pending dept requisitions for their approval */}
-                    {!isAdmin() && isHOHeadOfDepartment() && (
+                    {!isAdmin && isHOHeadOfDepartment() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
                       </TabsTrigger>
@@ -719,21 +719,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive, HO Account Head, or HOD) */}
-                    {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && !isHOHeadOfDepartment() && (
+                    {!isAdmin && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && !isHOHeadOfDepartment() && (
                       <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                         Requisitions
                       </TabsTrigger>
                     )}
 
                     {/* Digital Requisition Workflow — Regional Manager, HO Executive, HO Account Head, and HOD */}
-                    {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
+                    {!isAdmin && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                       <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                         Approval Workflow
                       </TabsTrigger>
                     )}
 
                     {/* Transfer Tab — Regional Manager and District Store Keeper for initiating regional/district transfers */}
-                    {!isAdmin() && (isRegionalManager() || (user?.user_roles?.name === "District Store Keeper")) && (
+                    {!isAdmin && (isRegionalManager() || (user?.user_roles?.name === "District Store Keeper")) && (
                       <TabsTrigger value="regional-transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
@@ -748,7 +748,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Admin-only tabs */}
-                    {isAdmin() && (
+                    {isAdmin && (
                       <>
                         <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
                           Suppliers
@@ -955,7 +955,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Chemical Requisition Form — NOT for HO Executive or HO Account Head */}
-                  {!isAdmin() && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
+                  {!isAdmin && !isHeadOfficeExecutive() && !isHeadOfficeAccountHead() && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
                       <ChemicalRequisitionForm
                         onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("storekeeper-issuance") }}
@@ -965,21 +965,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
-                  {!isAdmin() && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
+                  {!isAdmin && (isRegionalManager() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isHOHeadOfDepartment()) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
                       <DigitalRequisitionWorkflow />
                     </TabsContent>
                   )}
 
                   {/* Regional Manager Transfer Tab — for initiating regional stock transfers */}
-                  {!isAdmin() && isRegionalManager() && (
+                  {!isAdmin && isRegionalManager() && (
                     <TabsContent value="regional-transfers" className="mt-0 space-y-4">
                       <RegionalStockTransfer />
                     </TabsContent>
                   )}
 
                   {/* District Store Keeper Transfer Tab — for initiating district transfers */}
-                  {!isAdmin() && (user?.user_roles?.name === "District Store Keeper") && (
+                  {!isAdmin && (user?.user_roles?.name === "District Store Keeper") && (
                     <TabsContent value="regional-transfers" className="mt-0 space-y-4">
                       <StockTransfer />
                     </TabsContent>
@@ -999,7 +999,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
 
-                  {(isAdmin() || user?.user_roles?.name === "Central Store Head Officer") && (
+                  {(isAdmin || user?.user_roles?.name === "Central Store Head Officer") && (
                     <>
                       <TabsContent value="suppliers" className="mt-0 space-y-4">
                         <SupplierManagement searchTerm={debouncedSearchTerm} />
@@ -1104,7 +1104,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </>
                   )}
 
-                  {isAdmin() && (
+                  {isAdmin && (
                     <>
                       <TabsContent value="users" className="mt-0 space-y-4">
                         <Card className="shadow-sm border-gray-200">
