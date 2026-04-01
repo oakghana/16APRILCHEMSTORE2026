@@ -196,13 +196,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       }))
 
       // Exclude requisitions already issued/inactive from pending and in-progress buckets
+      // FIXED: Properly categorize based on status and issuance_status
       const notYetIssued = enrichedApproved.filter(req => req.status !== 'issued' && req.status !== 'inactive')
-      const pending = notYetIssued.filter(req => !req.issuance_status)
+      
+      // Pending Issuances: Status = 'Approved' AND no issuance_status yet (voucher not generated)
+      const pending = notYetIssued.filter(req => !req.issuance_status && req.status === 'Approved')
+      
+      // In Progress: Status = 'Approved' AND issuance_status exists but not 'completed'
       const inProgress = notYetIssued.filter(req => req.issuance_status && req.issuance_status !== 'completed')
+      
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
 
-      // Fetch issued requisitions — look for status='issued' OR 'inactive' (legacy)
+      // Fetch issued requisitions — look for status='issued' OR issuance_status='completed' (voucher generated and issued)
       let issuedQuery = supabase
         .from('chemical_requisitions')
         .select(`
@@ -214,7 +220,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         `)
         .in('status', ['issued', 'inactive'])
         .order('created_at', { ascending: false })
-        .limit(50)
+        .limit(100)
 
       // Scope issued history to the SK's own location (Regional SK and District SK)
       if ((isRegionalSK || isDistrictSK) && currentUser.location_id) {

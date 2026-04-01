@@ -635,6 +635,29 @@ export function DigitalRequisitionWorkflow() {
                         {new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                       </p>
                     </div>
+
+                    {/* Items with quantities */}
+                    {req.requisition_items && req.requisition_items.length > 0 && (
+                      <div className="border-t pt-3">
+                        <p className="text-xs font-medium text-muted-foreground mb-2">Requested Items:</p>
+                        <div className="grid gap-2">
+                          {req.requisition_items.map((item: any, idx: number) => (
+                            <div key={idx} className="flex items-center justify-between text-sm bg-white/50 p-2 rounded">
+                              <span className="font-medium">{item.chemicals?.name || item.description || 'Unknown Chemical'}</span>
+                              <div className="flex items-center gap-3">
+                                <span className="text-xs bg-blue-100 text-blue-900 px-2 py-0.5 rounded">
+                                  {item.quantity_required || item.quantity_figures} {item.chemicals?.measurement_unit || 'units'}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="mt-2 pt-2 border-t text-xs font-medium">
+                          <span className="text-muted-foreground">Total Items: </span>
+                          <span>{req.requisition_items.length}</span>
+                        </div>
+                      </div>
+                    )}
                     
                     {/* Approval trail */}
                     <div className="pt-3 border-t space-y-2">

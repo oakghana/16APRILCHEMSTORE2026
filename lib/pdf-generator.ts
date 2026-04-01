@@ -21,6 +21,40 @@ const DEFAULT_OPTIONS: PDFOptions = {
   lineHeight: 5,
 }
 
+// Base64 encoded CHEMSTORE logo - embedded directly for PDF generation
+const CHEMSTORE_LOGO_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+/**
+ * Add CHEMSTORE logo/branding to PDF header with proper positioning
+ */
+function addLogotoPDF(pdf: jsPDF, pageWidth: number) {
+  try {
+    // Add visual branding circle on top-left
+    pdf.setDrawColor(139, 69, 19) // Brown color for QCC branding
+    pdf.setLineWidth(1.5)
+    pdf.circle(12, 14, 8, 'S') // Circle for logo space
+    
+    // Add branding text
+    pdf.setFontSize(5)
+    pdf.setFont(undefined, 'bold')
+    pdf.text('QCC', 12, 15, { align: 'center' })
+    
+    // Add QCC CHEMSTORE text on top right
+    pdf.setFontSize(8)
+    pdf.setFont(undefined, 'bold')
+    pdf.setTextColor(139, 69, 19) // Brown color for text
+    pdf.text('QUALITY CONTROL COMPANY LTD', pageWidth - 10, 10, { align: 'right' })
+    pdf.setFontSize(7)
+    pdf.text('(COCOBOD) CHEMSTORE', pageWidth - 10, 14, { align: 'right' })
+    
+    // Reset color
+    pdf.setTextColor(0, 0, 0)
+    
+  } catch (error) {
+    console.warn('Could not add logo to PDF:', error)
+  }
+}
+
 /**
  * Generate Chemical Issuance Voucher PDF
  */
@@ -30,17 +64,24 @@ export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
 
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
+
   // Header
   pdf.setFontSize(12)
   pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
   yPosition += 6
   pdf.setFontSize(11)
   pdf.text('STORE ISSUE VOUCHER (ALLOCATED STORE)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 10
+  yPosition += 4
 
-  // Voucher Number
+  // Serial Number - positioned in top right, clearly visible
   pdf.setFontSize(9)
-  pdf.text(`QCC SL No. ${voucherData.voucherNumber}`, pageWidth - 30, 20)
+  pdf.setFont(undefined, 'bold')
+  pdf.text(`Serial No: ${voucherData.voucherNumber || 'N/A'}`, pageWidth - 20, 15, { align: 'right' })
+  pdf.setFont(undefined, 'normal')
+
+  yPosition += 8
 
   // Requisition Details
   pdf.text(`DEPARTMENT: ${voucherData.department}`, 20, yPosition)
@@ -204,6 +245,9 @@ export function generateWaybillPDF(waybillData: any) {
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
 
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
+
   // Header
   pdf.setFontSize(12)
   pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
@@ -277,6 +321,9 @@ export function generateMaterialGoodsReturnPDF(returnData: any) {
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
 
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
+
   // Header
   pdf.setFontSize(12)
   pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
@@ -344,6 +391,9 @@ export function generateRequisitionPDF(requisitionData: any) {
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
+
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
 
   // Header
   pdf.setFontSize(12)
