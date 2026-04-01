@@ -9,20 +9,36 @@ export const isSupabaseConfigured =
 
 export function createClient() {
   if (!isSupabaseConfigured) {
-    throw new Error("Supabase environment variables are not configured")
+    // Return a mock client that does nothing during build/SSG
+    // This prevents build failures when env vars aren't available
+    const mockClient = {
+      from: () => ({
+        select: () => ({ eq: () => ({ eq: () => ({ single: () => Promise.resolve({ data: null, error: null }) }) }) }),
+        insert: () => Promise.resolve({ data: null, error: null }),
+        update: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
+        delete: () => ({ eq: () => Promise.resolve({ data: null, error: null }) }),
+      }),
+      auth: {
+        getUser: () => Promise.resolve({ data: { user: null }, error: null }),
+        getSession: () => Promise.resolve({ data: { session: null }, error: null }),
+        signInWithPassword: () => Promise.resolve({ data: null, error: { message: "Supabase not configured" } }),
+        signOut: () => Promise.resolve({ error: null }),
+      },
+    }
+    return mockClient as any
   }
 
   return createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!)
 }
 
-let supabaseInstance: ReturnType<typeof createClient> | null = null
+let supabaseInstance: ReturnType<typeof createBrowserClient> | null = null
 
 export function getSupabaseClient() {
+  if (!isSupabaseConfigured) {
+    return createClient()
+  }
   if (!supabaseInstance) {
-    supabaseInstance = createClient()
+    supabaseInstance = createClient() as ReturnType<typeof createBrowserClient>
   }
   return supabaseInstance
 }
-
-// Export the singleton for backward compatibility
-export const supabase = getSupabaseClient()

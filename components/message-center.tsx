@@ -688,6 +688,7 @@ export function MessageCenter() {
                 </p>
             </div>
           )}
+          </CardContent>
         </Card>
       </div>
       )}

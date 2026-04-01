@@ -1,16 +1,19 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
-// Service-role client bypasses RLS — required for inspection detail lookup
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-)
+// Helper to create service-role Supabase client inside request handler
+function getSupabaseAdmin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+}
 
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ inspectionId: string }> }
 ) {
+  const supabaseAdmin = getSupabaseAdmin()
   try {
     const { inspectionId } = await params
 

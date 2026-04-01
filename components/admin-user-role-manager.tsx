@@ -186,20 +186,6 @@ export function AdminUserRoleManager() {
             )}
           </div>
         </CardContent>
-                )}
-                {role.name === 'Regional Manager' && (
-                  <p className="text-xs text-blue-600 mt-1">✓ Can approve district requests</p>
-                )}
-                {role.name === 'Officer in Charge' && (
-                  <p className="text-xs text-blue-600 mt-1">✓ Can create requests and view all</p>
-                )}
-                {role.name === 'Staff' && (
-                  <p className="text-xs text-blue-600 mt-1">✓ Can create and view own requests only</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
       </Card>
     </div>
   )

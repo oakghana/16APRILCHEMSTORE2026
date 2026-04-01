@@ -4,7 +4,7 @@
 import { useEffect, useState, useMemo, useCallback, memo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { AdvancedDataTable, type Column } from "@/components/advanced-data-table"
-import { toast } from "@/lib/unified-toast-system"
+import { toast } from "sonner"
 import { exportToCSV } from "@/lib/table-utils"
 
 interface Transaction {
