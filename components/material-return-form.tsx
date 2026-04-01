@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
-import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw } from 'lucide-react';
+import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw, Download, Edit2 } from 'lucide-react';
 
 interface ReturnItem {
   id?: string;
@@ -491,8 +491,170 @@ export function MaterialReturnFormComponent() {
     }
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleDownloadReturn = async (returnId: string, returnNumber: string) => {
+    try {
+      console.log('[v0] Downloading return:', returnNumber);
+      
+      const { data: returnData, error: fetchError } = await supabase
+        .from('material_returns')
+        .select('*')
+        .eq('id', returnId)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      const { data: itemsData, error: itemsError } = await supabase
+        .from('material_return_items')
+        .select('*')
+        .eq('return_id', returnId);
+
+      if (itemsError) throw itemsError;
+
+      // Create HTML for PDF
+      const htmlContent = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 20px; }
+            .header { text-align: center; margin-bottom: 20px; }
+            .header h2 { margin: 5px 0; font-size: 14px; }
+            .header h1 { margin: 10px 0; font-size: 18px; font-weight: bold; }
+            .info { margin-bottom: 20px; font-size: 12px; }
+            .info p { margin: 5px 0; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 20px; font-size: 12px; }
+            th, td { border: 1px solid #333; padding: 8px; text-align: left; }
+            th { background-color: #f0f0f0; font-weight: bold; }
+            .footer { margin-top: 40px; display: flex; justify-content: space-between; }
+            .signature { margin-top: 40px; }
+          </style>
+        </head>
+        <body>
+          <div class="header">
+            <h2>QUALITY CONTROL DIVISION</h2>
+            <h2>(GHANA COCOA BOARD)</h2>
+            <h1>MATERIAL RETURN BOOK</h1>
+            <p style="font-size: 11px; color: #666;">Original</p>
+          </div>
+          
+          <div class="info">
+            <p><strong>Return Number:</strong> ${returnData.return_number}</p>
+            <p><strong>Date:</strong> ${new Date(returnData.return_date).toLocaleDateString()}</p>
+            <p><strong>From Location:</strong> ${returnData.from_location_id}</p>
+            <p><strong>Receiving Officer:</strong> ${returnData.receiving_officer_signature || '—'}</p>
+            <p><strong>Status:</strong> ${returnData.status}</p>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Chemical</th>
+                <th>Quantity</th>
+                <th>Condition</th>
+                <th>Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsData.map((item: any) => `
+                <tr>
+                  <td>${item.description || '—'}</td>
+                  <td>${item.quantity}</td>
+                  <td>${item.condition || '—'}</td>
+                  <td>${item.remarks || '—'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+
+          <div class="footer">
+            <div class="signature">
+              <p><strong>Receiving Officer:</strong></p>
+              <p>Signature: ________________________</p>
+              <p>Date: ________________________</p>
+            </div>
+            <div class="signature">
+              <p><strong>Officer in Charge:</strong></p>
+              <p>Signature: ________________________</p>
+              <p>Date: ________________________</p>
+            </div>
+          </div>
+        </body>
+        </html>
+      `;
+
+      // Create and download PDF
+      const printWindow = window.open('', '', 'height=600,width=800');
+      if (printWindow) {
+        printWindow.document.write(htmlContent);
+        printWindow.document.close();
+        printWindow.print();
+      }
+
+      toast({
+        title: 'Success',
+        description: `Downloaded Material Return ${returnNumber}`,
+      });
+    } catch (error) {
+      console.error('[v0] Error downloading return:', error);
+      toast({
+        title: 'Error',
+        description: 'Failed to download return document',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleEditReturn = (ret: any) => {
+    console.log('[v0] Editing return:', ret.return_number);
+    // Pre-fill form with existing data
+    setFormData({
+      id: ret.id,
+      form_number: ret.return_number,
+      from_location_id: ret.from_location_id,
+      from_location_name: '',
+      date_created: ret.return_date ? ret.return_date.split('T')[0] : '',
+      receiving_officer: ret.receiving_officer_signature || '',
+      receiving_officer_id: ret.receiving_officer_id,
+      officer_in_charge: ret.officer_in_charge_signature || '',
+      officer_in_charge_id: ret.officer_in_charge_id,
+      items: [],
+      status: ret.status,
+      created_by: '',
+    });
+    
+    // Load items for this return
+    loadReturnItems(ret.id);
+    setActiveTab('new');
+    toast({
+      title: 'Edit Mode',
+      description: `Editing Material Return ${ret.return_number}`,
+    });
+  };
+
+  const loadReturnItems = async (returnId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from('material_return_items')
+        .select('*')
+        .eq('return_id', returnId);
+
+      if (error) throw error;
+
+      const items = data.map((item: any) => ({
+        id: item.id,
+        chemical_id: item.chemical_id,
+        description: item.description,
+        quantity: item.quantity,
+        folio: item.ledger_folio || '',
+        remarks: item.remarks || '',
+        condition: item.condition || 'good',
+        reason: '',
+      }));
+
+      setFormData((prev) => ({ ...prev, items: items.length > 0 ? items : [{ description: '', quantity: 0, folio: '', remarks: '', reason: '', condition: 'good' }] }));
+    } catch (error) {
+      console.error('[v0] Error loading return items:', error);
+    }
   };
 
   return (
@@ -546,17 +708,44 @@ export function MaterialReturnFormComponent() {
                             {ret.receiving_officer_signature && <p>Receiving Officer: {ret.receiving_officer_signature}</p>}
                           </div>
                         </div>
-                        {canProcess && (
+                        <div className="flex gap-2 shrink-0">
+                          {/* Edit Button */}
                           <Button
                             size="sm"
-                            className="bg-green-600 hover:bg-green-700 gap-1 shrink-0"
-                            onClick={() => handleProcessReturn(ret)}
-                            disabled={loading}
+                            variant="outline"
+                            onClick={() => handleEditReturn(ret)}
+                            disabled={loading || ret.status === 'approved'}
+                            title={ret.status === 'approved' ? 'Cannot edit approved returns' : 'Edit this return'}
                           >
-                            <CheckCircle2 className="h-4 w-4" />
-                            Process Return
+                            <Edit2 className="h-4 w-4 mr-1" />
+                            Edit
                           </Button>
-                        )}
+                          
+                          {/* Download Button */}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDownloadReturn(ret.id, ret.return_number)}
+                            disabled={loading}
+                            title="Download as PDF"
+                          >
+                            <Download className="h-4 w-4 mr-1" />
+                            Download
+                          </Button>
+                          
+                          {/* Process Button */}
+                          {canProcess && (
+                            <Button
+                              size="sm"
+                              className="bg-green-600 hover:bg-green-700 gap-1"
+                              onClick={() => handleProcessReturn(ret)}
+                              disabled={loading}
+                            >
+                              <CheckCircle2 className="h-4 w-4" />
+                              Process
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     </CardContent>
                   </Card>

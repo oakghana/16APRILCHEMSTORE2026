@@ -68,7 +68,7 @@ export function AuditTrailViewer() {
     if (hasPermission("audit_trail", "read")) {
       loadAuditLogs()
     }
-  }, [currentPage, filters, hasPermission, loadAuditLogs])
+  }, [currentPage, filters])
 
   const loadAuditLogs = useCallback(async () => {
     try {
