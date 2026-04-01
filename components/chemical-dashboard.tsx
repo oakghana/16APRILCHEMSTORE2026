@@ -56,7 +56,6 @@ const DepartmentManagement = dynamic(() => import("@/components/department-manag
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
-import { usePermissions } from "@/lib/permissions"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -92,9 +91,10 @@ interface DashboardStats {
 
 export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide?: () => void }) {
   const router = useRouter()
-  const { user, logout } = useAuth()
-  const { hasPermission, dataFilter, isAdmin, isKeeper, isStaff, canAccessAssignedChemicals, canAccessStockLevels } =
-    usePermissions()
+  const { user, logout, hasPermission, isRole } = useAuth()
+  const isAdmin = isRole("Admin")
+  const isKeeper = isRole("District Store Keeper") || isRole("Regional Store Keeper") || isRole("Head Office Central Stores Keeper")
+  const isStaff = isRole("Head Office Staff") || isRole("Regional Staff") || isRole("District Staff")
   const [stats, setStats] = useState<DashboardStats>({
     totalChemicals: 0,
     lowStockItems: 0,
@@ -279,8 +279,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       
       if (isLocationRestricted && user?.location_id) {
         chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
-      } else if (!isCentralKeeper) {
-        chemicalQuery = dataFilter.applyLocationFilter(chemicalQuery, "location_id")
       }
       
       const chemicalResult = await chemicalQuery
@@ -299,8 +297,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         .lt("current_stock", "minimum_stock")
       if (isLocationRestricted && user?.location_id) {
         stockDetailQuery = stockDetailQuery.eq("location_id", user.location_id)
-      } else if (!isCentralKeeper) {
-        stockDetailQuery = dataFilter.applyLocationFilter(stockDetailQuery, "location_id")
       }
       const { data: stockDetailData } = await stockDetailQuery
       const lowStockCount = stockDetailData?.length || 0
@@ -331,8 +327,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         .order("expiry_date", { ascending: true })
       if (isLocationRestricted && user?.location_id) {
         expiringDetailQuery = expiringDetailQuery.eq("location_id", user.location_id)
-      } else if (!isCentralKeeper) {
-        expiringDetailQuery = dataFilter.applyLocationFilter(expiringDetailQuery, "location_id")
       }
       const { data: expiringDetailData } = await expiringDetailQuery
       const expiringCount = expiringDetailData?.length || 0
@@ -358,8 +352,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         .eq("active", true)
       if (isLocationRestricted && user?.location_id) {
         locationDetailQuery = locationDetailQuery.eq("id", user.location_id)
-      } else if (!isCentralKeeper) {
-        locationDetailQuery = dataFilter.applyLocationFilter(locationDetailQuery, "id")
       }
       const { data: locationDetailData } = await locationDetailQuery
       const locationCount = locationDetailData?.length || 0
@@ -392,7 +384,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
     }
-  }, [user, dataFilter, isKeeperRole])
+    }, [user, isKeeperRole])
 
   return (
     <div className="flex flex-col min-h-screen bg-background">

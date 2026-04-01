@@ -21,7 +21,7 @@ import { format } from "date-fns"
 import { Search, Eye, Download, Filter, Shield, Activity, AlertTriangle } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useAuditLogger } from "@/lib/audit-logger"
-import { usePermissions } from "@/lib/permissions"
+import { useAuth } from "@/lib/auth"
 import { useToast } from "@/hooks/use-toast"
 
 interface AuditLog {
@@ -61,14 +61,16 @@ export function AuditTrailViewer() {
   const [showFilters, setShowFilters] = useState(false)
 
   const auditLogger = useAuditLogger()
-  const { hasPermission } = usePermissions()
+  const { hasPermission, isRole } = useAuth()
   const { toast } = useToast()
+  const isAdmin = isRole("Admin")
 
   useEffect(() => {
-    if (hasPermission("audit_trail", "read")) {
+    // Admin always has access to audit logs, others need specific permission
+    if (isAdmin || hasPermission("audit_trail", "read")) {
       loadAuditLogs()
     }
-  }, [currentPage, filters])
+  }, [currentPage, filters, isAdmin])
 
   const loadAuditLogs = useCallback(async () => {
     try {
@@ -201,7 +203,7 @@ export function AuditTrailViewer() {
     }
   }
 
-  if (!hasPermission("audit_trail", "read")) {
+  if (!isAdmin && !hasPermission("audit_trail", "read")) {
     return (
       <Card>
         <CardContent className="p-6">
@@ -233,7 +235,7 @@ export function AuditTrailViewer() {
             Filters
           </Button>
 
-          {hasPermission("audit_trail", "export") && (
+          {(isAdmin || hasPermission("audit_trail", "export")) && (
             <Button onClick={exportAuditLogs} variant="outline" className="gap-2 bg-transparent">
               <Download className="h-4 w-4" />
               Export
