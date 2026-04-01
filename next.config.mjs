@@ -111,47 +111,50 @@ const nextConfig = {
 
   // Webpack optimization for vendor code splitting and performance
   webpack: (config, { isServer, dev }) => {
-    // Optimize bundle chunks
-    config.optimization.splitChunks.cacheGroups = {
-      ...config.optimization.splitChunks.cacheGroups,
-      
-      // Separate vendor libraries
-      vendor: {
-        test: /node_modules/,
-        chunks: 'all',
-        name: 'vendor',
-        reuseExistingChunk: true,
-        enforce: true,
-        priority: 10,
-      },
+    // Safely check if splitChunks exists and is an object
+    if (config.optimization && config.optimization.splitChunks && typeof config.optimization.splitChunks === 'object') {
+      // Optimize bundle chunks
+      config.optimization.splitChunks.cacheGroups = {
+        ...config.optimization.splitChunks.cacheGroups,
+        
+        // Separate vendor libraries
+        vendor: {
+          test: /node_modules/,
+          chunks: 'all',
+          name: 'vendor',
+          reuseExistingChunk: true,
+          enforce: true,
+          priority: 10,
+        },
 
-      // Separate React libraries
-      react: {
-        test: /[\\/]node_modules[\\/](react|react-dom|next)[\\/]/,
-        name: 'react-vendors',
-        chunks: 'all',
-        priority: 20,
-      },
+        // Separate React libraries
+        react: {
+          test: /[\\/]node_modules[\\/](react|react-dom|next)[\\/]/,
+          name: 'react-vendors',
+          chunks: 'all',
+          priority: 20,
+        },
 
-      // Separate UI libraries
-      ui: {
-        test: /[\\/]node_modules[\\/](@radix-ui|lucide-react|sonner)[\\/]/,
-        name: 'ui-vendors',
-        chunks: 'all',
-        priority: 15,
-      },
+        // Separate UI libraries
+        ui: {
+          test: /[\\/]node_modules[\\/](@radix-ui|lucide-react|sonner)[\\/]/,
+          name: 'ui-vendors',
+          chunks: 'all',
+          priority: 15,
+        },
 
-      // Common code shared between pages
-      common: {
-        minChunks: 2,
-        priority: 5,
-        reuseExistingChunk: true,
-        name: 'common',
-      },
+        // Common code shared between pages
+        common: {
+          minChunks: 2,
+          priority: 5,
+          reuseExistingChunk: true,
+          name: 'common',
+        },
+      }
     }
 
     // Additional webpack optimizations
-    if (!dev) {
+    if (!dev && config.optimization) {
       config.optimization.minimize = true
     }
 
