@@ -619,12 +619,12 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
               </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="usage-notes">Notes</Label>
+              <Label htmlFor="usage-notes">Location</Label>
               <Textarea
                 id="usage-notes"
                 value={usageForm.notes}
                 onChange={(e) => setUsageForm({ ...usageForm, notes: e.target.value })}
-                placeholder="Enter any additional notes about the application"
+                placeholder="Enter the location or service area where chemical was applied"
                 rows={3}
               />
             </div>
