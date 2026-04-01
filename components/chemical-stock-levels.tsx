@@ -39,18 +39,7 @@ export function ChemicalStockLevels() {
   const [open, setOpen] = useState(false)
   const [activeTab, setActiveTab] = useState("individual")
   
-  // Check permission - only Admin can access this
-  if (user?.user_roles?.name !== "Admin") {
-    console.log("[v0] ChemicalStockLevels: User is not Admin, denying access. Role:", user?.user_roles?.name)
-    return (
-      <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
-        <AlertCircle className="h-4 w-4" />
-        <span>Insufficient permissions</span>
-      </div>
-    )
-  }
-  
-  // Individual tab state
+  // Individual tab state - ALL hooks must be called before any early returns
   const [stocks, setStocks] = useState<ChemicalStock[]>([])
   const [editing, setEditing] = useState<number | null>(null)
   const [editValues, setEditValues] = useState<{ min: string; max: string }>({ min: "", max: "" })
@@ -67,6 +56,9 @@ export function ChemicalStockLevels() {
   const [editDefaultValues, setEditDefaultValues] = useState<{ min: string; max: string }>({ min: "", max: "" })
   const [savingDefault, setSavingDefault] = useState(false)
   const [loadingDefaults, setLoadingDefaults] = useState(false)
+  
+  // Check permission - only Admin can access this (must be AFTER all hooks)
+  const isAdmin = user?.user_roles?.name === "Admin"
 
   useEffect(() => {
     if (open) {
@@ -288,6 +280,16 @@ export function ChemicalStockLevels() {
     } finally {
       setSavingDefault(false)
     }
+  }
+
+  // Permission check - only Admin can access this (after all hooks)
+  if (!isAdmin) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-sm">
+        <AlertCircle className="h-4 w-4" />
+        <span>Insufficient permissions</span>
+      </div>
+    )
   }
 
   return (
