@@ -128,102 +128,87 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
     }
   }
 
-  // For non-staff: fetch all active chemicals (global access for Admin/HO, or location-filtered)
+  // For non-staff: fetch all chemicals with stock assigned to user's location/region
   const loadChemicals = useCallback(async () => {
     if (!user) return
     try {
       setLoading(true)
       const supabase = createClient()
       
+      let locationIds: number[] = []
+      
       const roleName: string = (user as any).user_roles?.name ?? ""
-      const isGlobalAccess = 
+
+      // Get location IDs based on user's role and region/location
+      if (roleName === "Regional Store Keeper" || roleName === "Regional Manager") {
+        // Regional keepers/managers see all chemicals in their region
+        const regionId = (user as any).region_id
+        if (regionId) {
+          const { data: regionLocs } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("region_id", regionId)
+          locationIds = (regionLocs || []).map((l: any) => l.id)
+        }
+      } else if (
+        roleName === "District Store Keeper" ||
+        roleName === "District Officer" ||
+        roleName === "District Manager"
+      ) {
+        // District keepers/officers see only their location chemicals
+        const locId = (user as any).location_id
+        if (locId) locationIds = [locId]
+      } else if (
         roleName === "Admin" ||
         roleName === "Head Office Central Stores Keeper" ||
-        roleName === "Head Office Executive" ||
-        roleName === "Head Office Account Head"
-
-      // For global access roles, query chemicals directly
-      if (isGlobalAccess) {
-        let query = supabase
-          .from("chemicals")
-          .select("*")
-          .eq("active", true)
-          .order("name")
-        
-        if (searchTerm) {
-          query = query.ilike("name", `%${searchTerm}%`)
-        }
-        
-        const { data, error } = await query
-        
-        if (error) {
-          console.error("[v0] Error loading chemicals:", error)
-          toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
-          return
-        }
-        
-        setChemicals(data || [])
+        roleName === "Head Office Executive"
+      ) {
+        // HO/Admin see all chemicals — no filter
+        locationIds = []
       } else {
-        // For regional/district roles, use location-based filtering via stock
-        let locationIds: number[] = []
-        
-        if (roleName === "Regional Store Keeper" || roleName === "Regional Manager") {
-          const regionId = (user as any).region_id
-          if (regionId) {
-            const { data: regionLocs } = await supabase
-              .from("qcc_locations")
-              .select("id")
-              .eq("region_id", regionId)
-            locationIds = (regionLocs || []).map((l: any) => l.id)
-          }
-        } else if (
-          roleName === "District Store Keeper" ||
-          roleName === "District Officer" ||
-          roleName === "District Manager"
-        ) {
-          const locId = (user as any).location_id
-          if (locId) locationIds = [locId]
-        } else {
-          const locId = (user as any).location_id
-          if (locId) locationIds = [locId]
-        }
-        
-        // Query chemical_stock joined with chemicals
-        let stockQuery = supabase
-          .from("chemical_stock")
-          .select("chemical_id, current_stock, unit_price, location_id, chemicals(id, name, description, measurement_unit, safety_notes, active, created_at, updated_at)")
-
-        if (locationIds.length > 0) {
-          stockQuery = stockQuery.in("location_id", locationIds)
-        }
-
-        const { data: stockData, error } = await stockQuery
-        
-        if (error) {
-          console.error("[v0] Error loading chemicals with stock:", error)
-          toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
-          return
-        }
-        
-        // Extract unique active chemicals from stock data
-        const uniqueChemicals = new Map<number, any>()
-        ;(stockData || []).forEach(stock => {
-          const chem = stock.chemicals as any
-          if (!chem || !chem.active) return
-          if (searchTerm && !chem.name?.toLowerCase().includes(searchTerm.toLowerCase())) return
-          if (!uniqueChemicals.has(chem.id)) {
-            uniqueChemicals.set(chem.id, {
-              ...chem,
-              current_stock: stock.current_stock,
-              unit_price: stock.unit_price,
-              location_id: stock.location_id,
-            })
-          }
-        })
-
-        const sorted = Array.from(uniqueChemicals.values()).sort((a, b) => a.name.localeCompare(b.name))
-        setChemicals(sorted)
+        // Default to user's location
+        const locId = (user as any).location_id
+        if (locId) locationIds = [locId]
       }
+      
+      // Query chemical_stock joined with chemicals — no joined-column ordering/filtering in Supabase
+      let stockQuery = supabase
+        .from("chemical_stock")
+        .select("chemical_id, current_stock, unit_price, location_id, chemicals(id, name, description, measurement_unit, safety_notes, active, created_at, updated_at)")
+
+      // Apply location filter if we have specific locations
+      if (locationIds.length > 0) {
+        stockQuery = stockQuery.in("location_id", locationIds)
+      }
+
+      const { data: stockData, error } = await stockQuery
+      
+      if (error) {
+        console.error("[v0] Error loading chemicals with stock:", error)
+        toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
+        return
+      }
+      
+      // Extract unique chemicals from stock data, applying client-side search + sort
+      const uniqueChemicals = new Map<number, any>()
+      ;(stockData || []).forEach(stock => {
+        const chem = stock.chemicals as any
+        if (!chem) return
+        // Client-side search filter
+        if (searchTerm && !chem.name?.toLowerCase().includes(searchTerm.toLowerCase())) return
+        if (!uniqueChemicals.has(chem.id)) {
+          uniqueChemicals.set(chem.id, {
+            ...chem,
+            current_stock: stock.current_stock,
+            unit_price: stock.unit_price,
+            location_id: stock.location_id,
+          })
+        }
+      })
+
+      // Sort by name client-side
+      const sorted = Array.from(uniqueChemicals.values()).sort((a, b) => a.name.localeCompare(b.name))
+      setChemicals(sorted)
     } catch (error) {
       console.error("[v0] Error loading chemicals:", error)
       toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
