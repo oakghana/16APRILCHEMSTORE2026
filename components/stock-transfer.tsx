@@ -113,6 +113,7 @@ export function StockTransfer() {
 
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
   const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
+  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
   // Per workflow spec: District Officer is the approver for district transfers
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
@@ -123,6 +124,8 @@ export function StockTransfer() {
   const isHOViewOnly = isHOExecutive || isHOCentralKeeper || isHOAccountHead
   // District Officer is the sole approver for district-level stock transfers
   const canApprove = isDistrictOfficer || isAdmin
+  // Regional Manager and District Officer can initiate transfer requests
+  const canInitiateTransfer = isRegionalStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
   const isHOApprover = isAdmin
 
@@ -686,7 +689,7 @@ export function StockTransfer() {
             <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          {isRegionalStoreKeeper && (
+          {canInitiateTransfer && (
             <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
               <DialogTrigger asChild>
                 <Button>
