@@ -704,13 +704,13 @@ export function MaterialReturnFormComponent() {
                           </div>
                         </div>
                         <div className="flex gap-2 shrink-0">
-                          {/* Edit Button */}
+                          {/* Edit Button - Allow editing for all statuses */}
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => handleEditReturn(ret)}
-                            disabled={loading || ret.status === 'approved'}
-                            title={ret.status === 'approved' ? 'Cannot edit approved returns' : 'Edit this return'}
+                            disabled={loading}
+                            title="Edit this return"
                           >
                             <Edit2 className="h-4 w-4 mr-1" />
                             Edit

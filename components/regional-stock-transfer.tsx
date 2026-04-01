@@ -101,13 +101,13 @@ export function RegionalStockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // Per spec: HO Central SK, HO Executive, and HO Account Head have READ-ONLY access on regional transfers
+  // Per spec: HO Central SK has READ-ONLY access on regional transfers
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
-  // Per spec: Regional Manager (source) + Admin can approve; HO Executive and Account Head can view but NOT initiate transfers
-  const canApprove = isRegionalManager || isAdmin
-  // HO Central SK, HO Executive, HO Account Head are all view-only on this tab
-  const isHOViewOnly = isHOCentralKeeper || isHOExecutive || isHOAccountHead
-  const isHOApprover = isAdmin
+  // CORRECTED: Head Office Executive approves inter-regional transfers (not HO Central SK)
+  const canApprove = isHOExecutive || isAdmin
+  // HO Central SK and HO Account Head are view-only on this tab
+  const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
+  const isHOApprover = isHOExecutive || isAdmin
 
   // Set the correct landing tab once user role is known
   useEffect(() => {
@@ -725,7 +725,7 @@ export function RegionalStockTransfer() {
               <DialogHeader>
                 <DialogTitle>Create Regional Transfer Request</DialogTitle>
                 <DialogDescription>
-                  Request to transfer chemicals between regions. The Head Office Central Store Keeper will review and approve.
+                  Request to transfer chemicals between regions. The Head Office Executive will review and approve.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
@@ -850,7 +850,7 @@ export function RegionalStockTransfer() {
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4" />
                     <span>
-                      The Head Office Central Store Keeper must approve this transfer before stock is moved.
+                      The Head Office Executive must approve this transfer before stock is moved.
                     </span>
                   </div>
                 </div>

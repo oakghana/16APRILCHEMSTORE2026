@@ -114,20 +114,19 @@ export function StockTransfer() {
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
   const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
   const isRegionalManager = user?.user_roles?.name === "Regional Manager"
-  // Per workflow spec: District Officer is the approver for district transfers
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // HO view-only: can see all transfers but cannot approve/reject district transfers
-  const isHOViewOnly = isHOExecutive || isHOCentralKeeper || isHOAccountHead
-  // District Officer is the sole approver for district-level stock transfers
-  const canApprove = isDistrictOfficer || isAdmin
+  // HO Central SK and HO Account Head are view-only (cannot approve/reject)
+  const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
+  // CORRECTED: Regional Manager approves first, then Head Office Executive gives final approval
+  const canApprove = isRegionalManager || isHOExecutive || isAdmin
   // Regional Manager and District Officer can initiate transfer requests
   const canInitiateTransfer = isRegionalStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
-  const isHOApprover = isAdmin
+  const isHOApprover = isHOExecutive || isAdmin
 
   const loadDistricts = async () => {
     if (!user) return
@@ -701,8 +700,8 @@ export function StockTransfer() {
                 <DialogHeader>
                   <DialogTitle>Create Stock Transfer</DialogTitle>
                   <DialogDescription>
-                    Request to move chemicals between districts. The source district
-                    store keeper must approve before the transfer is completed.
+                    Request to move chemicals between districts. The Regional Manager
+                    must approve first, then the Head Office Executive gives final approval.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">
@@ -821,8 +820,8 @@ export function StockTransfer() {
                     <div className="flex items-center gap-2">
                       <AlertTriangle className="h-4 w-4" />
                       <span>
-                        The district store keeper must approve this transfer before
-                        stock is moved.
+                        The Regional Manager must approve this transfer first, then
+                        the Head Office Executive gives final approval before stock is moved.
                       </span>
                     </div>
                   </div>
