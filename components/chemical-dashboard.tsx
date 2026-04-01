@@ -616,7 +616,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Transfers — Regional/District Keepers + HO roles */}
-                    {!isAdmin && canSeeTransfersTab() && (
+                    {!isAdmin && canSeeTransfersTab && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
@@ -662,7 +662,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     )}
 
                     {/* Batch Inspection — Multi-party joint inspection */}
-                    {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                    {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
                       <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
                         Batch Inspection
                       </TabsTrigger>
@@ -849,7 +849,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
-                  {canSeeTransfersTab() && (
+                  {canSeeTransfersTab && (
 <TabsContent value="transfers" className="mt-0 space-y-4">
 <InterTransferWorkflow />
 </TabsContent>
@@ -898,7 +898,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Batch Inspection Module */}
-                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
                     <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                       <BatchInspectionRequest />
                     </TabsContent>
