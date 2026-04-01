@@ -30,6 +30,12 @@ interface ReturnItem {
   reason: string;
   condition?: string;
   current_stock?: number;
+  supplier_id?: number;
+  supplier_name?: string;
+  expiry_date?: string;
+  receipt_id?: number;
+  batch_number?: string;
+  batch_inspection_status?: 'Pending' | 'In Progress' | 'Completed' | 'Rejected' | null;
 }
 
 interface Location {
@@ -629,11 +635,14 @@ export function MaterialReturnFormComponent() {
               <thead>
                 <tr className="bg-gray-100">
                   <th className="border border-gray-300 p-2 text-left">Chemical</th>
+                  <th className="border border-gray-300 p-2 text-left">Supplier</th>
+                  <th className="border border-gray-300 p-2 text-left">Expiry Date</th>
                   <th className="border border-gray-300 p-2 text-left">Qty (Current Stock)</th>
                   <th className="border border-gray-300 p-2 text-left">Return Qty</th>
                   <th className="border border-gray-300 p-2 text-left">Condition</th>
                   <th className="border border-gray-300 p-2 text-left">Reason for Return</th>
                   <th className="border border-gray-300 p-2 text-left">Remarks</th>
+                  <th className="border border-gray-300 p-2 text-left">Inspection Status</th>
                   <th className="border border-gray-300 p-2 text-center print:hidden">Action</th>
                 </tr>
               </thead>
@@ -667,6 +676,26 @@ export function MaterialReturnFormComponent() {
                           </SelectContent>
                         </Select>
                       )}
+                    </td>
+                    {/* Supplier Name */}
+                    <td className="border border-gray-300 p-2">
+                      <Input
+                        type="text"
+                        value={item.supplier_name || ''}
+                        onChange={(e) => handleItemChange(index, 'supplier_name', e.target.value)}
+                        className="text-xs"
+                        placeholder="Supplier name"
+                      />
+                    </td>
+                    {/* Expiry Date */}
+                    <td className="border border-gray-300 p-2">
+                      <Input
+                        type="date"
+                        value={item.expiry_date || ''}
+                        onChange={(e) => handleItemChange(index, 'expiry_date', e.target.value)}
+                        className="text-xs"
+                        placeholder="DD/MM/YYYY"
+                      />
                     </td>
                     {/* Current Stock */}
                     <td className="border border-gray-300 p-2">
@@ -733,6 +762,29 @@ export function MaterialReturnFormComponent() {
                         className="text-xs"
                         placeholder="Additional details"
                       />
+                    </td>
+                    {/* Batch Inspection Status */}
+                    <td className="border border-gray-300 p-2">
+                      <div className="flex items-center gap-1">
+                        <span className={`text-xs px-2 py-1 rounded font-medium ${
+                          item.batch_inspection_status === 'Completed' 
+                            ? 'bg-green-100 text-green-900'
+                            : item.batch_inspection_status === 'In Progress'
+                            ? 'bg-blue-100 text-blue-900'
+                            : 'bg-gray-100 text-gray-900'
+                        }`}>
+                          {item.batch_inspection_status || 'Pending'}
+                        </span>
+                        {item.batch_number && formData.from_location_id === 1 && (
+                          <a 
+                            href={`/batch-inspection?batch=${item.batch_number}`} 
+                            className="text-xs text-blue-600 hover:underline"
+                            title="Initiate batch inspection"
+                          >
+                            →
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="border border-gray-300 p-2 text-center print:hidden">
                       <Button

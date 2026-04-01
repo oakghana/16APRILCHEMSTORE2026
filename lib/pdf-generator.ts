@@ -22,6 +22,20 @@ const DEFAULT_OPTIONS: PDFOptions = {
 }
 
 /**
+ * Add CHEMSTORE logo to PDF header
+ */
+function addLogotoPDF(pdf: jsPDF, pageWidth: number) {
+  try {
+    const logoPath = '/logo-chemstore.png'
+    // Add logo to top-right corner (approximate position for standard PDF)
+    pdf.addImage(logoPath, 'PNG', pageWidth - 30, 10, 25, 15)
+  } catch (error) {
+    console.warn('Could not add logo to PDF:', error)
+    // Continue without logo if it fails
+  }
+}
+
+/**
  * Generate Chemical Issuance Voucher PDF
  */
 export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
@@ -29,6 +43,9 @@ export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
+
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
 
   // Header
   pdf.setFontSize(12)
@@ -204,6 +221,9 @@ export function generateWaybillPDF(waybillData: any) {
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
 
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
+
   // Header
   pdf.setFontSize(12)
   pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
@@ -277,6 +297,9 @@ export function generateMaterialGoodsReturnPDF(returnData: any) {
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
 
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
+
   // Header
   pdf.setFontSize(12)
   pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
@@ -344,6 +367,9 @@ export function generateRequisitionPDF(requisitionData: any) {
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
   let yPosition = 20
+
+  // Add logo to PDF
+  addLogotoPDF(pdf, pageWidth)
 
   // Header
   pdf.setFontSize(12)

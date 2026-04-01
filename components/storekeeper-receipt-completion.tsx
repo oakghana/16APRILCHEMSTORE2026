@@ -16,6 +16,8 @@ export function StorekeeperReceiptCompletion() {
   const [selectedReceipt, setSelectedReceipt] = useState<any>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [user, setUser] = useState<any>(null)
+  const [isHeadOffice, setIsHeadOffice] = useState(false)
   const [voucherData, setVoucherData] = useState({
     voucherNumber: '',
     signature: '',
@@ -24,8 +26,24 @@ export function StorekeeperReceiptCompletion() {
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
   useEffect(() => {
+    fetchUser()
     fetchApprovedReceipts()
   }, [])
+
+  const fetchUser = () => {
+    try {
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) {
+        const userData = JSON.parse(stored)
+        setUser(userData)
+        // Check if user is at Head Office (location_id = 1 is typically HO)
+        const atHO = userData.location_id === 1 || userData.qcc_locations?.name?.toLowerCase().includes('head office')
+        setIsHeadOffice(atHO)
+      }
+    } catch (error) {
+      console.error('Error fetching user:', error)
+    }
+  }
 
   const fetchApprovedReceipts = async () => {
     try {
@@ -109,13 +127,26 @@ export function StorekeeperReceiptCompletion() {
 
   return (
     <div className="space-y-6">
-      <Alert className="bg-green-50 border-green-200">
-        <CheckCircle className="h-4 w-4 text-green-600" />
-        <AlertDescription className="text-green-800">
-          All four departments have completed their inspections. You can now file the receipt.
+      {!isHeadOffice && (
+        <Alert className="bg-red-50 border-red-300">
+          <AlertTriangle className="h-4 w-4 text-red-600" />
+          <AlertDescription className="text-red-900">
+            <strong>Access Restricted:</strong> Chemical receipt operations are only available at the Head Office location. 
+            Please contact your Head Office administrator.
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <Alert className={`${isHeadOffice ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'}`}>
+        <CheckCircle className={`h-4 w-4 ${isHeadOffice ? 'text-green-600' : 'text-gray-400'}`} />
+        <AlertDescription className={isHeadOffice ? 'text-green-800' : 'text-gray-600'}>
+          {isHeadOffice 
+            ? 'All four departments have completed their inspections. You can now file the receipt.'
+            : 'Chemical receipt operations are restricted to Head Office staff only.'}
         </AlertDescription>
       </Alert>
 
+      {isHeadOffice && (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
@@ -223,6 +254,7 @@ export function StorekeeperReceiptCompletion() {
           </CardContent>
         </Card>
       </div>
+      )}
     </div>
   )
 }
