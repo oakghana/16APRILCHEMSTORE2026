@@ -28,7 +28,8 @@ import {
   User,
   Building2,
   Eye,
-  AlertCircle
+  AlertCircle,
+  Download
 } from "lucide-react"
 import { requisitionToasts, systemToasts, showModernToast } from "@/components/sleek-toast-notifications"
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
@@ -764,6 +765,24 @@ export function HOExecutiveApprovals() {
     }
   }
 
+  /**
+   * Generate and download requisition report as PDF
+   */
+  const handleDownloadRequisition = async (requisition: any) => {
+    try {
+      // Import PDF generator on demand
+      const { generateRequisitionPDF } = await import('@/lib/pdf-generator')
+      
+      const pdf = generateRequisitionPDF(requisition)
+      pdf.save(`Requisition-${requisition.requisition_number || 'document'}.pdf`)
+      
+      showModernToast('success', 'Download Complete', `Requisition ${requisition.requisition_number} downloaded successfully`)
+    } catch (error) {
+      console.error('[v0] Download error:', error)
+      showModernToast('error', 'Download Failed', 'Could not generate PDF. Please try again.')
+    }
+  }
+
   const filterRequests = <T extends { status?: string }>(requests: T[], includeMyApproved = false): T[] => {
     const ur = user?.user_roles?.name
     return requests.filter((r: any) => {
@@ -1465,6 +1484,7 @@ export function HOExecutiveApprovals() {
                           <TableHead>Current Status</TableHead>
                           <TableHead>Next Step</TableHead>
                           <TableHead>Pending Since</TableHead>
+                          <TableHead className="text-right">Action</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1556,6 +1576,18 @@ export function HOExecutiveApprovals() {
                                       {isOverdue && <span className="block text-red-500">Overdue!</span>}
                                     </div>
                                   )}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => handleDownloadRequisition(req)}
+                                    className="gap-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                                    title="Download requisition report"
+                                  >
+                                    <Download className="h-4 w-4" />
+                                    <span className="text-xs hidden sm:inline">Download</span>
+                                  </Button>
                                 </TableCell>
                               </TableRow>
                             )
