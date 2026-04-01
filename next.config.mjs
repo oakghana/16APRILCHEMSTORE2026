@@ -1,3 +1,4 @@
+// Fixed: Removed broken webpack cacheGroups config - 2026-04-01
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   eslint: {
