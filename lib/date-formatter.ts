@@ -53,3 +53,28 @@ export const getCurrentDateDDMMYYYY = (): string => {
 export const getCurrentDateTimeStrISO = (): string => {
   return new Date().toISOString()
 }
+
+/**
+ * Format number as currency with commas and decimal places
+ * @param amount - The amount to format
+ * @param currency - Currency code (default: GHc)
+ * @param decimals - Number of decimal places (default: 2)
+ */
+export const formatCurrency = (amount: number | string | null | undefined, currency = 'GHc', decimals = 2): string => {
+  if (amount === null || amount === undefined) return "—"
+  
+  try {
+    const num = typeof amount === 'string' ? parseFloat(amount) : amount
+    
+    if (isNaN(num)) return "—"
+    
+    const formatted = num.toLocaleString('en-US', {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals
+    })
+    
+    return `${currency} ${formatted}`
+  } catch {
+    return "—"
+  }
+}

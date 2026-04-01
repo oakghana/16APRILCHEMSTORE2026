@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf'
-import { formatDateToDDMMYYYY } from '@/lib/date-formatter'
+import { formatDateToDDMMYYYY, formatCurrency } from '@/lib/date-formatter'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
@@ -56,84 +56,133 @@ function addLogotoPDF(pdf: jsPDF, pageWidth: number) {
 }
 
 /**
- * Generate Chemical Issuance Voucher PDF
+ * Generate Chemical Issuance Voucher PDF - Modern Design
  */
 export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
   const pdf = new jsPDF()
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
-  let yPosition = 20
+  const margin = 15
+  const contentWidth = pageWidth - (2 * margin)
+  let yPosition = margin
 
-  // Add logo to PDF
-  addLogotoPDF(pdf, pageWidth)
-
-  // Header
-  pdf.setFontSize(12)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 6
-  pdf.setFontSize(11)
-  pdf.text('STORE ISSUE VOUCHER (ALLOCATED STORE)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 4
-
-  // Serial Number - positioned in top right, clearly visible
-  pdf.setFontSize(9)
-  pdf.setFont(undefined, 'bold')
-  pdf.text(`Serial No: ${voucherData.voucherNumber || 'N/A'}`, pageWidth - 20, 15, { align: 'right' })
-  pdf.setFont(undefined, 'normal')
-
-  yPosition += 8
-
-  // Requisition Details
-  pdf.text(`DEPARTMENT: ${voucherData.department}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`STATION: ${voucherData.officer_rank}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Issue To: ${voucherData.officer_name}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Date Issued: ${formatDateToDDMMYYYY(new Date(voucherData.date_issued || new Date()))}`, 20, yPosition)
-  yPosition += 10
-
-  // Table Headers
-  pdf.setFontSize(8)
-  pdf.text('Quantity', 20, yPosition)
-  pdf.text('Unit', 50, yPosition)
-  pdf.text('Article', 75, yPosition)
-  pdf.text('Ledger Folio', 130, yPosition)
-  pdf.text('Rate', 155, yPosition)
-  pdf.text('Amount GHc', 180, yPosition)
-  yPosition += 5
-
-  // Table Divider
-  pdf.line(20, yPosition, 190, yPosition)
+  // Header Section - Logo and Title
+  pdf.setDrawColor(139, 69, 19) // Brown color
+  pdf.setLineWidth(0.5)
+  
+  // Draw top border line
+  pdf.line(margin, yPosition, pageWidth - margin, yPosition)
   yPosition += 3
 
-  // Table Rows
+  // Logo circle on the left
+  pdf.setDrawColor(139, 69, 19)
+  pdf.setLineWidth(2)
+  pdf.circle(margin + 5, yPosition + 4, 5, 'S')
+  pdf.setFontSize(6)
+  pdf.setFont(undefined, 'bold')
+  pdf.setTextColor(139, 69, 19)
+  pdf.text('QCC', margin + 5, yPosition + 5, { align: 'center' })
+
+  // Title and company info centered
+  pdf.setFontSize(11)
+  pdf.setFont(undefined, 'bold')
+  pdf.setTextColor(0, 0, 0)
+  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition + 2, { align: 'center' })
+  
+  pdf.setFontSize(10)
+  pdf.text('STORE ISSUE VOUCHER', pageWidth / 2, yPosition + 7, { align: 'center' })
+  
+  // Serial number on the right
+  pdf.setFontSize(8)
+  pdf.setFont(undefined, 'bold')
+  pdf.setTextColor(139, 69, 19)
+  pdf.text(`Serial No: ${voucherData.voucherNumber || 'N/A'}`, pageWidth - margin, yPosition + 2, { align: 'right' })
+  
+  yPosition += 16
+
+  // Details section
+  pdf.setFont(undefined, 'normal')
+  pdf.setFontSize(9)
+  pdf.setTextColor(0, 0, 0)
+  
+  const detailsY = yPosition
+  pdf.text(`Department: ${voucherData.department || 'N/A'}`, margin, detailsY)
+  pdf.text(`Officer: ${voucherData.officer_name || 'N/A'}`, margin, detailsY + 5)
+  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(voucherData.date_issued || new Date()))}`, margin, detailsY + 10)
+  
+  yPosition += 16
+
+  // Table section
+  pdf.setFontSize(8)
+  pdf.setFont(undefined, 'bold')
+  
+  // Table headers background
+  pdf.setFillColor(220, 220, 220)
+  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
+  
+  pdf.text('Qty', margin + 2, yPosition + 1)
+  pdf.text('Unit', margin + 15, yPosition + 1)
+  pdf.text('Description', margin + 30, yPosition + 1)
+  pdf.text('Rate (GHc)', margin + 120, yPosition + 1)
+  pdf.text('Amount (GHc)', margin + 155, yPosition + 1)
+  
+  yPosition += 7
+
+  // Table rows
+  pdf.setFont(undefined, 'normal')
   let totalAmount = 0
   if (voucherData.items && voucherData.items.length > 0) {
     voucherData.items.forEach((item: any) => {
       const itemAmount = (item.quantity_figures || 0) * (item.rate || 0)
       totalAmount += itemAmount
 
-      pdf.text(item.quantity_figures?.toString() || '0', 20, yPosition)
-      pdf.text(item.unit || '', 50, yPosition)
-      pdf.text((item.description || '').substring(0, 40), 75, yPosition)
-      pdf.text(item.ledger_folio || '', 130, yPosition)
-      pdf.text((item.rate || 0).toFixed(2), 155, yPosition)
-      pdf.text(itemAmount.toFixed(2), 180, yPosition)
+      const qty = item.quantity_figures?.toString() || '0'
+      const unit = item.unit || ''
+      const description = (item.description || '').substring(0, 35)
+      const rate = formatCurrency(item.rate || 0, '', 2)
+      const amount = formatCurrency(itemAmount, '', 2)
+
+      pdf.text(qty, margin + 2, yPosition)
+      pdf.text(unit, margin + 15, yPosition)
+      pdf.text(description, margin + 30, yPosition)
+      pdf.text(rate, margin + 120, yPosition, { align: 'right' })
+      pdf.text(amount, margin + 155, yPosition, { align: 'right' })
+      
       yPosition += 5
 
-      if (yPosition > pageHeight - 30) {
+      if (yPosition > pageHeight - 25) {
         pdf.addPage()
-        yPosition = 20
+        yPosition = margin
       }
     })
   }
 
   yPosition += 5
 
-  // Total
+  // Total line
+  pdf.setDrawColor(139, 69, 19)
+  pdf.setLineWidth(0.5)
+  pdf.line(margin + 100, yPosition, pageWidth - margin, yPosition)
+  yPosition += 4
+
   pdf.setFont(undefined, 'bold')
-  pdf.text(`TOTAL: GHc ${totalAmount.toFixed(2)}`, 180, yPosition, { align: 'right' })
+  pdf.setFontSize(10)
+  const totalFormatted = formatCurrency(totalAmount, 'GHc', 2)
+  pdf.text(`TOTAL: ${totalFormatted}`, pageWidth - margin, yPosition, { align: 'right' })
+  
+  yPosition += 12
+
+  // Signature section
+  pdf.setFontSize(8)
+  pdf.setFont(undefined, 'normal')
+  pdf.line(margin, yPosition, margin + 40, yPosition)
+  pdf.text('Storekeeper Signature', margin + 20, yPosition + 3, { align: 'center' })
+  
+  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
+  pdf.text('Receiving Officer Signature', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
+
+  return pdf
+}
 
   yPosition += 15
 
@@ -161,77 +210,104 @@ export function generateChemicalReceiptPDF(receiptData: any) {
   const pdf = new jsPDF()
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
-  let yPosition = 20
+  const margin = 15
+  const contentWidth = pageWidth - (2 * margin)
+  let yPosition = margin
 
-  // Header
-  pdf.setFontSize(12)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 6
+  // Header - Logo and title
+  addLogotoPDF(pdf, pageWidth)
+
+  yPosition += 12
+
+  // Title Section
   pdf.setFontSize(11)
+  pdf.setFont(undefined, 'bold')
+  pdf.setTextColor(0, 0, 0)
   pdf.text('CHEMICAL RECEIPT FORM', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 10
+  yPosition += 8
 
   // Receipt Details
   pdf.setFontSize(9)
-  pdf.text(`Receipt Number: ${receiptData.receipt_number}`, 20, yPosition)
+  pdf.setFont(undefined, 'normal')
+  pdf.text(`Receipt Number: ${receiptData.receipt_number || 'N/A'}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(receiptData.receipt_date))}`, 20, yPosition)
+  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(receiptData.receipt_date))}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Location: ${receiptData.location_name}`, 20, yPosition)
+  pdf.text(`Location: ${receiptData.location_name || 'N/A'}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Supplier: ${receiptData.supplier_name || 'N/A'}`, 20, yPosition)
+  pdf.text(`Supplier: ${receiptData.supplier_name || 'N/A'}`, margin, yPosition)
   yPosition += 10
 
-  // Table Headers
+  // Table section
   pdf.setFontSize(8)
-  pdf.text('Chemical Name', 20, yPosition)
-  pdf.text('Quantity', 80, yPosition)
-  pdf.text('Unit', 110, yPosition)
-  pdf.text('Unit Price (GHc)', 130, yPosition)
-  pdf.text('Total (GHc)', 165, yPosition)
-  yPosition += 5
+  pdf.setFont(undefined, 'bold')
+  
+  // Table headers with background
+  pdf.setFillColor(220, 220, 220)
+  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
+  
+  pdf.text('Chemical Name', margin + 2, yPosition + 1)
+  pdf.text('Qty', margin + 70, yPosition + 1)
+  pdf.text('Unit', margin + 85, yPosition + 1)
+  pdf.text('Unit Price (GHc)', margin + 100, yPosition + 1)
+  pdf.text('Total (GHc)', margin + 155, yPosition + 1)
+  
+  yPosition += 7
 
-  pdf.line(20, yPosition, 190, yPosition)
-  yPosition += 3
-
-  // Table Rows
+  // Table rows
+  pdf.setFont(undefined, 'normal')
   let totalAmount = 0
   if (receiptData.items && receiptData.items.length > 0) {
     receiptData.items.forEach((item: any) => {
       const itemTotal = (item.quantity || 0) * (item.unit_price || 0)
       totalAmount += itemTotal
 
-      pdf.text((item.chemical_name || '').substring(0, 55), 20, yPosition)
-      pdf.text((item.quantity || 0).toString(), 80, yPosition)
-      pdf.text(item.unit || '', 110, yPosition)
-      pdf.text((item.unit_price || 0).toFixed(2), 130, yPosition)
-      pdf.text(itemTotal.toFixed(2), 165, yPosition)
+      const chemicalName = (item.chemical_name || '').substring(0, 60)
+      const quantity = (item.quantity || 0).toString()
+      const unit = item.unit || ''
+      const unitPrice = formatCurrency(item.unit_price || 0, '', 2)
+      const total = formatCurrency(itemTotal, '', 2)
+
+      pdf.text(chemicalName, margin + 2, yPosition)
+      pdf.text(quantity, margin + 70, yPosition)
+      pdf.text(unit, margin + 85, yPosition)
+      pdf.text(unitPrice, margin + 100, yPosition, { align: 'right' })
+      pdf.text(total, margin + 155, yPosition, { align: 'right' })
+      
       yPosition += 5
 
-      if (yPosition > pageHeight - 30) {
+      if (yPosition > pageHeight - 25) {
         pdf.addPage()
-        yPosition = 20
+        yPosition = margin
+        addLogotoPDF(pdf, pageWidth)
+        yPosition += 12
       }
     })
   }
 
   yPosition += 5
 
-  // Total
+  // Total line
+  pdf.setDrawColor(139, 69, 19)
+  pdf.setLineWidth(0.5)
+  pdf.line(margin + 100, yPosition, pageWidth - margin, yPosition)
+  yPosition += 4
+
   pdf.setFont(undefined, 'bold')
-  pdf.text(`TOTAL: GHc ${totalAmount.toFixed(2)}`, 165, yPosition, { align: 'right' })
+  pdf.setFontSize(10)
+  const totalFormatted = formatCurrency(totalAmount, 'GHc', 2)
+  pdf.text(`TOTAL: ${totalFormatted}`, pageWidth - margin, yPosition, { align: 'right' })
+  
+  yPosition += 12
 
-  yPosition += 15
-
-  // Received By
-  pdf.setFont(undefined, 'normal')
+  // Signature section
   pdf.setFontSize(8)
-  pdf.line(20, yPosition, 60, yPosition)
-  yPosition += 2
-  pdf.text('Received By (Signature)', 20, yPosition)
-
-  pdf.line(120, yPosition - 7, 160, yPosition - 7)
-  pdf.text('Authorized By', 120, yPosition)
+  pdf.setFont(undefined, 'normal')
+  pdf.line(margin, yPosition, margin + 40, yPosition)
+  pdf.text('Received By (Signature)', margin + 20, yPosition + 3, { align: 'center' })
+  
+  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
+  pdf.text('Authorized By', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
 
   return pdf
 }
@@ -390,57 +466,72 @@ export function generateRequisitionPDF(requisitionData: any) {
   const pdf = new jsPDF()
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
-  let yPosition = 20
+  const margin = 15
+  const contentWidth = pageWidth - (2 * margin)
+  let yPosition = margin
 
-  // Add logo to PDF
+  // Header - Logo and title
   addLogotoPDF(pdf, pageWidth)
 
-  // Header
-  pdf.setFontSize(12)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 6
+  yPosition += 12
+
+  // Title Section
   pdf.setFontSize(11)
+  pdf.setFont(undefined, 'bold')
+  pdf.setTextColor(0, 0, 0)
   pdf.text('CHEMICAL REQUISITION FORM', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 10
+  yPosition += 8
 
   // Requisition Details
   pdf.setFontSize(9)
-  pdf.text(`Requisition Number: ${requisitionData.requisition_number}`, 20, yPosition)
+  pdf.setFont(undefined, 'normal')
+  pdf.text(`Requisition No: ${requisitionData.requisition_number || 'N/A'}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(requisitionData.created_at))}`, 20, yPosition)
+  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(requisitionData.created_at))}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Officer Name: ${requisitionData.officer_name}`, 20, yPosition)
+  pdf.text(`Officer: ${requisitionData.officer_name || 'N/A'} (${requisitionData.officer_rank || 'N/A'})`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Officer Rank: ${requisitionData.officer_rank}`, 20, yPosition)
+  pdf.text(`Department: ${requisitionData.department || 'N/A'}`, margin, yPosition)
   yPosition += 5
-  pdf.text(`Department: ${requisitionData.department}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Status: ${requisitionData.status}`, 20, yPosition)
+  pdf.text(`Status: ${requisitionData.status || 'N/A'}`, margin, yPosition)
   yPosition += 10
 
-  // Table Headers
+  // Table section
   pdf.setFontSize(8)
-  pdf.text('Chemical Name', 20, yPosition)
-  pdf.text('Quantity', 90, yPosition)
-  pdf.text('Unit', 120, yPosition)
-  pdf.text('Purpose', 145, yPosition)
-  yPosition += 5
+  pdf.setFont(undefined, 'bold')
+  
+  // Table headers with background
+  pdf.setFillColor(220, 220, 220)
+  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
+  
+  pdf.text('Chemical Name', margin + 2, yPosition + 1)
+  pdf.text('Quantity', margin + 90, yPosition + 1)
+  pdf.text('Unit', margin + 110, yPosition + 1)
+  pdf.text('Purpose', margin + 130, yPosition + 1)
+  
+  yPosition += 7
 
-  pdf.line(20, yPosition, 190, yPosition)
-  yPosition += 3
-
-  // Table Rows
+  // Table rows
+  pdf.setFont(undefined, 'normal')
   if (requisitionData.items && requisitionData.items.length > 0) {
     requisitionData.items.forEach((item: any) => {
-      pdf.text((item.chemical_name || '').substring(0, 65), 20, yPosition)
-      pdf.text((item.quantity || 0).toString(), 90, yPosition)
-      pdf.text(item.unit || '', 120, yPosition)
-      pdf.text((item.purpose || '').substring(0, 40), 145, yPosition)
+      const chemicalName = (item.chemical_name || '').substring(0, 80)
+      const quantity = (item.quantity || 0).toString()
+      const unit = item.unit || ''
+      const purpose = (item.purpose || '').substring(0, 50)
+
+      pdf.text(chemicalName, margin + 2, yPosition)
+      pdf.text(quantity, margin + 90, yPosition)
+      pdf.text(unit, margin + 110, yPosition)
+      pdf.text(purpose, margin + 130, yPosition)
+      
       yPosition += 5
 
-      if (yPosition > pageHeight - 30) {
+      if (yPosition > pageHeight - 25) {
         pdf.addPage()
-        yPosition = 20
+        yPosition = margin
+        addLogotoPDF(pdf, pageWidth)
+        yPosition += 12
       }
     })
   }
@@ -449,12 +540,12 @@ export function generateRequisitionPDF(requisitionData: any) {
 
   // Approval Section
   pdf.setFontSize(8)
-  pdf.line(20, yPosition, 60, yPosition)
-  yPosition += 2
-  pdf.text('Requested By (Signature)', 20, yPosition)
-
-  pdf.line(120, yPosition - 7, 160, yPosition - 7)
-  pdf.text('Approved By', 120, yPosition)
+  pdf.setFont(undefined, 'normal')
+  pdf.line(margin, yPosition, margin + 40, yPosition)
+  pdf.text('Requested By (Signature)', margin + 20, yPosition + 3, { align: 'center' })
+  
+  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
+  pdf.text('Approved By', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
 
   return pdf
 }
