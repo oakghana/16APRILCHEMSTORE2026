@@ -1,25 +1,40 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
+import { toast } from '@/lib/unified-toast-system'
 
 /**
- * Hook for managing async loading states with retry logic
+ * Hook for managing async loading states with retry logic and toast feedback
  */
 export function useLoading<T>(
-  asyncFn: () => Promise<T>,
-  options = { retries: 3, retryDelay: 1000 }
+  asyncFn?: () => Promise<T>,
+  options = { retries: 3, retryDelay: 1000, showToasts: true }
 ) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<Error | null>(null)
   const [data, setData] = useState<T | null>(null)
   const retryCountRef = useRef(0)
+  const lastFunctionRef = useRef(asyncFn)
 
-  const execute = useCallback(async () => {
+  useEffect(() => {
+    lastFunctionRef.current = asyncFn
+  }, [asyncFn])
+
+  const execute = useCallback(async (fn?: () => Promise<T>) => {
+    const fnToExecute = fn || lastFunctionRef.current
+    if (!fnToExecute) {
+      console.error('No async function provided to useLoading')
+      return null
+    }
+
     setIsLoading(true)
     setError(null)
 
     try {
-      const result = await asyncFn()
+      const result = await fnToExecute()
       setData(result)
       retryCountRef.current = 0
+      if (options.showToasts) {
+        toast.success('Operation completed successfully')
+      }
       return result
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err))
@@ -27,20 +42,33 @@ export function useLoading<T>(
 
       if (retryCountRef.current < options.retries) {
         retryCountRef.current++
+        if (options.showToasts) {
+          toast.info(`Retrying... (${retryCountRef.current}/${options.retries})`)
+        }
         await new Promise((resolve) => setTimeout(resolve, options.retryDelay))
-        return execute()
+        return execute(fnToExecute)
       }
 
+      if (options.showToasts) {
+        toast.error(error.message || 'Operation failed')
+      }
       throw error
     } finally {
       setIsLoading(false)
     }
-  }, [asyncFn, options])
+  }, [options])
 
   const retry = useCallback(() => {
     retryCountRef.current = 0
     return execute()
   }, [execute])
+
+  const reset = useCallback(() => {
+    setIsLoading(false)
+    setError(null)
+    setData(null)
+    retryCountRef.current = 0
+  }, [])
 
   return {
     isLoading,
@@ -48,6 +76,7 @@ export function useLoading<T>(
     data,
     execute,
     retry,
+    reset,
   }
 }
 
@@ -77,32 +106,48 @@ export function useMultipleLoading() {
 }
 
 /**
- * Hook for managing debounced search/filter state
+ * Hook for debounced async operations (search, filter, etc.)
  */
-export function useDebouncedState<T>(
-  initialValue: T,
+export function useDebouncedAsync<T = any>(
+  asyncFn: (value: string) => Promise<T>,
   delay: number = 300
 ) {
-  const [value, setValue] = useState(initialValue)
-  const [debouncedValue, setDebouncedValue] = useState(initialValue)
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const [searchTerm, setSearchTerm] = useState('')
+  const { isLoading, data, error, execute } = useLoading<T>(undefined, { showToasts: false })
+  const timeoutRef = useRef<NodeJS.Timeout>()
 
-  const setValueDebounced = useCallback(
-    (newValue: T) => {
-      setValue(newValue)
+  const debouncedSearch = useCallback(
+    (value: string) => {
+      setSearchTerm(value)
 
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current)
       }
 
       timeoutRef.current = setTimeout(() => {
-        setDebouncedValue(newValue)
+        if (value.trim()) {
+          execute(() => asyncFn(value))
+        }
       }, delay)
     },
-    [delay]
+    [asyncFn, execute, delay]
   )
 
-  return { value, debouncedValue, setValueDebounced, setValue }
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current)
+      }
+    }
+  }, [])
+
+  return {
+    searchTerm,
+    setSearchTerm: debouncedSearch,
+    isLoading,
+    data,
+    error,
+  }
 }
 
 /**
