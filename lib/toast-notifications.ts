@@ -1,12 +1,17 @@
+// DEPRECATED: This file is kept for backwards compatibility
+// Please use /lib/unified-toast-system.ts for new code
+
 import { toast } from "sonner"
 
 /**
  * Standardized toast notifications for all CRUD operations
  * Provides consistent messaging and positioning across the app
+ * 
+ * @deprecated Use unified-toast-system.ts instead
  */
 
 const TOAST_POSITION: "bottom-left" | "bottom-center" | "bottom-right" | "top-left" | "top-center" | "top-right" =
-  "bottom-left"
+  "bottom-center"
 
 /**
  * Success toasts
