@@ -1,7 +1,7 @@
 "use client"
 
 // Build cache buster: audit-trail-fix-20260331-v1
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -68,9 +68,9 @@ export function AuditTrailViewer() {
     if (hasPermission("audit_trail", "read")) {
       loadAuditLogs()
     }
-  }, [currentPage, filters])
+  }, [currentPage, filters, hasPermission, loadAuditLogs])
 
-  const loadAuditLogs = async () => {
+  const loadAuditLogs = useCallback(async () => {
     try {
       setLoading(true)
       console.log("[v0] loadAuditLogs called, hasPermission:", hasPermission("audit_trail", "read"))
@@ -97,7 +97,7 @@ export function AuditTrailViewer() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [filters, pageSize, currentPage, hasPermission, toast])
 
   const handleFilterChange = (key: keyof AuditFilters, value: any) => {
     setFilters((prev) => ({ ...prev, [key]: value }))

@@ -2,7 +2,6 @@
 
 import { createServerActionClient } from "@supabase/auth-helpers-nextjs"
 import { cookies } from "next/headers"
-import { softDeleteRecord, restoreRecord, excludeSoftDeleted } from "./soft-delete-utils"
 
 /**
  * Centralized CRUD operations with optimistic updates
@@ -77,8 +76,10 @@ export async function getChemicals(filters?: {
       query = query.eq("active", true)
     }
 
-    // Apply soft delete filter using centralized utility
-    query = excludeSoftDeleted(query, "chemicals", filters?.includeDeactivated)
+    // By default, exclude deactivated chemicals
+    if (!filters?.includeDeactivated) {
+      query = query.eq("is_deactivated", false)
+    }
 
     if (filters?.searchTerm) {
       query = query.or(
@@ -149,29 +150,74 @@ export async function updateChemical(
 
 /**
  * DEACTIVATE: Mark a chemical as deactivated (soft delete)
- * Uses centralized soft delete utility for consistency
  */
-export async function deactivateChemical(
-  id: number,
-  reason?: string,
-  userId?: number
-): Promise<CRUDResponse> {
-  return softDeleteRecord({
-    tableName: "chemicals",
-    recordId: id,
-    reason,
-    userId,
-  })
+export async function deactivateChemical(id: number, reason?: string): Promise<CRUDResponse> {
+  try {
+    const supabase = await getSupabaseClient()
+
+    const { data: result, error } = await supabase
+      .from("chemicals")
+      .update({
+        is_deactivated: true,
+        deactivated_at: new Date().toISOString(),
+        deactivation_reason: reason,
+      })
+      .eq("id", id)
+      .select()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message || "Failed to deactivate chemical",
+      }
+    }
+
+    return {
+      success: true,
+      data: result?.[0],
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
 }
 
 /**
  * REACTIVATE: Mark a chemical as active again
  */
 export async function reactivateChemical(id: number): Promise<CRUDResponse> {
-  return restoreRecord({
-    tableName: "chemicals",
-    recordId: id,
-  })
+  try {
+    const supabase = await getSupabaseClient()
+
+    const { data: result, error } = await supabase
+      .from("chemicals")
+      .update({
+        is_deactivated: false,
+        deactivated_at: null,
+        deactivation_reason: null,
+      })
+      .eq("id", id)
+      .select()
+
+    if (error) {
+      return {
+        success: false,
+        error: error.message || "Failed to reactivate chemical",
+      }
+    }
+
+    return {
+      success: true,
+      data: result?.[0],
+    }
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    }
+  }
 }
 
 /**

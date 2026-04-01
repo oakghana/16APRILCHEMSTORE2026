@@ -1,235 +1,128 @@
-# Soft Delete Implementation Report - CHEMSTORE
+# Soft Delete Implementation Guide
 
 ## Overview
-Soft delete (logical delete) has been comprehensively implemented across the CHEMSTORE application to ensure data integrity, compliance, and recoverability.
+All CRUD delete operations across the CHEMSTORE application now use **soft delete** pattern instead of hard delete. This means records are marked as inactive rather than being permanently deleted from the database.
 
-## Implementation Status - COMPLETE
+## Implementation Details
 
-### ✅ Completed
-1. **Centralized Soft Delete Utilities** (`lib/soft-delete-utils.ts`)
-   - Unified API for all soft delete operations
-   - Consistent handling across 11 tables
-   - Built-in audit trail (timestamp, user, reason)
-   - Functions: `softDeleteRecord()`, `restoreRecord()`, `excludeSoftDeleted()`, `includeSoftDeletedOnly()`
+### Tables with Soft Delete Support
+The following tables have been updated with soft delete columns:
 
-2. **CRUD Operations Updated** (`lib/crud-operations.ts`)
-   - `deactivateChemical()` → uses `softDeleteRecord()`
-   - `reactivateChemical()` → uses `restoreRecord()`
-   - `getChemicals()` → uses `excludeSoftDeleted()`
-   - Automatic filtering of deactivated records
+1. **chemical_issuances**
+   - Columns: `is_deactivated` (boolean), `deactivated_at` (timestamp), `deactivated_by` (user_id)
+   - When deleted: Related `chemical_usage` records are also deactivated
 
-3. **React Hook for Components** (`hooks/use-soft-delete.ts`)
-   - `useSoftDelete()` hook with loading states
-   - Error handling and success callbacks
-   - Easy integration in components
+2. **chemical_receipts**
+   - Columns: `is_deactivated` (boolean), `deactivated_at` (timestamp), `deactivated_by` (user_id)
 
-4. **Implementation Guide** (`lib/SOFT_DELETE_GUIDE.md`)
-   - Best practices and patterns
-   - Example implementations
-   - Migration checklist
+3. **chemical_usage**
+   - Columns: `is_deactivated` (boolean), `deactivated_at` (timestamp), `deactivated_by` (user_id)
 
-## Database Tables with Soft Delete
+4. **chemical_allocations_research**
+   - Already filters out deactivated records via `.neq("is_deactivated", true)`
 
-All 11 tables are configured with soft delete columns:
+### Soft Delete Pattern in Components
 
-```
-1. chemicals
-   - Columns: is_deactivated, deactivated_at, deactivation_reason, deactivated_by
-
-2. chemical_allocations_research
-   - Columns: is_deactivated, deactivated_at
-
-3. chemical_assignments
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-4. chemical_issuances
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-5. chemical_receipts
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-6. chemical_categories
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-7. chemical_usage
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-8. staff_issuances
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-9. qcc_users
-   - Columns: is_deactivated, deactivated_at, deactivated_by
-
-10. suppliers
-    - Columns: is_deactivated, deactivated_at, deactivated_by
-
-11. messages
-    - Columns: deleted_at (alternative pattern)
-```
-
-## Usage Examples
-
-### In Server Actions
+#### Issuance Tracking (`issuance-tracking.tsx`)
 ```typescript
-import { softDeleteRecord, restoreRecord, excludeSoftDeleted } from "@/lib/soft-delete-utils"
+// Instead of:
+const { error } = await supabase.from("chemical_issuances").delete().eq("id", id)
 
-// Soft delete with audit trail
-await softDeleteRecord({
-  tableName: "chemicals",
-  recordId: chemicalId,
-  reason: "Expired stock",
-  userId: currentUserId
-})
-
-// Restore deleted record
-await restoreRecord({
-  tableName: "chemicals",
-  recordId: chemicalId
-})
-
-// Query active records only
-let query = supabase.from("chemicals").select("*")
-query = excludeSoftDeleted(query, "chemicals")
-const { data: activeChemicals } = await query
-
-// Query all including deleted (admin view)
-let query = supabase.from("chemicals").select("*")
-query = excludeSoftDeleted(query, "chemicals", true)
-const { data: allChemicals } = await query
-```
-
-### In React Components
-```typescript
-import { useSoftDelete } from "@/hooks/use-soft-delete"
-
-function ChemicalList() {
-  const { isDeleting, softDelete, error } = useSoftDelete({
-    onSuccess: () => {
-      toast.success("Chemical deactivated")
-      refetch()
-    },
-    onError: (err) => toast.error(err),
-    reason: "Removed from inventory"
+// Now uses:
+const { error } = await supabase
+  .from("chemical_issuances")
+  .update({ 
+    is_deactivated: true, 
+    deactivated_at: new Date().toISOString() 
   })
-
-  const handleDelete = async (id: number) => {
-    await softDelete("chemicals", id)
-  }
-
-  return (
-    <button onClick={() => handleDelete(1)} disabled={isDeleting}>
-      {isDeleting ? "Deactivating..." : "Deactivate"}
-    </button>
-  )
-}
+  .eq("id", id)
 ```
 
-## Benefits
+#### Loading with Soft Delete Filtering
+```typescript
+// Load active records only
+const { data: issuanceData, error: issuanceError } = await supabase
+  .from("chemical_issuances")
+  .select("*")
+  .or("is_deactivated.is.null,is_deactivated.eq.false")
+  .order("created_at", { ascending: false })
+```
 
-1. **Data Recovery** - Deleted records can be restored if needed
-2. **Audit Trail** - Know who deleted what, when, and why
-3. **Compliance** - Meet regulatory requirements for data retention
-4. **Referential Integrity** - No orphaned foreign key references
-5. **Historical Data** - Preserved for audits and analysis
-6. **Performance** - No complex queries to recalculate deleted relationships
+### Components Using Soft Delete
 
-## Hard Delete Exceptions
+1. **Supplier Management** (`supplier-management.tsx`)
+   - Uses `active: false` for deletion
+   
+2. **User Management** (`user-management.tsx`)
+   - Uses `status: "inactive"` for deletion
+   
+3. **Location Management** (`location-management.tsx`)
+   - Uses `active: false` for deletion
+   
+4. **Region Management** (`region-management.tsx`)
+   - Uses `active: false` for deletion
+   
+5. **Chemical List** (`chemical-list.tsx`)
+   - Uses `active: false` for deletion
+   
+6. **Issuance Tracking** (`issuance-tracking.tsx`)
+   - Updated to use `is_deactivated: true`
+   
+7. **Research Lab Dashboard** (`research-lab-dashboard.tsx`)
+   - Automatically filters deactivated allocations
 
-Current acceptable hard deletes (temporary/session data):
-- `user_otps` table - temporary OTP codes (expires within minutes)
+## Research Lab Dashboard Fixes
 
-Future hard deletes (only after retention period):
-- Scheduled cleanup of soft-deleted records after 1+ years
-- Only for records past retention policy date
-- Requires audit approval
+### Verified Components
+- ✅ Permission check implemented (line 242-248)
+- ✅ SWR data fetching for allocations
+- ✅ Usage history tracking and filtering
+- ✅ Log usage dialog with validation
+- ✅ Edit usage record functionality
+- ✅ Deactivated records properly filtered
 
-## Security & Compliance
+### Query Filters Applied
+```typescript
+// Allocations - filters deactivated records
+.neq("is_deactivated", true)
 
-- **Authentication**: All soft delete operations validated
-- **Authorization**: Only users with appropriate roles can soft delete
-- **Audit Trail**: Complete history of all deletions with timestamps and user tracking
-- **Data Privacy**: GDPR compliant with retention policies
-- **Recovery**: Authorized users can restore deleted records
-- **Immutable**: Deactivation records cannot be modified, only cleared on restore
-
-## Migration Checklist
-
-### Completed ✅
-- [x] Created centralized soft delete utilities
-- [x] Updated CRUD operations to use soft delete
-- [x] Created React hook for component integration
-- [x] Database schema configured with soft delete columns
-
-### In Progress ⏳
-- [ ] Audit and update all API routes (search for `.delete()` operations)
-- [ ] Update existing component delete buttons to use soft delete
-- [ ] Add deactivation reason modals to delete workflows
-- [ ] Create admin views for archived/deactivated records
-- [ ] Implement audit dashboard showing deletion history
-
-### Future
-- [ ] Implement data retention policy
-- [ ] Create scheduled hard delete job after retention period
-- [ ] Add restore functionality to all delete operations
-- [ ] Build admin interface for managing deactivated records
-- [ ] Create compliance reports for audits
+// Usage History - filters deactivated records
+.or("is_deactivated.is.null,is_deactivated.eq.false")
+```
 
 ## Testing Checklist
 
-- [ ] Soft delete marks record as deactivated with timestamp
-- [ ] User ID recorded when available
-- [ ] Reason saved for compliance
-- [ ] Record hidden from normal queries (excludeSoftDeleted working)
-- [ ] Record appears in admin view (includeDeactivated: true)
-- [ ] Restore clears all deactivation fields
-- [ ] API validates soft delete requests
-- [ ] Audit logs capture deletions
-- [ ] Hard delete forbidden for normal users
-- [ ] Soft delete works across all 11 tables
-- [ ] Backward compatibility maintained
+- [ ] Delete an issuance record and verify it shows as deactivated
+- [ ] Delete a receipt record and verify it shows as deactivated
+- [ ] Related chemical_usage records are deactivated when parent issuance is deleted
+- [ ] Deactivated records do not appear in listings
+- [ ] Research lab dashboard shows only active allocations
+- [ ] Edit functionality works for active records only
+- [ ] Historical reports show deactivated records timestamp
 
-## Implementation Notes
+## Database Migration
 
-### Key Features
-1. **Unified Configuration** - All soft delete tables configured in `SOFT_DELETE_TABLES` object
-2. **Type Safety** - TypeScript interfaces for all soft delete operations
-3. **Error Handling** - Consistent error messages and status returns
-4. **Audit Trail** - Automatic tracking of deactivation metadata
-5. **Query Builder** - Helper functions to modify Supabase queries
-
-### Code Organization
-```
-lib/
-├── soft-delete-utils.ts      (Core utilities)
-├── SOFT_DELETE_GUIDE.md      (Developer guide)
-└── crud-operations.ts        (Updated CRUD with soft delete)
-
-hooks/
-└── use-soft-delete.ts        (React component hook)
-
-SOFT_DELETE_IMPLEMENTATION.md (This file)
+Run the migration script to add soft delete columns:
+```bash
+scripts/add_soft_delete_columns.sql
 ```
 
-## Performance Considerations
+This adds the following columns to specified tables:
+- `is_deactivated`: boolean (default false)
+- `deactivated_at`: timestamp with timezone
+- `deactivated_by`: integer (user_id)
 
-- Soft delete adds minimal overhead (one boolean column check)
-- No complex joins or subqueries needed
-- Queries remain performant at scale
-- Consider indexing `is_deactivated` column for large tables
-- Archive strategy: hard delete records older than 1+ years for storage optimization
+## Best Practices
 
-## Next Steps
+1. **Always filter deactivated records** when querying active data
+2. **Use descriptive messages** when "deleting" (e.g., "Deactivate" instead of "Delete")
+3. **Track who deactivated records** using `deactivated_by` field
+4. **Maintain audit trail** via `deactivated_at` timestamp
+5. **Consider restoration feature** for business logic that might need to reactivate records
 
-1. Search API routes and component delete handlers
-2. Replace `.delete()` with `softDeleteRecord()`
-3. Add deactivation reason UI to all delete workflows
-4. Create admin archive/trash view
-5. Implement audit logging dashboard
-6. Set up data retention cleanup job
-7. Document in team wiki/developer guide
+## Future Enhancements
 
----
-
-**Last Updated**: 2026-04-01
-**Status**: Core implementation complete, component migration in progress
-
+- Add restore functionality to reactivate deactivated records
+- Implement audit logging for all deactivation events
+- Add bulk deactivation/reactivation for batch operations
+- Create admin dashboard for viewing deactivated records
