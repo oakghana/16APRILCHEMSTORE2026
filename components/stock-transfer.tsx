@@ -629,13 +629,14 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isHOViewOnly && !canApprove && !isAdmin) {
+  // Access check: Allow Regional/District Store Keepers, District Officers, Regional Managers, HO roles, and Admin
+  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers, District Officers, and Head Office staff.
+            Stock transfers are only available to Regional and District Store Keepers, District Officers, Regional Managers, and Head Office staff.
           </p>
         </CardContent>
       </Card>
@@ -649,8 +650,8 @@ export function StockTransfer() {
           <Building2 className="h-4 w-4 mr-2" />
           District Stocks
         </TabsTrigger>
-        {/* Regional Stocks tab — visible to Regional Store Keepers, HO Central Keeper, and HO Executive */}
-        {(isRegionalStoreKeeper || user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "Head Office Executive" || isAdmin) && (
+        {/* Regional Stocks tab — visible to Regional Store Keepers, Regional Managers, HO Central Keeper, and HO Executive */}
+        {(isRegionalStoreKeeper || isRegionalManager || isHOCentralKeeper || isHOExecutive || isAdmin) && (
           <TabsTrigger value="regional">
             <Globe className="h-4 w-4 mr-2" />
             Regional Stocks

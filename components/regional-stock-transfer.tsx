@@ -712,7 +712,7 @@ export function RegionalStockTransfer() {
             Transfer chemicals between regions
           </p>
         </div>
-        {(isRegionalStoreKeeper || canApprove) && !isHOViewOnly && (
+        {(isRegionalStoreKeeper || isRegionalManager || canApprove) && !isHOViewOnly && (
           <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
             <DialogTrigger asChild>
               <Button className="gap-2">
