@@ -994,7 +994,24 @@ export function HOExecutiveApprovals() {
                     r.requisition_number?.toLowerCase().includes(searchTerm.toLowerCase())
                   return searchTerm ? match : true
                 })
-                const allItems = [...filteredWorkflows, ...directFiltered]
+                
+                // Apply location-based filtering for non-HO Executive and non-HO Account Head roles
+                const userRole = user?.user_roles?.name
+                const isHOExecutive = userRole === "Head Office Executive"
+                const isHOAccountHead = userRole === "Head Office Account Head"
+                const userLocationId = user?.location_id
+                
+                // Filter workflow requests by location for non-HO users
+                const locationFilteredWorkflows = !isHOExecutive && !isHOAccountHead && userLocationId 
+                  ? filteredWorkflows.filter(w => w.requester_location_id === userLocationId)
+                  : filteredWorkflows
+                
+                // Filter direct requisitions by location for non-HO users
+                const locationFilteredDirect = !isHOExecutive && !isHOAccountHead && userLocationId 
+                  ? directFiltered.filter(d => (d as any).location_id === userLocationId)
+                  : directFiltered
+                
+                const allItems = [...locationFilteredWorkflows, ...locationFilteredDirect]
                 return isLoading ? (
                 <div className="flex items-center justify-center py-8">
                   <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />

@@ -225,6 +225,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [user?.user_roles?.name])
 
   // Inspection team: the four roles that must confirm batch inspections
+  // Note: Security Officer is NOT part of the inspection team - they have read-only audit access
   const isInspectionTeamMember = useCallback(() => {
     const roleName = user?.user_roles?.name || ''
     return (
@@ -236,7 +237,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       roleName === "Security Inspector" ||
       roleName === "Security Manager" ||
       roleName === "Security Role" ||
-      roleName === "Security Officer" ||
       roleName === "User Department" ||
       roleName === "User Department Inspector"
     )
