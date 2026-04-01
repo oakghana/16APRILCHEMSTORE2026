@@ -203,9 +203,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [user?.user_roles?.name])
 
   const canSeeApprovalTab = useCallback(() => {
-    // Regional Managers, HO Head of Department, HO Executive, HO Account Heads can see approval tab
-    return isRegionalManager() || isHOHeadOfDepartment() || isHeadOfficeExecutive() || isHeadOfficeAccountHead()
-  }, [isRegionalManager, isHOHeadOfDepartment, isHeadOfficeExecutive, isHeadOfficeAccountHead])
+    // Regional Managers, HO Head of Department, HO Executive, HO Account Heads, District Officer, and Security Officer can see approval tab
+    return isRegionalManager() || isHOHeadOfDepartment() || isHeadOfficeExecutive() || isHeadOfficeAccountHead() || isDistrictOfficer() || isSecurityOfficer()
+  }, [isRegionalManager, isHOHeadOfDepartment, isHeadOfficeExecutive, isHeadOfficeAccountHead, isDistrictOfficer, isSecurityOfficer])
 
   const shouldRemoveInventoryFromKeepers = useCallback(() => {
     // Regional/District Store Keepers AND HO Central Stores Keeper should NOT see inventory tab
@@ -228,9 +228,18 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       roleName === "Security Inspector" ||
       roleName === "Security Manager" ||
       roleName === "Security Role" ||
+      roleName === "Security Officer" ||
       roleName === "User Department" ||
       roleName === "User Department Inspector"
     )
+  }, [user?.user_roles?.name])
+
+  const isSecurityOfficer = useCallback(() => {
+    return user?.user_roles?.name === "Security Officer"
+  }, [user?.user_roles?.name])
+
+  const isDistrictOfficer = useCallback(() => {
+    return user?.user_roles?.name === "District Officer"
   }, [user?.user_roles?.name])
 
   useEffect(() => {
@@ -593,6 +602,49 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       Requisitions
                     </TabsTrigger>
                   </>
+                ) : isSecurityOfficer() ? (
+                  // Security Officer has read-only access to: Inventory, Transfers, Reports, Approvals, Audit Logs, Batch Inspection, Requisitions
+                  <>
+                    <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                      Inventory
+                    </TabsTrigger>
+                    <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
+                      <ArrowRightLeft className="h-3 w-3 mr-1" />
+                      Transfers
+                    </TabsTrigger>
+                    <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
+                      Reports
+                    </TabsTrigger>
+                    <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Approvals
+                    </TabsTrigger>
+                    <TabsTrigger value="audit-logs" className="text-xs md:text-sm py-2">
+                      <Shield className="h-3 w-3 mr-1" />
+                      Audit Logs
+                    </TabsTrigger>
+                    <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
+                      <ClipboardCheck className="h-3 w-3 mr-1" />
+                      Batch Inspection
+                    </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
+                    </TabsTrigger>
+                  </>
+                ) : isDistrictOfficer() ? (
+                  // District Officer has approval and workflow tabs
+                  <>
+                    <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Approvals
+                    </TabsTrigger>
+                    <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
+                      Approval Workflow
+                    </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
+                    </TabsTrigger>
+                  </>
                 ) : (
                   <>
                     {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
@@ -757,7 +809,61 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {!isStaff() && !isInspectionTeamMember() && (
+              {/* Security Officer has read-only access */}
+              {isSecurityOfficer() && (
+                <>
+                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
+                    <ChemicalList
+                      searchTerm={debouncedSearchTerm}
+                      onStatsUpdate={loadDashboardStats}
+                    />
+                  </TabsContent>
+                  <TabsContent value="transfers" className="mt-0 space-y-4">
+                    <InterTransferWorkflow />
+                  </TabsContent>
+                  <TabsContent value="reports-allocations" className="mt-0 space-y-4">
+                    <div className="space-y-6">
+                      <div>
+                        <h3 className="text-lg font-semibold mb-4">Reports</h3>
+                        <CustomReports />
+                      </div>
+                    </div>
+                  </TabsContent>
+                  <TabsContent value="approval" className="mt-0 space-y-4">
+                    <HOExecutiveApprovals />
+                  </TabsContent>
+                  <TabsContent value="audit-logs" className="mt-0 space-y-4">
+                    <AuditTrailViewer />
+                  </TabsContent>
+                  <TabsContent value="batch-inspection" className="mt-0 space-y-4">
+                    <BatchInspectionRequest />
+                  </TabsContent>
+                  <TabsContent value="requisitions" className="mt-0 space-y-4">
+                    <ChemicalRequisitionForm
+                      onStartIssuance={() => {}}
+                      isHOD={false}
+                    />
+                  </TabsContent>
+                </>
+              )}
+              {/* District Officer has approval workflow tabs */}
+              {isDistrictOfficer() && (
+                <>
+                  <TabsContent value="approval" className="mt-0 space-y-4">
+                    <HOExecutiveApprovals />
+                  </TabsContent>
+                  <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
+                    <DigitalRequisitionWorkflow />
+                  </TabsContent>
+                  <TabsContent value="requisitions" className="mt-0 space-y-4">
+                    <ChemicalRequisitionForm
+                      onStartIssuance={() => {}}
+                      isHOD={false}
+                    />
+                  </TabsContent>
+                </>
+              )}
+              {!isStaff() && !isInspectionTeamMember() && !isSecurityOfficer() && !isDistrictOfficer() && (
                 <>
                   {/* Chemicals — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
@@ -835,7 +941,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   )}
 
                   {/* Batch Inspection Module */}
-                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper()) && (
                     <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                       <BatchInspectionRequest />
                     </TabsContent>
