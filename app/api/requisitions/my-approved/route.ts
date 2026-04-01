@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
-export const dynamic = 'force-dynamic'
-
 // Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
   return createClient(

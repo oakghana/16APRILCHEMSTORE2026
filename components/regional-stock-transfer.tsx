@@ -101,7 +101,6 @@ export function RegionalStockTransfer() {
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // Per spec: HO Central SK has READ-ONLY access on regional transfers
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   // CORRECTED: Head Office Executive approves inter-regional transfers (not HO Central SK)
   const canApprove = isHOExecutive || isAdmin

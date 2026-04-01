@@ -123,8 +123,8 @@ export function StockTransfer() {
   const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
   // CORRECTED: Regional Manager approves first, then Head Office Executive gives final approval
   const canApprove = isRegionalManager || isHOExecutive || isAdmin
-  // Regional Manager and District Officer can initiate transfer requests
-  const canInitiateTransfer = isRegionalStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
+  // Regional Manager, District Officer, and Store Keepers can initiate transfer requests
+  const canInitiateTransfer = isRegionalStoreKeeper || isDistrictStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
   const isHOApprover = isHOExecutive || isAdmin
 
@@ -403,7 +403,7 @@ export function StockTransfer() {
       }
 
       toast.success("Transfer request created", {
-        description: "The district store keeper has been notified for approval",
+        description: "The Regional Manager has been notified for approval",
       })
 
       setCreateDialogOpen(false)
@@ -820,8 +820,8 @@ export function StockTransfer() {
                     <div className="flex items-center gap-2">
                       <AlertTriangle className="h-4 w-4" />
                       <span>
-                        The Regional Manager must approve this transfer first, then
-                        the Head Office Executive gives final approval before stock is moved.
+                        The Regional Manager must approve first, then the Head Office
+                        Executive gives final approval before stock is moved.
                       </span>
                     </div>
                   </div>
