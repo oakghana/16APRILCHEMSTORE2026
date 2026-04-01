@@ -544,12 +544,12 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                   </CardDescription>
                 </div>
                 <div className="flex gap-2 flex-wrap">
-                  {user?.user_roles?.name !== "Head Office Executive" && (
+                  {user?.user_roles?.name === "Admin" && (
                     <PermissionGuard module="chemicals" action="manage_stock_levels">
                       <ChemicalStockLevels />
                     </PermissionGuard>
                   )}
-                  {user?.user_roles?.name !== "Head Office Executive" && (
+                  {user?.user_roles?.name === "Admin" && (
                     <PermissionGuard module="chemicals" action="create">
                       <Button
                         onClick={() => setShowAddDialog && setShowAddDialog(true)}
