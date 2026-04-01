@@ -4,7 +4,7 @@
 import { useEffect, useState, useMemo, useCallback, memo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { AdvancedDataTable, type Column } from "@/components/advanced-data-table"
-import { notify, domainToasts } from "@/lib/unified-toast-system"
+import { toast } from "@/lib/unified-toast-system"
 import { exportToCSV } from "@/lib/table-utils"
 
 interface Transaction {
@@ -71,7 +71,7 @@ const TransactionsTableComponent = memo(function TransactionsTable() {
       setUsersMap(Object.fromEntries(users.map((u) => [u.id, u.full_name])))
     } catch (error) {
       console.error("Failed to load lookups:", error)
-      notify.error("Failed to load reference data")
+      toast.error("Failed to load reference data")
     }
   }, [])
 
@@ -127,7 +127,7 @@ const TransactionsTableComponent = memo(function TransactionsTable() {
       setTransactions(allTx)
     } catch (error) {
       console.error("Failed to load transactions:", error)
-      notify.error("Failed to load transactions")
+      toast.error("Failed to load transactions")
       setTransactions([])
     } finally {
       setLoading(false)
@@ -217,9 +217,9 @@ const TransactionsTableComponent = memo(function TransactionsTable() {
         label: c.label,
       }))
       exportToCSV(transactions, tableColumns as any, "transactions.csv")
-      notify.success("Transactions exported successfully")
+      toast.success("Transactions exported successfully")
     } catch (error) {
-      notify.error("Failed to export transactions")
+      toast.error("Failed to export transactions")
     }
   }, [transactions, columns])
 

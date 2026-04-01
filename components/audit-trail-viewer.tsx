@@ -75,7 +75,7 @@ export function AuditTrailViewer() {
   const loadAuditLogs = useCallback(async () => {
     try {
       setLoading(true)
-      console.log("[v0] loadAuditLogs called, hasPermission:", hasPermission("audit_trail", "read"))
+
 
       const searchFilters = {
         ...filters,
