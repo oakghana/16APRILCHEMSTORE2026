@@ -372,12 +372,19 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     setIsGeneratingPDF(true)
 
     try {
+      console.log('[v0] Starting voucher generation for requisition:', selectedRequisition.id)
+      
       // Generate voucher number
-      const { count } = await supabase
+      const { count, error: countError } = await supabase
         .from('store_issue_vouchers_new')
         .select('id', { count: 'exact' })
 
+      if (countError && !countError.message.includes('does not exist')) {
+        console.error('[v0] Error getting voucher count:', countError)
+      }
+
       const voucherNumber = `QCC-SL-${String((count || 0) + 1).padStart(7, '0')}`
+      console.log('[v0] Generated voucher number:', voucherNumber)
 
       // Calculate totals using per-item rates
       let totalAmountGhc = 0
@@ -390,7 +397,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         totalAmountGp += (itemTotal % 1) * 100
       })
 
+      console.log('[v0] Calculated totals - GHC:', totalAmountGhc, 'GP:', totalAmountGp)
+
       // Create voucher in database
+      console.log('[v0] Inserting voucher record into store_issue_vouchers_new')
       const { data: voucher, error: vError } = await supabase
         .from('store_issue_vouchers_new')
         .insert([
@@ -409,9 +419,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .select()
         .single()
 
-      if (vError) throw vError
+      if (vError) {
+        console.error('[v0] Voucher insert error:', vError)
+        throw new Error(`Failed to create voucher: ${vError.message}`)
+      }
+
+      console.log('[v0] Voucher record created successfully:', voucher.id)
 
       // Generate PDF
+      console.log('[v0] Generating PDF for voucher:', voucherNumber)
       const pdf = new jsPDF()
       const pageWidth = pdf.internal.pageSize.getWidth()
       const pageHeight = pdf.internal.pageSize.getHeight()
@@ -483,16 +499,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       // Save PDF and update record
       const pdfBlob = pdf.output('blob')
       const fileName = `${voucherNumber}.pdf`
+      console.log('[v0] PDF generated successfully, size:', pdfBlob.size, 'bytes')
 
-      // In a real app, upload to storage
-      // For now, just mark as generated
-      await supabase
+      // Update voucher with PDF URL
+      console.log('[v0] Updating voucher with PDF URL')
+      const { error: pdfUpdateError } = await supabase
         .from('store_issue_vouchers_new')
         .update({ pdf_url: `vouchers/${fileName}` })
         .eq('id', voucher.id)
+      
+      if (pdfUpdateError) {
+        console.error('[v0] Error updating PDF URL:', pdfUpdateError)
+      }
 
       // Create issuance record to prevent double issuance
-      // Column names match the issuance_records schema: issued_by_id, issue_voucher_number, issued_date
+      console.log('[v0] Creating issuance record for audit trail')
       const { error: issuanceError } = await supabase
         .from('issuance_records')
         .insert([
@@ -507,12 +528,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         ])
 
       if (issuanceError) {
+        console.error('[v0] Warning - issuance record creation failed:', issuanceError)
         // Continue anyway - voucher is created, this is just a safety record
+      } else {
+        console.log('[v0] Issuance record created successfully')
       }
 
-      // Update requisition status to 'issued' — awaiting recipient confirmation.
-      // This prevents double issuance while keeping it visible to the DSK/RSK for confirmation.
-      // Status will move to 'inactive' only after the recipient confirms receipt.
+      // Update requisition status to 'issued'
+      console.log('[v0] Updating requisition status to issued')
       const { error: statusError } = await supabase
         .from('chemical_requisitions')
         .update({ 
@@ -522,27 +545,34 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .eq('id', selectedRequisition.id)
 
       if (statusError) {
-        console.error('[storekeeper] Error updating requisition status:', statusError)
+        console.error('[v0] Error updating requisition status:', statusError)
+        throw new Error(`Failed to update requisition status: ${statusError.message}`)
       }
 
+      console.log('[v0] Requisition status updated to issued')
+
       // Create a chemical_issuances record so the destination DSK/RSK can see it
-      // in their Confirmations tab. to_location_id = requisition's location, issued_to = requester.
-      // CHECK: If this requisition already has an issuance record, UPDATE it instead of INSERT
       const firstItem = selectedRequisition.requisition_items?.[0]
       const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id || null
       const quantityIssued = firstItem?.quantity_figures || firstItem?.quantity_issued || 0
       
+      console.log('[v0] Creating chemical_issuances record - chemical:', chemicalId, 'qty:', quantityIssued)
+      
       if (chemicalId) {
         // First, check if an issuance record already exists for this requisition
-        const { data: existingIssuance } = await supabase
+        const { data: existingIssuance, error: checkError } = await supabase
           .from('chemical_issuances')
           .select('id')
           .eq('requisition_number', selectedRequisition.requisition_number)
-          .single()
-          .catch(() => ({ data: null }))
+          .maybeSingle()
+
+        if (checkError && !checkError.message.includes('does not exist')) {
+          console.warn('[v0] Error checking existing issuance:', checkError)
+        }
         
         if (existingIssuance?.id) {
           // UPDATE existing record instead of creating a duplicate
+          console.log('[v0] Updating existing chemical_issuances record:', existingIssuance.id)
           const { error: ciError } = await supabase
             .from('chemical_issuances')
             .update({
@@ -554,10 +584,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             })
             .eq('id', existingIssuance.id)
           if (ciError) {
-            console.error('[storekeeper] Error updating chemical_issuances record:', ciError)
+            console.error('[v0] Error updating chemical_issuances record:', ciError)
+          } else {
+            console.log('[v0] Chemical issuances record updated successfully')
           }
         } else {
           // CREATE new record if none exists
+          console.log('[v0] Creating new chemical_issuances record')
           const { error: ciError } = await supabase
             .from('chemical_issuances')
             .insert([{
@@ -574,12 +607,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
             }])
           if (ciError) {
-            console.error('[storekeeper] Error creating chemical_issuances record:', ciError)
+            console.error('[v0] Error creating chemical_issuances record:', ciError)
+          } else {
+            console.log('[v0] Chemical issuances record created successfully')
           }
         }
       }
 
       // Insert in-app notification for the requester about issuance
+      console.log('[v0] Sending notification to requester')
       if (selectedRequisition.requested_by || selectedRequisition.requester?.id) {
         const requesterId = selectedRequisition.requested_by || selectedRequisition.requester?.id
         await supabase.from('authorization_notifications' as any).insert({
@@ -590,21 +626,27 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           related_request_id: selectedRequisition.id,
           action_url: '/dashboard?tab=my-approved',
           read: false,
-        }).catch(() => null)
+        }).catch((err) => {
+          console.warn('[v0] Error sending notification:', err)
+          return null
+        })
       }
 
       // Download PDF
+      console.log('[v0] Triggering PDF download for:', fileName)
       const url = window.URL.createObjectURL(pdfBlob)
       const link = document.createElement('a')
       link.href = url
       link.download = fileName
       link.click()
 
+      console.log('[v0] Voucher generation completed successfully')
       requisitionToasts.issued(selectedRequisition.id, voucherNumber)
       setIsIssueDialogOpen(false)
       fetchRequisitions()
     } catch (err: any) {
-      systemToasts.error('Voucher Generation Failed', err.message)
+      console.error('[v0] Voucher generation failed with error:', err)
+      systemToasts.error('Voucher Generation Failed', err.message || 'Unknown error occurred')
     } finally {
       setIsGeneratingPDF(false)
     }
