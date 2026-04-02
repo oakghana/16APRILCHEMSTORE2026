@@ -792,6 +792,7 @@ export function StockTransfer() {
       </CardContent>
     </Card>
   ) : (
+    <>
     <Tabs defaultValue="district" className="w-full">
       <TabsList>
         <TabsTrigger value="district">
@@ -1469,6 +1470,7 @@ export function StockTransfer() {
         </TabsContent>
       )}
     </Tabs>
+    </>
   )
 }
 
