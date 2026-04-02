@@ -722,7 +722,8 @@ export function UserManagement() {
                       />
                     </div>
                   ) : null
-                })()
+                })()}
+
                 <div className="space-y-2">
                   <Label htmlFor="department" className="text-sm font-medium">
                     Department *
