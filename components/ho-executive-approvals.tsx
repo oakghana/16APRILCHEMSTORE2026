@@ -729,13 +729,35 @@ export function HOExecutiveApprovals() {
         if (isApproval && Object.keys(approvedQuantities).length > 0 &&
             (userRole === "Head Office Executive" || userRole === "Head Office Account Head")) {
           const supabase = createClient()
+          console.log('[v0] Cascading quantity updates for approved requisition:', selectedRequest.id)
+          
           for (const [itemId, qty] of Object.entries(approvedQuantities)) {
             const parsedQty = parseFloat(qty)
             if (!isNaN(parsedQty) && parsedQty >= 0) {
-              await supabase
-                .from("requisition_items")
-                .update({ quantity_issued: parsedQty })
-                .eq("id", parseInt(itemId))
+              console.log('[v0] Triggering cascade update for item', itemId, 'approved qty to:', parsedQty)
+              
+              try {
+                // Call the cascade update API to update all related tables
+                const cascadeRes = await fetch('/api/requisitions/cascade-quantity', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    requisition_id: selectedRequest.id,
+                    item_id: parseInt(itemId),
+                    new_quantity: parsedQty,
+                    location_id: selectedRequest.location_id
+                  })
+                })
+                
+                const cascadeData = await cascadeRes.json()
+                if (!cascadeRes.ok) {
+                  console.error('[v0] Cascade update failed:', cascadeData.error)
+                } else {
+                  console.log('[v0] Cascade update completed for item:', itemId)
+                }
+              } catch (cascadeErr) {
+                console.error('[v0] Error calling cascade API:', cascadeErr)
+              }
             }
           }
         }
@@ -789,16 +811,48 @@ export function HOExecutiveApprovals() {
 
   /**
    * Generate and download requisition report as PDF
+   * Now fetches fresh data with latest approved quantities before generating
    */
   const handleDownloadRequisition = async (requisition: any) => {
     try {
+      console.log('[v0] Generating PDF for requisition:', requisition.id)
+      
+      // Fetch fresh requisition data with latest approved quantities
+      const supabase = createClient()
+      const { data: freshData, error: fetchError } = await supabase
+        .from('chemical_requisitions')
+        .select(`
+          *,
+          requisition_items (
+            id,
+            chemical_id,
+            quantity,
+            quantity_figures,
+            quantity_words,
+            quantity_issued,
+            approved_at,
+            updated_at
+          )
+        `)
+        .eq('id', requisition.id)
+        .single()
+      
+      if (fetchError) {
+        console.error('[v0] Error fetching fresh requisition data:', fetchError)
+        throw new Error('Could not fetch latest requisition data')
+      }
+      
+      // Use the freshest data with approved quantities
+      const dataForPDF = freshData || requisition
+      console.log('[v0] Using fresh requisition data with updated quantities:', dataForPDF.requisition_items?.length, 'items')
+      
       // Import PDF generator on demand
       const { generateRequisitionPDF } = await import('@/lib/pdf-generator')
       
-      const pdf = generateRequisitionPDF(requisition)
-      pdf.save(`Requisition-${requisition.requisition_number || 'document'}.pdf`)
+      const pdf = generateRequisitionPDF(dataForPDF)
+      pdf.save(`Requisition-${dataForPDF.requisition_number || 'document'}.pdf`)
       
-      showModernToast('success', 'Download Complete', `Requisition ${requisition.requisition_number} downloaded successfully`)
+      showModernToast('success', 'Download Complete', `Requisition ${dataForPDF.requisition_number} downloaded with latest approved quantities`)
     } catch (error) {
       console.error('[v0] Download error:', error)
       showModernToast('error', 'Download Failed', 'Could not generate PDF. Please try again.')
