@@ -81,6 +81,7 @@ export function ZoneManagement() {
   const [zones, setZones] = useState<Zone[]>([])
   const [regions, setRegions] = useState<Region[]>([])
   const [unassignedDistricts, setUnassignedDistricts] = useState<District[]>([])
+  const [allDistricts, setAllDistricts] = useState<District[]>([])
 
   // Dialog states
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
@@ -97,6 +98,8 @@ export function ZoneManagement() {
     description: "",
     active: true,
   })
+  // Districts selected to be part of the zone being created or edited
+  const [formDistricts, setFormDistricts] = useState<number[]>([])
   const [selectedDistricts, setSelectedDistricts] = useState<number[]>([])
 
   // Permission check
@@ -111,7 +114,7 @@ export function ZoneManagement() {
   const loadData = async () => {
     setLoading(true)
     try {
-      await Promise.all([loadZones(), loadRegions(), loadUnassignedDistricts()])
+      await Promise.all([loadZones(), loadRegions(), loadUnassignedDistricts(), loadAllDistricts()])
     } finally {
       setLoading(false)
     }
@@ -213,6 +216,21 @@ export function ZoneManagement() {
     }
   }
 
+  const loadAllDistricts = async () => {
+    try {
+      const { data, error } = await supabase
+        .from("qcc_locations")
+        .select("id, name, zone_id")
+        .eq("type", "District")
+        .order("name")
+
+      if (error) throw error
+      setAllDistricts(data || [])
+    } catch (error) {
+      console.error("Error loading all districts:", error)
+    }
+  }
+
   const handleCreateZone = async () => {
     if (!formData.name || !formData.code) {
       toast.error("Name and code are required")
@@ -233,19 +251,36 @@ export function ZoneManagement() {
 
       if (error) throw error
 
+      // Assign selected districts to the new zone
+      if (formDistricts.length > 0) {
+        const { data: newZone } = await supabase
+          .from("zones")
+          .select("id")
+          .eq("code", formData.code.toUpperCase())
+          .maybeSingle()
+
+        if (newZone) {
+          await supabase
+            .from("qcc_locations")
+            .update({ zone_id: newZone.id })
+            .in("id", formDistricts)
+        }
+      }
+
       // Log audit event
       await auditLogger.logDataChange(
         "CREATE",
         "zones",
         formData.code,
         null,
-        { name: formData.name, code: formData.code, region_id: formData.region_id },
+        { name: formData.name, code: formData.code, region_id: formData.region_id, districts: formDistricts },
         { created_by: user?.email }
       )
 
-      toast.success("Zone created successfully")
+      toast.success(`Zone created with ${formDistricts.length} district(s) assigned`)
       setCreateDialogOpen(false)
       resetForm()
+      setFormDistricts([])
       loadData()
     } catch (error: any) {
       console.error("Error creating zone:", error)
@@ -278,19 +313,41 @@ export function ZoneManagement() {
 
       if (error) throw error
 
+      // Determine which districts were previously assigned to this zone
+      const previouslyAssigned = allDistricts
+        .filter(d => d.zone_id === selectedZone.id)
+        .map(d => d.id)
+
+      const toAdd = formDistricts.filter(id => !previouslyAssigned.includes(id))
+      const toRemove = previouslyAssigned.filter(id => !formDistricts.includes(id))
+
+      if (toAdd.length > 0) {
+        await supabase
+          .from("qcc_locations")
+          .update({ zone_id: selectedZone.id })
+          .in("id", toAdd)
+      }
+      if (toRemove.length > 0) {
+        await supabase
+          .from("qcc_locations")
+          .update({ zone_id: null })
+          .in("id", toRemove)
+      }
+
       // Log audit event
       await auditLogger.logDataChange(
         "UPDATE",
         "zones",
         selectedZone.id.toString(),
         { name: selectedZone.name, code: selectedZone.code },
-        { name: formData.name, code: formData.code, region_id: formData.region_id },
+        { name: formData.name, code: formData.code, region_id: formData.region_id, districts: formDistricts },
         { updated_by: user?.email }
       )
 
       toast.success("Zone updated successfully")
       setEditDialogOpen(false)
       setSelectedZone(null)
+      setFormDistricts([])
       resetForm()
       loadData()
     } catch (error: any) {
@@ -382,6 +439,11 @@ export function ZoneManagement() {
       description: zone.description || "",
       active: zone.active,
     })
+    // Pre-select districts currently assigned to this zone
+    const currentlyAssigned = allDistricts
+      .filter(d => d.zone_id === zone.id)
+      .map(d => d.id)
+    setFormDistricts(currentlyAssigned)
     setEditDialogOpen(true)
   }
 
@@ -560,7 +622,7 @@ export function ZoneManagement() {
 
       {/* Create Zone Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Create New Zone</DialogTitle>
             <DialogDescription>
@@ -619,10 +681,68 @@ export function ZoneManagement() {
                 placeholder="Optional description for this zone"
               />
             </div>
+
+            {/* District Assignment */}
+            <div className="space-y-2">
+              <Label>
+                Assign Districts{" "}
+                <span className="text-muted-foreground font-normal text-xs">
+                  ({formDistricts.length} selected)
+                </span>
+              </Label>
+              {allDistricts.length === 0 ? (
+                <p className="text-sm text-muted-foreground border rounded-lg p-3">
+                  No districts available
+                </p>
+              ) : (
+                <ScrollArea className="h-[200px] border rounded-lg p-3">
+                  <div className="space-y-1">
+                    {allDistricts.map((district) => {
+                      const assignedElsewhere = district.zone_id !== null
+                      const otherZoneName = assignedElsewhere
+                        ? zones.find(z => z.id === district.zone_id)?.name
+                        : null
+                      return (
+                        <label
+                          key={district.id}
+                          className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-colors ${
+                            assignedElsewhere
+                              ? "opacity-50 cursor-not-allowed"
+                              : "hover:bg-muted/50"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={assignedElsewhere}
+                            checked={formDistricts.includes(district.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setFormDistricts([...formDistricts, district.id])
+                              } else {
+                                setFormDistricts(formDistricts.filter(id => id !== district.id))
+                              }
+                            }}
+                            className="rounded border-input"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-sm">{district.name}</span>
+                            {otherZoneName && (
+                              <span className="text-xs text-muted-foreground ml-2">
+                                (in {otherZoneName})
+                              </span>
+                            )}
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </ScrollArea>
+              )}
+            </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+            <Button variant="outline" onClick={() => { setCreateDialogOpen(false); setFormDistricts([]) }}>
               Cancel
             </Button>
             <Button onClick={handleCreateZone} disabled={loading}>
@@ -635,7 +755,7 @@ export function ZoneManagement() {
 
       {/* Edit Zone Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Edit Zone</DialogTitle>
             <DialogDescription>
@@ -702,10 +822,70 @@ export function ZoneManagement() {
               />
               <Label htmlFor="edit-active">Active</Label>
             </div>
+
+            {/* District Assignment */}
+            <div className="space-y-2">
+              <Label>
+                Districts in this Zone{" "}
+                <span className="text-muted-foreground font-normal text-xs">
+                  ({formDistricts.length} selected)
+                </span>
+              </Label>
+              {allDistricts.length === 0 ? (
+                <p className="text-sm text-muted-foreground border rounded-lg p-3">
+                  No districts available
+                </p>
+              ) : (
+                <ScrollArea className="h-[200px] border rounded-lg p-3">
+                  <div className="space-y-1">
+                    {allDistricts.map((district) => {
+                      const assignedToOther =
+                        district.zone_id !== null &&
+                        district.zone_id !== selectedZone?.id
+                      const otherZoneName = assignedToOther
+                        ? zones.find(z => z.id === district.zone_id)?.name
+                        : null
+                      return (
+                        <label
+                          key={district.id}
+                          className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-colors ${
+                            assignedToOther
+                              ? "opacity-50 cursor-not-allowed"
+                              : "hover:bg-muted/50"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={assignedToOther}
+                            checked={formDistricts.includes(district.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setFormDistricts([...formDistricts, district.id])
+                              } else {
+                                setFormDistricts(formDistricts.filter(id => id !== district.id))
+                              }
+                            }}
+                            className="rounded border-input"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <span className="text-sm">{district.name}</span>
+                            {otherZoneName && (
+                              <span className="text-xs text-muted-foreground ml-2">
+                                (in {otherZoneName})
+                              </span>
+                            )}
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </ScrollArea>
+              )}
+            </div>
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
+            <Button variant="outline" onClick={() => { setEditDialogOpen(false); setFormDistricts([]) }}>
               Cancel
             </Button>
             <Button onClick={handleUpdateZone} disabled={loading}>

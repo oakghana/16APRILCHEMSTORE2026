@@ -81,40 +81,14 @@ export async function POST(req: NextRequest) {
         }
         break
 
-      case 'Regional Manager': {
-        // Regional Manager sees requisitions from any location in their region
-        // that are awaiting RM approval (zonal_approved or district_approved).
-        // Also includes 'pending' district requisitions that skipped zonal approval.
-        // Filter by locations in the RM's region using their locationId (regional office).
-        const { data: regionData } = await supabaseAdmin
-          .from('qcc_locations')
-          .select('qcc_regions!inner(id)')
-          .eq('id', locationId)
-          .maybeSingle()
-
-        const regionId = (regionData?.qcc_regions as any)?.id
-
-        let rmQuery = query
+      case 'Regional Manager':
+        // Regional Manager sees zonal_approved OR district_approved (legacy) requisitions
+        // at their region that have NOT yet been RM-approved
+        query = query
           .is('regional_manager_id', null)
-          .in('status', ['zonal_approved', 'district_approved', 'pending'])
-          .neq('requested_by', userId) // RM cannot approve their own submission
-
-        if (regionId) {
-          // Get all location IDs in this region
-          const { data: regionLocs } = await supabaseAdmin
-            .from('qcc_locations')
-            .select('id')
-            .eq('region_id', regionId)
-
-          const regionLocationIds = (regionLocs || []).map((l: any) => l.id)
-          if (regionLocationIds.length > 0) {
-            rmQuery = rmQuery.in('location_id', regionLocationIds)
-          }
-        }
-
-        query = rmQuery
+          .in('status', ['zonal_approved', 'regional_approved', 'pending'])
+          .neq('status', 'rejected')
         break
-      }
 
       case 'Regional Store Keeper':
         // Regional SK now forwards to HO Executive instead of issuing

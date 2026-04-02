@@ -39,6 +39,7 @@ import { format } from "date-fns"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { PaginationControls } from "@/components/pagination-controls"
 import { StockLevelInfoPanel } from "@/components/stock-level-info-panel"
+import { RequestApprovalFlow } from "@/components/request-approval-flow"
 
 interface WorkflowRequest {
   id: number
@@ -204,14 +205,11 @@ export function HOExecutiveApprovals() {
 
       // Filter based on user role
       if (isRegionalManager && userLocationId) {
-        // Regional Manager sees ALL requisition types (district_requisition, regional_requisition)
-        // from any location in their region that still need RM approval.
-        // We load all and rely on client-side filtering (is() null) since the workflow table
-        // stores both district and regional requests for RM approval.
+        // Regional Manager sees regional_requisition requests from their location with no RM approval yet
         workflowQuery = workflowQuery
-          .in("request_type", ["district_requisition", "regional_requisition"])
+          .eq("request_type", "regional_requisition")
+          .eq("requester_location_id", userLocationId)
           .is("regional_manager_approval", null)
-          .neq("requester_id", user?.id)
       } else if (isRegionalSK && userLocationId) {
         // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
         workflowQuery = workflowQuery
@@ -1790,43 +1788,13 @@ export function HOExecutiveApprovals() {
                 </div>
               )}
 
-              {/* Approval trail */}
+              {/* Approval Flow */}
               <div className="space-y-2 pt-2 border-t">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Approval Trail</p>
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  {viewDetailRequest.hod_approval && (
-                    <div className="flex items-center justify-between p-2 rounded border bg-background">
-                      <span className="text-muted-foreground">HOD</span>
-                      <span className={viewDetailRequest.hod_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
-                        {viewDetailRequest.hod_approval}
-                      </span>
-                    </div>
-                  )}
-                  {viewDetailRequest.regional_manager_approval && (
-                    <div className="flex items-center justify-between p-2 rounded border bg-background">
-                      <span className="text-muted-foreground">Regional Manager</span>
-                      <span className={viewDetailRequest.regional_manager_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
-                        {viewDetailRequest.regional_manager_approval}
-                      </span>
-                    </div>
-                  )}
-                  {viewDetailRequest.district_officer_approval && (
-                    <div className="flex items-center justify-between p-2 rounded border bg-background">
-                      <span className="text-muted-foreground">District Officer</span>
-                      <span className={viewDetailRequest.district_officer_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
-                        {viewDetailRequest.district_officer_approval}
-                      </span>
-                    </div>
-                  )}
-                  {viewDetailRequest.head_office_executive_approval && (
-                    <div className="flex items-center justify-between p-2 rounded border bg-background">
-                      <span className="text-muted-foreground">HO Executive</span>
-                      <span className={viewDetailRequest.head_office_executive_approval === 'approved' ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
-                        {viewDetailRequest.head_office_executive_approval}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Approval Flow</p>
+                <RequestApprovalFlow
+                  type={viewDetailRequest.request_type === "stock_transfer" ? "transfer" : "requisition"}
+                  record={viewDetailRequest}
+                />
               </div>
             </div>
           )}
