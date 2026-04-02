@@ -796,14 +796,6 @@ export function StockTransfer() {
   }
 
   return (
-        <p className="text-muted-foreground">
-          Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
-        </p>
-      </CardContent>
-    </Card>
-  )
-
-  return (
     <Tabs defaultValue="district" className="w-full">
       <TabsList>
         <TabsTrigger value="district">
