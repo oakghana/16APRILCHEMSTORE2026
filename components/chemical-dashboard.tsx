@@ -417,7 +417,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             {user && (
               <button
                 onClick={() => setShowProfileDialog(true)}
-                className="flex items-center gap-2 pl-1.5 border-l border-border hover:opacity-80 transition-opacity cursor-pointer"
+                className="flex items-center gap-2 pl-1.5 pr-2 border-l border-border hover:opacity-80 transition-opacity cursor-pointer"
                 title="View profile"
               >
                 <Avatar className="h-6 w-6 md:h-7 md:w-7">
@@ -429,6 +429,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       .toUpperCase() || "U"}
                   </AvatarFallback>
                 </Avatar>
+                {user.user_roles?.name && (
+                  <Badge variant="outline" className="text-xs hidden sm:flex">
+                    {user.user_roles.name}
+                  </Badge>
+                )}
               </button>
             )}
           </div>

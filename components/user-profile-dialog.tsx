@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +19,7 @@ import { Eye, EyeOff, User, Mail, Briefcase, MapPin, Building2 } from "lucide-re
 import { toast } from "sonner"
 import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
 import type { QCCUser } from "@/lib/auth"
+import { createClient } from "@/lib/supabase/client"
 
 interface UserProfileDialogProps {
   open: boolean
@@ -32,11 +33,38 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [districts, setDistricts] = useState<any[]>([])
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: "",
     newPassword: "",
     confirmPassword: "",
   })
+
+  // Load districts for Zonal Officers
+  useEffect(() => {
+    if (open && user?.user_roles?.name === "Zonal Officer" && user?.zone_id) {
+      loadDistrictsForZone()
+    }
+  }, [open, user])
+
+  const loadDistrictsForZone = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("qcc_locations")
+        .select("id, name, type")
+        .eq("zone_id", user?.zone_id)
+        .eq("type", "district")
+        .eq("active", true)
+        .order("name", { ascending: true })
+
+      if (error) throw error
+      setDistricts(data || [])
+    } catch (error) {
+      console.error("Error loading districts:", error)
+      setDistricts([])
+    }
+  }
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -230,6 +258,26 @@ export function UserProfileDialog({ open, onOpenChange, user }: UserProfileDialo
                     {user?.status || "N/A"}
                   </Badge>
                 </div>
+
+                {/* Districts section for Zonal Officers */}
+                {user?.user_roles?.name === "Zonal Officer" && districts.length > 0 && (
+                  <div className="space-y-2 pt-2 border-t">
+                    <Label className="text-xs font-semibold text-muted-foreground flex items-center gap-2">
+                      <MapPin className="h-4 w-4" />
+                      Districts Under This Zone
+                    </Label>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                      {districts.map((district) => (
+                        <Badge key={district.id} variant="secondary" className="justify-center">
+                          {district.name}
+                        </Badge>
+                      ))}
+                    </div>
+                    {districts.length === 0 && (
+                      <p className="text-xs text-muted-foreground">No districts assigned yet</p>
+                    )}
+                  </div>
+                )}
               </CardContent>
             </Card>
           </div>
