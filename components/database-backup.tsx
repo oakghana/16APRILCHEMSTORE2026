@@ -1034,7 +1034,6 @@ export function DatabaseBackup() {
           </Button>
         </CardContent>
       </Card>
-    </div>
 
     {/* Backup Prompt */}
     <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
