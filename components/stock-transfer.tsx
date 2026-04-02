@@ -1340,7 +1340,6 @@ export function StockTransfer() {
             </CardContent>
           </Card>
         </TabsContent>
-      </Tabs>
 
       {/* Approve Dialog */}
       <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
@@ -1461,9 +1460,7 @@ export function StockTransfer() {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
-        </div>
-      </TabsContent>
+        </Dialog>
 
       {/* Regional Transfers Tab */}
       {(isRegionalStoreKeeper || user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "Head Office Executive" || isAdmin) && (
