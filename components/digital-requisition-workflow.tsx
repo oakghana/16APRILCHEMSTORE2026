@@ -556,6 +556,25 @@ export function DigitalRequisitionWorkflow() {
                         </div>
                       )}
 
+                      {/* Stock Impact Warning */}
+                      {req.requisition_items && req.requisition_items.length > 0 && (
+                        <div className="space-y-2">
+                          {req.requisition_items.some((item: any) => {
+                            const current = item.stock_on_hand ?? 0
+                            const requested = item.quantity_figures || 0
+                            const after = current - requested
+                            return after < 5 || after < 0
+                          }) && (
+                            <Alert className="bg-red-50 border-red-200">
+                              <TrendingUp className="h-4 w-4 text-red-600" />
+                              <AlertDescription className="text-xs text-red-900">
+                                Warning: Some items will have critically low stock after issuance
+                              </AlertDescription>
+                            </Alert>
+                          )}
+                        </div>
+                      )}
+
                       {/* Purpose */}
                       {req.purpose && (
                         <div className="text-sm">
@@ -840,37 +859,62 @@ export function DigitalRequisitionWorkflow() {
               <p className="font-medium mt-1">{selectedRequisition.purpose || 'Not specified'}</p>
             </div>
 
-            {/* Chemical Items Requested - Full Table */}
+            {/* Chemical Items Requested - Full Table with Stock Impact Analysis */}
             <div className="py-4 border-b">
               <Label className="text-xs uppercase text-muted-foreground tracking-wider">
                 Chemicals Requested ({selectedRequisition.requisition_items?.length || 0} Item{(selectedRequisition.requisition_items?.length || 0) !== 1 ? 's' : ''})
               </Label>
               {selectedRequisition.requisition_items && selectedRequisition.requisition_items.length > 0 ? (
-                <div className="mt-3 border rounded-lg overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead className="bg-muted/50">
-                      <tr>
-                        <th className="px-3 py-2 text-left font-medium">#</th>
-                        <th className="px-3 py-2 text-left font-medium">Chemical</th>
-                        <th className="px-3 py-2 text-right font-medium">Qty</th>
-                        <th className="px-3 py-2 text-left font-medium">Unit</th>
-                        <th className="px-3 py-2 text-right font-medium">Stock on Hand</th>
-                        <th className="px-3 py-2 text-right font-medium">Amount (GHS)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {selectedRequisition.requisition_items.map((item: any, idx: number) => (
-                        <tr key={item.id || idx} className="border-t">
-                          <td className="px-3 py-2">{idx + 1}</td>
-                          <td className="px-3 py-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
-                          <td className="px-3 py-2 text-right">{item.quantity_figures || 0}</td>
-                          <td className="px-3 py-2">{item.chemical?.measurement_unit || 'Units'}</td>
-                          <td className="px-3 py-2 text-right">{item.stock_on_hand ?? '—'}</td>
-                          <td className="px-3 py-2 text-right">{item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—'}</td>
+                <div className="mt-3 space-y-3">
+                  <Alert className="bg-blue-50 border-blue-200">
+                    <AlertCircle className="h-4 w-4 text-blue-600" />
+                    <AlertDescription className="text-sm text-blue-900">
+                      <strong>Decision Support:</strong> Current stock and projected stock after issuance to help approve/reject based on available quantities
+                    </AlertDescription>
+                  </Alert>
+                  <div className="border rounded-lg overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-medium">#</th>
+                          <th className="px-3 py-2 text-left font-medium">Chemical</th>
+                          <th className="px-3 py-2 text-right font-medium">Qty Requested</th>
+                          <th className="px-3 py-2 text-left font-medium">Unit</th>
+                          <th className="px-3 py-2 text-right font-medium">Current Stock</th>
+                          <th className="px-3 py-2 text-right font-medium">Stock After Issuance</th>
+                          <th className="px-3 py-2 text-right font-medium">Amount (GHS)</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {selectedRequisition.requisition_items.map((item: any, idx: number) => {
+                          const currentStock = item.stock_on_hand ?? 0
+                          const qtyRequested = item.quantity_figures || 0
+                          const stockAfterIssuance = Math.max(0, currentStock - qtyRequested)
+                          const isLowStock = stockAfterIssuance < 5
+                          
+                          return (
+                            <tr key={item.id || idx} className={`border-t ${isLowStock ? 'bg-red-50' : ''}`}>
+                              <td className="px-3 py-2">{idx + 1}</td>
+                              <td className="px-3 py-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
+                              <td className="px-3 py-2 text-right font-semibold text-orange-600">{qtyRequested}</td>
+                              <td className="px-3 py-2">{item.chemical?.measurement_unit || 'Units'}</td>
+                              <td className="px-3 py-2 text-right">
+                                <span className={`font-semibold px-2 py-1 rounded ${currentStock > 10 ? 'bg-green-100 text-green-900' : 'bg-yellow-100 text-yellow-900'}`}>
+                                  {currentStock}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <span className={`font-semibold px-2 py-1 rounded ${isLowStock ? 'bg-red-200 text-red-900' : stockAfterIssuance < 10 ? 'bg-yellow-100 text-yellow-900' : 'bg-green-100 text-green-900'}`}>
+                                  {stockAfterIssuance}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-right">{item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—'}</td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground mt-2">No items listed</p>
