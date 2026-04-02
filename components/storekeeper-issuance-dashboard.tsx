@@ -317,9 +317,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     })
   }
 
-  // Handle generating and issuing voucher
-  }
-
   const handleGenerateVoucher = async () => {
     if (!selectedRequisition || !issueFormData.batch_number) {
       systemToasts.error('Required Field Missing', 'Please enter a batch number for this issuance')
