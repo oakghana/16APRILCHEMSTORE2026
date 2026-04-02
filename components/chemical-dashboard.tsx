@@ -56,6 +56,8 @@ const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer")
 const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
 const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
+const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
+const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -654,8 +656,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
-                    {!isAdmin && !shouldRemoveInventoryFromKeepers && (
+                    {/* Inventory — visible to non-staff, non-admin roles EXCEPT HO roles (they use inventory-management instead) */}
+                    {!isAdmin && !shouldRemoveInventoryFromKeepers && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
@@ -684,25 +686,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Stock — HO users see all stock nationwide */}
-                    {!isAdmin && (isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeper) && (
-                      <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Stock
-                      </TabsTrigger>
-                    )}
-
-                    {/* Analytics — HO Central Keeper + HO Executive + Account Head */}
-                    {!isAdmin && canSeeInventoryTab && (
-                      <TabsTrigger value="analytics" className="text-xs md:text-sm py-2">
-                        Analytics
-                      </TabsTrigger>
-                    )}
-
-                    {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
+                    {/* Reports & Allocations — merged with Stock into Inventory Management */}
                     {!isAdmin && (isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                      <TabsTrigger value="reports-allocations" className="text-xs md:text-sm py-2">
-                        Reports & Allocations
+                      <TabsTrigger value="inventory-management" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Inventory
                       </TabsTrigger>
                     )}
 
@@ -737,48 +725,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive, HO Account Head, or HOD) */}
-                    {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && !isHOHeadOfDepartment && (
-                      <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
-                        Requisitions
-                      </TabsTrigger>
-                    )}
-
-                    {/* Digital Requisition Workflow — Regional Manager, HO Executive, HO Account Head, and HOD */}
-                    {!isAdmin && (isRegionalManager || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
-                      <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
-                        Approval Workflow
-                      </TabsTrigger>
-                    )}
-
-                    {/* Transfer Tab — Regional Manager and District Store Keeper for initiating regional/district transfers */}
-                    {!isAdmin && (isRegionalManager || (user?.user_roles?.name === "District Store Keeper")) && (
-                      <TabsTrigger value="regional-transfers" className="text-xs md:text-sm py-2">
-                        <ArrowRightLeft className="h-3 w-3 mr-1" />
-                        Transfers
-                      </TabsTrigger>
-                    )}
-
-                    {/* Restock Requests — District Officers, Zonal Officers, Regional Managers */}
-                    {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
-                      <TabsTrigger value="restock-requests" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Restock Requests
-                      </TabsTrigger>
-                    )}
-
-                    {/* Restock Transfer Confirmation — Store Keepers at source locations */}
-                    {isKeeper && (
-                      <TabsTrigger value="restock-transfers" className="text-xs md:text-sm py-2">
-                        <Truck className="h-3 w-3 mr-1" />
-                        Restock Transfers
-                      </TabsTrigger>
-                    )}
-
-                    {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
+                    {/* Storekeeper Issuance + Requisitions merged into single "Requisitions Management" tab */}
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
-                      <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
-                        Issue Chemicals
+                      <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
+                        Requisitions
                       </TabsTrigger>
                     )}
 
@@ -992,37 +942,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 </TabsContent>
                   )}
 
-                  {/* Stock — HO users see all stock nationwide */}
-                  {!isAdmin && (isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeper) && (
-                    <TabsContent value="stock-levels" className="mt-0 space-y-4">
-                      <StaffStockDashboard />
-                    </TabsContent>
-                  )}
-
-                  {/* Analytics — HO Executive and Account Head */}
-                  {(isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                    <TabsContent value="analytics" className="mt-0 space-y-4">
-                      <AnalyticsDashboard />
-                    </TabsContent>
-                  )}
-
-                  {/* Reports & Allocations — Combined tab for Keepers and HO roles */}
-                  {(isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                    <TabsContent value="reports-allocations" className="mt-0 space-y-4">
-                      <div className="space-y-6">
-                        {/* Reports Section */}
-                        <div>
-                          <h3 className="text-lg font-semibold mb-4">Reports</h3>
-                          <CustomReports />
-                        </div>
-                        {/* Allocations Section — Keepers only */}
-                        {isKeeperRole && (
-                          <div>
-                            <h3 className="text-lg font-semibold mb-4">Chemical Allocations</h3>
-                            <ModernChemicalAllocation />
-                          </div>
-                        )}
-                      </div>
+                  {/* Inventory Management — Merged Stock + Reports & Allocations into single tab with nested tabs */}
+                  {!isAdmin && (isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
+                    <TabsContent value="inventory-management" className="mt-0 space-y-4">
+                      <InventoryManagementCombined />
                     </TabsContent>
                   )}
 
@@ -1052,7 +975,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
                       <ChemicalRequisitionForm
-                        onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("storekeeper-issuance") }}
+                        onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
                         isHOD={isHOHeadOfDepartment}
                       />
                     </TabsContent>
@@ -1093,15 +1016,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
+                  {/* Requisitions Management — Merged Issue Chemicals + Requisitions into single tab with nested tabs */}
                   {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
-                    <TabsContent value="storekeeper-issuance" className="mt-0 space-y-4">
-                      <StorekeeperIssuanceDashboard
-                        preselectedRequisitionId={preselectedRequisitionId}
-                        onStartIssuance={(req) => {
-                          setPrePopulateIssuanceRequisition(req)
-                          setActiveTab("issuance")
-                        }}
+                    <TabsContent value="requisitions-management" className="mt-0 space-y-4">
+                      <RequisitionsManagement
+                        isHOD={isHOHeadOfDepartment}
+                        onStartIssuance={() => {}}
                       />
                     </TabsContent>
                   )}

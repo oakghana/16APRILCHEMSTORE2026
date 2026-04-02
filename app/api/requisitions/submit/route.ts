@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
         ...header,
         requisition_number: requisitionNumber,
         requested_by: userId,
-        status: 'pending',
+        status: 'submitted', // Initially "submitted", not "pending"
         requested_at: new Date().toISOString(),
       })
       .select()
@@ -106,12 +106,12 @@ async function getRegionalLocationId(client: any, regionId: number) {
   return data?.id || null
 }
 
-async function insertApprovalStep(client: any, requisitionId: number, approverId: number, approvalType: string, _stepOrder: number) {
+async function insertApprovalStep(client: any, requisitionId: number, approverId: number, approvalType: string, stepOrder: number, isPending: boolean = false) {
   await client.from('approval_queue').insert({
     requisition_id: requisitionId,
     approver_id: approverId,
     approval_type: approvalType,
-    status: 'pending',
+    status: isPending ? 'pending' : 'waiting', // First approver is 'pending', rest are 'waiting'
   })
   // Also send notification to approver
   await client.from('notifications').insert({
@@ -147,23 +147,23 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
       // Chain 1 (District): District Officer (same district) → District Store Keeper (same district) → Complete
       // District requisitions are self-contained — they do NOT escalate to Regional or Head Office
       
-      // Step 1 → District Officer of the same district location
+      // Step 1 → District Officer of the same district
       const doUsers = await getUsersByRole(client, 'District Officer', locationId)
       if (doUsers.length === 0) {
         // Fallback: search without location constraint if none found at exact location
         const doFallback = await getUsersByRole(client, 'District Officer')
-        for (const u of doFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1)
+        for (const u of doFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1, true) // true = pending
       } else {
-        for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1)
+        for (const u of doUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_officer', 1, true) // true = pending
       }
 
       // Step 2 → District Store Keeper of the same district — issues chemicals and closes the requisition
       const dskUsers = await getUsersByRole(client, 'District Store Keeper', locationId)
       if (dskUsers.length === 0) {
         const dskFallback = await getUsersByRole(client, 'District Store Keeper')
-        for (const u of dskFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2)
+        for (const u of dskFallback) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2, false) // false = waiting
       } else {
-        for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2)
+        for (const u of dskUsers) await insertApprovalStep(client, requisitionId, u.id, 'district_storekeeper', 2, false) // false = waiting
       }
       // No regional or HO chain — workflow ends at District Storekeeper issuance
 
@@ -177,23 +177,23 @@ async function routeApprovals(client: any, requisitionId: number, locationId: nu
       const rmUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Manager', regionalLocationId)
         : await getUsersByRole(client, 'Regional Manager')
-      for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1)
+      for (const u of rmUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_manager', 1, true) // true = pending
 
       // Step 2 → Regional Store Keeper of the same region — issues the chemicals and closes the requisition
       const rskUsers = regionalLocationId
         ? await getUsersByRole(client, 'Regional Store Keeper', regionalLocationId)
         : await getUsersByRole(client, 'Regional Store Keeper')
-      for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2)
+      for (const u of rskUsers) await insertApprovalStep(client, requisitionId, u.id, 'regional_storekeeper', 2, false) // false = waiting
       // No HO chain — workflow ends at Regional Storekeeper issuance
 
     } else {
       // Chain 3 (HO Initiator or unknown): HO Executive → HO Accounts Head → HO Central SK
       const hoExUsers = await getUsersByRole(client, 'Head Office Executive')
-      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 1)
+      for (const u of hoExUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_executive', 1, true) // true = pending
       const ahUsers = await getUsersByRole(client, 'Accounts Head')
-      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 2)
+      for (const u of ahUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_accounts_head', 2, false) // false = waiting
       const hoCskUsers = await getUsersByRole(client, 'Central Stores Keeper')
-      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 3)
+      for (const u of hoCskUsers) await insertApprovalStep(client, requisitionId, u.id, 'ho_central_storekeeper', 3, false) // false = waiting
     }
 
   } catch (err) {

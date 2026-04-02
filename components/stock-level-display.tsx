@@ -188,8 +188,8 @@ export function StockLevelIndicator({
  * Shows quick overview of total inventory across locations
  */
 export function StockSummaryWidget({
-  allChemicals?: Array<{ id: number; name: string }>,
-  locationId: number,
+  allChemicals,
+  locationId,
 }: {
   allChemicals?: Array<{ id: number; name: string }>
   locationId: number

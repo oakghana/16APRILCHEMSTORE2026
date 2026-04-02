@@ -67,11 +67,13 @@ export function StoreReceiptVoucherFormComponent() {
   const [loading, setLoading] = useState(false);
   const [formNumber, setFormNumber] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
+  const [suppliers, setSuppliers] = useState<Array<{ id: number; name: string }>>([]);
   const [headOfficeLocationId, setHeadOfficeLocationId] = useState<number | null>(null);
 
   useEffect(() => {
     generateFormNumber();
     fetchAllLocations();
+    fetchSuppliers();
   }, []);
 
   const fetchAllLocations = async () => {
@@ -89,16 +91,37 @@ export function StoreReceiptVoucherFormComponent() {
 
       setLocations(data);
 
-      // Set Head Office as default, fallback to first location
+      // Set Head Office-Nsawam Stores as default receiving location
       const headOffice = data.find(
-        (l) => l.type === 'Head Office' || l.name.toLowerCase().includes('head office')
+        (l) => l.name && (l.name.toLowerCase().includes('head office') && l.name.toLowerCase().includes('nsawam'))
       );
-      const defaultLocation = headOffice || data[0];
+      const defaultLocation = headOffice || data.find((l) => l.type === 'Head Office') || data[0];
 
       setHeadOfficeLocationId(defaultLocation.id);
       setFormData((prev) => ({ ...prev, receiving_location_id: defaultLocation.id }));
     } catch (error) {
       console.error('Error fetching locations:', error);
+    }
+  };
+
+  const fetchSuppliers = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('suppliers')
+        .select('id, name')
+        .eq('active', true)
+        .order('name', { ascending: true });
+
+      if (error) {
+        console.error('Error fetching suppliers:', error);
+        return;
+      }
+
+      if (data) {
+        setSuppliers(data);
+      }
+    } catch (error) {
+      console.error('Error fetching suppliers:', error);
     }
   };
 
@@ -205,6 +228,18 @@ export function StoreReceiptVoucherFormComponent() {
         toast({
           title: 'Error',
           description: 'Please add at least one item with description and quantity',
+          variant: 'destructive',
+        });
+        setLoading(false);
+        return;
+      }
+
+      // Validate all items have rates - prevent saving blank PDFs
+      const itemsWithoutRate = validItems.filter(item => (!item.rate || item.rate === 0));
+      if (itemsWithoutRate.length > 0) {
+        toast({
+          title: 'Missing Rates',
+          description: `Please add rates for all items (${itemsWithoutRate.length} missing). Rates are required to generate valid PDF documents.`,
           variant: 'destructive',
         });
         setLoading(false);
@@ -424,12 +459,74 @@ export function StoreReceiptVoucherFormComponent() {
   return (
     <div className="w-full max-w-4xl mx-auto p-4 print:p-0">
       <Card className="print:border-0 print:shadow-none">
-        {/* Print Header */}
-        <div className="p-6 border-b text-center print:p-4">
-          <h2 className="text-sm font-semibold text-gray-600">QUALITY CONTROL COMPANY LTD</h2>
-          <h2 className="text-sm font-semibold text-gray-600">(COCOBOD)</h2>
-          <h1 className="text-xl font-bold mt-2">STORE RECEIPT VOUCHER</h1>
-          <p className="text-xs font-semibold text-gray-600">Form Number: {formNumber}</p>
+        {/* Print-friendly version of header info */}
+        <div className="hidden print:block">
+          <div className="p-4 text-center border-b">
+            <h2 className="text-sm font-semibold">QUALITY CONTROL COMPANY LTD</h2>
+            <h2 className="text-sm font-semibold">(COCOBOD)</h2>
+            <h1 className="text-lg font-bold mt-2">STORE RECEIPT VOUCHER</h1>
+            <p className="text-xs font-semibold mt-2">Voucher No: {formData.voucher_number}</p>
+            <p className="text-xs">Issue Date: {formData.voucher_date}</p>
+          </div>
+
+          <div className="p-4">
+            <p className="text-xs mb-3">
+              This ORIGINAL to be handed to the Officer from whom the Stores are received
+            </p>
+
+            <p className="text-sm font-semibold mb-2">
+              CERTIFY that I have received into Store the following:-
+            </p>
+
+            <div className="grid grid-cols-2 gap-4 mb-4 text-xs">
+              <div>
+                <p className="font-semibold">From (Supplier):</p>
+                <p>{formData.from_source || 'N/A'}</p>
+              </div>
+              <div>
+                <p className="font-semibold">On a/c of (Location):</p>
+                <p>
+                  {locations.find(l => l.id === formData.receiving_location_id)?.name || 'N/A'}
+                </p>
+              </div>
+            </div>
+
+            {/* Items Table for print */}
+            <table className="w-full border-collapse border border-gray-400 text-xs mb-4">
+              <thead>
+                <tr className="bg-gray-200">
+                  <th className="border border-gray-400 p-1 text-left">Qty</th>
+                  <th className="border border-gray-400 p-1 text-left">Description of Goods</th>
+                  <th className="border border-gray-400 p-1 text-left">Rate (GHC)</th>
+                  <th className="border border-gray-400 p-1 text-left">Amount (GHC)</th>
+                  <th className="border border-gray-400 p-1 text-left">Head</th>
+                  <th className="border border-gray-400 p-1 text-left">Item</th>
+                </tr>
+              </thead>
+              <tbody>
+                {formData.items.map((item, index) => (
+                  item.description && item.quantity > 0 && (
+                    <tr key={index}>
+                      <td className="border border-gray-400 p-1">{item.quantity}</td>
+                      <td className="border border-gray-400 p-1">{item.description}</td>
+                      <td className="border border-gray-400 p-1">{item.rate}</td>
+                      <td className="border border-gray-400 p-1">{item.amount}</td>
+                      <td className="border border-gray-400 p-1">{item.credit_to_head}</td>
+                      <td className="border border-gray-400 p-1">{item.credit_to_item}</td>
+                    </tr>
+                  )
+                ))}
+              </tbody>
+            </table>
+
+            <div className="text-right mb-8">
+              <p className="font-semibold">Total: GHC {formatCurrency(calculateTotal(), false)}</p>
+            </div>
+
+            <div className="mt-8 pt-8 border-t">
+              <p className="text-xs mb-6">20........&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Signature of Storekeeper............................................</p>
+            </div>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6 p-6 print:p-4">
@@ -444,15 +541,27 @@ export function StoreReceiptVoucherFormComponent() {
             </p>
 
             <div>
-              <label className="block text-sm font-medium mb-1">From:</label>
-              <Input
+              <label className="block text-sm font-medium mb-1">From (Supplier) <span className="text-red-500">*</span></label>
+              <Select
                 value={formData.from_source}
-                onChange={(e) =>
-                  setFormData((prev) => ({ ...prev, from_source: e.target.value }))
+                onValueChange={(val) =>
+                  setFormData((prev) => ({ ...prev, from_source: val }))
                 }
-                placeholder="Sender name and location"
-                required
-              />
+              >
+                <SelectTrigger className={!formData.from_source ? 'border-red-300' : ''}>
+                  <SelectValue placeholder="Select supplier" />
+                </SelectTrigger>
+                <SelectContent>
+                  {suppliers.map((supplier) => (
+                    <SelectItem key={supplier.id} value={supplier.name}>
+                      {supplier.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {!formData.from_source && (
+                <p className="text-xs text-red-500 mt-1">Please select a supplier</p>
+              )}
             </div>
 
             <div>
@@ -465,7 +574,7 @@ export function StoreReceiptVoucherFormComponent() {
                   setFormData((prev) => ({ ...prev, receiving_location_id: parseInt(val, 10) }))
                 }
               >
-                <SelectTrigger className={!formData.receiving_location_id ? 'border-red-300' : ''}>
+                <SelectTrigger className={!formData.receiving_location_id ? 'border-red-300' : ''} disabled>
                   <SelectValue placeholder="Select receiving location" />
                 </SelectTrigger>
                 <SelectContent>
@@ -480,6 +589,7 @@ export function StoreReceiptVoucherFormComponent() {
               {!formData.receiving_location_id && (
                 <p className="text-xs text-red-500 mt-1">Please select a receiving location</p>
               )}
+              <p className="text-xs text-gray-500 mt-1">Always set to Head Office-Nsawam Stores</p>
             </div>
 
             <div className="grid grid-cols-2 gap-4">

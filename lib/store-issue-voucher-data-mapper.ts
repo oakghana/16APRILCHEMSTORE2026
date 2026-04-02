@@ -64,6 +64,8 @@ export async function normalizeStoreIssueVoucherData(
 ): Promise<StoreIssueVoucherData> {
   const supabase = createClient()
   
+  console.log("[v0] Normalizing data with keys:", Object.keys(data))
+  
   const normalized: StoreIssueVoucherData = {
     // Voucher header
     voucherNumber: data.voucherNumber || data.voucher_number || data.receipt_number || '',

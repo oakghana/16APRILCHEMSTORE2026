@@ -4,15 +4,15 @@ import { numberToWords } from '@/lib/number-to-words'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
- * Designed to match official COCOBOD paper forms exactly
+ * Designed to match official COCOBOD paper forms with modern branding
  * 
  * Design Rules:
- * - Black and white only
+ * - Professional logo at top
  * - A4 Portrait
  * - Serif/typewriter-style fonts
  * - Solid and dotted ruling lines
- * - No colors, logos, icons, cards, shadows, or rounded corners
- * - Printed-form look matching hard-copy stationery
+ * - Company branding integrated
+ * - Modern, clean layout
  * - NO P.I.D references
  * - NO Folio / Ledger Folio fields
  */
@@ -57,7 +57,7 @@ function addCenteredHeader(pdf: jsPDF, text: string, y: number, fontSize: number
 }
 
 /**
- * 1. STORE RECEIPT VOUCHER (Store Form - P.I.D and Ledger Folio REMOVED)
+ * 1. STORE RECEIPT VOUCHER (Store Form - with Logo and Supplier Name)
  * Matches: WhatsApp Image 2026-03-27 at 12.23.21 (2).jpeg
  */
 export function generateStoreReceiptVoucherPDF(data: any) {
@@ -69,7 +69,28 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   let y = MARGIN
   
-  // Header
+  // Add modern logo header section
+  const logoSize = 15
+  const logoX = PAGE_WIDTH / 2 - logoSize / 2
+  
+  // Try to add logo if available
+  try {
+    // Using a simple colored box as placeholder for logo (since we can't embed images directly in this context)
+    // In production, you would use: pdf.addImage(logoPath, 'PNG', logoX, y, logoSize, logoSize)
+    // For now, we'll use a styled box to represent the logo area
+    pdf.setDrawColor(60, 90, 20) // Dark green/brown color
+    pdf.rect(logoX, y, logoSize, logoSize, 'S')
+    pdf.setFontSize(7)
+    pdf.setFont('times', 'bold')
+    pdf.text('QCC', logoX + logoSize/2, y + logoSize/2, { align: 'center', baseline: 'middle' })
+  } catch (err) {
+    // Logo loading failed, continue without it
+    console.warn('[v0] Logo not available, continuing without logo')
+  }
+  
+  y += 18
+  
+  // Header with company branding
   addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
   y += 6
   addCenteredHeader(pdf, '(COCOBOD)', y, 12, true)
@@ -99,17 +120,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.text('CERTIFY that I have received into Store the following:-', MARGIN, y)
   y += 8
   
-  // From line
+  // From line - with supplier name populated
   pdf.text('From', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
   pdf.text('on a/c of', MARGIN + 82, y)
   drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
   
-  // Fill in data if available - check all possible field names
-  if (data.from_name || data.supplier_name || data.from_source) {
+  // Fill in data if available - PRIORITY: supplier_name > from_name > from_source, NOT "N/A"
+  if (data.supplier_name || data.from_name || data.from_source) {
     pdf.setFontSize(9)
-    const fromValue = data.from_name || data.supplier_name || data.from_source || ''
-    pdf.text(fromValue.toString(), MARGIN + 12, y - 1)
+    const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString()
+    if (fromValue && fromValue.toLowerCase() !== 'n/a') {
+      pdf.text(fromValue, MARGIN + 12, y - 1)
+    }
   }
   
   // Fill in account_of (receiving location) - check multiple field names
@@ -162,7 +185,7 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows - ONLY show actual items, no empty rows for single entries
+  // Table rows - Get all items from batch (or all items if no batch filter)
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
@@ -428,8 +451,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.setFont('times', 'normal')
   pdf.text('DEPARTMENT', PAGE_WIDTH / 2, y, { align: 'center' })
   drawDottedLine(pdf, PAGE_WIDTH / 2 + 22, y, PAGE_WIDTH - MARGIN, y)
-  if (data.department) {
-    pdf.text(data.department, PAGE_WIDTH / 2 + 24, y - 1)
+  // Enhanced fallbacks for department
+  const dept = data.department || data.dept || data.department_name || ''
+  if (dept) {
+    pdf.text(dept.toString().substring(0, 40), PAGE_WIDTH / 2 + 24, y - 1)
   }
   y += 8
   
@@ -437,8 +462,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.text('Issue To', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 15, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('in accordance with', PAGE_WIDTH / 2 - 8, y)
-  if (data.issue_to || data.officer_name) {
-    pdf.text(data.issue_to || data.officer_name || '', MARGIN + 17, y - 1)
+  // Enhanced fallbacks for issue_to
+  const issueTo = data.issue_to || data.officer_name || data.issueTo || data.issued_to || ''
+  if (issueTo) {
+    pdf.text(issueTo.toString().substring(0, 40), MARGIN + 17, y - 1)
   }
   y += 8
   
@@ -446,8 +473,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.text('Requisition No', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 25, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('the following articles:', PAGE_WIDTH / 2 - 8, y)
-  if (data.requisition_number) {
-    pdf.text(data.requisition_number, MARGIN + 27, y - 1)
+  // Enhanced fallbacks for requisition_number
+  const reqNo = data.requisition_number || data.requisitionNumber || data.req_number || data.requisition_no || ''
+  if (reqNo) {
+    pdf.text(reqNo.toString().substring(0, 30), MARGIN + 27, y - 1)
   }
   y += 10
   
@@ -818,12 +847,13 @@ export function generateMaterialReturnPDF(data: any) {
   pdf.text('Original', PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 8
   
-  // From line
+  // From line - populate from location or requester info
   pdf.setFont('times', 'normal')
   pdf.text('From', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 12, y, PAGE_WIDTH - MARGIN, y)
-  if (data.from_name || data.returned_by_name) {
-    pdf.text(data.from_name || data.returned_by_name || '', MARGIN + 14, y - 1)
+  const fromLocation = data.from_name || data.from_location_name || data.from_location || data.returned_by_name || data.requester_location || ''
+  if (fromLocation) {
+    pdf.text(fromLocation.substring(0, 70), MARGIN + 14, y - 1)
   }
   y += 10
   
@@ -889,19 +919,35 @@ export function generateMaterialReturnPDF(data: any) {
   pdf.setFontSize(9)
   pdf.setFont('times', 'normal')
   
-  // Receiving Officer line
+  // Receiving Officer line - populate from the receiving officer data
   pdf.text('Receiving Officer', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 28, y, MARGIN + 80, y)
+  const receivingOfficer = data.receiving_officer_name || data.to_location_name || data.receiving_officer_id || ''
+  if (receivingOfficer) {
+    pdf.text(receivingOfficer.substring(0, 35), MARGIN + 30, y - 1)
+  }
   
-  // Officer in Charge line
+  // Officer in Charge line - populate from officer in charge data
   pdf.text('Officer in Charge', PAGE_WIDTH / 2, y)
   drawDottedLine(pdf, PAGE_WIDTH / 2 + 28, y, PAGE_WIDTH - MARGIN, y)
+  const officerInCharge = data.officer_in_charge_name || data.hod_name || data.approver_name || ''
+  if (officerInCharge) {
+    pdf.text(officerInCharge.substring(0, 40), PAGE_WIDTH / 2 + 30, y - 1)
+  }
   y += 10
   
-  // Date line
+  // Date line - populate from return date or created date
   pdf.text('Date', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 50, y)
-  pdf.text('.20', MARGIN + 52, y)
+  const returnDate = data.return_date || data.created_at || new Date().toISOString()
+  if (returnDate) {
+    const dateStr = formatDateToDDMMYYYY(new Date(returnDate))
+    const [day, month, year] = dateStr.split('/')
+    pdf.text(day + '/' + month, MARGIN + 12, y - 1)
+    pdf.text('.20' + year.substring(2), MARGIN + 44, y)
+  } else {
+    pdf.text('.20', MARGIN + 52, y)
+  }
   drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
   
   return pdf

@@ -770,6 +770,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     // Accept all approved status variants: Approved, approved, account_approved, ho_approved
                     const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
                     const isApproved = approvedStatuses.includes(req.status) && !isIssued
+                    const isPending = req.status === 'pending' || req.status === 'Pending'
+                    const canEdit = isPending && req.requested_by === user?.id // Only creator can edit pending requisitions
                     const canIssue = user?.user_roles?.name && [
                       'Head Office Central Stores Keeper',
                       'Regional Store Keeper',
@@ -828,6 +830,84 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             >
                               <Download className="h-3 w-3" />
                             </Button>
+                            {canEdit && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async (e) => {
+                                  e.stopPropagation()
+                                  try {
+                                    console.log("[v0] Loading requisition", req.id, "for editing")
+                                    
+                                    // Load pending requisition items for editing
+                                    const { data: reqItems, error } = await supabase
+                                      .from('requisition_items')
+                                      .select('*, chemicals(id, name)')
+                                      .eq('requisition_id', req.id)
+                                    
+                                    if (error) {
+                                      console.error("[v0] Error loading requisition items:", error)
+                                      toast({
+                                        title: "Error",
+                                        description: "Failed to load requisition for editing",
+                                        variant: "destructive"
+                                      })
+                                      return
+                                    }
+
+                                    console.log("[v0] Loaded items:", reqItems)
+                                    
+                                    if (reqItems && reqItems.length > 0) {
+                                      // Update form data with requisition details
+                                      setFormData(prev => ({
+                                        ...prev,
+                                        officer_name: req.officer_name || prev.officer_name,
+                                        officer_rank: req.officer_rank || prev.officer_rank,
+                                        department: req.department || prev.department,
+                                        notes: req.notes || prev.notes || '',
+                                      }))
+                                      
+                                      // Map items to the form items structure
+                                      const mappedItems = reqItems.map((item: any) => ({
+                                        chemical_id: item.chemical_id?.toString() || '',
+                                        quantity: item.quantity_figures?.toString() || item.quantity?.toString() || '',
+                                        works_order_no: item.works_order_no || '',
+                                      }))
+                                      
+                                      console.log("[v0] Setting items:", mappedItems)
+                                      setItems(mappedItems)
+                                      
+                                      // Scroll to top to show form
+                                      setTimeout(() => {
+                                        window.scrollTo({ top: 0, behavior: 'smooth' })
+                                      }, 100)
+                                      
+                                      toast({
+                                        title: "Requisition Loaded",
+                                        description: `${mappedItems.length} item(s) loaded for editing. Make changes and resubmit.`,
+                                      })
+                                    } else {
+                                      toast({
+                                        title: "No Items",
+                                        description: "This requisition has no items to edit",
+                                        variant: "destructive"
+                                      })
+                                    }
+                                  } catch (err: any) {
+                                    console.error("[v0] Exception loading requisition:", err)
+                                    toast({
+                                      title: "Error",
+                                      description: err.message || "Failed to load requisition",
+                                      variant: "destructive"
+                                    })
+                                  }
+                                }}
+                                className="h-6 px-2 text-xs"
+                                title="Edit pending requisition"
+                              >
+                                Edit
+                              </Button>
+                            )}
                             {isIssued ? (
                               <Badge className="text-xs bg-green-100 text-green-800 border-green-300">
                                 Issued

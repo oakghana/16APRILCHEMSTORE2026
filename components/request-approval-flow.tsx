@@ -53,15 +53,15 @@ function approvalStatus(
 
 function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
   const locationType: string = (r.location_type || "").toLowerCase()
-  const status: string = r.status || "pending"
+  const status: string = r.status || "submitted"
   const steps: ApprovalStep[] = []
 
-  // 1. Submitted
+  // 1. Submitted - This is the initial status when user submits
   steps.push({
     key: "submitted",
     role: "Requester",
     label: "Request Submitted",
-    status: "done",
+    status: status === "submitted" || status === "pending" ? "done" : "done", // Always show as done since it's completed
     actorName: r.officer_name || null,
     actedAt: r.requested_at || r.created_at,
   })
