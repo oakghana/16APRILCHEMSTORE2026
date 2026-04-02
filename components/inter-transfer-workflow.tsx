@@ -1568,12 +1568,26 @@ export function InterTransferWorkflow() {
 
               <div>
                 <Label className="text-muted-foreground mb-2 block">Items to Transfer</Label>
-                {selectedRequest.items.map(item => (
-                  <div key={item.id} className="flex justify-between p-2 bg-muted rounded mb-1">
-                    <span>{item.chemical_name}</span>
-                    <span className="font-medium">{item.quantity} {item.measurement_unit}</span>
-                  </div>
-                ))}
+                <div className="border rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted">
+                      <tr>
+                        <th className="text-left p-2 font-medium">Chemical</th>
+                        <th className="text-right p-2 font-medium">Qty Requested</th>
+                        <th className="text-right p-2 font-medium">Qty Approved</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedRequest.items.map(item => (
+                        <tr key={item.id} className="border-t">
+                          <td className="p-2">{item.chemical_name}</td>
+                          <td className="p-2 text-right text-muted-foreground">{item.requested_quantity || item.quantity} {item.measurement_unit}</td>
+                          <td className="p-2 text-right font-medium text-green-700">{item.quantity} {item.measurement_unit}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div>

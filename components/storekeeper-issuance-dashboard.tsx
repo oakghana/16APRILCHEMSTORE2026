@@ -355,14 +355,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       pdf.text(`Date Issued: ${formatDateToDDMMYYYY(new Date())}`, 20, yPosition)
       yPosition += 12
 
-      // Table headers
+      // Table headers - Ledger Folio removed
       pdf.setFont(undefined, 'bold')
       pdf.text('Quantity', 20, yPosition)
       pdf.text('Unit', 50, yPosition)
-      pdf.text('Article', 75, yPosition)
-      pdf.text('Ledger Folio', 130, yPosition)
-      pdf.text('Rate', 155, yPosition)
-      pdf.text('Amount GH₵', 180, yPosition)
+      pdf.text('Article (Chemical)', 75, yPosition)
+      pdf.text('Rate (GHC)', 145, yPosition)
+      pdf.text('Amount (GHC)', 175, yPosition)
       yPosition += 8
 
       // Table content
@@ -373,10 +372,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         const chem = item.chemical || item.chemicals
         pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
         pdf.text(chem?.measurement_unit || '', 50, yPosition)
-        pdf.text(chem?.name?.substring(0, 40) || item.description?.substring(0, 40) || '', 75, yPosition)
-        pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
-        pdf.text(itemRate.toFixed(2), 155, yPosition)
-        pdf.text(itemAmount.toFixed(2), 180, yPosition)
+        pdf.text(chem?.name?.substring(0, 50) || item.description?.substring(0, 50) || '', 75, yPosition)
+        pdf.text(itemRate.toFixed(2), 145, yPosition)
+        pdf.text(itemAmount.toFixed(2), 175, yPosition)
         yPosition += 6
         if (yPosition > pageHeight - 30) {
           pdf.addPage()
@@ -387,7 +385,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       // Totals
       yPosition += 6
       pdf.setFont(undefined, 'bold')
-      pdf.text(`TOTAL: GH₵ ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`, 180, yPosition, { align: 'right' })
+      pdf.text(`TOTAL: GHC ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`, 180, yPosition, { align: 'right' })
 
       // Signatures
       yPosition = pageHeight - 40

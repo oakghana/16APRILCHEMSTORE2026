@@ -136,16 +136,23 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // Get districts in the user's region
       let query = supabase
         .from("qcc_locations")
         .select("id, name, region_id")
         .eq("type", "District")
         .eq("active", true)
 
-      // Regional SK can only see districts in their region
-      if (isRegionalStoreKeeper && user.region_id) {
+      // Regional Manager and Regional SK: only districts in their region
+      if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
         query = query.eq("region_id", user.region_id)
+      }
+      // Zonal Officer: only districts in their region (refine by zone when zone_id available)
+      else if (isZonalOfficer && user.region_id) {
+        query = query.eq("region_id", user.region_id)
+      }
+      // District Officer: only their own district
+      else if (isDistrictOfficer && user.location_id) {
+        query = query.eq("id", user.location_id)
       }
 
       const { data, error } = await query
@@ -160,10 +167,25 @@ export function StockTransfer() {
   const loadChemicals = async () => {
     try {
       const supabase = createClient()
+      // Only load chemicals that actually have stock in the system (in use)
+      const { data: stockChemicalIds, error: stockError } = await supabase
+        .from("chemical_stock")
+        .select("chemical_id")
+        .gt("current_stock", 0)
+
+      if (stockError) throw stockError
+
+      const uniqueIds = [...new Set((stockChemicalIds || []).map((s: any) => s.chemical_id))]
+      if (uniqueIds.length === 0) {
+        setChemicals([])
+        return
+      }
+
       const { data, error } = await supabase
         .from("chemicals")
         .select("id, name, measurement_unit")
         .eq("active", true)
+        .in("id", uniqueIds)
 
       if (error) throw error
       setChemicals(data || [])
@@ -178,7 +200,7 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // Get stock levels for districts in the region
+      // Get stock levels for districts
       let stockQuery = supabase
         .from("chemical_stock")
         .select(`
@@ -187,7 +209,7 @@ export function StockTransfer() {
           location_id,
           current_stock,
           chemicals(name, measurement_unit),
-          qcc_locations(name, region_id, type)
+          qcc_locations(name, region_id, zone_id, type)
         `)
         .gt("current_stock", 0)
 
@@ -195,12 +217,21 @@ export function StockTransfer() {
 
       if (error) throw error
 
-      // Filter to only district locations in user's region
+      // Determine region/zone scoping based on role
       const filteredStocks = (stockData || [])
         .filter((stock: any) => {
           if (!stock.qcc_locations) return false
           if (stock.qcc_locations.type !== "District") return false
-          if (isRegionalStoreKeeper && user.region_id) {
+          // Regional Manager and Regional Store Keeper: only their region
+          if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
+            return stock.qcc_locations.region_id === user.region_id
+          }
+          // District Officer: only their own district
+          if (isDistrictOfficer && user.location_id) {
+            return stock.location_id === user.location_id
+          }
+          // Zonal Officer: only their zone (via zone_id if available, else region)
+          if (isZonalOfficer && user.region_id) {
             return stock.qcc_locations.region_id === user.region_id
           }
           return true
@@ -785,9 +816,12 @@ export function StockTransfer() {
                             >
                               <div className="flex flex-col">
                                 <span>{chemical.name}</span>
-                                <span className="text-xs text-muted-foreground">
-                                  Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                                </span>
+                                {/* Only show available stock to HO users */}
+                                {(isHOExecutive || isHOCentralKeeper || isHOAccountHead || isAdmin) && (
+                                  <span className="text-xs text-muted-foreground">
+                                    Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                                  </span>
+                                )}
                               </div>
                             </SelectItem>
                           )

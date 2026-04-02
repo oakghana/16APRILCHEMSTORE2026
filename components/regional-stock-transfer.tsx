@@ -139,6 +139,8 @@ export function RegionalStockTransfer() {
         .select("id, name")
         .eq("active", true)
 
+      // Regional Manager only sees their own region in the "From Region" source picker
+      // They can still select any region as destination, but source is always their region
       const { data, error } = await query
 
       if (error) throw error
@@ -151,10 +153,25 @@ export function RegionalStockTransfer() {
   const loadChemicals = async () => {
     try {
       const supabase = createClient()
+      // Only load chemicals that actually have stock entries in the system (in use)
+      const { data: stockChemicalIds, error: stockError } = await supabase
+        .from("chemical_stock")
+        .select("chemical_id")
+        .gt("current_stock", 0)
+
+      if (stockError) throw stockError
+
+      const uniqueIds = [...new Set((stockChemicalIds || []).map((s: any) => s.chemical_id))]
+      if (uniqueIds.length === 0) {
+        setChemicals([])
+        return
+      }
+
       const { data, error } = await supabase
         .from("chemicals")
         .select("id, name, measurement_unit")
         .eq("active", true)
+        .in("id", uniqueIds)
 
       if (error) throw error
       setChemicals(data || [])
@@ -169,8 +186,8 @@ export function RegionalStockTransfer() {
     try {
       const supabase = createClient()
 
-      // Get stock levels aggregated by region
-      const { data: stockData, error } = await supabase
+      // Scope stock query: non-HO users only see their own region's stock
+      let stockQuery = supabase
         .from("chemical_stock")
         .select(`
           id,
@@ -182,6 +199,14 @@ export function RegionalStockTransfer() {
         `)
         .gt("current_stock", 0)
 
+      // Regional Manager and Regional Store Keeper only see their own region
+      const isRegionScoped = (isRegionalManager || isRegionalStoreKeeper) && !isAdmin && !isHOExecutive && !isHOViewOnly
+      if (isRegionScoped && user.region_id) {
+        // We'll filter in JS after since region_id is nested in qcc_locations
+      }
+
+      const { data: stockData, error } = await stockQuery
+
       if (error) throw error
 
       // Aggregate stocks by region
@@ -189,6 +214,9 @@ export function RegionalStockTransfer() {
 
       ;(stockData || []).forEach((stock: any) => {
         if (!stock.qcc_locations?.region_id) return
+
+        // For scoped users, only include their own region
+        if (isRegionScoped && user.region_id && stock.qcc_locations.region_id !== user.region_id) return
 
         const key = `${stock.qcc_locations.region_id}_${stock.chemical_id}`
         const existing = regionStockMap.get(key)
@@ -713,7 +741,16 @@ export function RegionalStockTransfer() {
           </p>
         </div>
         {(isRegionalStoreKeeper || isRegionalManager || canApprove) && !isHOViewOnly && (
-          <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+          <Dialog
+            open={createDialogOpen}
+            onOpenChange={(open) => {
+              setCreateDialogOpen(open)
+              // Pre-fill from_region_id for Regional Manager
+              if (open && isRegionalManager && user?.region_id) {
+                setTransferForm(f => ({ ...f, from_region_id: user.region_id!.toString() }))
+              }
+            }}
+          >
             <DialogTrigger asChild>
               <Button className="gap-2">
                 <ArrowRightLeft className="h-4 w-4" />
@@ -730,26 +767,33 @@ export function RegionalStockTransfer() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label>From Region *</Label>
-                  <Select
-                    value={transferForm.from_region_id}
-                    onValueChange={(value) =>
-                      setTransferForm({ ...transferForm, from_region_id: value })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select source region" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {regions.map((region) => (
-                        <SelectItem
-                          key={region.id}
-                          value={region.id.toString()}
-                        >
-                          {region.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {isRegionalManager && user?.region_id ? (
+                    // Regional Manager's source is locked to their own region
+                    <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground">
+                      {regions.find(r => r.id === user.region_id)?.name || "Your Region"}
+                    </div>
+                  ) : (
+                    <Select
+                      value={transferForm.from_region_id}
+                      onValueChange={(value) =>
+                        setTransferForm({ ...transferForm, from_region_id: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select source region" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {regions.map((region) => (
+                          <SelectItem
+                            key={region.id}
+                            value={region.id.toString()}
+                          >
+                            {region.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -804,9 +848,12 @@ export function RegionalStockTransfer() {
                           >
                             <div className="flex flex-col">
                               <span>{chemical.name}</span>
-                              <span className="text-xs text-muted-foreground">
-                                Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                              </span>
+                              {/* Only show available stock to HO users */}
+                              {(isHOExecutive || isAdmin) && (
+                                <span className="text-xs text-muted-foreground">
+                                  Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                                </span>
+                              )}
                             </div>
                           </SelectItem>
                         )

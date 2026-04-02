@@ -182,7 +182,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [issueTo, setIssueTo] = useState("")
   const [requisitionNo, setRequisitionNo] = useState("")
   const [isPrePopulated, setIsPrePopulated] = useState(false) // Lock fields when auto-populated from requisition
-  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
+  const [voucherRows, setVoucherRows] = useState<VoucherRow[]>([emptyRow()])
   const [storekeeperSig, setStorekeeperSig] = useState("")
   const [supervisingSig, setSupervisingSig] = useState("")
   const [receivedBy, setReceivedBy] = useState("")
@@ -204,7 +204,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [receiptExpiryDate, setReceiptExpiryDate] = useState("")
   const [receiptSupplierId, setReceiptSupplierId] = useState<number | null>(null)
   const [receiptLocationId, setReceiptLocationId] = useState<number | null>(null)
-  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow(), emptyRow(), emptyRow()])
+  const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
   const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
 
@@ -212,7 +212,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
   const [returnFrom, setReturnFrom] = useState("")
   const [returnRows, setReturnRows] = useState<{ chemical_id: number | null; quantity: number; ledger_folio: string; description: string; remarks: string }[]>(
-    Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }))
+    [{ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }]
   )
   const [receivingOfficer, setReceivingOfficer] = useState("")
   const [officerInCharge, setOfficerInCharge] = useState("")
@@ -612,7 +612,7 @@ setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisit
 setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
 setFromLocationId(null); setToLocationId(null)
 setIsPrePopulated(false) // Unlock fields when form is reset
-setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
+setVoucherRows([emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
     // Reset waybill state
     setPendingWaybillData(null)
@@ -706,7 +706,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
     setReceiptSupplierId(null)
     setReceiptLocationId(null)
     setReceiptStorekeeperSig("")
-    setReceiptRows([emptyRow(), emptyRow(), emptyRow()])
+    setReceiptRows([emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
 
@@ -922,7 +922,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
       setReturnDate(new Date().toISOString().split("T")[0])
       setReturnFrom("")
       setReturnLocationId(null)
-      setReturnRows(Array(3).fill(null).map(() => ({ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" })))
+      setReturnRows([{ chemical_id: null, quantity: 0, ledger_folio: "", description: "", remarks: "" }])
       setReceivingOfficer("")
       setOfficerInCharge("")
       setShowReturnDialog(false)
@@ -1401,12 +1401,11 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="p-2 text-left font-semibold w-44">Article (Chemical)</th>
-                      <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                      <th className="p-2 text-left font-semibold w-48">Article (Chemical)</th>
+                      <th className="p-2 text-center font-semibold w-24">Quantity</th>
                       <th className="p-2 text-center font-semibold w-20">Unit</th>
-                      <th className="p-2 text-left font-semibold w-28">Ledger Folio</th>
-                      <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
-                      <th className="p-2 text-right font-semibold w-24">Amt GH¢</th>
+                      <th className="p-2 text-right font-semibold w-28">Rate (GHC)</th>
+                      <th className="p-2 text-right font-semibold w-24">Amt GHC</th>
                       <th className="p-2 text-right font-semibold w-16">Gp</th>
                     </tr>
                   </thead>
@@ -1446,11 +1445,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                             className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical, click to edit" />
                         </td>
                         <td className="p-1">
-                          <Input value={row.ledger_folio} placeholder="folio"
-                            onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "ledger_folio", e.target.value)}
-                            className="h-8 text-xs" />
-                        </td>
-                        <td className="p-1">
                           <Input type="number" min="0" step="0.01" value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(voucherRows, setVoucherRows, i, "rate", Number(e.target.value))}
                             className="h-8 text-xs text-right" readOnly={row.chemical_id != null} title="Auto-populated from chemical stock, click to edit" />
@@ -1462,7 +1456,7 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                   </tbody>
                   <tfoot>
                     <tr className="border-t bg-muted/30">
-                      <td colSpan={5} className="p-2 text-right font-semibold text-sm">Total</td>
+                      <td colSpan={4} className="p-2 text-right font-semibold text-sm">Total</td>
                       <td className="p-2 text-right font-bold">{grandTotal(voucherRows).cedis}</td>
                       <td className="p-2 text-right font-bold">{String(grandTotal(voucherRows).pesewas).padStart(2, "0")}</td>
                     </tr>
@@ -1641,12 +1635,11 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="p-2 text-left font-semibold w-12">Ledger Folio</th>
-                      <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                      <th className="p-2 text-center font-semibold w-24">Quantity</th>
                       <th className="p-2 text-left font-semibold flex-1">Description of Goods</th>
                       <th className="p-2 text-center font-semibold w-16">Unit</th>
-                      <th className="p-2 text-right font-semibold w-28">Rate (GH¢)</th>
-                      <th className="p-2 text-right font-semibold w-20">Amt ¢</th>
+                      <th className="p-2 text-right font-semibold w-28">Rate (GHC)</th>
+                      <th className="p-2 text-right font-semibold w-20">Amt GHC</th>
                       <th className="p-2 text-right font-semibold w-16">P</th>
                       <th className="p-2 text-center font-semibold w-20">Credit To Head</th>
                     </tr>
@@ -1654,11 +1647,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                   <tbody>
                     {receiptRows.map((row, i) => (
                       <tr key={i} className="border-t">
-                        <td className="p-1">
-                          <Input value={row.ledger_folio} placeholder="folio"
-                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "ledger_folio", e.target.value)}
-                            className="h-8 text-xs" />
-                        </td>
                         <td className="p-1">
                           <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "quantity", Number(e.target.value))}
@@ -1782,15 +1770,14 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
               <Input placeholder="Returning officer / unit" value={returnFrom} onChange={(e) => setReturnFrom(e.target.value)} className="mt-1" />
             </div>
 
-            {/* Returns Table */}
+            {/* Returns Table - Folio column hidden */}
             <div className="overflow-x-auto rounded border">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50">
                   <tr>
                     <th className="p-2 text-left font-semibold w-28">Date</th>
-                    <th className="p-2 text-center font-semibold w-20">Quantity</th>
+                    <th className="p-2 text-center font-semibold w-24">Quantity</th>
                     <th className="p-2 text-left font-semibold">Description of Goods</th>
-                    <th className="p-2 text-left font-semibold w-24">Folio</th>
                     <th className="p-2 text-left font-semibold">Remarks</th>
                   </tr>
                 </thead>
@@ -1824,11 +1811,6 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                             })}
                           </SelectContent>
                         </Select>
-                      </td>
-                      <td className="p-1">
-                        <Input value={row.ledger_folio} placeholder="folio"
-                          onChange={(e) => setReturnRows(returnRows.map((r, j) => j === i ? { ...r, ledger_folio: e.target.value } : r))}
-                          className="h-8 text-xs" />
                       </td>
                       <td className="p-1">
                         <Input value={row.remarks} placeholder="Remarks"

@@ -1742,9 +1742,8 @@ export function HOExecutiveApprovals() {
                         <tr>
                           <th className="text-left p-2 font-medium">#</th>
                           <th className="text-left p-2 font-medium">Chemical</th>
-                          <th className="text-right p-2 font-medium">Qty</th>
+                          <th className="text-right p-2 font-medium">Qty Requested</th>
                           <th className="text-left p-2 font-medium">Unit</th>
-                          <th className="text-right p-2 font-medium">Stock on Hand</th>
                           <th className="text-right p-2 font-medium">Amount (GHS)</th>
                         </tr>
                       </thead>
@@ -1753,9 +1752,8 @@ export function HOExecutiveApprovals() {
                           <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
                             <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
                             <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
-                            <td className="p-2 text-right">{item.quantity_figures}</td>
+                            <td className="p-2 text-right font-medium">{item.quantity_figures} {item.chemical?.measurement_unit || ''}</td>
                             <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
-                            <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
                             <td className="p-2 text-right">{item.amount_ghc != null ? Number(item.amount_ghc).toFixed(2) : '—'}</td>
                           </tr>
                         ))}
@@ -1928,9 +1926,8 @@ export function HOExecutiveApprovals() {
                         <tr>
                           <th className="text-left p-2 font-medium">#</th>
                           <th className="text-left p-2 font-medium">Chemical</th>
-                          <th className="text-right p-2 font-medium">Qty</th>
+                          <th className="text-right p-2 font-medium">Qty Requested</th>
                           <th className="text-left p-2 font-medium">Unit</th>
-                          <th className="text-right p-2 font-medium">Stock on Hand</th>
                           <th className="text-right p-2 font-medium">Amount (GHS)</th>
                         </tr>
                       </thead>
@@ -1939,9 +1936,8 @@ export function HOExecutiveApprovals() {
                           <tr key={item.id} className={idx % 2 === 0 ? '' : 'bg-muted/30'}>
                             <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
                             <td className="p-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
-                            <td className="p-2 text-right">{item.quantity_figures}</td>
+                            <td className="p-2 text-right font-medium">{item.quantity_figures} {item.chemical?.measurement_unit || ''}</td>
                             <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || '—'}</td>
-                            <td className="p-2 text-right text-muted-foreground">{item.stock_on_hand ?? '—'}</td>
                             <td className="p-2 text-right">{item.amount_ghc != null ? Number(item.amount_ghc).toFixed(2) : '—'}</td>
                           </tr>
                         ))}

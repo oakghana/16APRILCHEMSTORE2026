@@ -496,16 +496,15 @@ export function StoreReceiptVoucherFormComponent() {
             </div>
           </div>
 
-          {/* Items Table */}
+          {/* Items Table - Ledger Folio column hidden */}
           <div className="overflow-x-auto">
             <table className="w-full border-collapse border border-gray-300 text-xs">
               <thead>
                 <tr className="bg-gray-100">
-                  <th className="border border-gray-300 p-1 text-left">Ledger<br/>Folio</th>
                   <th className="border border-gray-300 p-1 text-left">Qty</th>
                   <th className="border border-gray-300 p-1 text-left">Description of Goods</th>
-                  <th className="border border-gray-300 p-1 text-left">Rate</th>
-                  <th className="border border-gray-300 p-1 text-left">Amount<br/>£&nbsp;&nbsp;P</th>
+                  <th className="border border-gray-300 p-1 text-left">Rate (GHC)</th>
+                  <th className="border border-gray-300 p-1 text-left">Amount (GHC)</th>
                   <th className="border border-gray-300 p-1 text-left">Credit To<br/>Head&nbsp;&nbsp;Item</th>
                   <th className="border border-gray-300 p-1 text-center print:hidden">Action</th>
                 </tr>
@@ -513,14 +512,6 @@ export function StoreReceiptVoucherFormComponent() {
               <tbody>
                 {formData.items.map((item, index) => (
                   <tr key={index}>
-                    <td className="border border-gray-300 p-1">
-                      <Input
-                        value={item.ledger_folio}
-                        onChange={(e) => handleItemChange(index, 'ledger_folio', e.target.value)}
-                        className="text-xs"
-                        placeholder="Folio"
-                      />
-                    </td>
                     <td className="border border-gray-300 p-1">
                       <Input
                         type="number"
@@ -591,7 +582,7 @@ export function StoreReceiptVoucherFormComponent() {
                   </tr>
                 ))}
                 <tr className="font-semibold bg-gray-50">
-                  <td colSpan={4} className="border border-gray-300 p-2 text-right">Total:</td>
+                  <td colSpan={3} className="border border-gray-300 p-2 text-right">Total:</td>
                   <td className="border border-gray-300 p-2">{formatCurrency(calculateTotal(), false)}</td>
                   <td colSpan={2} className="border border-gray-300 p-2"></td>
                 </tr>

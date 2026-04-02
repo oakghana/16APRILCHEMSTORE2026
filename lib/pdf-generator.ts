@@ -660,15 +660,19 @@ export function generateStoreRequisitionPDF(data: any) {
   
   y += 12
   
-  // Table rows
+  // Table rows - only show actual items, no empty rows for single entries
+  // Support both items[] and requisition_items[] as different components use different naming
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
   const rowHeight = 8
-  const numRows = Math.max(data.items?.length || 0, 15)
+  const itemsArray = data.items || data.requisition_items || []
+  const actualItems = itemsArray.length || 0
+  // Only add extra rows if there are multiple items (minimum 2), otherwise just show actual items
+  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 2)
   
   for (let i = 0; i < numRows; i++) {
-    const item = data.items?.[i]
+    const item = itemsArray[i]
     
     // Draw row borders
     for (let j = 0; j < colWidths.length; j++) {
@@ -682,11 +686,10 @@ export function generateStoreRequisitionPDF(data: any) {
       pdf.text((item.quantity_words || '').toString().substring(0, 25), colStarts[2] + 2, y + 5)
       pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[3] + 2, y + 5)
       pdf.text((item.works_order_no || '').toString(), colStarts[4] + 2, y + 5)
-      pdf.text((item.description || item.chemical_name || '').substring(0, 35), colStarts[5] + 2, y + 5)
+      // Try multiple fallbacks for chemical name
+      const chemicalName = item.description || item.chemical_name || item.chemical?.name || ''
+      pdf.text(chemicalName.substring(0, 35), colStarts[5] + 2, y + 5)
     }
-    
-    // Add dotted line in each row
-    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
     
     y += rowHeight
     
@@ -808,12 +811,14 @@ export function generateMaterialReturnPDF(data: any) {
   
   y += 8
   
-  // Table rows
+  // Table rows - only show actual items, no empty rows for single entries
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
   const rowHeight = 8
-  const numRows = Math.max(data.items?.length || 0, 15)
+  const actualItemsCount = data.items?.length || 0
+  // Only add extra rows if there are multiple items, otherwise just show actual items
+  const numRows = actualItemsCount <= 1 ? actualItemsCount : Math.max(actualItemsCount, 2)
   
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
@@ -830,12 +835,6 @@ export function generateMaterialReturnPDF(data: any) {
       pdf.text((item.description || item.chemical_name || '').substring(0, 60), colStarts[2] + 2, y + 5)
       pdf.text((item.remarks || '').substring(0, 30), colStarts[3] + 2, y + 5)
     }
-    
-    // Add dotted line in each row
-    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
-    drawDottedLine(pdf, colStarts[1] + 2, y + rowHeight - 2, colStarts[1] + colWidths[1] - 2, y + rowHeight - 2)
-    drawDottedLine(pdf, colStarts[2] + 2, y + rowHeight - 2, colStarts[2] + colWidths[2] - 2, y + rowHeight - 2)
-    drawDottedLine(pdf, colStarts[3] + 2, y + rowHeight - 2, colStarts[3] + colWidths[3] - 2, y + rowHeight - 2)
     
     y += rowHeight
     
