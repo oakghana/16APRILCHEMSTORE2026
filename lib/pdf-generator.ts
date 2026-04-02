@@ -4,15 +4,15 @@ import { numberToWords } from '@/lib/number-to-words'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
- * Designed to match official COCOBOD paper forms exactly
+ * Designed to match official COCOBOD paper forms with modern branding
  * 
  * Design Rules:
- * - Black and white only
+ * - Professional logo at top
  * - A4 Portrait
  * - Serif/typewriter-style fonts
  * - Solid and dotted ruling lines
- * - No colors, logos, icons, cards, shadows, or rounded corners
- * - Printed-form look matching hard-copy stationery
+ * - Company branding integrated
+ * - Modern, clean layout
  * - NO P.I.D references
  * - NO Folio / Ledger Folio fields
  */
@@ -57,7 +57,7 @@ function addCenteredHeader(pdf: jsPDF, text: string, y: number, fontSize: number
 }
 
 /**
- * 1. STORE RECEIPT VOUCHER (Store Form - P.I.D and Ledger Folio REMOVED)
+ * 1. STORE RECEIPT VOUCHER (Store Form - with Logo and Supplier Name)
  * Matches: WhatsApp Image 2026-03-27 at 12.23.21 (2).jpeg
  */
 export function generateStoreReceiptVoucherPDF(data: any) {
@@ -69,7 +69,28 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   let y = MARGIN
   
-  // Header
+  // Add modern logo header section
+  const logoSize = 15
+  const logoX = PAGE_WIDTH / 2 - logoSize / 2
+  
+  // Try to add logo if available
+  try {
+    // Using a simple colored box as placeholder for logo (since we can't embed images directly in this context)
+    // In production, you would use: pdf.addImage(logoPath, 'PNG', logoX, y, logoSize, logoSize)
+    // For now, we'll use a styled box to represent the logo area
+    pdf.setDrawColor(60, 90, 20) // Dark green/brown color
+    pdf.rect(logoX, y, logoSize, logoSize, 'S')
+    pdf.setFontSize(7)
+    pdf.setFont('times', 'bold')
+    pdf.text('QCC', logoX + logoSize/2, y + logoSize/2, { align: 'center', baseline: 'middle' })
+  } catch (err) {
+    // Logo loading failed, continue without it
+    console.warn('[v0] Logo not available, continuing without logo')
+  }
+  
+  y += 18
+  
+  // Header with company branding
   addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
   y += 6
   addCenteredHeader(pdf, '(COCOBOD)', y, 12, true)
@@ -99,17 +120,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.text('CERTIFY that I have received into Store the following:-', MARGIN, y)
   y += 8
   
-  // From line
+  // From line - with supplier name populated
   pdf.text('From', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
   pdf.text('on a/c of', MARGIN + 82, y)
   drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
   
-  // Fill in data if available - check all possible field names
-  if (data.from_name || data.supplier_name || data.from_source) {
+  // Fill in data if available - PRIORITY: supplier_name > from_name > from_source, NOT "N/A"
+  if (data.supplier_name || data.from_name || data.from_source) {
     pdf.setFontSize(9)
-    const fromValue = data.from_name || data.supplier_name || data.from_source || ''
-    pdf.text(fromValue.toString(), MARGIN + 12, y - 1)
+    const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString()
+    if (fromValue && fromValue.toLowerCase() !== 'n/a') {
+      pdf.text(fromValue, MARGIN + 12, y - 1)
+    }
   }
   
   // Fill in account_of (receiving location) - check multiple field names
@@ -162,7 +185,7 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows - ONLY show actual items, no empty rows for single entries
+  // Table rows - Get all items from batch (or all items if no batch filter)
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
