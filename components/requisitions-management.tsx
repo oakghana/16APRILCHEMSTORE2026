@@ -2,20 +2,7 @@
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Package, FileText } from "lucide-react"
-import dynamic from "next/dynamic"
-import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
-
-const LoadingFallback = () => <ModuleLoadingFallback />
-
-const StorekeeperIssuanceDashboard = dynamic(
-  () => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })),
-  { loading: LoadingFallback, ssr: false }
-)
-
-const ChemicalRequisitionForm = dynamic(
-  () => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })),
-  { loading: LoadingFallback, ssr: false }
-)
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 interface RequisitionsManagementProps {
   isHOD?: boolean
@@ -38,14 +25,27 @@ export function RequisitionsManagement({ isHOD = false, onStartIssuance }: Requi
 
       <div className="mt-4">
         <TabsContent value="issue-chemicals" className="mt-0">
-          <StorekeeperIssuanceDashboard />
+          <Card>
+            <CardHeader>
+              <CardTitle>Issue Chemicals</CardTitle>
+              <CardDescription>Issue chemicals from inventory to requesters</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">Chemical issuance dashboard coming soon.</p>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="requisitions" className="mt-0">
-          <ChemicalRequisitionForm
-            onStartIssuance={onStartIssuance || (() => {})}
-            isHOD={isHOD}
-          />
+          <Card>
+            <CardHeader>
+              <CardTitle>Requisitions</CardTitle>
+              <CardDescription>Submit and manage chemical requisitions</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">Requisitions management dashboard coming soon.</p>
+            </CardContent>
+          </Card>
         </TabsContent>
       </div>
     </Tabs>

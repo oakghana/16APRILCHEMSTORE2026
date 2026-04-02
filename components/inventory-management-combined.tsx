@@ -2,20 +2,7 @@
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { TrendingUp, BarChart3 } from "lucide-react"
-import dynamic from "next/dynamic"
-import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
-
-const LoadingFallback = () => <ModuleLoadingFallback />
-
-const StockLevelDisplay = dynamic(
-  () => import("@/components/stock-level-display").then(mod => ({ default: mod.StockLevelDisplay })),
-  { loading: LoadingFallback, ssr: false }
-)
-
-const CustomReports = dynamic(
-  () => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })),
-  { loading: LoadingFallback, ssr: false }
-)
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
 export function InventoryManagementCombined() {
   return (
@@ -33,11 +20,27 @@ export function InventoryManagementCombined() {
 
       <div className="mt-4">
         <TabsContent value="stock" className="mt-0 space-y-4">
-          <StockLevelDisplay />
+          <Card>
+            <CardHeader>
+              <CardTitle>Stock Levels</CardTitle>
+              <CardDescription>View and manage inventory stock levels across all locations</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">Stock inventory dashboard coming soon.</p>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         <TabsContent value="reports" className="mt-0 space-y-4">
-          <CustomReports />
+          <Card>
+            <CardHeader>
+              <CardTitle>Reports & Allocations</CardTitle>
+              <CardDescription>Generate reports and manage chemical allocations</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-muted-foreground">Reports and allocations dashboard coming soon.</p>
+            </CardContent>
+          </Card>
         </TabsContent>
       </div>
     </Tabs>
