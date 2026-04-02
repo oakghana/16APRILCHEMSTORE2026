@@ -1032,16 +1032,19 @@ export function RegionalStockTransfer() {
                               >
                                 <Edit2 className="h-4 w-4" />
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-red-600 border-red-200 hover:bg-red-50"
-                                onClick={() => handleSoftDeleteRegionalTransfer(request.id)}
-                                disabled={loading}
-                                title="Delete this transfer request"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              {/* Only show delete button for admins, and only if transfer is not approved/confirmed */}
+                              {isAdmin && !['approved', 'confirmed', 'received'].includes(request.status) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => handleSoftDeleteRegionalTransfer(request.id)}
+                                  disabled={loading}
+                                  title="Delete this transfer request (Admin only)"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
                             </div>
                           )}
                         </div>

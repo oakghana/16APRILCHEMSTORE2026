@@ -87,6 +87,7 @@ export function StockTransfer() {
   // their requests go to the Regional Manager for approval.
   const canApproveInit =
     user?.user_roles?.name === "Admin"
+  const isAdminInit = user?.user_roles?.name === "Admin"
   const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isHOViewOnlyInit ? "all-transfers"
@@ -1132,16 +1133,19 @@ export function StockTransfer() {
                               >
                                 <Edit2 className="h-4 w-4" />
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-red-600 border-red-200 hover:bg-red-50"
-                                onClick={() => handleSoftDeleteTransfer(request.id)}
-                                disabled={loading}
-                                title="Delete this transfer request"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              {/* Only show delete button for admins, and only if transfer is not approved/confirmed */}
+                              {isAdmin && !['approved', 'confirmed', 'received'].includes(request.status) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => handleSoftDeleteTransfer(request.id)}
+                                  disabled={loading}
+                                  title="Delete this transfer request (Admin only)"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
                             </div>
                           )}
                         </div>
