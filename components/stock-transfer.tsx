@@ -656,6 +656,8 @@ export function StockTransfer() {
       setLoading(false)
     }
   }
+
+  const handleRejectTransfer = async () => {
     if (!selectedRequest || !user || !rejectionReason.trim()) {
       toast.error("Please provide a reason for rejection")
       return
