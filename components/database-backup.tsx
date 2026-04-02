@@ -1035,56 +1035,56 @@ export function DatabaseBackup() {
         </CardContent>
       </Card>
 
-    {/* Backup Prompt */}
-    <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Backup Required</DialogTitle>
-          <DialogDescription>You must backup before resetting chemical data. This action cannot be undone.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <Button onClick={backupBeforeReset} disabled={isCleaningData} className="w-full gap-2">
-            {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            {isCleaningData ? "Backing up..." : "Backup & Continue"}
-          </Button>
-          <Button variant="outline" onClick={() => setShowBackupPrompt(false)} className="w-full">Cancel</Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      {/* Backup Prompt */}
+      <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Backup Required</DialogTitle>
+            <DialogDescription>You must backup before resetting chemical data. This action cannot be undone.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <Button onClick={backupBeforeReset} disabled={isCleaningData} className="w-full gap-2">
+              {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              {isCleaningData ? "Backing up..." : "Backup & Continue"}
+            </Button>
+            <Button variant="outline" onClick={() => setShowBackupPrompt(false)} className="w-full">Cancel</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-    {/* Reset Confirmation */}
-    <Dialog open={showResetChemicalConfirm} onOpenChange={setShowResetChemicalConfirm}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-destructive">Confirm Reset</DialogTitle>
-          <DialogDescription>Backup is complete. Proceed with chemical data reset?</DialogDescription>
-        </DialogHeader>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setShowResetChemicalConfirm(false)} className="flex-1">Cancel</Button>
-          <Button variant="destructive" onClick={resetChemicalTransactions} disabled={isResettingChemicals} className="flex-1 gap-2">
-            {isResettingChemicals ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-            {isResettingChemicals ? "Resetting..." : "Reset"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      {/* Reset Confirmation */}
+      <Dialog open={showResetChemicalConfirm} onOpenChange={setShowResetChemicalConfirm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Confirm Reset</DialogTitle>
+            <DialogDescription>Backup is complete. Proceed with chemical data reset?</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowResetChemicalConfirm(false)} className="flex-1">Cancel</Button>
+            <Button variant="destructive" onClick={resetChemicalTransactions} disabled={isResettingChemicals} className="flex-1 gap-2">
+              {isResettingChemicals ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              {isResettingChemicals ? "Resetting..." : "Reset"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-    {/* Cleanup Confirmation */}
-    <Dialog open={showCleanConfirm} onOpenChange={setShowCleanConfirm}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="text-destructive">Confirm Cleanup</DialogTitle>
-          <DialogDescription>Delete all non-transaction data (logs, sessions, messages)? Chemical data preserved.</DialogDescription>
-        </DialogHeader>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setShowCleanConfirm(false)} className="flex-1">Cancel</Button>
-          <Button variant="destructive" onClick={cleanNonTransactionData} disabled={isCleaningData} className="flex-1 gap-2">
-            {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-            {isCleaningData ? "Cleaning..." : "Clean"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
-  </div>
+      {/* Cleanup Confirmation */}
+      <Dialog open={showCleanConfirm} onOpenChange={setShowCleanConfirm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Confirm Cleanup</DialogTitle>
+            <DialogDescription>Delete all non-transaction data (logs, sessions, messages)? Chemical data preserved.</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => setShowCleanConfirm(false)} className="flex-1">Cancel</Button>
+            <Button variant="destructive" onClick={cleanNonTransactionData} disabled={isCleaningData} className="flex-1 gap-2">
+              {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              {isCleaningData ? "Cleaning..." : "Clean"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }
