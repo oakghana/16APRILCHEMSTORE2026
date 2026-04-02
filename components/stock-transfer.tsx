@@ -1474,6 +1474,8 @@ export function StockTransfer() {
         </TabsContent>
       )}
     </Tabs>
-  )
+    ) // Close ternary's second branch
+  ) // Close return
 }
+
 
