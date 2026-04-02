@@ -105,13 +105,16 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.text('on a/c of', MARGIN + 82, y)
   drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
   
-  // Fill in data if available
-  if (data.from_name || data.supplier_name) {
+  // Fill in data if available - check all possible field names
+  if (data.from_name || data.supplier_name || data.from_source) {
     pdf.setFontSize(9)
-    pdf.text(data.from_name || data.supplier_name || '', MARGIN + 12, y - 1)
+    const fromValue = data.from_name || data.supplier_name || data.from_source || ''
+    pdf.text(fromValue.toString(), MARGIN + 12, y - 1)
   }
-  if (data.account_of) {
-    pdf.text(data.account_of, MARGIN + 100, y - 1)
+  
+  // Fill in account_of (receiving location) - check multiple field names
+  if (data.account_of || data.receiving_location || data.location_name) {
+    pdf.text((data.account_of || data.receiving_location || data.location_name || '').toString(), MARGIN + 100, y - 1)
   }
   y += 12
   
@@ -183,15 +186,23 @@ export function generateStoreReceiptVoucherPDF(data: any) {
     
     // Fill in data if item exists
     if (item) {
-      pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[0] + 2, y + 5)
-      pdf.text((item.description || item.chemical_name || '').substring(0, 40), colStarts[1] + 2, y + 5)
-      pdf.text((item.rate || '').toString(), colStarts[3] + 2, y + 5)
+      const quantity = item.quantity || item.quantity_figures || 0
+      const description = item.description || item.chemical_name || item.article || ''
+      const rate = item.rate || item.unit_price || item.preparation_rate || 0
+      const creditHead = item.credit_to_head || ''
+      const creditItem = item.credit_to_item || ''
       
-      const amount = (item.quantity || item.quantity_figures || 0) * (item.rate || 0)
+      pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
+      pdf.text(description.substring(0, 40), colStarts[1] + 2, y + 5)
+      pdf.text(rate.toString(), colStarts[3] + 2, y + 5)
+      
+      const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
       pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
+      pdf.text(creditHead, colStarts[5] + 2, y + 5)
+      pdf.text(creditItem, colStarts[5] + colWidths[5]/2 + 2, y + 5)
     }
     
     y += rowHeight
