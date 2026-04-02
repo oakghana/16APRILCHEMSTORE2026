@@ -422,14 +422,6 @@ export function generateStoreIssueVoucherPDF(data: any) {
   }
   y += 8
   
-  // Station line
-  pdf.text('STATION', PAGE_WIDTH / 2, y, { align: 'center' })
-  drawDottedLine(pdf, PAGE_WIDTH / 2 + 15, y, PAGE_WIDTH - MARGIN, y)
-  if (data.station || data.location_name) {
-    pdf.text(data.station || data.location_name || '', PAGE_WIDTH / 2 + 17, y - 1)
-  }
-  y += 8
-  
   // Issue To line
   pdf.text('Issue To', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 15, y, PAGE_WIDTH / 2 - 10, y)
@@ -488,7 +480,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.setFontSize(8)
   
   const rowHeight = 8
-  const numRows = Math.max(data.items?.length || 0, 12)
+  const numRows = data.items?.length || 0
   
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
@@ -514,9 +506,6 @@ export function generateStoreIssueVoucherPDF(data: any) {
       pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
     }
-    
-    // Add dotted line in each row
-    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
     
     y += rowHeight
     
