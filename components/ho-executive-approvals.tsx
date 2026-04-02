@@ -38,6 +38,7 @@ import { useAuth } from "@/lib/auth"
 import { format } from "date-fns"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { PaginationControls } from "@/components/pagination-controls"
+import { StockLevelInfoPanel } from "@/components/stock-level-info-panel"
 
 interface WorkflowRequest {
   id: number
@@ -1720,6 +1721,15 @@ export function HOExecutiveApprovals() {
                 </div>
               )}
 
+              {/* Stock Level Information Panel */}
+              {viewDetailRequest.requisition_items?.length > 0 && (
+                <StockLevelInfoPanel
+                  chemicalIds={viewDetailRequest.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                  showAggregated={false}
+                  className="mb-2"
+                />
+              )}
+
               {/* Chemical items table */}
               {viewDetailRequest.requisition_items?.length > 0 && (
                 <div className="space-y-2">
@@ -1965,6 +1975,15 @@ export function HOExecutiveApprovals() {
           )}
           
           <div className="space-y-4 pt-2">
+            {/* Stock level information for decision making */}
+            {selectedRequest && (selectedRequest as any)?.requisition_items?.length > 0 && (
+              <StockLevelInfoPanel
+                chemicalIds={(selectedRequest as any).requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                showAggregated={false}
+                className="mb-2"
+              />
+            )}
+
             {/* Approved quantities section — for HO Executive and Account Head when approving */}
             {actionType === "approve" &&
               (user?.user_roles?.name === "Head Office Executive" || user?.user_roles?.name === "Head Office Account Head") &&

@@ -44,6 +44,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { DashboardSummary, QuickStats } from "./dashboard-summary"
+import { StockLevelInfoPanel } from "@/components/stock-level-info-panel"
 
 interface ZoneDistrict {
   id: number
@@ -812,6 +813,13 @@ export function ZonalOfficerDashboard() {
 
           {approvalType === "requisition" && selectedRequisition && (
             <div className="space-y-4">
+              {/* Stock Level Information for Decision Making */}
+              <StockLevelInfoPanel
+                chemicalIds={selectedRequisition.items.map((item: any) => item.chemical_id).filter(Boolean)}
+                showAggregated={false}
+                className="mb-2"
+              />
+
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <span className="text-muted-foreground">Officer:</span>
@@ -825,7 +833,7 @@ export function ZonalOfficerDashboard() {
               <div>
                 <span className="text-muted-foreground text-sm">Items:</span>
                 <div className="mt-2 space-y-1">
-                  {selectedRequisition.items.map((item, idx) => (
+                  {selectedRequisition.items.map((item: any, idx: number) => (
                     <div key={idx} className="flex justify-between text-sm bg-muted/30 p-2 rounded">
                       <span>{item.chemical_name}</span>
                       <span className="font-medium">{item.quantity} {item.unit}</span>

@@ -17,7 +17,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight } from 'lucide-react'
+import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight, FlaskConical, Calculator } from 'lucide-react'
 import { toast } from 'sonner'
 
 export function BatchInspectionRequest() {
@@ -29,6 +29,12 @@ export function BatchInspectionRequest() {
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
+  
+  // Preparation rate state
+  const [prepRateDialogOpen, setPrepRateDialogOpen] = useState(false)
+  const [selectedInspectionForRate, setSelectedInspectionForRate] = useState<any>(null)
+  const [preparationRates, setPreparationRates] = useState<any[]>([])
+  const [loadingRates, setLoadingRates] = useState(false)
 
   useEffect(() => {
     fetchUser()
@@ -111,6 +117,34 @@ export function BatchInspectionRequest() {
     setSelectedBatches(prev =>
       prev.includes(batchId) ? prev.filter(id => id !== batchId) : [...prev, batchId]
     )
+  }
+
+  const fetchPreparationRates = async (inspectionId: string) => {
+    setLoadingRates(true)
+    try {
+      const { data, error } = await supabase
+        .from('preparation_rates')
+        .select(`
+          *,
+          chemicals(name, measurement_unit)
+        `)
+        .eq('inspection_id', inspectionId)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      setPreparationRates(data || [])
+    } catch (err) {
+      console.error('[v0] Error fetching preparation rates:', err)
+      toast.error('Failed to load preparation rates')
+    } finally {
+      setLoadingRates(false)
+    }
+  }
+
+  const openPrepRateDialog = (inspection: any) => {
+    setSelectedInspectionForRate(inspection)
+    fetchPreparationRates(inspection.id)
+    setPrepRateDialogOpen(true)
   }
 
   const handleConfirmDepartment = async (inspection: any, department: string) => {
@@ -327,6 +361,23 @@ export function BatchInspectionRequest() {
                         Awaiting HO Central Stores Keeper to initiate inspection
                       </p>
                     )}
+
+                    {/* Research Department Preparation Rate Section */}
+                    {(user?.user_roles?.name === "Research Staff" || 
+                      user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+                      user?.user_roles?.name === "Admin") && (
+                      <div className="mt-2 pt-2 border-t border-dashed">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 text-purple-700 border-purple-200 hover:bg-purple-50"
+                          onClick={() => openPrepRateDialog(inspection)}
+                        >
+                          <FlaskConical className="h-3.5 w-3.5" />
+                          Research Dept. Prep Rates
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )
               })
@@ -401,6 +452,120 @@ export function BatchInspectionRequest() {
             >
               {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
               Create Inspection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Preparation Rate View/Input Dialog */}
+      <Dialog open={prepRateDialogOpen} onOpenChange={setPrepRateDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FlaskConical className="h-5 w-5 text-purple-600" />
+              Research Department Preparation Rates
+            </DialogTitle>
+            <DialogDescription>
+              {selectedInspectionForRate?.request_number} - View and manage preparation rates provided by Research Staff
+            </DialogDescription>
+          </DialogHeader>
+
+          {loadingRates ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : preparationRates.length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                No preparation rates have been submitted for this inspection yet.
+                {user?.user_roles?.name === "Research Staff" && (
+                  <span className="block mt-1 text-primary">
+                    You can submit preparation rates from your Research Staff Dashboard.
+                  </span>
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {preparationRates.map((rate: any) => (
+                <div
+                  key={rate.id}
+                  className={`p-4 border rounded-lg space-y-3 ${
+                    rate.storekeeper_confirmation
+                      ? 'bg-green-50 border-green-200'
+                      : 'bg-amber-50 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="font-semibold">{rate.chemicals?.name || rate.chemical_name || 'Unknown Chemical'}</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Batch: {rate.batch_number || 'N/A'}
+                      </p>
+                    </div>
+                    <Badge
+                      className={
+                        rate.storekeeper_confirmation
+                          ? 'bg-green-100 text-green-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }
+                    >
+                      {rate.storekeeper_confirmation ? 'Confirmed' : 'Pending Confirmation'}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Preparation Rate</p>
+                      <p className="font-semibold text-primary">
+                        {rate.preparation_rate} {rate.rate_unit}
+                      </p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Concentration</p>
+                      <p className="font-semibold">
+                        {rate.concentration_percentage ? `${rate.concentration_percentage}%` : 'N/A'}
+                      </p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Dilution Ratio</p>
+                      <p className="font-semibold">{rate.dilution_ratio || 'N/A'}</p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Vol/Hectare</p>
+                      <p className="font-semibold">
+                        {rate.recommended_volume_per_hectare ? `${rate.recommended_volume_per_hectare} L` : 'N/A'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {rate.application_method && (
+                    <div className="text-sm">
+                      <span className="font-medium text-muted-foreground">Application Method:</span>
+                      <span className="ml-2">{rate.application_method}</span>
+                    </div>
+                  )}
+
+                  {rate.research_notes && (
+                    <div className="p-2 bg-background rounded border text-sm">
+                      <p className="text-xs font-medium text-muted-foreground mb-1">Research Notes:</p>
+                      <p>{rate.research_notes}</p>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
+                    <span>Submitted by: {rate.research_staff_name || 'Research Staff'}</span>
+                    <span>{rate.consultation_date ? new Date(rate.consultation_date).toLocaleDateString() : ''}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPrepRateDialogOpen(false)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

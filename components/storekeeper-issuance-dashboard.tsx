@@ -23,6 +23,7 @@ import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
@@ -556,6 +557,16 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {/* Stock Level Information */}
+                    {req.requisition_items?.length > 0 && (
+                      <StockLevelInfoPanel
+                        chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                        locationId={user?.location_id}
+                        showAggregated={true}
+                        className="mb-3"
+                      />
+                    )}
+
                     {/* Items List — chemical alias from fetch API join */}
                     <div className="space-y-2">
                       <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
