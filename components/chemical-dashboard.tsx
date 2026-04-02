@@ -37,6 +37,7 @@ const RoleManagement = dynamic(() => import("@/components/role-management").then
 const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
+const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
 const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
@@ -718,6 +719,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         <TabsTrigger value="regions" className="text-xs md:text-sm py-2">
                           Regions
                         </TabsTrigger>
+                        <TabsTrigger value="zones" className="text-xs md:text-sm py-2">
+                          Zones
+                        </TabsTrigger>
                         <TabsTrigger value="locations" className="text-xs md:text-sm py-2">
                           Locations
                         </TabsTrigger>
@@ -1086,6 +1090,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                       <TabsContent value="regions" className="mt-0 space-y-4">
                         <RegionManagement />
+                      </TabsContent>
+
+                      <TabsContent value="zones" className="mt-0 space-y-4">
+                        <ZoneManagement />
                       </TabsContent>
 
                       <TabsContent value="locations" className="mt-0 space-y-4">

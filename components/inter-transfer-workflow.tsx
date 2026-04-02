@@ -150,8 +150,8 @@ export function InterTransferWorkflow() {
   const canInitiateTransfer = isDistrictOfficer || isZonalOfficer || isRegionalManager || isAdmin
   // Zonal Officer can approve intra-zone transfers
   const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
-  // District Officer now executes transfers (DSK removed)
-  const canExecuteTransfer = isDistrictOfficer || isRegionalSK || isHOCentralSK || isAdmin
+  // HO Executive executes HO-level transfers; HO Central SK does NOT execute (per policy)
+  const canExecuteTransfer = isDistrictOfficer || isRegionalSK || isHOExecutive || isAdmin
   const isViewOnly = !canInitiateTransfer && !canApprove && !canExecuteTransfer
 
   // State
@@ -182,6 +182,7 @@ export function InterTransferWorkflow() {
   const [notes, setNotes] = useState("")
   const [approvalComments, setApprovalComments] = useState("")
   const [executionNotes, setExecutionNotes] = useState("")
+  const [approvedItemQuantities, setApprovedItemQuantities] = useState<Record<number, number>>({})
 
   useEffect(() => {
     if (user) {
@@ -554,6 +555,13 @@ export function InterTransferWorkflow() {
     try {
       setLoading(true)
 
+      // Build approved quantities note for HO Executive approvals
+      const approvedQtySummary = isHOExecutive && Object.keys(approvedItemQuantities).length > 0
+        ? `\n[Approved Quantities: ${selectedRequest.items.map(item =>
+            `${item.chemical_name}: ${approvedItemQuantities[item.id] ?? item.quantity} ${item.measurement_unit}`
+          ).join(", ")}]`
+        : ""
+
       // Create approval record
       const { error: approvalError } = await supabase
         .from("goods_return_approvals")
@@ -562,7 +570,7 @@ export function InterTransferWorkflow() {
           approver_id: user.id,
           approver_role: userRole,
           status: approved ? "approved" : "rejected",
-          comments: approvalComments,
+          comments: approvalComments + approvedQtySummary,
         })
 
       if (approvalError) throw approvalError
@@ -631,6 +639,7 @@ export function InterTransferWorkflow() {
       setApproveDialogOpen(false)
       setSelectedRequest(null)
       setApprovalComments("")
+      setApprovedItemQuantities({})
       loadData()
     } catch (error: any) {
       console.error("Error processing approval:", error)
@@ -1010,6 +1019,10 @@ export function InterTransferWorkflow() {
                                   className="bg-green-600 hover:bg-green-700"
                                   onClick={() => {
                                     setSelectedRequest(request)
+                                    // Pre-fill approved quantities with requested quantities
+                                    const initQtys: Record<number, number> = {}
+                                    request.items.forEach(item => { initQtys[item.id] = item.quantity })
+                                    setApprovedItemQuantities(initQtys)
                                     setApproveDialogOpen(true)
                                   }}
                                 >
@@ -1454,7 +1467,50 @@ export function InterTransferWorkflow() {
                 <p><span className="font-medium">From:</span> {selectedRequest.from_location_name}</p>
                 <p><span className="font-medium">To:</span> {selectedRequest.to_location_name}</p>
                 <p><span className="font-medium">Requester:</span> {selectedRequest.requester_name}</p>
-                <p><span className="font-medium">Items:</span> {selectedRequest.items.length} chemical(s)</p>
+              </div>
+
+              {/* Per-item approved quantity inputs — HO Executive sets exact approved qty */}
+              <div>
+                <Label className="font-semibold text-sm mb-2 block">
+                  Approved Quantities
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">(Enter the quantity you wish to approve for each item)</span>
+                </Label>
+                <div className="border rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50">
+                        <TableHead>Chemical</TableHead>
+                        <TableHead className="text-right">Requested</TableHead>
+                        <TableHead className="text-right w-36">Approved Qty</TableHead>
+                        <TableHead>Unit</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {selectedRequest.items.map(item => (
+                        <TableRow key={item.id}>
+                          <TableCell className="font-medium">{item.chemical_name}</TableCell>
+                          <TableCell className="text-right">{item.quantity}</TableCell>
+                          <TableCell className="text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={item.quantity}
+                              value={approvedItemQuantities[item.id] ?? item.quantity}
+                              onChange={(e) =>
+                                setApprovedItemQuantities(prev => ({
+                                  ...prev,
+                                  [item.id]: parseFloat(e.target.value) || 0
+                                }))
+                              }
+                              className="h-8 text-right w-24 ml-auto"
+                            />
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{item.measurement_unit}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               </div>
 
               <div>

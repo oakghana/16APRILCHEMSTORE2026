@@ -142,6 +142,8 @@ export function HOExecutiveApprovals() {
   const [actionNotes, setActionNotes] = useState("")
   const [isProcessing, setIsProcessing] = useState(false)
   const [viewDetailRequest, setViewDetailRequest] = useState<any | null>(null)
+  // Approved quantities per requisition item (itemId -> approvedQty) for HO Executive & Account Head
+  const [approvedQuantities, setApprovedQuantities] = useState<Record<number, string>>({})
 
   // Stats
   const [stats, setStats] = useState({
@@ -718,6 +720,21 @@ export function HOExecutiveApprovals() {
         
         const json = await res.json()
         if (!res.ok) throw new Error(json.error || 'Failed to process approval')
+
+        // Save approved quantities to requisition_items for HO Executive and Account Head
+        if (isApproval && Object.keys(approvedQuantities).length > 0 &&
+            (userRole === "Head Office Executive" || userRole === "Head Office Account Head")) {
+          const supabase = createClient()
+          for (const [itemId, qty] of Object.entries(approvedQuantities)) {
+            const parsedQty = parseFloat(qty)
+            if (!isNaN(parsedQty) && parsedQty >= 0) {
+              await supabase
+                .from("requisition_items")
+                .update({ quantity_issued: parsedQty })
+                .eq("id", parseInt(itemId))
+            }
+          }
+        }
         
         if (isApproval) {
           requisitionToasts.approved((selectedRequest as any).requisition_number, user.full_name || user.name || 'Approver')
@@ -730,6 +747,7 @@ export function HOExecutiveApprovals() {
       setSelectedRequest(null)
       setActionType(null)
       setActionNotes("")
+      setApprovedQuantities({})
       
     } catch (err) {
       console.error("[approval] Error processing request:", err)
@@ -1187,6 +1205,14 @@ export function HOExecutiveApprovals() {
                                     onClick={() => {
                                       setSelectedRequest(req)
                                       setActionType("approve")
+                                      // Pre-fill approved quantities with requested quantities
+                                      const initQtys: Record<number, string> = {}
+                                      if (req.requisition_items) {
+                                        req.requisition_items.forEach((item: any) => {
+                                          initQtys[item.id] = String(item.quantity_figures ?? "")
+                                        })
+                                      }
+                                      setApprovedQuantities(initQtys)
                                     }}
                                   >
                                     <CheckCircle2 className="h-4 w-4" />
@@ -1939,6 +1965,57 @@ export function HOExecutiveApprovals() {
           )}
           
           <div className="space-y-4 pt-2">
+            {/* Approved quantities section — for HO Executive and Account Head when approving */}
+            {actionType === "approve" &&
+              (user?.user_roles?.name === "Head Office Executive" || user?.user_roles?.name === "Head Office Account Head") &&
+              (selectedRequest as any)?.requisition_items?.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold flex items-center gap-2">
+                    <Package className="h-4 w-4 text-green-600" />
+                    Approved Quantities
+                    <span className="text-xs font-normal text-muted-foreground">(Edit each item&apos;s approved quantity)</span>
+                  </p>
+                  <div className="border rounded-lg overflow-hidden">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/60">
+                        <tr>
+                          <th className="text-left p-2 font-medium">#</th>
+                          <th className="text-left p-2 font-medium">Chemical</th>
+                          <th className="text-right p-2 font-medium">Requested</th>
+                          <th className="text-right p-2 font-medium">Approved Qty</th>
+                          <th className="text-left p-2 font-medium">Unit</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(selectedRequest as any).requisition_items.map((item: any, idx: number) => (
+                          <tr key={item.id} className={idx % 2 === 0 ? "" : "bg-muted/30"}>
+                            <td className="p-2 text-muted-foreground">{item.item_number || idx + 1}</td>
+                            <td className="p-2 font-medium">{item.chemical?.name || item.description || "Unknown"}</td>
+                            <td className="p-2 text-right">{item.quantity_figures}</td>
+                            <td className="p-2 text-right">
+                              <input
+                                type="number"
+                                min={0}
+                                max={item.quantity_figures}
+                                value={approvedQuantities[item.id] ?? item.quantity_figures ?? ""}
+                                onChange={(e) =>
+                                  setApprovedQuantities(prev => ({
+                                    ...prev,
+                                    [item.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-24 text-right border rounded px-2 py-1 text-sm bg-background focus:outline-none focus:ring-1 focus:ring-green-500 ml-auto block"
+                              />
+                            </td>
+                            <td className="p-2 text-muted-foreground">{item.chemical?.measurement_unit || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
             <Textarea
               placeholder={actionType === "approve" ? "Optional approval notes..." : "Reason for rejection (required)"}
               value={actionNotes}
