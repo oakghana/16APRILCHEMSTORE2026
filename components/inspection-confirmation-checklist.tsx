@@ -129,7 +129,7 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
       const allConfirmed = allDepts.every(dept => confirmedDepts.has(dept))
 
       if (allConfirmed) {
-        // Unlock all batches
+        // Mark all batches as inspected and unlock them
         const { data: batches } = await supabase
           .from('inspection_batches')
           .select('id')
@@ -140,6 +140,7 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
             .from('inspection_batches')
             .update({
               is_locked: false,
+              inspection_status: 'completed',
               unlocked_at: new Date().toISOString(),
             })
             .eq('id', batch.id)
@@ -151,7 +152,7 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
           .update({ status: 'completed' })
           .eq('id', inspectionId)
 
-        toast.success('All departments confirmed! Batches have been unlocked.')
+        toast.success('All departments confirmed! Batches have been unlocked and marked as inspected.')
       } else {
         toast.success('Your confirmation has been recorded. Waiting for other departments...')
       }

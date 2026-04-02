@@ -74,7 +74,7 @@ export function BatchInspectionRequest() {
         ...(hoLocs?.map((l: any) => l.id) || []),
       ]
 
-      // If we found HO locations, filter to them only; otherwise fall back to all
+      // Get all stock records
       let query = supabase
         .from('chemical_stock')
         .select(`
@@ -92,9 +92,30 @@ export function BatchInspectionRequest() {
         query = query.in('location_id', allowedLocationIds)
       }
 
-      const { data, error } = await query
+      const { data: allStock, error } = await query
       if (error) throw error
-      setBatches(data || [])
+
+      // Get all batches that have been inspected (have inspection_batches records with completed status)
+      const { data: inspectedBatches, error: inspError } = await supabase
+        .from('inspection_batches')
+        .select('chemical_id, location_id')
+        .eq('inspection_status', 'completed')
+
+      if (inspError) console.warn('[v0] Error fetching inspected batches:', inspError)
+
+      // Filter out batches that have already been inspected
+      const inspectedKeys = new Set(
+        (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
+      )
+
+      const uninspectedBatches = (allStock || []).filter(stock => {
+        const key = `${stock.chemical_id}-${stock.location_id}`
+        return !inspectedKeys.has(key)
+      })
+
+      console.log('[v0] Total batches:', allStock?.length, 'Inspected:', inspectedBatches?.length, 'Uninspected:', uninspectedBatches.length)
+
+      setBatches(uninspectedBatches)
     } catch (err) {
       toast.error('Failed to fetch batches')
       console.error(err)
@@ -141,10 +162,12 @@ export function BatchInspectionRequest() {
     }
   }
 
-  const openPrepRateDialog = (inspection: any) => {
-    setSelectedInspectionForRate(inspection)
-    fetchPreparationRates(inspection.id)
-    setPrepRateDialogOpen(true)
+  const handleOpenDialog = () => {
+    // Auto-populate all uninspected batches for inspection
+    const allBatchIds = batches.map((batch: any) => `${batch.chemical_id}-${batch.location_id}`)
+    setSelectedBatches(allBatchIds)
+    setIsOpen(true)
+    toast.info(`${allBatchIds.length} uninspected batch(es) auto-selected for inspection`)
   }
 
   const handleConfirmDepartment = async (inspection: any, department: string) => {
@@ -219,7 +242,7 @@ export function BatchInspectionRequest() {
           <h2 className="text-2xl font-bold">Chemical Batch Inspection</h2>
           <p className="text-sm text-muted-foreground">Multi-party joint inspection & batch locking</p>
         </div>
-        <Button onClick={() => setIsOpen(true)} className="gap-2">
+        <Button onClick={handleOpenDialog} className="gap-2">
           <Plus className="h-4 w-4" />
           Create Inspection Request
         </Button>
@@ -395,6 +418,14 @@ export function BatchInspectionRequest() {
               Select chemical batches to inspect. Selected batches will be locked during inspection.
             </DialogDescription>
           </DialogHeader>
+
+          {/* Info banner about auto-population and removal */}
+          <Alert className="bg-blue-50 border-blue-200">
+            <AlertTriangle className="h-4 w-4 text-blue-600" />
+            <AlertDescription className="text-blue-800 text-sm">
+              <strong>Auto-Population:</strong> All uninspected batches are pre-selected. Inspected batches are automatically removed from this list to prevent duplicate inspections. You can deselect specific batches if needed.
+            </AlertDescription>
+          </Alert>
 
           {batches.length === 0 ? (
             <Alert>
