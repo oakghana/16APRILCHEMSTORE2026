@@ -131,6 +131,8 @@ export async function POST(request: Request) {
     }
 
     // Update the requisition using service role (bypasses RLS)
+    console.log('[v0] Updating requisition', requisitionId, 'with role:', roleName, 'updateData:', updateData)
+    
     const { data: requisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
@@ -139,8 +141,11 @@ export async function POST(request: Request) {
       .single()
 
     if (updateError) {
+      console.error('[v0] Update error:', updateError)
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
+    
+    console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
     // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
     if (requisition.type === 'HO' || requisition.department === 'Head Office') {

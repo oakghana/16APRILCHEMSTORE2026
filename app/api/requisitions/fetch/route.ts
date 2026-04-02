@@ -138,9 +138,10 @@ export async function POST(req: NextRequest) {
 
       case 'Head Office Account Head':
         // Account Head sees ho_approved requisitions awaiting their sign-off
+        // Also check for hod_approved for backward compatibility with existing data
+        console.log('[v0] Account Head fetch - userId:', userId, 'status values to check: ho_approved, hod_approved')
         query = query
-          .not('executive_id', 'is', null)
-          .eq('status', 'ho_approved')
+          .in('status', ['ho_approved', 'hod_approved'])
           .is('account_head_id', null)
         break
 
