@@ -95,13 +95,13 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get all batches that have been inspected (have inspection_batches records with completed status)
+      // Get all batches that have been inspected (unlocked_at is set = inspection completed)
       const { data: inspectedBatches, error: inspError } = await supabase
         .from('inspection_batches')
         .select('chemical_id, location_id')
-        .eq('inspection_status', 'completed')
+        .not('unlocked_at', 'is', null)
 
-      if (inspError) console.warn('[v0] Error fetching inspected batches:', inspError)
+      if (inspError) console.warn('Error fetching inspected batches:', inspError)
 
       // Filter out batches that have already been inspected
       const inspectedKeys = new Set(
@@ -112,8 +112,6 @@ export function BatchInspectionRequest() {
         const key = `${stock.chemical_id}-${stock.location_id}`
         return !inspectedKeys.has(key)
       })
-
-      console.log('[v0] Total batches:', allStock?.length, 'Inspected:', inspectedBatches?.length, 'Uninspected:', uninspectedBatches.length)
 
       setBatches(uninspectedBatches)
     } catch (err) {
@@ -168,6 +166,12 @@ export function BatchInspectionRequest() {
     setSelectedBatches(allBatchIds)
     setIsOpen(true)
     toast.info(`${allBatchIds.length} uninspected batch(es) auto-selected for inspection`)
+  }
+
+  const openPrepRateDialog = (inspection: any) => {
+    setSelectedInspectionForRate(inspection)
+    fetchPreparationRates(inspection.id)
+    setPrepRateDialogOpen(true)
   }
 
   const handleConfirmDepartment = async (inspection: any, department: string) => {

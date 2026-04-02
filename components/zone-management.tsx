@@ -222,10 +222,11 @@ export function ZoneManagement() {
     try {
       setLoading(true)
 
+      const regionIdValue = formData.region_id && formData.region_id !== "none" ? parseInt(formData.region_id) : null
       const { error } = await supabase.from("zones").insert({
         name: formData.name,
         code: formData.code.toUpperCase(),
-        region_id: formData.region_id ? parseInt(formData.region_id) : null,
+        region_id: regionIdValue,
         description: formData.description || null,
         active: formData.active,
       })
@@ -263,12 +264,13 @@ export function ZoneManagement() {
     try {
       setLoading(true)
 
+      const updateRegionId = formData.region_id && formData.region_id !== "none" ? parseInt(formData.region_id) : null
       const { error } = await supabase
         .from("zones")
         .update({
           name: formData.name,
           code: formData.code.toUpperCase(),
-          region_id: formData.region_id ? parseInt(formData.region_id) : null,
+          region_id: updateRegionId,
           description: formData.description || null,
           active: formData.active,
         })
@@ -591,14 +593,14 @@ export function ZoneManagement() {
             <div className="space-y-2">
               <Label htmlFor="region">Region (optional)</Label>
               <Select
-                value={formData.region_id}
-                onValueChange={(value) => setFormData({ ...formData, region_id: value })}
+                value={formData.region_id || "none"}
+                onValueChange={(value) => setFormData({ ...formData, region_id: value === "none" ? "" : value })}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select a region" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">None</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
                   {regions.map((region) => (
                     <SelectItem key={region.id} value={region.id.toString()}>
                       {region.name}
@@ -664,14 +666,14 @@ export function ZoneManagement() {
             <div className="space-y-2">
               <Label htmlFor="edit-region">Region</Label>
               <Select
-                value={formData.region_id}
-                onValueChange={(value) => setFormData({ ...formData, region_id: value })}
+                value={formData.region_id || "none"}
+                onValueChange={(value) => setFormData({ ...formData, region_id: value === "none" ? "" : value })}
               >
                 <SelectTrigger>
                   <SelectValue placeholder="Select a region" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">None</SelectItem>
+                  <SelectItem value="none">None</SelectItem>
                   {regions.map((region) => (
                     <SelectItem key={region.id} value={region.id.toString()}>
                       {region.name}

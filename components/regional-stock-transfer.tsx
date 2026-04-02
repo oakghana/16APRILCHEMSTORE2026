@@ -89,8 +89,6 @@ export function RegionalStockTransfer() {
   const [rejectionReason, setRejectionReason] = useState("")
 
   const [transferForm, setTransferForm] = useState({
-    from_region_id: "",
-    to_region_id: "",
     chemical_id: "",
     quantity: "",
     reason: "",
@@ -375,25 +373,19 @@ export function RegionalStockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
-      // Validate stock availability
-      const fromStock = regionalStocks.find(
-        s => s.region_id === parseInt(transferForm.from_region_id) &&
-             s.chemical_id === parseInt(transferForm.chemical_id)
-      )
-
-      if (!fromStock || fromStock.current_stock < parseInt(transferForm.quantity)) {
-        toast.error("Insufficient stock in source region")
+      if (!transferForm.chemical_id || !transferForm.quantity || !transferForm.reason) {
+        toast.error("Please fill in all required fields")
         return
       }
 
-      // Create transfer request with region fields
+      // Create transfer request — from/to_region_id will be determined by HO Executive during approval
       const { data, error } = await supabase
         .from("stock_transfer_requests")
         .insert({
           chemical_id: parseInt(transferForm.chemical_id),
-          from_region_id: parseInt(transferForm.from_region_id),
-          to_region_id: parseInt(transferForm.to_region_id),
-          from_district_id: null, // Null for regional transfers
+          from_region_id: null, // HO Executive will set source region on approval
+          to_region_id: null,   // HO Executive will set destination region on approval
+          from_district_id: null,
           to_district_id: null,
           quantity: parseInt(transferForm.quantity),
           reason: transferForm.reason,
@@ -416,40 +408,28 @@ export function RegionalStockTransfer() {
         .maybeSingle()
 
       if (rmRole && transferId) {
-        // Find the regional manager's location — first get regional location_id for from_region
-        const { data: regionLoc } = await supabaseNotify
-          .from("qcc_locations")
+        // Notify all active Regional Managers — HO Executive will assign regions during approval
+        const { data: rmUsers } = await supabaseNotify
+          .from("qcc_users")
           .select("id")
-          .eq("region_id", parseInt(transferForm.from_region_id))
-          .in("type", ["regional", "region"])
-          .maybeSingle()
+          .eq("role_id", rmRole.id)
+          .eq("active", true)
 
-        if (regionLoc) {
-          const { data: rmUsers } = await supabaseNotify
-            .from("qcc_users")
-            .select("id")
-            .eq("role_id", rmRole.id)
-            .eq("location_id", regionLoc.id)
-            .eq("active", true)
-
-          for (const rm of rmUsers || []) {
-            await supabaseNotify.from("notifications").insert({
-              recipient_id: rm.id,
-              notification_type_id: "regional_transfer_request",
-              title: "Regional Transfer Awaiting Your Approval",
-              message: `A regional chemical transfer of ${transferForm.quantity} units has been requested from your region. Please review and approve as Regional Manager.`,
-              severity: "WARNING",
-              data: { transfer_id: transferId },
-            })
-          }
+        for (const rm of rmUsers || []) {
+          await supabaseNotify.from("authorization_notifications").insert({
+            user_id: rm.id,
+            type: "regional_transfer_request",
+            title: "Regional Transfer Request Awaiting Review",
+            description: `${user.full_name} has requested a regional chemical transfer of ${transferForm.quantity} units. Review and forward to HO Executive for final approval.`,
+            read: false,
+            related_request_id: transferId,
+          })
         }
       }
 
       toast.success("Transfer request created. Regional Manager has been notified for approval.")
       setCreateDialogOpen(false)
       setTransferForm({
-        from_region_id: "",
-        to_region_id: "",
         chemical_id: "",
         quantity: "",
         reason: "",
@@ -741,13 +721,6 @@ export function RegionalStockTransfer() {
             open={createDialogOpen}
             onOpenChange={(open) => {
               setCreateDialogOpen(open)
-              // Auto-populate from_region_id for Regional Manager
-              if (open && isRegionalManager && user?.region_id) {
-                setTransferForm(f => ({ 
-                  ...f, 
-                  from_region_id: user.region_id!.toString() 
-                }))
-              }
             }}
           >
             <DialogTrigger asChild>
@@ -764,56 +737,10 @@ export function RegionalStockTransfer() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
-                {/* From Region - Auto-populated for Regional Managers */}
-                <div className="space-y-2">
-                  <Label>From Region *</Label>
-                  {isRegionalManager && user?.region_id ? (
-                    <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground font-medium">
-                      {regions.find(r => r.id === user.region_id)?.name || "Your Region"}
-                    </div>
-                  ) : (
-                    <Select
-                      value={transferForm.from_region_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, from_region_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select source region" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {regions.map((region) => (
-                          <SelectItem key={region.id} value={region.id.toString()}>
-                            {region.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label>To Region *</Label>
-                  <Select
-                    value={transferForm.to_region_id}
-                    onValueChange={(value) =>
-                      setTransferForm({ ...transferForm, to_region_id: value })
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select destination region" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {regions.map((region) => (
-                          <SelectItem
-                            key={region.id}
-                            value={region.id.toString()}
-                          >
-                            {region.name}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-md">
+                  <p className="text-sm text-blue-900">
+                    <strong>Note:</strong> The Head Office Executive will determine the source and destination regions during review and approval.
+                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -883,8 +810,6 @@ export function RegionalStockTransfer() {
                   onClick={handleCreateTransfer}
                   disabled={
                     loading ||
-                    !transferForm.from_region_id ||
-                    !transferForm.to_region_id ||
                     !transferForm.chemical_id ||
                     !transferForm.quantity ||
                     !transferForm.reason

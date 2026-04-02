@@ -180,7 +180,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const shouldRemoveInventoryFromKeepers = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
-    user?.user_roles?.name === "Head Office Central Stores Keeper"
+    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+    user?.user_roles?.name === "Regional Manager"
 
   // Inspection team: the four roles that must confirm batch inspections
   // Note: Security Officer is NOT part of the inspection team - they have read-only audit access
