@@ -428,8 +428,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.setFont('times', 'normal')
   pdf.text('DEPARTMENT', PAGE_WIDTH / 2, y, { align: 'center' })
   drawDottedLine(pdf, PAGE_WIDTH / 2 + 22, y, PAGE_WIDTH - MARGIN, y)
-  if (data.department) {
-    pdf.text(data.department, PAGE_WIDTH / 2 + 24, y - 1)
+  // Enhanced fallbacks for department
+  const dept = data.department || data.dept || data.department_name || ''
+  if (dept) {
+    pdf.text(dept.toString().substring(0, 40), PAGE_WIDTH / 2 + 24, y - 1)
   }
   y += 8
   
@@ -437,8 +439,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.text('Issue To', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 15, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('in accordance with', PAGE_WIDTH / 2 - 8, y)
-  if (data.issue_to || data.officer_name) {
-    pdf.text(data.issue_to || data.officer_name || '', MARGIN + 17, y - 1)
+  // Enhanced fallbacks for issue_to
+  const issueTo = data.issue_to || data.officer_name || data.issueTo || data.issued_to || ''
+  if (issueTo) {
+    pdf.text(issueTo.toString().substring(0, 40), MARGIN + 17, y - 1)
   }
   y += 8
   
@@ -446,8 +450,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.text('Requisition No', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 25, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('the following articles:', PAGE_WIDTH / 2 - 8, y)
-  if (data.requisition_number) {
-    pdf.text(data.requisition_number, MARGIN + 27, y - 1)
+  // Enhanced fallbacks for requisition_number
+  const reqNo = data.requisition_number || data.requisitionNumber || data.req_number || data.requisition_no || ''
+  if (reqNo) {
+    pdf.text(reqNo.toString().substring(0, 30), MARGIN + 27, y - 1)
   }
   y += 10
   

@@ -198,42 +198,55 @@ export function BatchInspectionRequest() {
 
   const handleCreateInspection = async () => {
     if (selectedBatches.length === 0) {
-      toast.error('Please select at least one batch')
+      toast.error('Please select at least one item')
       return
     }
 
     if (!user) {
-      toast.error('User not authenticated. Please refresh and try again.')
+      toast.error('Please refresh the page and try again')
       return
     }
 
     setIsLoading(true)
 
     try {
-      // Use server API route with service-role key to bypass RLS
+      console.log("[v0] Creating inspection with:", {
+        userId: user.id,
+        locationId: user.location_id || 1,
+        selectedCount: selectedBatches.length,
+        hasNotes: !!notes
+      })
+
       const response = await fetch('/api/inspections/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: user.id,
           locationId: user.location_id || 1,
-          notes,
+          notes: notes || null,
           selectedStockIds: selectedBatches,
         }),
       })
 
+      console.log("[v0] API response status:", response.status)
+      
       const result = await response.json()
-      if (!response.ok) throw new Error(result.error || 'Failed to create inspection request')
+      
+      console.log("[v0] API result:", result)
+      
+      if (!response.ok) {
+        throw new Error(result.error || `Server error: ${response.status}`)
+      }
 
-      toast.success(`Inspection ${result.request_number} created. ${selectedBatches.length} batch(es) locked.`)
+      toast.success(`Inspection ${result.request_number} started. ${selectedBatches.length} item${selectedBatches.length !== 1 ? 's' : ''} locked.`)
       setIsOpen(false)
       setSelectedBatches([])
       setNotes('')
       fetchBatches()
       fetchInspections()
     } catch (err: any) {
-      toast.error(err.message || 'Failed to create inspection request')
-      console.error(err)
+      console.error("[v0] Inspection creation error:", err)
+      toast.error(err.message || 'Could not start inspection request')
     } finally {
       setIsLoading(false)
     }
@@ -419,15 +432,15 @@ export function BatchInspectionRequest() {
           <DialogHeader>
             <DialogTitle>Create Inspection Request</DialogTitle>
             <DialogDescription>
-              Select chemical batches to inspect. Selected batches will be locked during inspection.
+              Select the chemicals you want to inspect. Once locked, they cannot be re-inspected.
             </DialogDescription>
           </DialogHeader>
 
-          {/* Info banner about auto-population and removal */}
-          <Alert className="bg-red-600 border-red-700">
-            <AlertTriangle className="h-4 w-4 text-white" />
-            <AlertDescription className="text-white text-sm">
-              <strong>Auto-Population:</strong> All uninspected batches are pre-selected. Inspected batches are automatically removed from this list to prevent duplicate inspections. You can deselect specific batches if needed.
+          {/* Info banner - shortened and Ghanaian-friendly */}
+          <Alert className="bg-amber-50 border-amber-200">
+            <AlertTriangle className="h-4 w-4 text-amber-700" />
+            <AlertDescription className="text-amber-800 text-sm">
+              <strong>Smart Pick:</strong> Already-inspected items are hidden. You can pick and choose which ones to add. The system keeps track so you don't inspect the same thing twice.
             </AlertDescription>
           </Alert>
 
@@ -440,7 +453,7 @@ export function BatchInspectionRequest() {
             <div className="space-y-4">
               <div className="space-y-3 max-h-96 overflow-y-auto">
                 {batches.map(batch => (
-                  <div key={batch.id} className="flex items-start space-x-3 p-3 border rounded-lg">
+                  <div key={batch.id} className="flex items-start space-x-3 p-3 border rounded-lg hover:bg-slate-50/50 transition-colors">
                     <input
                       type="checkbox"
                       id={`batch-${batch.id}`}
@@ -449,34 +462,37 @@ export function BatchInspectionRequest() {
                       className="mt-1 w-4 h-4 rounded border-border cursor-pointer"
                     />
                     <Label htmlFor={`batch-${batch.id}`} className="flex-1 cursor-pointer">
-                      <div className="font-medium">{batch.chemicals?.name}</div>
-                      <div className="text-xs text-muted-foreground">
-                        Stock: {batch.current_stock} {batch.chemicals?.measurement_unit} at {batch.qcc_locations?.name}
+                      <div className="font-medium text-sm">{batch.chemicals?.name}</div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        {batch.current_stock} {batch.chemicals?.measurement_unit} • {batch.qcc_locations?.name}
                       </div>
                     </Label>
                   </div>
                 ))}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="notes">Notes (optional)</Label>
+              <div className="space-y-3">
+                <Label htmlFor="notes">Any Special Notes? (Optional)</Label>
                 <Textarea
                   id="notes"
-                  placeholder="Add any inspection notes or special instructions..."
+                  placeholder="Tell us anything we should know..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
-                  className="resize-none"
-                  rows={3}
+                  className="resize-none text-sm"
+                  rows={2}
                 />
               </div>
 
-              <div className="text-sm text-muted-foreground">
-                {selectedBatches.length} batch(es) selected
+              <div className="flex items-center justify-between p-3 bg-slate-100 rounded-lg">
+                <span className="text-sm font-medium">
+                  {selectedBatches.length > 0 ? `Ready: ${selectedBatches.length} item${selectedBatches.length !== 1 ? 's' : ''}` : 'Pick items above to proceed'}
+                </span>
+                {selectedBatches.length > 0 && <CheckCircle2 className="h-5 w-5 text-green-600" />}
               </div>
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setIsOpen(false)}>
               Cancel
             </Button>
@@ -486,7 +502,7 @@ export function BatchInspectionRequest() {
               className="gap-2"
             >
               {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Create Inspection
+              {isLoading ? 'Starting...' : 'Start Inspection'}
             </Button>
           </DialogFooter>
         </DialogContent>
