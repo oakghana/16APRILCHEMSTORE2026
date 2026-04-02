@@ -1022,17 +1022,29 @@ setVoucherRows([emptyRow(), emptyRow(), emptyRow()])
                             variant="ghost" 
                             size="sm" 
                             onClick={() => {
+                              // Group all issuances with the same SIV/waybill number
+                              const sivNumber = r.waybill_number || r.requisition_number || `QCC-${r.id}`
+                              const groupedItems = issuances
+                                .filter(iss => (iss.waybill_number || iss.requisition_number || `QCC-${iss.id}`) === sivNumber)
+                                .map(iss => ({
+                                  quantity_figures: iss.number_of_units,
+                                  unit: iss.unit_type,
+                                  description: (iss.chemicals as any)?.name,
+                                  ledger_folio: '',
+                                  rate: 0
+                                }))
+                              
                               const voucherData = {
-                                voucherNumber: r.waybill_number || r.requisition_number || `QCC-${r.id}`,
+                                voucherNumber: sivNumber,
                                 department: r.department || 'N/A',
                                 officer_rank: r.officer_rank || 'N/A',
                                 officer_name: r.officer_name || 'N/A',
                                 date_issued: r.issuance_date,
-                                items: [{ quantity_figures: r.number_of_units, unit: r.unit_type, description: (r.chemicals as any)?.name, ledger_folio: '', rate: 0 }],
+                                items: groupedItems,
                               }
                               const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
-                              downloadPDF(pdf, `Chemical-Issuance-${r.requisition_number || r.id}.pdf`)
-                              toast.success('Voucher downloaded')
+                              downloadPDF(pdf, `Chemical-Issuance-${sivNumber}.pdf`)
+                              toast.success(`Voucher downloaded with ${groupedItems.length} item(s)`)
                             }}
                             title="Download voucher"
                           >

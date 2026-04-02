@@ -144,7 +144,7 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.rect(colStarts[4], y, colWidths[4], 5)
   pdf.text('Amount', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
   pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
-  pdf.text('GH₵', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.text('GHC', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
   pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
   pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
   
@@ -158,12 +158,14 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows with dotted lines
+  // Table rows - ONLY show actual items, no empty rows for single entries
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
   const rowHeight = 8
-  const numRows = Math.max(data.items?.length || 0, 12)
+  const actualItems = data.items?.length || 0
+  // Only add empty rows if there are multiple items (minimum 3 rows), otherwise just show the actual items
+  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 3)
   
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
@@ -190,9 +192,6 @@ export function generateStoreReceiptVoucherPDF(data: any) {
       pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
     }
-    
-    // Add dotted line inside each cell
-    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
     
     y += rowHeight
     
@@ -477,7 +476,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.rect(colStarts[4], y, colWidths[4], 5)
   pdf.text('Amount', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
   pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
-  pdf.text('GH₵', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.text('GHC', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
   pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
   pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
   

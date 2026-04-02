@@ -52,22 +52,28 @@ export class AuditLogger {
 
       // Build audit entry matching the actual audit_logs table schema
       // Columns: id, user_id, user_email, action, table_name, record_id, old_values, new_values, description, severity, ip_address, user_agent, session_id, created_at
+      // record_id is bigint so we need to handle it carefully - only parse if numeric
+      let recordIdParsed: number | null = null
+      if (entry.recordId) {
+        const parsed = parseInt(entry.recordId, 10)
+        recordIdParsed = isNaN(parsed) ? null : parsed
+      }
+
       const auditEntry = {
         user_id: userId,
         user_email: userEmail,
         action: entry.action,
         table_name: entry.tableName || null,
-        record_id: entry.recordId ? parseInt(entry.recordId) : null,
+        record_id: recordIdParsed,
         old_values: entry.oldValues || null,
         new_values: entry.newValues || null,
-        description: `[${entry.module}] ${entry.description}`,
+        description: `[${entry.module || 'SYSTEM'}] ${entry.description}`,
         severity: entry.severity || "INFO",
         ip_address: null, // Server-side only
         user_agent: clientInfo.userAgent,
         session_id: clientInfo.sessionId,
       }
 
-      console.log("[v0] Inserting audit log entry:", auditEntry)
       const { error } = await this.supabase.from("audit_logs").insert([auditEntry])
 
       if (error) {
