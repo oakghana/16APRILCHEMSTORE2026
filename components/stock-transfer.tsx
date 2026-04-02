@@ -778,8 +778,13 @@ export function StockTransfer() {
     )[0]?.current_stock || 0
   }, [districtStocks, transferForm.from_district_id, transferForm.chemical_id])
 
-  const hasAccess = isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
+  // Check if user has access to stock transfers
+  const hasAccess = Boolean(
+    isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || 
+    isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
+  )
 
+  // Render access denied message for unauthorized users
   if (!hasAccess) {
     return (
       <Card>
@@ -793,6 +798,7 @@ export function StockTransfer() {
     )
   }
 
+  // Main component render for authorized users
   return (
     <Tabs defaultValue="district" className="w-full">
       <TabsList>
@@ -800,7 +806,6 @@ export function StockTransfer() {
           <Building2 className="h-4 w-4 mr-2" />
           District Stocks
         </TabsTrigger>
-        {/* Regional Stocks tab — visible to Regional Store Keepers, Regional Managers, HO Central Keeper, and HO Executive */}
         {(isRegionalStoreKeeper || isRegionalManager || isHOCentralKeeper || isHOExecutive || isAdmin) && (
           <TabsTrigger value="regional">
             <Globe className="h-4 w-4 mr-2" />
@@ -809,10 +814,9 @@ export function StockTransfer() {
         )}
       </TabsList>
 
-      {/* District Transfers Tab */}
       <TabsContent value="district" className="mt-4">
         <div className="space-y-4">
-      <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold">Stock Transfers</h2>
           <p className="text-muted-foreground">
