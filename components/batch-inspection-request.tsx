@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight, FlaskConical, Calculator } from 'lucide-react'
 import { toast } from 'sonner'
+import { ResearchBatchInspection } from '@/components/research-batch-inspection'
 
 export function BatchInspectionRequest() {
   const supabase = createClient()

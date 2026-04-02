@@ -276,6 +276,44 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   }
 
   const handleIssueClick = async (requisition: any) => {
+    // Check if the chemical batch has head office inspection completed
+    try {
+      const firstItem = requisition.requisition_items?.[0]
+      const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id
+      
+      if (chemicalId) {
+        // Find the batch inspection for this chemical
+        const { data: batchInspections } = await supabase
+          .from('inspection_batches')
+          .select('*')
+          .eq('chemical_id', chemicalId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+        
+        const latestBatch = batchInspections?.[0]
+        
+        // Check if head office inspection is completed
+        if (!latestBatch?.unlocked_at) {
+          systemToasts.error(
+            'Inspection Pending',
+            'Head Office inspection must be completed before issuance. Please contact the inspection team.'
+          )
+          return
+        }
+        
+        // Check if research approval is completed
+        if (latestBatch.research_approval_status !== 'approved') {
+          systemToasts.error(
+            'Research Approval Pending',
+            'Research department must approve the inspection details before issuance. Please contact Research department.'
+          )
+          return
+        }
+      }
+    } catch (err) {
+      console.warn('[v0] Error checking batch inspection status:', err)
+    }
+    
     setSelectedRequisition(requisition)
     setIsIssueDialogOpen(true)
     
@@ -315,33 +353,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       date_received: new Date().toISOString().split('T')[0], // Auto-populate today's date
       storekeeper_name: user?.full_name || user?.name || '', // Auto-populate current user name
     })
-  }
-
-    // Check if inspection is required and completed for THIS BATCH
-    if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
-      systemToasts.error('Inspection Pending', `All inspection teams must confirm before this batch can be issued. ${requisition.inspection_status}`)
-      return
-    }
-
-    // Check if requisition is already being worked on (issuance in progress)
-    if (requisition.issuance_status && requisition.issuance_status !== 'completed') {
-      systemToasts.error('Requisition In Progress', `This requisition is already being worked on (${requisition.issuance_status}). An issuance record already exists.`)
-      return
-    }
-
-    if (onStartIssuance) {
-      // Delegate to parent (chemical-dashboard) which will open the full IssuanceTracking form pre-populated
-      onStartIssuance(requisition)
-    } else {
-      // Fallback: open own simple dialog
-      setSelectedRequisition(requisition)
-      setIsIssueDialogOpen(true)
-      const itemRates: Record<number, number> = {}
-      requisition.requisition_items.forEach((item: any) => {
-        itemRates[item.id] = item.unit_price || 0
-      })
-      setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
-    }
   }
 
   const handleGenerateVoucher = async () => {
@@ -875,7 +886,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                 <div><span className="font-semibold text-muted-foreground">Officer:</span> {selectedRequisition.officer_name}</div>
                 <div><span className="font-semibold text-muted-foreground">Department:</span> {selectedRequisition.department}</div>
                 <div><span className="font-semibold text-muted-foreground">Requisition No:</span> {selectedRequisition.requisition_number}</div>
-                              <div><span className="font-semibold text-muted-foreground">Date:</span> {formatDateToDDMMYYYY(selectedRequisition.created_at)}</div>
+                <div><span className="font-semibold text-muted-foreground">Date:</span> {formatDateToDDMMYYYY(selectedRequisition.created_at)}</div>
               </div>
 
               {/* Chemical Items Table */}
