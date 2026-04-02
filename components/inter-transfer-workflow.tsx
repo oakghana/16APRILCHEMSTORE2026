@@ -55,6 +55,15 @@ import { useAuth } from "@/lib/auth"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { generateMaterialGoodsReturnPDF, downloadPDF } from "@/lib/pdf-generator"
 import { transferStock } from "@/lib/stock-transaction-processor"
+import {
+  getDistrictTransferApprovalFlow,
+  getRegionalTransferApprovalFlow,
+  getNextApproverForTransfer,
+  getTransferWorkflowSummary,
+  validateTransferRequest,
+  type TransferType,
+  type InitiatorLevel,
+} from "@/utils/transfer-approval-workflow"
 
 // Types
 interface TransferRequest {
@@ -109,26 +118,33 @@ interface Chemical {
   measurement_unit: string
 }
 
-// Workflow approval rules based on user requirements
-// Updated per spec: Zonal Officer added for inter-district transfers, DSK role removed
+// Workflow approval rules based on CORRECTED spec:
+// District Level: District Officer/Zonal Officer → Regional Manager → HO Executive (if material return)
+// Regional Level: Regional Manager → HO Executive → Other RM (consult if inter-regional) → Both RMs & SKs execute
 const APPROVAL_WORKFLOWS = {
-  // District to another District within same zone
-  district_intra_zone: {
-    initiator: "District Officer",
-    approver: "Zonal Officer",
-    executor: "District Officer", // DO now handles issuance (DSK removed)
-  },
-  // District to another District in different zone or to Region/HO
-  district_inter_zone: {
-    initiator: "District Officer",
+  // District transfers - all go to Regional Manager
+  district_transfer: {
+    initiator: "District Officer / Zonal Officer",
     approver: "Regional Manager",
-    executor: "District Officer", // DO now handles issuance (DSK removed)
+    executor: "District Officer",
   },
-  // Region to Head Office or another Region
-  region: {
+  // District material returns - escalates to HO Executive
+  district_material_return: {
+    initiator: "District Officer / Zonal Officer",
+    approvers: ["Regional Manager", "Head Office Executive"],
+    executor: "District Officer",
+  },
+  // Regional transfers
+  regional_transfer: {
     initiator: "Regional Manager",
     approver: "Head Office Executive",
     executor: "Regional Store Keeper",
+  },
+  // Inter-regional transfers - requires consultation with other RM
+  inter_regional_transfer: {
+    initiator: "Regional Manager",
+    approvers: ["Head Office Executive", "Regional Manager (Other Region - Consultation)"],
+    executors: ["Regional Manager", "Regional Store Keeper", "Regional Manager (Other Region)", "Regional Store Keeper (Other Region)"],
   },
 }
 
@@ -449,14 +465,28 @@ export function InterTransferWorkflow() {
     })
   }
 
-  const determineCurrentApprover = (locationType: string | undefined, status: string, isIntraZone: boolean = false): string => {
+  const determineCurrentApprover = (
+    locationType: string | undefined,
+    status: string,
+    isMaterialReturn: boolean = false,
+    isInterRegionalTransfer: boolean = false
+  ): string => {
     if (status !== "pending") return ""
-    // For district transfers, Zonal Officer approves intra-zone transfers
-    if (locationType === "district" || locationType === "District") {
-      return isIntraZone ? "Zonal Officer" : "Regional Manager"
-    }
-    if (locationType === "region" || locationType === "Regional") return "Head Office Executive"
-    return ""
+
+    // Determine initiator level from location type
+    const initiatorLevel: InitiatorLevel =
+      locationType === "region" || locationType === "Regional" ? "regional" : "district"
+
+    // Get the next approver for this transfer type
+    const nextApprover = getNextApproverForTransfer(
+      status,
+      "inter_transfer",
+      initiatorLevel,
+      isInterRegionalTransfer,
+      isMaterialReturn
+    )
+
+    return nextApprover || ""
   }
 
   const generateRequestNumber = async (): Promise<string> => {
@@ -847,33 +877,47 @@ export function InterTransferWorkflow() {
         </div>
       </div>
 
-      {/* Workflow Info Card */}
+      {/* Workflow Info Card - CORRECTED FLOWS */}
       <Card className="bg-gradient-to-r from-emerald-50 to-teal-50 border-emerald-200">
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
             <ArrowRightLeft className="h-5 w-5 text-emerald-600" />
-            Approval Workflow
+            Approval Workflow & Status
           </CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-            <div className="flex items-start gap-3">
-              <Building2 className="h-5 w-5 text-emerald-600 mt-0.5" />
-              <div>
+            <div className="flex items-start gap-3 pb-3 border-b md:border-b-0 md:border-r">
+              <Building2 className="h-5 w-5 text-emerald-600 mt-0.5 flex-shrink-0" />
+              <div className="space-y-2">
                 <p className="font-medium">District Level</p>
-                <p className="text-muted-foreground">
-                  District Officer initiates → Zonal Officer approves → District Officer executes
-                </p>
+                <ul className="text-muted-foreground space-y-1 text-xs">
+                  <li>• District Officer/Zonal Officer initiates</li>
+                  <li>• Request escalates to Regional Manager</li>
+                  <li>• If Material Return → escalates to HO Executive</li>
+                  <li>• District Officer executes approved transfers</li>
+                </ul>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <Globe className="h-5 w-5 text-teal-600 mt-0.5" />
-              <div>
+              <Globe className="h-5 w-5 text-teal-600 mt-0.5 flex-shrink-0" />
+              <div className="space-y-2">
                 <p className="font-medium">Regional Level</p>
-                <p className="text-muted-foreground">
-                  Regional Manager initiates → HO Executive approves → Regional SK executes
-                </p>
+                <ul className="text-muted-foreground space-y-1 text-xs">
+                  <li>• Regional Manager initiates transfer</li>
+                  <li>• HO Executive approves</li>
+                  <li>• Inter-Regional: Consult other Regional Manager</li>
+                  <li>• Both RMs & Regional SKs execute transfer</li>
+                </ul>
               </div>
+            </div>
+          </div>
+          <div className="text-xs text-muted-foreground border-t pt-3">
+            <p className="font-medium mb-1">Transfer Types:</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <span className="bg-blue-50 px-2 py-1 rounded">Inter-Transfer: Between locations</span>
+              <span className="bg-orange-50 px-2 py-1 rounded">Material Return: Return to source</span>
+              <span className="bg-purple-50 px-2 py-1 rounded">Inter-Regional: Between regions</span>
             </div>
           </div>
         </CardContent>
