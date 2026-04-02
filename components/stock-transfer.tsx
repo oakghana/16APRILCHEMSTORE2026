@@ -82,11 +82,12 @@ export function StockTransfer() {
     user?.user_roles?.name === "Head Office Account Head"
   const canApproveInit =
     user?.user_roles?.name === "District Officer" ||
+    user?.user_roles?.name === "Zonal Officer" ||
     user?.user_roles?.name === "Admin"
-  const isDistrictSKInit = user?.user_roles?.name === "District Store Keeper"
+  const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isHOViewOnlyInit ? "all-transfers"
-      : isDistrictSKInit ? "all-transfers"
+      : isZonalOfficerInit ? "approve"
       : canApproveInit ? "approve"
       : "create"
   )
@@ -105,14 +106,14 @@ export function StockTransfer() {
 
   const [transferForm, setTransferForm] = useState({
     from_district_id: "",
-    to_district_id: "",
     chemical_id: "",
     quantity: "",
     reason: "",
   })
 
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
-  const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
+  // DSK role removed - District Officer now handles all district operations
+  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
   const isRegionalManager = user?.user_roles?.name === "Regional Manager"
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
@@ -121,10 +122,10 @@ export function StockTransfer() {
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   // HO Central SK and HO Account Head are view-only (cannot approve/reject)
   const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
-  // CORRECTED: Regional Manager approves first, then Head Office Executive gives final approval
-  const canApprove = isRegionalManager || isHOExecutive || isAdmin
-  // Regional Manager, District Officer, and Store Keepers can initiate transfer requests
-  const canInitiateTransfer = isRegionalStoreKeeper || isDistrictStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
+  // Approval chain: Zonal Officer (inter-district within zone) → Regional Manager → HO Executive
+  const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
+  // Regional Manager, District Officer, Zonal Officer, and Store Keepers can initiate transfer requests
+  const canInitiateTransfer = isRegionalStoreKeeper || isZonalOfficer || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
   const isHOApprover = isHOExecutive || isAdmin
 
@@ -134,16 +135,23 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // Get districts in the user's region
       let query = supabase
         .from("qcc_locations")
         .select("id, name, region_id")
         .eq("type", "District")
         .eq("active", true)
 
-      // Regional SK can only see districts in their region
-      if (isRegionalStoreKeeper && user.region_id) {
+      // Regional Manager and Regional SK: only districts in their region
+      if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
         query = query.eq("region_id", user.region_id)
+      }
+      // Zonal Officer: only districts in their region (refine by zone when zone_id available)
+      else if (isZonalOfficer && user.region_id) {
+        query = query.eq("region_id", user.region_id)
+      }
+      // District Officer: only their own district
+      else if (isDistrictOfficer && user.location_id) {
+        query = query.eq("id", user.location_id)
       }
 
       const { data, error } = await query
@@ -158,15 +166,18 @@ export function StockTransfer() {
   const loadChemicals = async () => {
     try {
       const supabase = createClient()
+      // Load ALL active chemicals in the database for selection
       const { data, error } = await supabase
         .from("chemicals")
         .select("id, name, measurement_unit")
         .eq("active", true)
+        .order("name", { ascending: true })
 
       if (error) throw error
       setChemicals(data || [])
     } catch (error: any) {
       console.error("Error loading chemicals:", error)
+      toast.error("Failed to load chemicals")
     }
   }
 
@@ -176,7 +187,7 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // Get stock levels for districts in the region
+      // Get stock levels for districts
       let stockQuery = supabase
         .from("chemical_stock")
         .select(`
@@ -185,7 +196,7 @@ export function StockTransfer() {
           location_id,
           current_stock,
           chemicals(name, measurement_unit),
-          qcc_locations(name, region_id, type)
+          qcc_locations(name, region_id, zone_id, type)
         `)
         .gt("current_stock", 0)
 
@@ -193,12 +204,21 @@ export function StockTransfer() {
 
       if (error) throw error
 
-      // Filter to only district locations in user's region
+      // Determine region/zone scoping based on role
       const filteredStocks = (stockData || [])
         .filter((stock: any) => {
           if (!stock.qcc_locations) return false
           if (stock.qcc_locations.type !== "District") return false
-          if (isRegionalStoreKeeper && user.region_id) {
+          // Regional Manager and Regional Store Keeper: only their region
+          if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
+            return stock.qcc_locations.region_id === user.region_id
+          }
+          // District Officer: only their own district
+          if (isDistrictOfficer && user.location_id) {
+            return stock.location_id === user.location_id
+          }
+          // Zonal Officer: only their zone (via zone_id if available, else region)
+          if (isZonalOfficer && user.region_id) {
             return stock.qcc_locations.region_id === user.region_id
           }
           return true
@@ -230,12 +250,18 @@ export function StockTransfer() {
         .select("*")
         .order("created_at", { ascending: false })
 
-      if (isHOViewOnly || isAdmin) {
-        // HO view-only roles and Admin see all transfers
-      } else if (isRegionalStoreKeeper) {
+      if (isHOViewOnly || isAdmin || isHOExecutive) {
+        // HO roles and Admin see all transfers
+      } else if (isZonalOfficer) {
+        // Zonal Officer sees transfers within their zone
+        // TODO: Filter by zone_id when available on user
         query = query.eq("requested_by", user.id)
-      } else if (isDistrictStoreKeeper) {
-        query = query.eq("to_district_id", user.location_id)
+      } else if (isRegionalStoreKeeper || isRegionalManager) {
+        // Regional roles see transfers in their region
+        query = query.eq("requested_by", user.id)
+      } else if (isDistrictOfficer) {
+        // District Officer sees transfers involving their district
+        query = query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
       }
 
       const { data, error } = await query
@@ -358,13 +384,13 @@ export function StockTransfer() {
         return
       }
 
-      // Create transfer request
+      // Create transfer request (to_district_id will be set by Regional Manager during approval)
       const { data, error } = await supabase
         .from("stock_transfer_requests")
         .insert({
           chemical_id: parseInt(transferForm.chemical_id),
           from_district_id: parseInt(transferForm.from_district_id),
-          to_district_id: parseInt(transferForm.to_district_id),
+          to_district_id: null, // Regional Manager will decide destination
           quantity: parseInt(transferForm.quantity),
           reason: transferForm.reason,
           requested_by: user.id,
@@ -403,13 +429,12 @@ export function StockTransfer() {
       }
 
       toast.success("Transfer request created", {
-        description: "The Regional Manager has been notified for approval",
+        description: "The Regional Manager will determine the destination district",
       })
 
       setCreateDialogOpen(false)
       setTransferForm({
         from_district_id: "",
-        to_district_id: "",
         chemical_id: "",
         quantity: "",
         reason: "",
@@ -629,14 +654,15 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  // Access check: Allow Regional/District Store Keepers, District Officers, Regional Managers, HO roles, and Admin
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
+  // Access check: Allow Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, HO roles, and Admin
+  // DSK role removed - District Officer now handles all district operations
+  if (!isRegionalStoreKeeper && !isZonalOfficer && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers, District Officers, Regional Managers, and Head Office staff.
+            Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
           </p>
         </CardContent>
       </Card>
@@ -727,27 +753,10 @@ export function StockTransfer() {
                     </Select>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label>To District *</Label>
-                    <Select
-                      value={transferForm.to_district_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, to_district_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select destination district" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {districts
-                          .filter((d) => d.id.toString() !== transferForm.from_district_id)
-                          .map((district) => (
-                            <SelectItem key={district.id} value={district.id.toString()}>
-                              {district.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="space-y-2 p-3 bg-blue-50 border border-blue-200 rounded-md">
+                    <p className="text-sm text-blue-900">
+                      <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
+                    </p>
                   </div>
 
                   <div className="space-y-2">
@@ -776,9 +785,12 @@ export function StockTransfer() {
                             >
                               <div className="flex flex-col">
                                 <span>{chemical.name}</span>
-                                <span className="text-xs text-muted-foreground">
-                                  Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                                </span>
+                                {/* Only show available stock to HO users */}
+                                {(isHOExecutive || isHOCentralKeeper || isHOAccountHead || isAdmin) && (
+                                  <span className="text-xs text-muted-foreground">
+                                    Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                                  </span>
+                                )}
                               </div>
                             </SelectItem>
                           )
@@ -836,7 +848,6 @@ export function StockTransfer() {
                     disabled={
                       loading ||
                       !transferForm.from_district_id ||
-                      !transferForm.to_district_id ||
                       !transferForm.chemical_id ||
                       !transferForm.quantity ||
                       !transferForm.reason
@@ -883,7 +894,7 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
+          {(isHOViewOnly || isAdmin || isZonalOfficer) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -895,7 +906,7 @@ export function StockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
+        {(isHOViewOnly || isAdmin || isZonalOfficer) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (
@@ -907,8 +918,9 @@ export function StockTransfer() {
                 </Card>
               ) : (
                 transferRequests.map((request) => {
+                  // District Officer can receive approved transfers to their district
                   const canReceive =
-                    isDistrictStoreKeeper &&
+                    isDistrictOfficer &&
                     request.status === 'approved' &&
                     request.to_district_id === user?.location_id
 

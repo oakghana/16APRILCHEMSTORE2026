@@ -23,6 +23,7 @@ import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
@@ -196,14 +197,23 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       }))
 
       // Exclude requisitions already issued/inactive from pending and in-progress buckets
-      // FIXED: Properly categorize based on status and issuance_status
-      const notYetIssued = enrichedApproved.filter(req => req.status !== 'issued' && req.status !== 'inactive')
+      // Accept all approved status variants: Approved, approved, account_approved, ho_approved
+      const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+      const notYetIssued = enrichedApproved.filter(req => 
+        req.status !== 'issued' && 
+        req.status !== 'inactive' && 
+        req.status !== 'rejected'
+      )
       
-      // Pending Issuances: Status = 'Approved' AND no issuance_status yet (voucher not generated)
-      const pending = notYetIssued.filter(req => !req.issuance_status && req.status === 'Approved')
+      // Pending Issuances: Has approved status AND no issuance_status yet (voucher not generated)
+      const pending = notYetIssued.filter(req => 
+        !req.issuance_status && approvedStatuses.includes(req.status)
+      )
       
-      // In Progress: Status = 'Approved' AND issuance_status exists but not 'completed'
-      const inProgress = notYetIssued.filter(req => req.issuance_status && req.issuance_status !== 'completed')
+      // In Progress: Has approved status AND issuance_status exists but not 'completed'
+      const inProgress = notYetIssued.filter(req => 
+        req.issuance_status && req.issuance_status !== 'completed'
+      )
       
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
@@ -345,14 +355,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       pdf.text(`Date Issued: ${formatDateToDDMMYYYY(new Date())}`, 20, yPosition)
       yPosition += 12
 
-      // Table headers
+      // Table headers - Ledger Folio removed
       pdf.setFont(undefined, 'bold')
       pdf.text('Quantity', 20, yPosition)
       pdf.text('Unit', 50, yPosition)
-      pdf.text('Article', 75, yPosition)
-      pdf.text('Ledger Folio', 130, yPosition)
-      pdf.text('Rate', 155, yPosition)
-      pdf.text('Amount GH₵', 180, yPosition)
+      pdf.text('Article (Chemical)', 75, yPosition)
+      pdf.text('Rate (GHC)', 145, yPosition)
+      pdf.text('Amount (GHC)', 175, yPosition)
       yPosition += 8
 
       // Table content
@@ -363,10 +372,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         const chem = item.chemical || item.chemicals
         pdf.text(item.quantity_figures?.toString() || '', 20, yPosition)
         pdf.text(chem?.measurement_unit || '', 50, yPosition)
-        pdf.text(chem?.name?.substring(0, 40) || item.description?.substring(0, 40) || '', 75, yPosition)
-        pdf.text(issueFormData.ledger_folio || '', 130, yPosition)
-        pdf.text(itemRate.toFixed(2), 155, yPosition)
-        pdf.text(itemAmount.toFixed(2), 180, yPosition)
+        pdf.text(chem?.name?.substring(0, 50) || item.description?.substring(0, 50) || '', 75, yPosition)
+        pdf.text(itemRate.toFixed(2), 145, yPosition)
+        pdf.text(itemAmount.toFixed(2), 175, yPosition)
         yPosition += 6
         if (yPosition > pageHeight - 30) {
           pdf.addPage()
@@ -377,7 +385,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       // Totals
       yPosition += 6
       pdf.setFont(undefined, 'bold')
-      pdf.text(`TOTAL: GH₵ ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`, 180, yPosition, { align: 'right' })
+      pdf.text(`TOTAL: GHC ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`, 180, yPosition, { align: 'right' })
 
       // Signatures
       yPosition = pageHeight - 40
@@ -556,6 +564,16 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {/* Stock Level Information */}
+                    {req.requisition_items?.length > 0 && (
+                      <StockLevelInfoPanel
+                        chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                        locationId={user?.location_id}
+                        showAggregated={true}
+                        className="mb-3"
+                      />
+                    )}
+
                     {/* Items List — chemical alias from fetch API join */}
                     <div className="space-y-2">
                       <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>

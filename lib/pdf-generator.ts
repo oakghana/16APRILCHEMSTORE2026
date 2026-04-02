@@ -1,534 +1,905 @@
 import jsPDF from 'jspdf'
 import { formatDateToDDMMYYYY, formatCurrency } from '@/lib/date-formatter'
+import { numberToWords } from '@/lib/number-to-words'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
+ * Designed to match official COCOBOD paper forms exactly
+ * 
+ * Design Rules:
+ * - Black and white only
+ * - A4 Portrait
+ * - Serif/typewriter-style fonts
+ * - Solid and dotted ruling lines
+ * - No colors, logos, icons, cards, shadows, or rounded corners
+ * - Printed-form look matching hard-copy stationery
+ * - NO P.I.D references
+ * - NO Folio / Ledger Folio fields
  */
 
 export interface PDFOptions {
   pageSize?: 'a4' | 'letter'
   margins?: { top: number; right: number; bottom: number; left: number }
-  fontSizeBody?: number
-  fontSizeHeader?: number
-  lineHeight?: number
 }
 
-const DEFAULT_OPTIONS: PDFOptions = {
-  pageSize: 'a4',
-  margins: { top: 20, right: 20, bottom: 20, left: 20 },
-  fontSizeBody: 10,
-  fontSizeHeader: 14,
-  lineHeight: 5,
-}
+const MARGIN = 20
+const PAGE_WIDTH = 210 // A4 width in mm
+const PAGE_HEIGHT = 297 // A4 height in mm
+const CONTENT_WIDTH = PAGE_WIDTH - (2 * MARGIN)
 
-// Base64 encoded CHEMSTORE logo - embedded directly for PDF generation
-const CHEMSTORE_LOGO_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-
-/**
- * Add CHEMSTORE logo/branding to PDF header with proper positioning
- */
-function addLogotoPDF(pdf: jsPDF, pageWidth: number) {
-  try {
-    // Add visual branding circle on top-left
-    pdf.setDrawColor(139, 69, 19) // Brown color for QCC branding
-    pdf.setLineWidth(1.5)
-    pdf.circle(12, 14, 8, 'S') // Circle for logo space
-    
-    // Add branding text
-    pdf.setFontSize(5)
-    pdf.setFont(undefined, 'bold')
-    pdf.text('QCC', 12, 15, { align: 'center' })
-    
-    // Add QCC CHEMSTORE text on top right
-    pdf.setFontSize(8)
-    pdf.setFont(undefined, 'bold')
-    pdf.setTextColor(139, 69, 19) // Brown color for text
-    pdf.text('QUALITY CONTROL COMPANY LTD', pageWidth - 10, 10, { align: 'right' })
-    pdf.setFontSize(7)
-    pdf.text('(COCOBOD) CHEMSTORE', pageWidth - 10, 14, { align: 'right' })
-    
-    // Reset color
-    pdf.setTextColor(0, 0, 0)
-    
-  } catch (error) {
-    console.warn('Could not add logo to PDF:', error)
+// Helper to draw dotted line
+function drawDottedLine(pdf: jsPDF, x1: number, y1: number, x2: number, y2: number, dotSpacing = 1.5) {
+  const length = Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
+  const dots = Math.floor(length / dotSpacing)
+  const dx = (x2 - x1) / dots
+  const dy = (y2 - y1) / dots
+  
+  for (let i = 0; i < dots; i += 2) {
+    const startX = x1 + dx * i
+    const startY = y1 + dy * i
+    const endX = x1 + dx * (i + 0.5)
+    const endY = y1 + dy * (i + 0.5)
+    pdf.line(startX, startY, endX, endY)
   }
 }
 
-/**
- * Generate Chemical Issuance Voucher PDF - Modern Design
- */
-export function generateChemicalIssuanceVoucherPDF(voucherData: any) {
-  const pdf = new jsPDF()
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-  const margin = 15
-  const contentWidth = pageWidth - (2 * margin)
-  let yPosition = margin
+// Helper to draw underline blank space
+function drawUnderlineSpace(pdf: jsPDF, x: number, y: number, width: number) {
+  pdf.setLineWidth(0.3)
+  pdf.line(x, y + 1, x + width, y + 1)
+}
 
-  // Header Section - Logo and Title
-  pdf.setDrawColor(139, 69, 19) // Brown color
-  pdf.setLineWidth(0.5)
-  
-  // Draw top border line
-  pdf.line(margin, yPosition, pageWidth - margin, yPosition)
-  yPosition += 3
-
-  // Logo circle on the left
-  pdf.setDrawColor(139, 69, 19)
-  pdf.setLineWidth(2)
-  pdf.circle(margin + 5, yPosition + 4, 5, 'S')
-  pdf.setFontSize(6)
-  pdf.setFont(undefined, 'bold')
-  pdf.setTextColor(139, 69, 19)
-  pdf.text('QCC', margin + 5, yPosition + 5, { align: 'center' })
-
-  // Title and company info centered
-  pdf.setFontSize(11)
-  pdf.setFont(undefined, 'bold')
-  pdf.setTextColor(0, 0, 0)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition + 2, { align: 'center' })
-  
-  pdf.setFontSize(10)
-  pdf.text('STORE ISSUE VOUCHER', pageWidth / 2, yPosition + 7, { align: 'center' })
-  
-  // Serial number on the right
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'bold')
-  pdf.setTextColor(139, 69, 19)
-  pdf.text(`Serial No: ${voucherData.voucherNumber || 'N/A'}`, pageWidth - margin, yPosition + 2, { align: 'right' })
-  
-  yPosition += 16
-
-  // Details section
-  pdf.setFont(undefined, 'normal')
-  pdf.setFontSize(9)
-  pdf.setTextColor(0, 0, 0)
-  
-  const detailsY = yPosition
-  pdf.text(`Department: ${voucherData.department || 'N/A'}`, margin, detailsY)
-  pdf.text(`Officer: ${voucherData.officer_name || 'N/A'}`, margin, detailsY + 5)
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(voucherData.date_issued || new Date()))}`, margin, detailsY + 10)
-  
-  yPosition += 16
-
-  // Table section
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'bold')
-  
-  // Table headers background
-  pdf.setFillColor(220, 220, 220)
-  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
-  
-  pdf.text('Qty', margin + 2, yPosition + 1)
-  pdf.text('Unit', margin + 15, yPosition + 1)
-  pdf.text('Description', margin + 30, yPosition + 1)
-  pdf.text('Rate (GHc)', margin + 120, yPosition + 1)
-  pdf.text('Amount (GHc)', margin + 155, yPosition + 1)
-  
-  yPosition += 7
-
-  // Table rows
-  pdf.setFont(undefined, 'normal')
-  let totalAmount = 0
-  if (voucherData.items && voucherData.items.length > 0) {
-    voucherData.items.forEach((item: any) => {
-      const itemAmount = (item.quantity_figures || 0) * (item.rate || 0)
-      totalAmount += itemAmount
-
-      const qty = item.quantity_figures?.toString() || '0'
-      const unit = item.unit || ''
-      const description = (item.description || '').substring(0, 35)
-      const rate = formatCurrency(item.rate || 0, '', 2)
-      const amount = formatCurrency(itemAmount, '', 2)
-
-      pdf.text(qty, margin + 2, yPosition)
-      pdf.text(unit, margin + 15, yPosition)
-      pdf.text(description, margin + 30, yPosition)
-      pdf.text(rate, margin + 120, yPosition, { align: 'right' })
-      pdf.text(amount, margin + 155, yPosition, { align: 'right' })
-      
-      yPosition += 5
-
-      if (yPosition > pageHeight - 25) {
-        pdf.addPage()
-        yPosition = margin
-      }
-    })
-  }
-
-  yPosition += 5
-
-  // Total line
-  pdf.setDrawColor(139, 69, 19)
-  pdf.setLineWidth(0.5)
-  pdf.line(margin + 100, yPosition, pageWidth - margin, yPosition)
-  yPosition += 4
-
-  pdf.setFont(undefined, 'bold')
-  pdf.setFontSize(10)
-  const totalFormatted = formatCurrency(totalAmount, 'GHc', 2)
-  pdf.text(`TOTAL: ${totalFormatted}`, pageWidth - margin, yPosition, { align: 'right' })
-  
-  yPosition += 12
-
-  // Signature section
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'normal')
-  pdf.line(margin, yPosition, margin + 40, yPosition)
-  pdf.text('Storekeeper Signature', margin + 20, yPosition + 3, { align: 'center' })
-  
-  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
-  pdf.text('Receiving Officer Signature', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
-
-  return pdf
+// Helper to add centered header text
+function addCenteredHeader(pdf: jsPDF, text: string, y: number, fontSize: number, bold = false) {
+  pdf.setFontSize(fontSize)
+  pdf.setFont('times', bold ? 'bold' : 'normal')
+  pdf.text(text, PAGE_WIDTH / 2, y, { align: 'center' })
 }
 
 /**
- * Generate Chemical Receipt PDF
+ * 1. STORE RECEIPT VOUCHER (Store Form - P.I.D and Ledger Folio REMOVED)
+ * Matches: WhatsApp Image 2026-03-27 at 12.23.21 (2).jpeg
  */
-export function generateChemicalReceiptPDF(receiptData: any) {
-  const pdf = new jsPDF()
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-  const margin = 15
-  const contentWidth = pageWidth - (2 * margin)
-  let yPosition = margin
-
-  // Header - Logo and title
-  addLogotoPDF(pdf, pageWidth)
-
-  yPosition += 12
-
-  // Title Section
-  pdf.setFontSize(11)
-  pdf.setFont(undefined, 'bold')
-  pdf.setTextColor(0, 0, 0)
-  pdf.text('CHEMICAL RECEIPT FORM', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 8
-
-  // Receipt Details
-  pdf.setFontSize(9)
-  pdf.setFont(undefined, 'normal')
-  pdf.text(`Receipt Number: ${receiptData.receipt_number || 'N/A'}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(receiptData.receipt_date))}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Location: ${receiptData.location_name || 'N/A'}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Supplier: ${receiptData.supplier_name || 'N/A'}`, margin, yPosition)
-  yPosition += 10
-
-  // Table section
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'bold')
+export function generateStoreReceiptVoucherPDF(data: any) {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
   
-  // Table headers with background
-  pdf.setFillColor(220, 220, 220)
-  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
+  let y = MARGIN
   
-  pdf.text('Chemical Name', margin + 2, yPosition + 1)
-  pdf.text('Qty', margin + 60, yPosition + 1)
-  pdf.text('Unit', margin + 78, yPosition + 1)
-  pdf.text('Unit Price (GHc)', margin + 110, yPosition + 1)
-  pdf.text('Total (GHc)', margin + 160, yPosition + 1)
-  
-  yPosition += 7
-
-  // Table rows
-  pdf.setFont(undefined, 'normal')
-  let totalAmount = 0
-  if (receiptData.items && receiptData.items.length > 0) {
-    receiptData.items.forEach((item: any) => {
-      const itemTotal = (item.quantity || 0) * (item.unit_price || 0)
-      totalAmount += itemTotal
-
-      const chemicalName = (item.chemical_name || '').substring(0, 50)
-      const quantity = (item.quantity || 0).toString()
-      const unit = (item.unit || 'units').substring(0, 10)
-      const unitPrice = formatCurrency(item.unit_price || 0, '', 2)
-      const total = formatCurrency(itemTotal, '', 2)
-
-      pdf.text(chemicalName, margin + 2, yPosition)
-      pdf.text(quantity, margin + 60, yPosition, { align: 'center' })
-      pdf.text(unit, margin + 78, yPosition, { align: 'center' })
-      pdf.text(unitPrice, margin + 110, yPosition, { align: 'right' })
-      pdf.text(total, margin + 160, yPosition, { align: 'right' })
-      
-      yPosition += 5
-
-      if (yPosition > pageHeight - 25) {
-        pdf.addPage()
-        yPosition = margin
-        addLogotoPDF(pdf, pageWidth)
-        yPosition += 12
-      }
-    })
-  }
-
-  yPosition += 5
-
-  // Total line
-  pdf.setDrawColor(139, 69, 19)
-  pdf.setLineWidth(0.5)
-  pdf.line(margin + 100, yPosition, pageWidth - margin, yPosition)
-  yPosition += 4
-
-  pdf.setFont(undefined, 'bold')
-  pdf.setFontSize(10)
-  const totalFormatted = formatCurrency(totalAmount, 'GHc', 2)
-  pdf.text(`TOTAL: ${totalFormatted}`, pageWidth - margin, yPosition, { align: 'right' })
-  
-  yPosition += 12
-
-  // Signature section
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'normal')
-  pdf.line(margin, yPosition, margin + 40, yPosition)
-  pdf.text('Received By (Signature)', margin + 20, yPosition + 3, { align: 'center' })
-  
-  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
-  pdf.text('Authorized By', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
-
-  return pdf
-}
-
-/**
- * Generate Waybill PDF
- */
-export function generateWaybillPDF(waybillData: any) {
-  const pdf = new jsPDF()
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-  let yPosition = 20
-
-  // Add logo to PDF
-  addLogotoPDF(pdf, pageWidth)
-
   // Header
-  pdf.setFontSize(12)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 6
-  pdf.setFontSize(11)
-  pdf.text('WAYBILL / DISPATCH NOTE', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 10
-
-  // Waybill Details
+  addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
+  y += 6
+  addCenteredHeader(pdf, '(COCOBOD)', y, 12, true)
+  y += 8
+  
+  // Title with underline
+  addCenteredHeader(pdf, 'STORE RECEIPT VOUCHER', y, 12, true)
+  pdf.setLineWidth(0.5)
+  pdf.line(PAGE_WIDTH/2 - 35, y + 1, PAGE_WIDTH/2 + 35, y + 1)
+  y += 10
+  
+  // Voucher number aligned right
+  pdf.setFontSize(10)
+  pdf.setFont('times', 'normal')
+  pdf.text(`AV ${data.voucher_number || data.receipt_number || '0000001'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 6
+  
+  // Instruction text
   pdf.setFontSize(9)
-  pdf.text(`Waybill Number: ${waybillData.form_number}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(waybillData.date_created))}`, 20, yPosition)
-  yPosition += 10
-
-  // Dispatch Details
-  pdf.text(`Dispatched By: ${waybillData.dispatched_by}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Driver: ${waybillData.driver_name}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Vehicle: ${waybillData.vehicle}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Recipient: ${waybillData.recipient}`, 20, yPosition)
-  yPosition += 10
-
-  // Table Headers
-  pdf.setFontSize(8)
-  pdf.text('Quantity', 20, yPosition)
-  pdf.text('Description', 50, yPosition)
-  pdf.text('Remarks', 130, yPosition)
-  yPosition += 5
-
-  pdf.line(20, yPosition, 190, yPosition)
-  yPosition += 3
-
-  // Table Rows
-  if (waybillData.items && waybillData.items.length > 0) {
-    waybillData.items.forEach((item: any) => {
-      pdf.text(item.quantity?.toString() || '0', 20, yPosition)
-      pdf.text((item.description || '').substring(0, 70), 50, yPosition)
-      pdf.text((item.remarks || '').substring(0, 50), 130, yPosition)
-      yPosition += 5
-
-      if (yPosition > pageHeight - 30) {
-        pdf.addPage()
-        yPosition = 20
-      }
-    })
+  pdf.text('This ORIGINAL to be handed to the Officer from whom', MARGIN, y)
+  y += 4
+  pdf.text('the Stores are received)', MARGIN, y)
+  y += 8
+  
+  // Certification section
+  pdf.setFont('times', 'normal')
+  pdf.text('CERTIFY that I have received into Store the following:-', MARGIN, y)
+  y += 8
+  
+  // From line
+  pdf.text('From', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
+  pdf.text('on a/c of', MARGIN + 82, y)
+  drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
+  
+  // Fill in data if available
+  if (data.from_name || data.supplier_name) {
+    pdf.setFontSize(9)
+    pdf.text(data.from_name || data.supplier_name || '', MARGIN + 12, y - 1)
   }
-
-  yPosition += 10
-
-  // Signatures
-  pdf.setFontSize(8)
-  pdf.line(20, yPosition, 60, yPosition)
-  yPosition += 2
-  pdf.text('Dispatched By', 20, yPosition)
-
-  pdf.line(120, yPosition - 7, 160, yPosition - 7)
-  pdf.text('Received By', 120, yPosition)
-
-  return pdf
-}
-
-/**
- * Generate Material Goods Return PDF
- */
-export function generateMaterialGoodsReturnPDF(returnData: any) {
-  const pdf = new jsPDF()
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-  let yPosition = 20
-
-  // Add logo to PDF
-  addLogotoPDF(pdf, pageWidth)
-
-  // Header
-  pdf.setFontSize(12)
-  pdf.text('QUALITY CONTROL COMPANY LTD (COCOBOD)', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 6
-  pdf.setFontSize(11)
-  pdf.text('MATERIAL GOODS RETURN FORM', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 10
-
-  // Return Details
-  pdf.setFontSize(9)
-  pdf.text(`Return Number: ${returnData.return_number}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(returnData.return_date))}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Returned By: ${returnData.returned_by_name}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Location: ${returnData.location_name}`, 20, yPosition)
-  yPosition += 5
-  pdf.text(`Reason: ${returnData.reason}`, 20, yPosition)
-  yPosition += 10
-
-  // Table Headers
-  pdf.setFontSize(8)
-  pdf.text('Item Description', 20, yPosition)
-  pdf.text('Quantity', 100, yPosition)
-  pdf.text('Condition', 130, yPosition)
-  pdf.text('Notes', 160, yPosition)
-  yPosition += 5
-
-  pdf.line(20, yPosition, 190, yPosition)
-  yPosition += 3
-
-  // Table Rows
-  if (returnData.items && returnData.items.length > 0) {
-    returnData.items.forEach((item: any) => {
-      pdf.text((item.description || '').substring(0, 70), 20, yPosition)
-      pdf.text((item.quantity || 0).toString(), 100, yPosition)
-      pdf.text(item.condition || '', 130, yPosition)
-      pdf.text((item.notes || '').substring(0, 25), 160, yPosition)
-      yPosition += 5
-
-      if (yPosition > pageHeight - 30) {
-        pdf.addPage()
-        yPosition = 20
-      }
-    })
+  if (data.account_of) {
+    pdf.text(data.account_of, MARGIN + 100, y - 1)
   }
-
-  yPosition += 10
-
-  // Authorization Signature
+  y += 12
+  
+  // Table Header
+  const tableTop = y
+  const colWidths = [22, 25, 55, 18, 25, 25]
+  const colStarts = [MARGIN]
+  for (let i = 1; i < colWidths.length; i++) {
+    colStarts.push(colStarts[i-1] + colWidths[i-1])
+  }
+  
+  // Table header row
   pdf.setFontSize(8)
-  pdf.line(20, yPosition, 60, yPosition)
-  yPosition += 2
-  pdf.text('Authorized By (Signature)', 20, yPosition)
-
-  return pdf
-}
-
-/**
- * Generate Requisition PDF
- */
-export function generateRequisitionPDF(requisitionData: any) {
-  const pdf = new jsPDF()
-  const pageWidth = pdf.internal.pageSize.getWidth()
-  const pageHeight = pdf.internal.pageSize.getHeight()
-  const margin = 15
-  const contentWidth = pageWidth - (2 * margin)
-  let yPosition = margin
-
-  // Header - Logo and title
-  addLogotoPDF(pdf, pageWidth)
-
-  yPosition += 12
-
-  // Title Section
-  pdf.setFontSize(11)
-  pdf.setFont(undefined, 'bold')
-  pdf.setTextColor(0, 0, 0)
-  pdf.text('CHEMICAL REQUISITION FORM', pageWidth / 2, yPosition, { align: 'center' })
-  yPosition += 8
-
-  // Requisition Details
-  pdf.setFontSize(9)
-  pdf.setFont(undefined, 'normal')
-  pdf.text(`Requisition No: ${requisitionData.requisition_number || 'N/A'}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Date: ${formatDateToDDMMYYYY(new Date(requisitionData.created_at))}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Officer: ${requisitionData.officer_name || 'N/A'} (${requisitionData.officer_rank || 'N/A'})`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Department: ${requisitionData.department || 'N/A'}`, margin, yPosition)
-  yPosition += 5
-  pdf.text(`Status: ${requisitionData.status || 'N/A'}`, margin, yPosition)
-  yPosition += 10
-
-  // Table section
+  pdf.setFont('times', 'bold')
+  pdf.setLineWidth(0.5)
+  
+  // Draw header cells
+  pdf.rect(colStarts[0], y, colWidths[0], 10)
+  pdf.text('Quantity', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
+  
+  pdf.rect(colStarts[1], y, colWidths[1], 10)
+  pdf.text('Description of Goods', colStarts[1] + colWidths[1]/2, y + 6, { align: 'center' })
+  
+  pdf.rect(colStarts[2], y, colWidths[2], 10)
+  // Multi-line header for description (spans into col 2)
+  
+  pdf.rect(colStarts[3], y, colWidths[3], 10)
+  pdf.text('Rate', colStarts[3] + colWidths[3]/2, y + 6, { align: 'center' })
+  
+  // Amount header split into GH₵ and Gp
+  pdf.rect(colStarts[4], y, colWidths[4], 5)
+  pdf.text('Amount', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
+  pdf.text('GHC', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
+  pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
+  
+  // Credit To header
+  pdf.rect(colStarts[5], y, colWidths[5], 5)
+  pdf.text('Credit To', colStarts[5] + colWidths[5]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[5], y + 5, colWidths[5]/2, 5)
+  pdf.text('Head', colStarts[5] + colWidths[5]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[5] + colWidths[5]/2, y + 5, colWidths[5]/2, 5)
+  pdf.text('Item', colStarts[5] + 3*colWidths[5]/4, y + 9, { align: 'center' })
+  
+  y += 10
+  
+  // Table rows - ONLY show actual items, no empty rows for single entries
+  pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
-  pdf.setFont(undefined, 'bold')
   
-  // Table headers with background
-  pdf.setFillColor(220, 220, 220)
-  pdf.rect(margin, yPosition - 3, contentWidth, 5, 'F')
+  const rowHeight = 8
+  const actualItems = data.items?.length || 0
+  // Only add empty rows if there are multiple items (minimum 3 rows), otherwise just show the actual items
+  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 3)
   
-  pdf.text('Chemical Name', margin + 2, yPosition + 1)
-  pdf.text('Quantity', margin + 90, yPosition + 1)
-  pdf.text('Unit', margin + 110, yPosition + 1)
-  pdf.text('Purpose', margin + 130, yPosition + 1)
-  
-  yPosition += 7
-
-  // Table rows
-  pdf.setFont(undefined, 'normal')
-  if (requisitionData.items && requisitionData.items.length > 0) {
-    requisitionData.items.forEach((item: any) => {
-      const chemicalName = (item.chemical_name || '').substring(0, 80)
-      const quantity = (item.quantity || 0).toString()
-      const unit = item.unit || ''
-      const purpose = (item.purpose || '').substring(0, 50)
-
-      pdf.text(chemicalName, margin + 2, yPosition)
-      pdf.text(quantity, margin + 90, yPosition)
-      pdf.text(unit, margin + 110, yPosition)
-      pdf.text(purpose, margin + 130, yPosition)
+  for (let i = 0; i < numRows; i++) {
+    const item = data.items?.[i]
+    
+    // Draw row borders
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    
+    // Split amount column
+    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
+    // Split credit to column
+    pdf.line(colStarts[5] + colWidths[5]/2, y, colStarts[5] + colWidths[5]/2, y + rowHeight)
+    
+    // Fill in data if item exists
+    if (item) {
+      pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[0] + 2, y + 5)
+      pdf.text((item.description || item.chemical_name || '').substring(0, 40), colStarts[1] + 2, y + 5)
+      pdf.text((item.rate || '').toString(), colStarts[3] + 2, y + 5)
       
-      yPosition += 5
-
-      if (yPosition > pageHeight - 25) {
-        pdf.addPage()
-        yPosition = margin
-        addLogotoPDF(pdf, pageWidth)
-        yPosition += 12
-      }
-    })
+      const amount = (item.quantity || item.quantity_figures || 0) * (item.rate || 0)
+      const cedis = Math.floor(amount)
+      const pesewas = Math.round((amount - cedis) * 100)
+      pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
+      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
+    }
+    
+    y += rowHeight
+    
+    if (y > PAGE_HEIGHT - 60) break
   }
-
-  yPosition += 10
-
-  // Approval Section
-  pdf.setFontSize(8)
-  pdf.setFont(undefined, 'normal')
-  pdf.line(margin, yPosition, margin + 40, yPosition)
-  pdf.text('Requested By (Signature)', margin + 20, yPosition + 3, { align: 'center' })
   
-  pdf.line(pageWidth - margin - 40, yPosition, pageWidth - margin, yPosition)
-  pdf.text('Approved By', pageWidth - margin - 20, yPosition + 3, { align: 'center' })
-
+  y += 10
+  
+  // Footer section
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  
+  // Date line
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
+  pdf.text('.20', MARGIN + 52, y)
+  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  y += 10
+  
+  // Signature of Storekeeper line
+  pdf.text('Signature of Storekeeper', PAGE_WIDTH - MARGIN - 45, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 45, y + 1, PAGE_WIDTH - MARGIN, y + 1)
+  y += 12
+  
+  // Bottom note
+  pdf.setFontSize(7)
+  pdf.text('In case of returns to store the C.R.I.V.S.I.V. OR T.I.V. on which the stores were issued should be', MARGIN, y)
+  y += 4
+  pdf.text('noted hereon.', MARGIN, y)
+  y += 6
+  
+  // Store Form number
+  pdf.setFontSize(8)
+  pdf.text('Store Form', PAGE_WIDTH - MARGIN - 20, y)
+  
   return pdf
+}
+
+/**
+ * 2. WAY-BILL (No Folio exists in original)
+ * Matches: WhatsApp Image 2026-03-27 at 12.23.21 (1).jpeg
+ */
+export function generateWaybillPDF(data: any) {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
+  
+  let y = MARGIN
+  
+  // Header
+  addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION', y, 14, true)
+  y += 6
+  addCenteredHeader(pdf, '(COCOBOD)', y, 11, true)
+  y += 5
+  addCenteredHeader(pdf, 'P. O. BOX M 54, Accra', y, 10, false)
+  y += 10
+  
+  // Title with underline
+  pdf.setFontSize(14)
+  pdf.setFont('times', 'bold')
+  pdf.text('WAY - BILL', MARGIN, y)
+  pdf.setLineWidth(0.5)
+  pdf.line(MARGIN, y + 1, MARGIN + 30, y + 1)
+  
+  // Waybill number aligned right
+  pdf.setFontSize(11)
+  pdf.setFont('times', 'normal')
+  pdf.text(`QC ${data.form_number || data.waybill_number || '0093051'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 12
+  
+  // To line
+  pdf.setFontSize(10)
+  pdf.text('To', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 8, y, MARGIN + 80, y)
+  if (data.to || data.recipient) {
+    pdf.text(data.to || data.recipient || '', MARGIN + 10, y - 1)
+  }
+  y += 8
+  
+  // More dotted lines for address
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 80, y)
+  y += 8
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 80, y)
+  
+  // Date on right side
+  pdf.text('Date', MARGIN + 100, y - 8)
+  drawDottedLine(pdf, MARGIN + 112, y - 8, PAGE_WIDTH - MARGIN, y - 8)
+  if (data.date_created || data.date) {
+    pdf.text(formatDateToDDMMYYYY(new Date(data.date_created || data.date)), MARGIN + 114, y - 9)
+  }
+  y += 6
+  
+  // Items/Spares Per line
+  pdf.text('Please receive the following Items / Spares Per:', MARGIN, y)
+  y += 8
+  
+  // More lines
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 80, y)
+  
+  // Vehicle line
+  pdf.text('Vehicle', MARGIN + 100, y)
+  drawDottedLine(pdf, MARGIN + 115, y, PAGE_WIDTH - MARGIN, y)
+  if (data.vehicle) {
+    pdf.text(data.vehicle, MARGIN + 117, y - 1)
+  }
+  y += 10
+  
+  // Table Header
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'bold')
+  pdf.setLineWidth(0.5)
+  
+  const colWidths = [25, 90, 55]
+  const colStarts = [MARGIN, MARGIN + 25, MARGIN + 115]
+  
+  // Header row
+  pdf.rect(colStarts[0], y, colWidths[0], 8)
+  pdf.text('Quantity', colStarts[0] + colWidths[0]/2, y + 5, { align: 'center' })
+  
+  pdf.rect(colStarts[1], y, colWidths[1], 8)
+  pdf.text('Description', colStarts[1] + colWidths[1]/2, y + 5, { align: 'center' })
+  
+  pdf.rect(colStarts[2], y, colWidths[2], 8)
+  pdf.text('Remarks', colStarts[2] + colWidths[2]/2, y + 5, { align: 'center' })
+  
+  y += 8
+  
+  // Table rows
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(8)
+  
+  const rowHeight = 8
+  const numRows = Math.max(data.items?.length || 0, 15)
+  
+  for (let i = 0; i < numRows; i++) {
+    const item = data.items?.[i]
+    
+    // Draw row borders
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    
+    // Fill in data if item exists
+    if (item) {
+      pdf.text((item.quantity || '').toString(), colStarts[0] + 2, y + 5)
+      pdf.text((item.description || item.chemical_name || '').substring(0, 70), colStarts[1] + 2, y + 5)
+      pdf.text((item.remarks || '').substring(0, 45), colStarts[2] + 2, y + 5)
+    }
+    
+    // Add dotted line in each row
+    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
+    drawDottedLine(pdf, colStarts[1] + 2, y + rowHeight - 2, colStarts[1] + colWidths[1] - 2, y + rowHeight - 2)
+    drawDottedLine(pdf, colStarts[2] + 2, y + rowHeight - 2, colStarts[2] + colWidths[2] - 2, y + rowHeight - 2)
+    
+    y += rowHeight
+    
+    if (y > PAGE_HEIGHT - 50) break
+  }
+  
+  y += 12
+  
+  // Footer signatures
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  
+  // Left side - Dispatched by and Driver's Name
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
+  y += 4
+  pdf.text('Despatched by', MARGIN + 15, y)
+  y += 8
+  
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
+  y += 4
+  pdf.text("Driver's Name", MARGIN + 15, y)
+  
+  // Right side - Received by and Transported by
+  y -= 16
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 55, y, PAGE_WIDTH - MARGIN, y)
+  y += 4
+  pdf.text('Received by', PAGE_WIDTH - MARGIN - 35, y)
+  y += 8
+  
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 55, y, PAGE_WIDTH - MARGIN, y)
+  y += 4
+  pdf.text('Transported by', PAGE_WIDTH - MARGIN - 35, y)
+  
+  return pdf
+}
+
+/**
+ * 3. STORE ISSUE VOUCHER (ALLOCATED STORE) - Ledger Folio REMOVED
+ * Matches: WhatsApp Image 2026-03-27 at 12.23.20.jpeg
+ */
+export function generateStoreIssueVoucherPDF(data: any) {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
+  
+  let y = MARGIN
+  
+  // Header
+  addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
+  y += 6
+  addCenteredHeader(pdf, '(COCOBOD)', y, 12, true)
+  y += 10
+  
+  // Title
+  pdf.setFontSize(10)
+  pdf.setFont('times', 'normal')
+  pdf.text('STORE ISSUE VOUCHER (ALLOCATED STORE)', MARGIN, y)
+  
+  // Serial number on right
+  pdf.setFont('times', 'bold')
+  pdf.text(`QCC SL No. ${data.voucher_number || data.serial_number || '0011001'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 12
+  
+  // Department line
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  pdf.text('DEPARTMENT', PAGE_WIDTH / 2, y, { align: 'center' })
+  drawDottedLine(pdf, PAGE_WIDTH / 2 + 22, y, PAGE_WIDTH - MARGIN, y)
+  if (data.department) {
+    pdf.text(data.department, PAGE_WIDTH / 2 + 24, y - 1)
+  }
+  y += 8
+  
+  // Station line
+  pdf.text('STATION', PAGE_WIDTH / 2, y, { align: 'center' })
+  drawDottedLine(pdf, PAGE_WIDTH / 2 + 15, y, PAGE_WIDTH - MARGIN, y)
+  if (data.station || data.location_name) {
+    pdf.text(data.station || data.location_name || '', PAGE_WIDTH / 2 + 17, y - 1)
+  }
+  y += 8
+  
+  // Issue To line
+  pdf.text('Issue To', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 15, y, PAGE_WIDTH / 2 - 10, y)
+  pdf.text('in accordance with', PAGE_WIDTH / 2 - 8, y)
+  if (data.issue_to || data.officer_name) {
+    pdf.text(data.issue_to || data.officer_name || '', MARGIN + 17, y - 1)
+  }
+  y += 8
+  
+  // Requisition No line
+  pdf.text('Requisition No', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 25, y, PAGE_WIDTH / 2 - 10, y)
+  pdf.text('the following articles:', PAGE_WIDTH / 2 - 8, y)
+  if (data.requisition_number) {
+    pdf.text(data.requisition_number, MARGIN + 27, y - 1)
+  }
+  y += 10
+  
+  // Table Header - Ledger Folio REMOVED
+  pdf.setFontSize(8)
+  pdf.setFont('times', 'bold')
+  pdf.setLineWidth(0.5)
+  
+  // Updated columns without Ledger Folio
+  const colWidths = [20, 15, 75, 25, 35]
+  const colStarts = [MARGIN]
+  for (let i = 1; i < colWidths.length; i++) {
+    colStarts.push(colStarts[i-1] + colWidths[i-1])
+  }
+  
+  // Header row
+  pdf.rect(colStarts[0], y, colWidths[0], 10)
+  pdf.text('Quantity', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
+  
+  pdf.rect(colStarts[1], y, colWidths[1], 10)
+  pdf.text('Unit', colStarts[1] + colWidths[1]/2, y + 6, { align: 'center' })
+  
+  pdf.rect(colStarts[2], y, colWidths[2], 10)
+  pdf.text('Article', colStarts[2] + colWidths[2]/2, y + 6, { align: 'center' })
+  
+  pdf.rect(colStarts[3], y, colWidths[3], 10)
+  pdf.text('Rate', colStarts[3] + colWidths[3]/2, y + 6, { align: 'center' })
+  
+  // Amount header split into GH₵ and Gp
+  pdf.rect(colStarts[4], y, colWidths[4], 5)
+  pdf.text('Amount', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
+  pdf.text('GHC', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
+  pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
+  
+  y += 10
+  
+  // Table rows
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(8)
+  
+  const rowHeight = 8
+  const numRows = Math.max(data.items?.length || 0, 12)
+  
+  for (let i = 0; i < numRows; i++) {
+    const item = data.items?.[i]
+    
+    // Draw row borders
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    
+    // Split amount column
+    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
+    
+    // Fill in data if item exists
+    if (item) {
+      pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[0] + 2, y + 5)
+      pdf.text((item.unit || '').toString(), colStarts[1] + 2, y + 5)
+      pdf.text((item.article || item.description || item.chemical_name || '').substring(0, 50), colStarts[2] + 2, y + 5)
+      pdf.text((item.rate || '').toString(), colStarts[3] + 2, y + 5)
+      
+      const amount = (item.quantity || item.quantity_figures || 0) * (item.rate || 0)
+      const cedis = Math.floor(amount)
+      const pesewas = Math.round((amount - cedis) * 100)
+      pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
+      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
+    }
+    
+    // Add dotted line in each row
+    drawDottedLine(pdf, colStarts[0] + 2, y + rowHeight - 2, colStarts[0] + colWidths[0] - 2, y + rowHeight - 2)
+    
+    y += rowHeight
+    
+    if (y > PAGE_HEIGHT - 60) break
+  }
+  
+  y += 10
+  
+  // Footer section
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  
+  // Date line
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
+  pdf.text('.20', MARGIN + 52, y)
+  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  y += 10
+  
+  // Storekeeper signature
+  pdf.text('Storekeeper', PAGE_WIDTH - MARGIN - 25, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 50, y + 1, PAGE_WIDTH - MARGIN, y + 1)
+  y += 12
+  
+  // Countersignature line
+  pdf.text('Countersignature of Supervising Officer', PAGE_WIDTH - MARGIN - 60, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 60, y + 1, PAGE_WIDTH - MARGIN, y + 1)
+  y += 10
+  
+  // Received section
+  pdf.text('Received', MARGIN, y)
+  y += 8
+  
+  // Date and signature
+  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
+  pdf.text('.20', MARGIN + 52, y)
+  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  
+  pdf.text('Signature and Title', PAGE_WIDTH - MARGIN - 35, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 50, y + 1, PAGE_WIDTH - MARGIN, y + 1)
+  y += 8
+  
+  // Store Form 4
+  pdf.text('Store Form 4', PAGE_WIDTH - MARGIN - 20, y)
+  
+  return pdf
+}
+
+/**
+ * 4. STORE REQUISITION (Folio REMOVED)
+ * Matches: WhatsApp Image 2026-03-27 at 12.23.21.jpeg
+ */
+export function generateStoreRequisitionPDF(data: any) {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
+  
+  let y = MARGIN
+  
+  // Header
+  addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION (COCOBOD)', y, 12, true)
+  y += 8
+  addCenteredHeader(pdf, 'REQUISITION', y, 14, true)
+  y += 6
+  
+  // QC Number on right
+  pdf.setFontSize(10)
+  pdf.setFont('times', 'bold')
+  pdf.text('ORIGINAL', PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 5
+  pdf.text(`QC No ${data.requisition_number || data.qc_number || '0146581'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 5
+  
+  // Stores Requisition No
+  addCenteredHeader(pdf, `(STORES REQUISITION No. ${data.form_number || '36'})`, y, 10, false)
+  pdf.setLineWidth(0.5)
+  pdf.line(PAGE_WIDTH/2 - 40, y + 1, PAGE_WIDTH/2 + 40, y + 1)
+  y += 12
+  
+  // TO THE STOREKEEPER line — auto-populated with store keeper name
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  pdf.text('TO THE STOREKEEPER', MARGIN, y)
+  
+  // Auto-populate storekeeper name if available
+  const storekeeperName = data.storekeeper_name || data.store_keeper_name || data.to_storekeeper || ''
+  if (storekeeperName) {
+    pdf.text(storekeeperName, MARGIN + 38, y)
+  } else {
+    drawDottedLine(pdf, MARGIN + 38, y, PAGE_WIDTH - MARGIN - 40, y)
+  }
+  
+  // Date on right
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 35, y, PAGE_WIDTH - MARGIN - 15, y)
+  pdf.text('.20', PAGE_WIDTH - MARGIN - 13, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 10, y, PAGE_WIDTH - MARGIN, y)
+  y += 8
+  
+  // Please issue to line
+  pdf.text('Please issue to', MARGIN + 60, y)
+  drawDottedLine(pdf, MARGIN + 82, y, PAGE_WIDTH - MARGIN - 50, y)
+  pdf.text('DEPT', PAGE_WIDTH - MARGIN - 48, y)
+  drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 35, y, PAGE_WIDTH - MARGIN, y)
+  if (data.issue_to || data.officer_name) {
+    pdf.text(data.issue_to || data.officer_name || '', MARGIN + 84, y - 1)
+  }
+  if (data.department) {
+    pdf.text(data.department, PAGE_WIDTH - MARGIN - 33, y - 1)
+  }
+  y += 10
+  
+  // Table Header - Folio REMOVED
+  pdf.setFontSize(8)
+  pdf.setFont('times', 'bold')
+  pdf.setLineWidth(0.5)
+  
+  // Updated columns without Folio
+  const colWidths = [15, 20, 35, 25, 30, 45]
+  const colStarts = [MARGIN]
+  for (let i = 1; i < colWidths.length; i++) {
+    colStarts.push(colStarts[i-1] + colWidths[i-1])
+  }
+  
+  // Header row
+  pdf.rect(colStarts[0], y, colWidths[0], 12)
+  pdf.text('Item', colStarts[0] + colWidths[0]/2, y + 5, { align: 'center' })
+  pdf.text('No.', colStarts[0] + colWidths[0]/2, y + 9, { align: 'center' })
+  
+  pdf.rect(colStarts[1], y, colWidths[1], 12)
+  pdf.text('Stock', colStarts[1] + colWidths[1]/2, y + 5, { align: 'center' })
+  pdf.text('on', colStarts[1] + colWidths[1]/2, y + 9, { align: 'center' })
+  pdf.text('Hand', colStarts[1] + colWidths[1]/2, y + 11, { align: 'center' })
+  
+  // Quantity Required header spans two columns
+  pdf.rect(colStarts[2], y, colWidths[2] + colWidths[3], 6)
+  pdf.text('QUANTITY REQUIRED', colStarts[2] + (colWidths[2] + colWidths[3])/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[2], y + 6, colWidths[2], 6)
+  pdf.text('Words', colStarts[2] + colWidths[2]/2, y + 10, { align: 'center' })
+  pdf.rect(colStarts[3], y + 6, colWidths[3], 6)
+  pdf.text('Figures', colStarts[3] + colWidths[3]/2, y + 10, { align: 'center' })
+  
+  pdf.rect(colStarts[4], y, colWidths[4], 12)
+  pdf.text('Works', colStarts[4] + colWidths[4]/2, y + 5, { align: 'center' })
+  pdf.text('Order No.', colStarts[4] + colWidths[4]/2, y + 9, { align: 'center' })
+  
+  pdf.rect(colStarts[5], y, colWidths[5], 12)
+  pdf.text('Description', colStarts[5] + colWidths[5]/2, y + 7, { align: 'center' })
+  
+  y += 12
+  
+  // Table rows - only show actual items, no empty rows for single entries
+  // Support both items[] and requisition_items[] as different components use different naming
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(8)
+  
+  const rowHeight = 8
+  const itemsArray = data.items || data.requisition_items || []
+  const actualItems = itemsArray.length || 0
+  // Only add extra rows if there are multiple items (minimum 2), otherwise just show actual items
+  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 2)
+  
+  for (let i = 0; i < numRows; i++) {
+    const item = itemsArray[i]
+    
+    // Draw row borders
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    
+    // Fill in data if item exists
+    if (item) {
+      pdf.text((i + 1).toString(), colStarts[0] + 2, y + 5)
+      pdf.text((item.stock_on_hand || '').toString(), colStarts[1] + 2, y + 5)
+      
+      // Auto-generate words from figures if not provided
+      const quantityFigures = item.quantity || item.quantity_figures || ''
+      let quantityWords = item.quantity_words || ''
+      if (!quantityWords && quantityFigures) {
+        // Convert figures to words automatically
+        const figureNum = parseFloat(quantityFigures.toString())
+        if (!isNaN(figureNum)) {
+          quantityWords = numberToWords(figureNum)
+        }
+      }
+      
+      pdf.text(quantityWords.toString().substring(0, 25), colStarts[2] + 2, y + 5)
+      pdf.text(quantityFigures.toString(), colStarts[3] + 2, y + 5)
+      pdf.text((item.works_order_no || '').toString(), colStarts[4] + 2, y + 5)
+      // Try multiple fallbacks for chemical name
+      const chemicalName = item.description || item.chemical_name || item.chemical?.name || ''
+      pdf.text(chemicalName.substring(0, 35), colStarts[5] + 2, y + 5)
+    }
+    
+    y += rowHeight
+    
+    if (y > PAGE_HEIGHT - 55) break
+  }
+  
+  y += 8
+  
+  // Footer section
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  
+  // Declaration line
+  pdf.text('The above stores are required for immediate use/another store', MARGIN, y)
+  y += 8
+  
+  // Name of Officer
+  pdf.text('Name of Officer', PAGE_WIDTH / 2, y)
+  drawDottedLine(pdf, PAGE_WIDTH / 2 + 25, y, PAGE_WIDTH - MARGIN, y)
+  if (data.officer_name) {
+    pdf.text(data.officer_name, PAGE_WIDTH / 2 + 27, y - 1)
+  }
+  y += 8
+  
+  // Signature and Rank
+  pdf.text('Signature and Rank of Officer', PAGE_WIDTH / 2, y)
+  drawDottedLine(pdf, PAGE_WIDTH / 2 + 42, y, PAGE_WIDTH - MARGIN, y)
+  if (data.officer_rank) {
+    pdf.text(data.officer_rank, PAGE_WIDTH / 2 + 44, y - 1)
+  }
+  y += 10
+  
+  // Bottom note
+  pdf.setFontSize(7)
+  pdf.text('The original copy of this requisition must be presented when stores are required', MARGIN, y)
+  y += 4
+  pdf.text('The officer signing the requisition should strike out whichever does not apply.', MARGIN, y)
+  
+  // Stores Form No
+  pdf.setFontSize(8)
+  pdf.text('Stores Form No. 6', PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  
+  return pdf
+}
+
+/**
+ * 5. MATERIAL RETURN BOOK (Folio REMOVED)
+ * Matches: Screenshot 2026-03-28 091754.jpg
+ */
+export function generateMaterialReturnPDF(data: any) {
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4'
+  })
+  
+  let y = MARGIN + 10
+  
+  // Header
+  addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION', y, 14, true)
+  y += 6
+  addCenteredHeader(pdf, '(GHANA COCOA BOARD)', y, 11, true)
+  y += 8
+  
+  // Return number on right
+  pdf.setFontSize(11)
+  pdf.setFont('times', 'normal')
+  pdf.text(data.return_number || data.form_number || '042451', PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 6
+  
+  // Title
+  addCenteredHeader(pdf, 'MATERIAL RETURN BOOK', y, 12, true)
+  pdf.setLineWidth(0.5)
+  pdf.line(PAGE_WIDTH/2 - 35, y + 1, PAGE_WIDTH/2 + 35, y + 1)
+  y += 6
+  
+  // Certification line
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  pdf.text('I CERTIFY that I have returned into Store the following:-', PAGE_WIDTH / 2, y, { align: 'center' })
+  
+  // Original label
+  pdf.setFont('times', 'bold')
+  pdf.text('Original', PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  y += 8
+  
+  // From line
+  pdf.setFont('times', 'normal')
+  pdf.text('From', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 12, y, PAGE_WIDTH - MARGIN, y)
+  if (data.from_name || data.returned_by_name) {
+    pdf.text(data.from_name || data.returned_by_name || '', MARGIN + 14, y - 1)
+  }
+  y += 10
+  
+  // Table Header - Folio REMOVED
+  pdf.setFontSize(8)
+  pdf.setFont('times', 'bold')
+  pdf.setLineWidth(0.5)
+  
+  const colWidths = [25, 25, 80, 40]
+  const colStarts = [MARGIN]
+  for (let i = 1; i < colWidths.length; i++) {
+    colStarts.push(colStarts[i-1] + colWidths[i-1])
+  }
+  
+  // Header row
+  pdf.rect(colStarts[0], y, colWidths[0], 8)
+  pdf.text('Date', colStarts[0] + colWidths[0]/2, y + 5, { align: 'center' })
+  
+  pdf.rect(colStarts[1], y, colWidths[1], 8)
+  pdf.text('Quantity', colStarts[1] + colWidths[1]/2, y + 5, { align: 'center' })
+  
+  pdf.rect(colStarts[2], y, colWidths[2], 8)
+  pdf.text('Description of Goods', colStarts[2] + colWidths[2]/2, y + 5, { align: 'center' })
+  
+  pdf.rect(colStarts[3], y, colWidths[3], 8)
+  pdf.text('Remarks', colStarts[3] + colWidths[3]/2, y + 5, { align: 'center' })
+  
+  y += 8
+  
+  // Table rows - only show actual items, no empty rows for single entries
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(8)
+  
+  const rowHeight = 8
+  const actualItemsCount = data.items?.length || 0
+  // Only add extra rows if there are multiple items, otherwise just show actual items
+  const numRows = actualItemsCount <= 1 ? actualItemsCount : Math.max(actualItemsCount, 2)
+  
+  for (let i = 0; i < numRows; i++) {
+    const item = data.items?.[i]
+    
+    // Draw row borders
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    
+    // Fill in data if item exists
+    if (item) {
+      pdf.text((item.date ? formatDateToDDMMYYYY(new Date(item.date)) : ''), colStarts[0] + 2, y + 5)
+      pdf.text((item.quantity || '').toString(), colStarts[1] + 2, y + 5)
+      pdf.text((item.description || item.chemical_name || '').substring(0, 60), colStarts[2] + 2, y + 5)
+      pdf.text((item.remarks || '').substring(0, 30), colStarts[3] + 2, y + 5)
+    }
+    
+    y += rowHeight
+    
+    if (y > PAGE_HEIGHT - 50) break
+  }
+  
+  y += 15
+  
+  // Footer section
+  pdf.setFontSize(9)
+  pdf.setFont('times', 'normal')
+  
+  // Receiving Officer line
+  pdf.text('Receiving Officer', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 28, y, MARGIN + 80, y)
+  
+  // Officer in Charge line
+  pdf.text('Officer in Charge', PAGE_WIDTH / 2, y)
+  drawDottedLine(pdf, PAGE_WIDTH / 2 + 28, y, PAGE_WIDTH - MARGIN, y)
+  y += 10
+  
+  // Date line
+  pdf.text('Date', MARGIN, y)
+  drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 50, y)
+  pdf.text('.20', MARGIN + 52, y)
+  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  
+  return pdf
+}
+
+// Legacy function aliases for backward compatibility
+export function generateChemicalIssuanceVoucherPDF(data: any) {
+  return generateStoreIssueVoucherPDF(data)
+}
+
+export function generateChemicalReceiptPDF(data: any) {
+  return generateStoreReceiptVoucherPDF(data)
+}
+
+export function generateMaterialGoodsReturnPDF(data: any) {
+  return generateMaterialReturnPDF(data)
+}
+
+export function generateRequisitionPDF(data: any) {
+  return generateStoreRequisitionPDF(data)
 }
 
 /**

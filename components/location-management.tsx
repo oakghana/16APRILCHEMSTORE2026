@@ -475,6 +475,7 @@ export function LocationManagement() {
                     <SelectContent className="bg-popover/95 backdrop-blur-sm border-border/50">
                       <SelectItem value="Central">Central</SelectItem>
                       <SelectItem value="Regional">Regional</SelectItem>
+                      <SelectItem value="Zonal">Zonal</SelectItem>
                       <SelectItem value="District">District</SelectItem>
                     </SelectContent>
                   </Select>
@@ -603,6 +604,7 @@ export function LocationManagement() {
                 <SelectItem value="all">All Types</SelectItem>
                 <SelectItem value="Central">Central</SelectItem>
                 <SelectItem value="Regional">Regional</SelectItem>
+                <SelectItem value="Zonal">Zonal</SelectItem>
                 <SelectItem value="District">District</SelectItem>
               </SelectContent>
             </Select>

@@ -31,6 +31,7 @@ import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatCurrency } from "@/lib/utils/currency"
+import { transferStock } from "@/lib/stock-transaction-processor"
 
 interface PendingConfirmation {
   id: number
@@ -382,61 +383,20 @@ export function IssuanceConfirmation() {
       }
 
       if (issuanceData) {
-        // Deduct from sender's stock
-        const { data: senderStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", issuanceData.chemical_id)
-          .eq("location_id", issuanceData.from_location_id)
-          .single()
-
-        if (senderStock) {
-          const newStock = Math.max(0, senderStock.current_stock - issuanceData.number_of_units)
-          console.log("[v0] Updating sender stock from", senderStock.current_stock, "to", newStock)
-          
-          const { error: deductError } = await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: newStock,
-            })
-            .eq("id", senderStock.id)
-          
-          if (deductError) console.error("[v0] Deduct error:", deductError)
-        }
-
-        // Add to receiver's stock
-        const { data: receiverStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", issuanceData.chemical_id)
-          .eq("location_id", issuanceData.to_location_id)
-          .single()
-
-        if (receiverStock) {
-          const newStock = receiverStock.current_stock + issuanceData.number_of_units
-          console.log("[v0] Updating receiver stock from", receiverStock.current_stock, "to", newStock)
-          
-          const { error: addError } = await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: newStock,
-            })
-            .eq("id", receiverStock.id)
-          
-          if (addError) console.error("[v0] Add error:", addError)
+        // Transfer stock from sender to receiver using stock transaction processor
+        const result = await transferStock(
+          issuanceData.chemical_id.toString(),
+          issuanceData.from_location_id.toString(),
+          issuanceData.to_location_id.toString(),
+          issuanceData.number_of_units,
+          user.user.id,
+          selectedIssuance.id.toString()
+        )
+        
+        if (!result.success) {
+          console.error("[v0] Stock transfer failed:", result.error)
         } else {
-          // Create new stock record for receiver
-          console.log("[v0] Creating new stock record for receiver")
-          
-          const { error: insertError } = await supabase.from("chemical_stock").insert({
-            chemical_id: issuanceData.chemical_id,
-            location_id: issuanceData.to_location_id,
-            current_stock: issuanceData.number_of_units,
-            minimum_stock: 0,
-            maximum_stock: 10000,
-          })
-          
-          if (insertError) console.error("[v0] Insert stock error:", insertError)
+          console.log("[v0] Stock transferred successfully. Previous:", result.previous_stock, "New:", result.new_stock)
         }
       }
 

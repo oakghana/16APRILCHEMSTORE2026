@@ -12,7 +12,9 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CheckCircle2, AlertTriangle, Loader2, Plus, ClipboardList, FileText } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, Loader2, Plus, ClipboardList, FileText, FlaskConical, Calculator, MessageSquare } from 'lucide-react'
+import { ResearchStaffDashboard } from './research-staff-dashboard'
+import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
 import { toast } from 'sonner'
 
 interface BatchInspection {
@@ -45,6 +47,14 @@ export function BatchInspectionWorkflow() {
     remarks: '',
   })
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [activeMainTab, setActiveMainTab] = useState("inspections")
+
+  // Role checks
+  const isResearchStaff = user?.user_roles?.name === "Research Staff"
+  const isHOCentralSK = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isAdmin = user?.user_roles?.name === "Admin"
+  const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const canViewExecutiveReports = isHOExecutive || isHOCentralSK || isAdmin
 
   useEffect(() => {
     fetchUser()
@@ -163,6 +173,11 @@ export function BatchInspectionWorkflow() {
     )
   }
 
+  // If user is Research Staff, show their specialized dashboard
+  if (isResearchStaff) {
+    return <ResearchStaffDashboard user={user} />
+  }
+
   return (
     <div className="space-y-6">
       <Card className="border-0 shadow-sm bg-gradient-to-r from-green-50 to-emerald-50">
@@ -174,7 +189,7 @@ export function BatchInspectionWorkflow() {
                 Chemical Batch Inspection Workflow
               </CardTitle>
               <CardDescription>
-                Multi-department inspection and quality assurance process
+                Multi-department inspection and quality assurance process with Research Department consultation
               </CardDescription>
             </div>
             <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -198,7 +213,30 @@ export function BatchInspectionWorkflow() {
         </CardHeader>
       </Card>
 
-      <Tabs defaultValue="pending" className="w-full">
+      {/* Main Navigation Tabs */}
+      <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
+        <TabsList>
+          <TabsTrigger value="inspections">
+            <ClipboardList className="h-4 w-4 mr-2" />
+            Batch Inspections
+          </TabsTrigger>
+          {(isHOCentralSK || isAdmin) && (
+            <TabsTrigger value="confirm-rates">
+              <Calculator className="h-4 w-4 mr-2" />
+              Confirm Prep Rates
+            </TabsTrigger>
+          )}
+          {canViewExecutiveReports && (
+            <TabsTrigger value="executive-reports">
+              <FileText className="h-4 w-4 mr-2" />
+              Executive Reports
+            </TabsTrigger>
+          )}
+        </TabsList>
+
+        {/* Batch Inspections Tab */}
+        <TabsContent value="inspections" className="mt-4">
+          <Tabs defaultValue="pending" className="w-full">
         <TabsList>
           <TabsTrigger value="pending">
             Pending ({batches.filter(b => b.inspection_status === 'Pending').length})
@@ -374,7 +412,180 @@ export function BatchInspectionWorkflow() {
             ))
           )}
         </TabsContent>
+          </Tabs>
+        </TabsContent>
+
+        {/* Confirm Preparation Rates Tab - for HO Central Store Keeper */}
+        {(isHOCentralSK || isAdmin) && (
+          <TabsContent value="confirm-rates" className="mt-4">
+            <ConfirmPreparationRates user={user} />
+          </TabsContent>
+        )}
+
+        {/* Executive Reports Tab */}
+        {canViewExecutiveReports && (
+          <TabsContent value="executive-reports" className="mt-4">
+            <PreparationRateExecutiveReport user={user} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
+  )
+}
+
+// Component for HO Central Store Keeper to confirm preparation rates
+function ConfirmPreparationRates({ user }: { user: any }) {
+  const supabase = createClient()
+  const [pendingRates, setPendingRates] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [confirming, setConfirming] = useState<number | null>(null)
+
+  useEffect(() => {
+    loadPendingRates()
+  }, [])
+
+  const loadPendingRates = async () => {
+    setLoading(true)
+    try {
+      const { data, error } = await supabase
+        .from("preparation_rates_executive_report")
+        .select("*")
+        .eq("storekeeper_confirmation", false)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+      setPendingRates(data || [])
+    } catch (error) {
+      console.error("Error loading pending rates:", error)
+      toast.error("Failed to load pending rates")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleConfirm = async (rateId: number, approved: boolean) => {
+    setConfirming(rateId)
+    try {
+      const { error } = await supabase
+        .from("preparation_rates")
+        .update({
+          storekeeper_confirmation: approved,
+          confirmed_at: new Date().toISOString(),
+          status: approved ? "confirmed" : "rejected"
+        })
+        .eq("id", rateId)
+
+      if (error) throw error
+
+      toast.success(approved ? "Preparation rate confirmed" : "Preparation rate rejected")
+      loadPendingRates()
+    } catch (error) {
+      console.error("Error confirming rate:", error)
+      toast.error("Failed to update confirmation status")
+    } finally {
+      setConfirming(null)
+    }
+  }
+
+  if (loading) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </CardContent>
+      </Card>
+    )
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Calculator className="h-5 w-5" />
+          Confirm Research Department Preparation Rates
+        </CardTitle>
+        <CardDescription>
+          Review and confirm preparation rates submitted by Research Staff
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {pendingRates.length === 0 ? (
+          <Alert>
+            <CheckCircle2 className="h-4 w-4" />
+            <AlertDescription>No pending preparation rates to confirm</AlertDescription>
+          </Alert>
+        ) : (
+          <div className="space-y-4">
+            {pendingRates.map((rate) => (
+              <Card key={rate.id} className="border-yellow-200 bg-yellow-50">
+                <CardContent className="pt-6">
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between">
+                      <div className="space-y-2">
+                        <div>
+                          <h3 className="font-semibold text-lg">{rate.chemical_name}</h3>
+                          <p className="text-xs text-muted-foreground">
+                            Batch: {rate.batch_number || "N/A"} | Inspection: {rate.inspection_request_number || "N/A"}
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-3 gap-4 text-sm">
+                          <div>
+                            <span className="font-medium text-muted-foreground">Preparation Rate:</span>
+                            <p className="text-base font-semibold">{rate.preparation_rate} {rate.rate_unit}</p>
+                          </div>
+                          <div>
+                            <span className="font-medium text-muted-foreground">Concentration:</span>
+                            <p className="text-base">{rate.concentration_percentage ? `${rate.concentration_percentage}%` : "N/A"}</p>
+                          </div>
+                          <div>
+                            <span className="font-medium text-muted-foreground">Dilution:</span>
+                            <p className="text-base">{rate.dilution_ratio || "N/A"}</p>
+                          </div>
+                        </div>
+                        <div className="text-sm">
+                          <span className="font-medium text-muted-foreground">Submitted by:</span>
+                          <span className="ml-2">{rate.research_staff_name}</span>
+                        </div>
+                        {rate.research_notes && (
+                          <div className="bg-white p-2 rounded text-sm">
+                            <p className="font-medium text-xs text-muted-foreground mb-1">Research Notes:</p>
+                            <p>{rate.research_notes}</p>
+                          </div>
+                        )}
+                      </div>
+                      <Badge className="bg-yellow-100 text-yellow-800">Pending</Badge>
+                    </div>
+                    <div className="flex items-center gap-2 pt-2 border-t">
+                      <Button
+                        variant="default"
+                        className="flex-1"
+                        onClick={() => handleConfirm(rate.id, true)}
+                        disabled={confirming === rate.id}
+                      >
+                        {confirming === rate.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4 mr-2" />
+                        )}
+                        Confirm Rate
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        className="flex-1"
+                        onClick={() => handleConfirm(rate.id, false)}
+                        disabled={confirming === rate.id}
+                      >
+                        <AlertTriangle className="h-4 w-4 mr-2" />
+                        Reject
+                      </Button>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }

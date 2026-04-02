@@ -17,7 +17,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight } from 'lucide-react'
+import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight, FlaskConical, Calculator } from 'lucide-react'
 import { toast } from 'sonner'
 
 export function BatchInspectionRequest() {
@@ -29,6 +29,12 @@ export function BatchInspectionRequest() {
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
+  
+  // Preparation rate state
+  const [prepRateDialogOpen, setPrepRateDialogOpen] = useState(false)
+  const [selectedInspectionForRate, setSelectedInspectionForRate] = useState<any>(null)
+  const [preparationRates, setPreparationRates] = useState<any[]>([])
+  const [loadingRates, setLoadingRates] = useState(false)
 
   useEffect(() => {
     fetchUser()
@@ -68,7 +74,7 @@ export function BatchInspectionRequest() {
         ...(hoLocs?.map((l: any) => l.id) || []),
       ]
 
-      // If we found HO locations, filter to them only; otherwise fall back to all
+      // Get all stock records
       let query = supabase
         .from('chemical_stock')
         .select(`
@@ -86,9 +92,30 @@ export function BatchInspectionRequest() {
         query = query.in('location_id', allowedLocationIds)
       }
 
-      const { data, error } = await query
+      const { data: allStock, error } = await query
       if (error) throw error
-      setBatches(data || [])
+
+      // Get all batches that have been inspected (have inspection_batches records with completed status)
+      const { data: inspectedBatches, error: inspError } = await supabase
+        .from('inspection_batches')
+        .select('chemical_id, location_id')
+        .eq('inspection_status', 'completed')
+
+      if (inspError) console.warn('[v0] Error fetching inspected batches:', inspError)
+
+      // Filter out batches that have already been inspected
+      const inspectedKeys = new Set(
+        (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
+      )
+
+      const uninspectedBatches = (allStock || []).filter(stock => {
+        const key = `${stock.chemical_id}-${stock.location_id}`
+        return !inspectedKeys.has(key)
+      })
+
+      console.log('[v0] Total batches:', allStock?.length, 'Inspected:', inspectedBatches?.length, 'Uninspected:', uninspectedBatches.length)
+
+      setBatches(uninspectedBatches)
     } catch (err) {
       toast.error('Failed to fetch batches')
       console.error(err)
@@ -111,6 +138,36 @@ export function BatchInspectionRequest() {
     setSelectedBatches(prev =>
       prev.includes(batchId) ? prev.filter(id => id !== batchId) : [...prev, batchId]
     )
+  }
+
+  const fetchPreparationRates = async (inspectionId: string) => {
+    setLoadingRates(true)
+    try {
+      const { data, error } = await supabase
+        .from('preparation_rates')
+        .select(`
+          *,
+          chemicals(name, measurement_unit)
+        `)
+        .eq('inspection_id', inspectionId)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      setPreparationRates(data || [])
+    } catch (err) {
+      console.error('[v0] Error fetching preparation rates:', err)
+      toast.error('Failed to load preparation rates')
+    } finally {
+      setLoadingRates(false)
+    }
+  }
+
+  const handleOpenDialog = () => {
+    // Auto-populate all uninspected batches for inspection
+    const allBatchIds = batches.map((batch: any) => `${batch.chemical_id}-${batch.location_id}`)
+    setSelectedBatches(allBatchIds)
+    setIsOpen(true)
+    toast.info(`${allBatchIds.length} uninspected batch(es) auto-selected for inspection`)
   }
 
   const handleConfirmDepartment = async (inspection: any, department: string) => {
@@ -185,7 +242,7 @@ export function BatchInspectionRequest() {
           <h2 className="text-2xl font-bold">Chemical Batch Inspection</h2>
           <p className="text-sm text-muted-foreground">Multi-party joint inspection & batch locking</p>
         </div>
-        <Button onClick={() => setIsOpen(true)} className="gap-2">
+        <Button onClick={handleOpenDialog} className="gap-2">
           <Plus className="h-4 w-4" />
           Create Inspection Request
         </Button>
@@ -327,6 +384,23 @@ export function BatchInspectionRequest() {
                         Awaiting HO Central Stores Keeper to initiate inspection
                       </p>
                     )}
+
+                    {/* Research Department Preparation Rate Section */}
+                    {(user?.user_roles?.name === "Research Staff" || 
+                      user?.user_roles?.name === "Head Office Central Stores Keeper" ||
+                      user?.user_roles?.name === "Admin") && (
+                      <div className="mt-2 pt-2 border-t border-dashed">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 text-purple-700 border-purple-200 hover:bg-purple-50"
+                          onClick={() => openPrepRateDialog(inspection)}
+                        >
+                          <FlaskConical className="h-3.5 w-3.5" />
+                          Research Dept. Prep Rates
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )
               })
@@ -344,6 +418,14 @@ export function BatchInspectionRequest() {
               Select chemical batches to inspect. Selected batches will be locked during inspection.
             </DialogDescription>
           </DialogHeader>
+
+          {/* Info banner about auto-population and removal */}
+          <Alert className="bg-blue-50 border-blue-200">
+            <AlertTriangle className="h-4 w-4 text-blue-600" />
+            <AlertDescription className="text-blue-800 text-sm">
+              <strong>Auto-Population:</strong> All uninspected batches are pre-selected. Inspected batches are automatically removed from this list to prevent duplicate inspections. You can deselect specific batches if needed.
+            </AlertDescription>
+          </Alert>
 
           {batches.length === 0 ? (
             <Alert>
@@ -401,6 +483,120 @@ export function BatchInspectionRequest() {
             >
               {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
               Create Inspection
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Preparation Rate View/Input Dialog */}
+      <Dialog open={prepRateDialogOpen} onOpenChange={setPrepRateDialogOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FlaskConical className="h-5 w-5 text-purple-600" />
+              Research Department Preparation Rates
+            </DialogTitle>
+            <DialogDescription>
+              {selectedInspectionForRate?.request_number} - View and manage preparation rates provided by Research Staff
+            </DialogDescription>
+          </DialogHeader>
+
+          {loadingRates ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : preparationRates.length === 0 ? (
+            <Alert>
+              <AlertTriangle className="h-4 w-4" />
+              <AlertDescription>
+                No preparation rates have been submitted for this inspection yet.
+                {user?.user_roles?.name === "Research Staff" && (
+                  <span className="block mt-1 text-primary">
+                    You can submit preparation rates from your Research Staff Dashboard.
+                  </span>
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-4">
+              {preparationRates.map((rate: any) => (
+                <div
+                  key={rate.id}
+                  className={`p-4 border rounded-lg space-y-3 ${
+                    rate.storekeeper_confirmation
+                      ? 'bg-green-50 border-green-200'
+                      : 'bg-amber-50 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h4 className="font-semibold">{rate.chemicals?.name || rate.chemical_name || 'Unknown Chemical'}</h4>
+                      <p className="text-xs text-muted-foreground">
+                        Batch: {rate.batch_number || 'N/A'}
+                      </p>
+                    </div>
+                    <Badge
+                      className={
+                        rate.storekeeper_confirmation
+                          ? 'bg-green-100 text-green-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }
+                    >
+                      {rate.storekeeper_confirmation ? 'Confirmed' : 'Pending Confirmation'}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Preparation Rate</p>
+                      <p className="font-semibold text-primary">
+                        {rate.preparation_rate} {rate.rate_unit}
+                      </p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Concentration</p>
+                      <p className="font-semibold">
+                        {rate.concentration_percentage ? `${rate.concentration_percentage}%` : 'N/A'}
+                      </p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Dilution Ratio</p>
+                      <p className="font-semibold">{rate.dilution_ratio || 'N/A'}</p>
+                    </div>
+                    <div className="p-2 bg-background rounded border">
+                      <p className="text-xs text-muted-foreground">Vol/Hectare</p>
+                      <p className="font-semibold">
+                        {rate.recommended_volume_per_hectare ? `${rate.recommended_volume_per_hectare} L` : 'N/A'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {rate.application_method && (
+                    <div className="text-sm">
+                      <span className="font-medium text-muted-foreground">Application Method:</span>
+                      <span className="ml-2">{rate.application_method}</span>
+                    </div>
+                  )}
+
+                  {rate.research_notes && (
+                    <div className="p-2 bg-background rounded border text-sm">
+                      <p className="text-xs font-medium text-muted-foreground mb-1">Research Notes:</p>
+                      <p>{rate.research_notes}</p>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
+                    <span>Submitted by: {rate.research_staff_name || 'Research Staff'}</span>
+                    <span>{rate.consultation_date ? new Date(rate.consultation_date).toLocaleDateString() : ''}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPrepRateDialogOpen(false)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

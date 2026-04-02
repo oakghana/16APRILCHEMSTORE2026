@@ -9,6 +9,17 @@ function getSupabaseAdmin() {
   )
 }
 
+/**
+ * Requisition Approval API
+ * 
+ * Updated workflow per spec:
+ * - District: Staff → District Officer → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
+ * - Regional: Staff → Regional Manager → HO Executive → HO Central SK (issues)
+ * - HO: Staff → HOD → HO Executive → HO Account Head → HO Central SK (issues)
+ * 
+ * NOTE: District Store Keeper role has been REMOVED. District Officer now handles
+ * all district-level approvals. HO Central SK handles ALL issuance.
+ */
 export async function POST(request: Request) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
@@ -22,78 +33,100 @@ export async function POST(request: Request) {
 
     // Build role-specific update data
     let updateData: Record<string, any> = {}
+    let nextStatus = approve ? 'pending' : 'rejected'
 
-    // Based on actual database schema - only use columns that exist
-    // Columns available: *_id (integer), *_approved_at (timestamp), *_remarks (text)
-    // NO *_approval text columns exist!
+    // Based on actual database schema and new workflow
+    switch (roleName) {
+      case 'District Officer':
+        // District Officer approves at district level
+        // Next step: Zonal Officer (if zone exists) or Regional Manager
+        updateData = {
+          district_officer_id: userId,
+          district_officer_approved_at: now,
+          district_officer_remarks: remarks || null,
+          status: approve ? 'district_approved' : 'rejected',
+        }
+        break
 
-    if (roleName === 'Regional Manager') {
-      // Regional Manager is the FINAL approver for regional requisitions.
-      // Setting status = 'approved' immediately makes it available for RSK issuance.
-      updateData = {
-        regional_manager_id: userId,
-        regional_manager_approved_at: now,
-        regional_manager_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
-      }
-    } else if (roleName === 'Regional Store Keeper') {
-      // RSK is the issuance step — marks the requisition as fully issued (inactive)
-      updateData = {
-        regional_store_keeper_id: userId,
-        regional_store_keeper_approved_at: now,
-        regional_store_keeper_remarks: remarks || null,
-        status: approve ? 'inactive' : 'rejected',
-      }
-    } else if (roleName === 'District Officer') {
-      // District Officer is the FINAL approver for district requisitions.
-      // Setting status = 'approved' immediately makes it available for DSK issuance.
-      updateData = {
-        district_officer_id: userId,
-        district_officer_approved_at: now,
-        district_officer_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
-      }
-    } else if (roleName === 'District Store Keeper') {
-      // DSK is the issuance step — marks the requisition as fully issued (inactive)
-      updateData = {
-        district_store_keeper_id: userId,
-        district_store_keeper_approved_at: now,
-        district_store_keeper_remarks: remarks || null,
-        status: approve ? 'inactive' : 'rejected',
-      }
-    } else if (roleName === 'Head Office Head of Department') {
-      updateData = {
-        hod_id: userId,
-        hod_approved_at: now,
-        hod_remarks: remarks || null,
-      }
-      if (!approve) updateData.status = 'rejected'
-    } else if (roleName === 'Head Office Executive') {
-      // executive_id, executive_approved_at, executive_remarks exist
-      updateData = {
-        executive_id: userId,
-        executive_approved_at: now,
-        executive_remarks: remarks || null,
-      }
-      if (!approve) updateData.status = 'rejected'
-    } else if (roleName === 'Head Office Account Head') {
-      // Account Head is the final approver before Central Store Keeper issues
-      // Set status to 'approved' so Central Store Keeper can see it for issuance
-      updateData = {
-        account_head_id: userId,
-        account_head_approved_at: now,
-        account_head_remarks: remarks || null,
-        status: approve ? 'approved' : 'rejected',
-      }
-    } else if (roleName === 'Head Office Central Stores Keeper') {
-      // Note: there's no central_store_keeper columns in the schema
-      // Using status field for final approval
-      updateData = {
-        status: approve ? 'issued' : 'rejected',
-      }
-    } else {
-      // Fallback for unknown roles
-      updateData = { status: approve ? 'approved' : 'rejected' }
+      case 'Zonal Officer':
+        // Zonal Officer approves zone-level requests
+        // Next step: Regional Manager
+        updateData = {
+          zonal_officer_id: userId,
+          zonal_officer_approved_at: now,
+          zonal_officer_remarks: remarks || null,
+          zonal_officer_approval: approve ? 'approved' : 'rejected',
+          status: approve ? 'zonal_approved' : 'rejected',
+        }
+        break
+
+      case 'Regional Manager':
+        // Regional Manager approves at regional level
+        // Next step: HO Executive
+        updateData = {
+          regional_manager_id: userId,
+          regional_manager_approved_at: now,
+          regional_manager_remarks: remarks || null,
+          status: approve ? 'regional_approved' : 'rejected',
+        }
+        break
+
+      case 'Regional Store Keeper':
+        // RSK can only view/forward, not issue (per new spec)
+        // Actual issuance happens at HO Central SK
+        updateData = {
+          regional_store_keeper_id: userId,
+          regional_store_keeper_approved_at: now,
+          regional_store_keeper_remarks: remarks || null,
+          // Forward to HO Executive
+          status: approve ? 'regional_approved' : 'rejected',
+        }
+        break
+
+      case 'Head Office Head of Department':
+        // HOD approves at department level (HO workflow)
+        // Next step: HO Executive
+        updateData = {
+          hod_id: userId,
+          hod_approved_at: now,
+          hod_remarks: remarks || null,
+          status: approve ? 'hod_approved' : 'rejected',
+        }
+        break
+
+      case 'Head Office Executive':
+        // HO Executive gives near-final approval
+        // Next step: HO Account Head (for HO requests) or HO Central SK (for regional/district)
+        updateData = {
+          executive_id: userId,
+          executive_approved_at: now,
+          executive_remarks: remarks || null,
+          status: approve ? 'ho_approved' : 'rejected',
+        }
+        break
+
+      case 'Head Office Account Head':
+        // Account Head is the final financial approver for HO requisitions
+        // Next step: HO Central Store Keeper for issuance
+        updateData = {
+          account_head_id: userId,
+          account_head_approved_at: now,
+          account_head_remarks: remarks || null,
+          status: approve ? 'account_approved' : 'rejected',
+        }
+        break
+
+      case 'Head Office Central Stores Keeper':
+        // HO Central SK issues the chemicals - FINAL step for ALL workflows
+        // This completes the requisition
+        updateData = {
+          status: approve ? 'issued' : 'rejected',
+        }
+        break
+
+      default:
+        // Admin or unknown role - direct approval
+        updateData = { status: approve ? 'approved' : 'rejected' }
     }
 
     // Update the requisition using service role (bypasses RLS)
@@ -110,14 +143,21 @@ export async function POST(request: Request) {
 
     // Insert in-app notification for the requester
     if (requisition?.requested_by) {
+      const statusText = updateData.status || 'processed'
       const notifTitle = approve
-        ? `Requisition ${requisition.requisition_number} Approved`
+        ? `Requisition ${requisition.requisition_number} - ${roleName} Approved`
         : `Requisition ${requisition.requisition_number} Rejected`
-      const notifDesc = approve
-        ? `Your ${requisition.department} requisition has been approved by ${roleName}. ${
-            updateData.status === 'approved' ? 'Ready for issuance.' : 'Awaiting further approval.'
-          }`
-        : `Your requisition was rejected by ${roleName}. ${remarks ? `Reason: ${remarks}` : ''}`
+      
+      let notifDesc = ''
+      if (approve) {
+        if (statusText === 'issued') {
+          notifDesc = `Your ${requisition.department} requisition has been issued by ${roleName}. Collection is ready.`
+        } else {
+          notifDesc = `Your ${requisition.department} requisition has been approved by ${roleName}. Awaiting next approval stage.`
+        }
+      } else {
+        notifDesc = `Your requisition was rejected by ${roleName}. ${remarks ? `Reason: ${remarks}` : ''}`
+      }
 
       await supabaseAdmin
         .from('authorization_notifications')
@@ -131,10 +171,64 @@ export async function POST(request: Request) {
           read: false,
         })
         .catch(() => null) // Non-blocking — don't fail the approval if notification insert fails
+
+      // Also notify the next approver in the chain
+      if (approve && statusText !== 'issued' && statusText !== 'rejected') {
+        await notifyNextApprover(supabaseAdmin, requisitionId, statusText, requisition)
+      }
     }
 
     return NextResponse.json({ success: true })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to process approval' }, { status: 500 })
   }
+}
+
+/**
+ * Notify the next approver in the workflow chain
+ */
+async function notifyNextApprover(
+  supabase: any, 
+  requisitionId: number, 
+  currentStatus: string,
+  requisition: any
+) {
+  // Map status to next approver role
+  const statusToNextRole: Record<string, string> = {
+    'district_approved': 'Zonal Officer',
+    'zonal_approved': 'Regional Manager',
+    'regional_approved': 'Head Office Executive',
+    'hod_approved': 'Head Office Executive',
+    'ho_approved': 'Head Office Account Head',
+    'account_approved': 'Head Office Central Stores Keeper',
+  }
+
+  const nextRole = statusToNextRole[currentStatus]
+  if (!nextRole) return
+
+  // Find users with the next approver role
+  const { data: approvers } = await supabase
+    .from('qcc_users')
+    .select('id, user_roles!inner(name)')
+    .eq('user_roles.name', nextRole)
+    .eq('active', true)
+    .limit(10)
+
+  if (!approvers?.length) return
+
+  // Create notifications for all potential approvers
+  const notifications = approvers.map((approver: any) => ({
+    user_id: approver.id,
+    title: `Requisition ${requisition.requisition_number} Awaiting Your Approval`,
+    description: `A ${requisition.department} requisition from ${requisition.officer_name || 'a staff member'} requires your approval.`,
+    type: 'inspection_pending',
+    related_request_id: requisitionId,
+    action_url: '/dashboard?tab=approvals',
+    read: false,
+  }))
+
+  await supabase
+    .from('authorization_notifications')
+    .insert(notifications)
+    .catch(() => null)
 }

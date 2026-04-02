@@ -767,10 +767,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                   {requisitions.map((req: any) => {
                     // 'issued' = new status after voucher generated; 'inactive' = legacy equivalent
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
-                    const isApproved = req.status === 'approved' && !isIssued
+                    // Accept all approved status variants: Approved, approved, account_approved, ho_approved
+                    const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+                    const isApproved = approvedStatuses.includes(req.status) && !isIssued
                     const canIssue = user?.user_roles?.name && [
                       'Head Office Central Stores Keeper',
-                      'District Store Keeper',
                       'Regional Store Keeper',
                     ].includes(user.user_roles.name)
                     
@@ -794,8 +795,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={(e) => {
+                              onClick={async (e) => {
                                 e.stopPropagation()
+                                // Fetch requisition items from the database
+                                const { data: reqItems } = await supabase
+                                  .from('requisition_items')
+                                  .select('*, chemicals(name)')
+                                  .eq('requisition_id', req.id)
+                                
                                 const requisitionData = {
                                   requisition_number: req.requisition_number,
                                   created_at: req.created_at,
@@ -803,7 +810,15 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                                   officer_rank: req.officer_rank,
                                   department: req.department,
                                   status: req.status,
-                                  items: [],
+                                  items: (reqItems || []).map((item: any) => ({
+                                    quantity: item.quantity_figures || item.quantity,
+                                    quantity_figures: item.quantity_figures || item.quantity,
+                                    quantity_words: item.quantity_words || '',
+                                    description: item.chemicals?.name || item.description || '',
+                                    chemical_name: item.chemicals?.name || item.description || '',
+                                    stock_on_hand: item.stock_on_hand || '',
+                                    works_order_no: item.works_order_no || '',
+                                  })),
                                 }
                                 const pdf = generateRequisitionPDF(requisitionData)
                                 downloadPDF(pdf, `Requisition-${req.requisition_number}.pdf`)

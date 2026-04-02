@@ -1,9 +1,12 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { Package, TrendingUp, AlertTriangle, CheckCircle } from "lucide-react"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Button } from "@/components/ui/button"
+import { Package, TrendingUp, AlertTriangle, CheckCircle, Search, RefreshCw, MapPin, Building, Globe } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 
@@ -14,12 +17,26 @@ interface StockLevelCard {
   maximum_stock: number
   measurement_unit: string
   status: "critical" | "low" | "normal" | "overstocked"
+  location_name?: string
+  location_id?: number
+}
+
+interface LocationOption {
+  id: number
+  name: string
+  type: string
 }
 
 export function StaffStockDashboard() {
   const { user } = useAuth()
   const [stockLevels, setStockLevels] = useState<StockLevelCard[]>([])
+  const [filteredStockLevels, setFilteredStockLevels] = useState<StockLevelCard[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [searchTerm, setSearchTerm] = useState("")
+  const [statusFilter, setStatusFilter] = useState<string>("all")
+  const [locationFilter, setLocationFilter] = useState<string>("all")
+  const [locations, setLocations] = useState<LocationOption[]>([])
   const [stats, setStats] = useState({
     totalChemicals: 0,
     criticalStock: 0,
@@ -27,83 +44,204 @@ export function StaffStockDashboard() {
     normalStock: 0,
   })
 
-  useEffect(() => {
-    if (user) {
-      loadStockLevels()
-    }
-  }, [user])
+  // Determine user scope based on role
+  const userRole = user?.user_roles?.name || ""
+  const isRegionalManager = userRole === "Regional Manager"
+  const isDistrictOfficer = userRole === "District Officer"
+  const isZonalOfficer = userRole === "Zonal Officer"
+  const isHeadOfficeUser = userRole.includes("Head Office") || userRole === "Admin"
+  const isNonHeadOfficeUser = !isHeadOfficeUser
 
-  const loadStockLevels = async () => {
-    if (!user?.location_id) return
+  // Determine the scope description
+  const getScopeDescription = () => {
+    if (isHeadOfficeUser) return "All locations nationwide"
+    if (isRegionalManager && user?.region_id) return `All locations in your region`
+    if (isZonalOfficer && user?.zone_id) return `All locations in your zone`
+    if (isDistrictOfficer && user?.location_id) return `Your district location`
+    if (user?.location_id) return `Your location`
+    return "Your assigned location"
+  }
+
+  const loadLocationsForScope = useCallback(async () => {
+    const supabase = createClient()
+    try {
+      let query = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
+
+      // Scope locations based on user role
+      if (isHeadOfficeUser) {
+        // HO users see all locations
+      } else if (isRegionalManager && user?.region_id) {
+        query = query.eq("region_id", user.region_id)
+      } else if (isZonalOfficer && user?.zone_id) {
+        query = query.eq("zone_id", user.zone_id)
+      } else if (isDistrictOfficer && user?.location_id) {
+        query = query.eq("id", user.location_id)
+      } else if (user?.location_id) {
+        query = query.eq("id", user.location_id)
+      }
+
+      const { data, error } = await query.order("name")
+      if (!error && data) {
+        setLocations(data)
+      }
+    } catch (error) {
+      console.error("Error loading locations:", error)
+    }
+  }, [user, isHeadOfficeUser, isRegionalManager, isZonalOfficer, isDistrictOfficer])
+
+  const loadStockLevels = useCallback(async () => {
+    if (!user) return
 
     try {
       const supabase = createClient()
 
-      // Fetch stock data for user's location
-      const { data: stockData, error: stockError } = await supabase
-        .from("chemical_stock")
-        .select("*")
-        .eq("location_id", user.location_id)
+      // Build the query based on user role scope
+      let stockQuery = supabase.from("chemical_stock").select("*")
+
+      if (isHeadOfficeUser) {
+        // HO users see all stock nationwide
+      } else if (isRegionalManager && user.region_id) {
+        // Regional managers see stock for all locations in their region
+        const { data: regionLocations } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", user.region_id)
+          .eq("active", true)
+
+        const locationIds = regionLocations?.map(l => l.id) || []
+        if (locationIds.length > 0) {
+          stockQuery = stockQuery.in("location_id", locationIds)
+        } else {
+          setStockLevels([])
+          setFilteredStockLevels([])
+          setLoading(false)
+          return
+        }
+      } else if (isZonalOfficer && user.zone_id) {
+        // Zonal officers see stock for all locations in their zone
+        const { data: zoneLocations } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("zone_id", user.zone_id)
+          .eq("active", true)
+
+        const locationIds = zoneLocations?.map(l => l.id) || []
+        if (locationIds.length > 0) {
+          stockQuery = stockQuery.in("location_id", locationIds)
+        } else {
+          setStockLevels([])
+          setFilteredStockLevels([])
+          setLoading(false)
+          return
+        }
+      } else if (user.location_id) {
+        // District officers and staff see only their location
+        stockQuery = stockQuery.eq("location_id", user.location_id)
+      } else {
+        setStockLevels([])
+        setFilteredStockLevels([])
+        setLoading(false)
+        return
+      }
+
+      const { data: stockData, error: stockError } = await stockQuery
 
       if (stockError) {
         console.error("Error loading stock levels:", stockError)
+        setLoading(false)
         return
       }
 
-      // Fetch chemical names
-      const { data: chemicalData, error: chemicalError } = await supabase
-        .from("chemicals")
-        .select("id, name, measurement_unit")
-        .eq("active", true)
+      // Fetch chemicals and locations
+      const [chemicalsRes, locationsRes] = await Promise.all([
+        supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true),
+        supabase.from("qcc_locations").select("id, name, type").eq("active", true)
+      ])
 
-      if (chemicalError) {
-        console.error("Error loading chemicals:", chemicalError)
-        return
-      }
-
-      // Create lookup map for chemicals
-      const chemicalsMap = new Map(chemicalData?.map((c) => [c.id, c]) || [])
+      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
+      const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
 
       // Process stock levels with status
-      const processedStock =
-        stockData?.map((stock) => {
-          const chemical = chemicalsMap.get(stock.chemical_id)
-          let status: "critical" | "low" | "normal" | "overstocked" = "normal"
+      const processedStock: StockLevelCard[] = stockData?.map((stock) => {
+        const chemical = chemicalsMap.get(stock.chemical_id)
+        const location = locationsMap.get(stock.location_id)
+        let status: "critical" | "low" | "normal" | "overstocked" = "normal"
 
-          if (stock.current_stock <= 0) {
-            status = "critical"
-          } else if (stock.current_stock < stock.minimum_stock) {
-            status = "low"
-          } else if (stock.current_stock > stock.maximum_stock) {
-            status = "overstocked"
-          }
+        if (stock.current_stock <= 0) {
+          status = "critical"
+        } else if (stock.current_stock < stock.minimum_stock) {
+          status = "low"
+        } else if (stock.current_stock > stock.maximum_stock) {
+          status = "overstocked"
+        }
 
-          return {
-            chemical_name: chemical?.name || "Unknown Chemical",
-            current_stock: stock.current_stock,
-            minimum_stock: stock.minimum_stock,
-            maximum_stock: stock.maximum_stock,
-            measurement_unit: chemical?.measurement_unit || "L",
-            status,
-          }
-        }) || []
+        return {
+          chemical_name: chemical?.name || "Unknown Chemical",
+          current_stock: stock.current_stock,
+          minimum_stock: stock.minimum_stock,
+          maximum_stock: stock.maximum_stock,
+          measurement_unit: chemical?.measurement_unit || "L",
+          status,
+          location_name: location?.name || "Unknown Location",
+          location_id: stock.location_id,
+        }
+      }) || []
 
       setStockLevels(processedStock)
+      setFilteredStockLevels(processedStock)
 
       // Calculate stats
-      const stats = {
+      const statsData = {
         totalChemicals: processedStock.length,
         criticalStock: processedStock.filter((s) => s.status === "critical").length,
         lowStock: processedStock.filter((s) => s.status === "low").length,
         normalStock: processedStock.filter((s) => s.status === "normal" || s.status === "overstocked").length,
       }
 
-      setStats(stats)
+      setStats(statsData)
     } catch (error) {
       console.error("Error loading stock levels:", error)
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
+  }, [user, isHeadOfficeUser, isRegionalManager, isZonalOfficer])
+
+  useEffect(() => {
+    if (user) {
+      loadStockLevels()
+      loadLocationsForScope()
+    }
+  }, [user, loadStockLevels, loadLocationsForScope])
+
+  // Apply filters
+  useEffect(() => {
+    let filtered = [...stockLevels]
+
+    // Search filter
+    if (searchTerm) {
+      filtered = filtered.filter(stock =>
+        stock.chemical_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        stock.location_name?.toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    }
+
+    // Status filter
+    if (statusFilter !== "all") {
+      filtered = filtered.filter(stock => stock.status === statusFilter)
+    }
+
+    // Location filter
+    if (locationFilter !== "all") {
+      filtered = filtered.filter(stock => stock.location_id?.toString() === locationFilter)
+    }
+
+    setFilteredStockLevels(filtered)
+  }, [searchTerm, statusFilter, locationFilter, stockLevels])
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    await loadStockLevels()
   }
 
   const getStatusBadge = (status: string) => {
@@ -142,6 +280,12 @@ export function StaffStockDashboard() {
     }
   }
 
+  const getScopeIcon = () => {
+    if (isHeadOfficeUser) return <Globe className="h-4 w-4" />
+    if (isRegionalManager) return <Building className="h-4 w-4" />
+    return <MapPin className="h-4 w-4" />
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -157,6 +301,23 @@ export function StaffStockDashboard() {
 
   return (
     <div className="space-y-6">
+      {/* Header with Scope */}
+      <div className="bg-gradient-to-r from-blue-50 to-cyan-50 border border-blue-200 rounded-lg p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-blue-900 flex items-center gap-2">
+              {getScopeIcon()}
+              Stock Levels Dashboard
+            </h2>
+            <p className="text-sm text-blue-700 mt-1">{getScopeDescription()}</p>
+          </div>
+          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={refreshing}>
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        </div>
+      </div>
+
       {/* Stats Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card className="shadow-sm hover:shadow-lg transition-all duration-200">
@@ -166,7 +327,7 @@ export function StaffStockDashboard() {
           </CardHeader>
           <CardContent className="pt-0">
             <div className="text-2xl font-bold text-foreground">{stats.totalChemicals}</div>
-            <p className="text-xs text-muted-foreground">In your location</p>
+            <p className="text-xs text-muted-foreground">Stock entries</p>
           </CardContent>
         </Card>
 
@@ -204,6 +365,53 @@ export function StaffStockDashboard() {
         </Card>
       </div>
 
+      {/* Filters */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Filters</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search chemicals..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-8"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Status</SelectItem>
+                <SelectItem value="critical">Critical</SelectItem>
+                <SelectItem value="low">Low</SelectItem>
+                <SelectItem value="normal">Normal</SelectItem>
+                <SelectItem value="overstocked">Overstocked</SelectItem>
+              </SelectContent>
+            </Select>
+            {(isRegionalManager || isZonalOfficer || isHeadOfficeUser) && locations.length > 1 && (
+              <Select value={locationFilter} onValueChange={setLocationFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Location" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Locations</SelectItem>
+                  {locations.map(loc => (
+                    <SelectItem key={loc.id} value={loc.id.toString()}>
+                      {loc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Stock Levels List */}
       <Card>
         <CardHeader>
@@ -211,28 +419,40 @@ export function StaffStockDashboard() {
             <Package className="h-5 w-5 text-primary" />
             Chemical Stock Levels
           </CardTitle>
-          <CardDescription>Current stock levels at your location - {user?.qcc_locations?.name}</CardDescription>
+          <CardDescription>
+            Showing {filteredStockLevels.length} of {stockLevels.length} stock entries
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          {stockLevels.length === 0 ? (
+          {filteredStockLevels.length === 0 ? (
             <div className="flex items-center justify-center py-12">
               <div className="text-center space-y-3">
                 <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mx-auto">
                   <Package className="h-8 w-8 text-muted-foreground" />
                 </div>
                 <p className="text-muted-foreground">No stock data available</p>
-                <p className="text-xs text-muted-foreground">Contact your store keeper for stock information</p>
+                <p className="text-xs text-muted-foreground">
+                  {searchTerm || statusFilter !== "all" || locationFilter !== "all"
+                    ? "Try adjusting your filters"
+                    : "Contact your store keeper for stock information"}
+                </p>
               </div>
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {stockLevels.map((stock, index) => (
+              {filteredStockLevels.map((stock, index) => (
                 <Card key={index} className="shadow-sm hover:shadow-md transition-all duration-200">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-sm font-medium truncate">{stock.chemical_name}</CardTitle>
                       {getStatusIcon(stock.status)}
                     </div>
+                    {(isRegionalManager || isZonalOfficer || isHeadOfficeUser) && (
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <MapPin className="h-3 w-3" />
+                        {stock.location_name}
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent className="pt-0 space-y-3">
                     <div className="flex items-center justify-between">

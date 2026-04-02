@@ -54,6 +54,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { generateMaterialGoodsReturnPDF, downloadPDF } from "@/lib/pdf-generator"
+import { transferStock } from "@/lib/stock-transaction-processor"
 
 // Types
 interface TransferRequest {
@@ -109,12 +110,19 @@ interface Chemical {
 }
 
 // Workflow approval rules based on user requirements
+// Updated per spec: Zonal Officer added for inter-district transfers, DSK role removed
 const APPROVAL_WORKFLOWS = {
-  // District to Region or another District
-  district: {
+  // District to another District within same zone
+  district_intra_zone: {
+    initiator: "District Officer",
+    approver: "Zonal Officer",
+    executor: "District Officer", // DO now handles issuance (DSK removed)
+  },
+  // District to another District in different zone or to Region/HO
+  district_inter_zone: {
     initiator: "District Officer",
     approver: "Regional Manager",
-    executor: "District Store Keeper",
+    executor: "District Officer", // DO now handles issuance (DSK removed)
   },
   // Region to Head Office or another Region
   region: {
@@ -129,19 +137,22 @@ export function InterTransferWorkflow() {
   const supabase = createClient()
 
   // Role checks
+  // DSK role removed - District Officer now handles all district operations including issuance
   const userRole = user?.user_roles?.name || ""
   const isDistrictOfficer = userRole === "District Officer"
+  const isZonalOfficer = userRole === "Zonal Officer"
   const isRegionalManager = userRole === "Regional Manager"
-  const isDistrictSK = userRole === "District Store Keeper"
   const isRegionalSK = userRole === "Regional Store Keeper"
   const isHOExecutive = userRole === "Head Office Executive"
   const isHOCentralSK = userRole === "Head Office Central Stores Keeper"
   const isAdmin = userRole === "Admin"
 
   // Permission checks
-  const canInitiateTransfer = isDistrictOfficer || isRegionalManager || isAdmin
-  const canApprove = isRegionalManager || isHOExecutive || isAdmin
-  const canExecuteTransfer = isDistrictSK || isRegionalSK || isHOCentralSK || isAdmin
+  const canInitiateTransfer = isDistrictOfficer || isZonalOfficer || isRegionalManager || isAdmin
+  // Zonal Officer can approve intra-zone transfers
+  const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
+  // HO Executive executes HO-level transfers; HO Central SK does NOT execute (per policy)
+  const canExecuteTransfer = isDistrictOfficer || isRegionalSK || isHOExecutive || isAdmin
   const isViewOnly = !canInitiateTransfer && !canApprove && !canExecuteTransfer
 
   // State
@@ -150,6 +161,7 @@ export function InterTransferWorkflow() {
   )
   const [loading, setLoading] = useState(false)
   const [requests, setRequests] = useState<TransferRequest[]>([])
+  const [allTransfers, setAllTransfers] = useState<TransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
   const [executionQueue, setExecutionQueue] = useState<TransferRequest[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -172,6 +184,7 @@ export function InterTransferWorkflow() {
   const [notes, setNotes] = useState("")
   const [approvalComments, setApprovalComments] = useState("")
   const [executionNotes, setExecutionNotes] = useState("")
+  const [approvedItemQuantities, setApprovedItemQuantities] = useState<Record<number, number>>({})
 
   useEffect(() => {
     if (user) {
@@ -184,6 +197,7 @@ export function InterTransferWorkflow() {
     try {
       await Promise.all([
         loadRequests(),
+        isHOCentralKeeper ? loadAllTransfers() : Promise.resolve(),
         loadPendingApprovals(),
         loadExecutionQueue(),
         loadLocations(),
@@ -218,6 +232,30 @@ export function InterTransferWorkflow() {
     }
   }
 
+  const loadAllTransfers = async () => {
+    // HO Central Keeper can see ALL transfers in the system
+    if (!isHOCentralKeeper) return
+
+    try {
+      const { data, error } = await supabase
+        .from("goods_return_requests")
+        .select(`
+          *,
+          goods_return_items(*),
+          goods_return_approvals(*)
+        `)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+
+      // Enrich with location and user names
+      const enrichedRequests = await enrichRequests(data || [])
+      setAllTransfers(enrichedRequests)
+    } catch (error) {
+      console.error("[v0] Error loading all transfers:", error)
+    }
+  }
+
   const loadPendingApprovals = async () => {
     if (!user || !canApprove) return
 
@@ -233,13 +271,28 @@ export function InterTransferWorkflow() {
         .order("created_at", { ascending: false })
 
       // Filter based on role
-      if (isRegionalManager) {
-        // Regional Manager approves district requests within their region
+      if (isZonalOfficer) {
+        // Zonal Officer approves inter-district transfers within their zone
+        const zoneId = (user as any).zone_id
+        if (zoneId) {
+          const { data: zoneLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("zone_id", zoneId)
+            .eq("type", "District")
+
+          const zoneLocationIds = zoneLocations?.map(l => l.id) || []
+          if (zoneLocationIds.length > 0) {
+            query = query.in("from_location_id", zoneLocationIds)
+          }
+        }
+      } else if (isRegionalManager) {
+        // Regional Manager approves district requests within their region (inter-zone)
         const { data: districtLocations } = await supabase
           .from("qcc_locations")
           .select("id")
           .eq("region_id", user.region_id)
-          .eq("type", "district")
+          .eq("type", "District")
 
         const districtIds = districtLocations?.map(l => l.id) || []
         if (districtIds.length > 0) {
@@ -250,7 +303,7 @@ export function InterTransferWorkflow() {
         const { data: regionalLocations } = await supabase
           .from("qcc_locations")
           .select("id")
-          .eq("type", "region")
+          .eq("type", "Regional")
 
         const regionIds = regionalLocations?.map(l => l.id) || []
         if (regionIds.length > 0) {
@@ -284,7 +337,8 @@ export function InterTransferWorkflow() {
         .order("created_at", { ascending: false })
 
       // Filter based on role and location
-      if (isDistrictSK) {
+      // District Officer now handles execution (DSK role removed)
+      if (isDistrictOfficer) {
         query = query.eq("from_location_id", user.location_id)
       } else if (isRegionalSK) {
         query = query.eq("from_location_id", user.location_id)
@@ -395,10 +449,13 @@ export function InterTransferWorkflow() {
     })
   }
 
-  const determineCurrentApprover = (locationType: string | undefined, status: string): string => {
+  const determineCurrentApprover = (locationType: string | undefined, status: string, isIntraZone: boolean = false): string => {
     if (status !== "pending") return ""
-    if (locationType === "district") return "Regional Manager"
-    if (locationType === "region") return "Head Office Executive"
+    // For district transfers, Zonal Officer approves intra-zone transfers
+    if (locationType === "district" || locationType === "District") {
+      return isIntraZone ? "Zonal Officer" : "Regional Manager"
+    }
+    if (locationType === "region" || locationType === "Regional") return "Head Office Executive"
     return ""
   }
 
@@ -525,6 +582,13 @@ export function InterTransferWorkflow() {
     try {
       setLoading(true)
 
+      // Build approved quantities note for HO Executive approvals
+      const approvedQtySummary = isHOExecutive && Object.keys(approvedItemQuantities).length > 0
+        ? `\n[Approved Quantities: ${selectedRequest.items.map(item =>
+            `${item.chemical_name}: ${approvedItemQuantities[item.id] ?? item.quantity} ${item.measurement_unit}`
+          ).join(", ")}]`
+        : ""
+
       // Create approval record
       const { error: approvalError } = await supabase
         .from("goods_return_approvals")
@@ -533,7 +597,7 @@ export function InterTransferWorkflow() {
           approver_id: user.id,
           approver_role: userRole,
           status: approved ? "approved" : "rejected",
-          comments: approvalComments,
+          comments: approvalComments + approvedQtySummary,
         })
 
       if (approvalError) throw approvalError
@@ -563,10 +627,13 @@ export function InterTransferWorkflow() {
         action_url: `/transfers?request=${selectedRequest.id}`,
       })
 
-      // If approved, notify the relevant storekeeper to execute
+      // If approved, notify the relevant officer/storekeeper to execute
+      // DSK role removed - District Officer now handles execution at district level
       if (approved) {
         const fromLocation = locations.find(l => l.id === selectedRequest.from_location_id)
-        const executorRole = fromLocation?.type === "district" ? "District Store Keeper" : "Regional Store Keeper"
+        const executorRole = (fromLocation?.type === "district" || fromLocation?.type === "District") 
+          ? "District Officer" 
+          : "Regional Store Keeper"
 
         const { data: executorRoleData } = await supabase
           .from("user_roles")
@@ -599,6 +666,7 @@ export function InterTransferWorkflow() {
       setApproveDialogOpen(false)
       setSelectedRequest(null)
       setApprovalComments("")
+      setApprovedItemQuantities({})
       loadData()
     } catch (error: any) {
       console.error("Error processing approval:", error)
@@ -626,48 +694,19 @@ export function InterTransferWorkflow() {
 
       if (logError) throw logError
 
-      // Update stock levels
+      // Update stock levels using stock transaction processor
       for (const item of selectedRequest.items) {
-        // Deduct from source location
-        const { data: fromStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", item.chemical_id)
-          .eq("location_id", selectedRequest.from_location_id)
-          .single()
-
-        if (fromStock) {
-          await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: Math.max(0, fromStock.current_stock - item.quantity),
-            })
-            .eq("id", fromStock.id)
-        }
-
-        // Add to destination location
-        const { data: toStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", item.chemical_id)
-          .eq("location_id", selectedRequest.to_location_id)
-          .single()
-
-        if (toStock) {
-          await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: toStock.current_stock + item.quantity,
-            })
-            .eq("id", toStock.id)
-        } else {
-          await supabase.from("chemical_stock").insert({
-            chemical_id: item.chemical_id,
-            location_id: selectedRequest.to_location_id,
-            current_stock: item.quantity,
-            minimum_stock: 0,
-            maximum_stock: 10000,
-          })
+        const result = await transferStock(
+          item.chemical_id.toString(),
+          selectedRequest.from_location_id.toString(),
+          selectedRequest.to_location_id.toString(),
+          item.quantity,
+          user.user.id,
+          selectedRequest.id.toString()
+        )
+        
+        if (!result.success) {
+          console.warn(`[v0] Stock transfer failed for chemical ${item.chemical_id}:`, result.error)
         }
       }
 
@@ -823,7 +862,7 @@ export function InterTransferWorkflow() {
               <div>
                 <p className="font-medium">District Level</p>
                 <p className="text-muted-foreground">
-                  District Officer initiates → Regional Manager approves → District SK executes
+                  District Officer initiates → Zonal Officer approves → District Officer executes
                 </p>
               </div>
             </div>
@@ -978,6 +1017,10 @@ export function InterTransferWorkflow() {
                                   className="bg-green-600 hover:bg-green-700"
                                   onClick={() => {
                                     setSelectedRequest(request)
+                                    // Pre-fill approved quantities with requested quantities
+                                    const initQtys: Record<number, number> = {}
+                                    request.items.forEach(item => { initQtys[item.id] = item.quantity })
+                                    setApprovedItemQuantities(initQtys)
                                     setApproveDialogOpen(true)
                                   }}
                                 >
@@ -1067,7 +1110,11 @@ export function InterTransferWorkflow() {
           <Card>
             <CardHeader>
               <CardTitle>All Transfer History</CardTitle>
-              <CardDescription>Complete history of all transfers</CardDescription>
+              <CardDescription>
+                {isHOCentralKeeper 
+                  ? "Complete history of all transfers in the system" 
+                  : "Complete history of all transfers"}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -1084,14 +1131,14 @@ export function InterTransferWorkflow() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {requests.length === 0 ? (
+                  {(isHOCentralKeeper ? allTransfers : requests).length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                         No transfer records found
                       </TableCell>
                     </TableRow>
                   ) : (
-                    requests.map(request => (
+                    (isHOCentralKeeper ? allTransfers : requests).map(request => (
                       <TableRow key={request.id}>
                         <TableCell className="font-mono">{request.request_number}</TableCell>
                         <TableCell>
@@ -1422,7 +1469,50 @@ export function InterTransferWorkflow() {
                 <p><span className="font-medium">From:</span> {selectedRequest.from_location_name}</p>
                 <p><span className="font-medium">To:</span> {selectedRequest.to_location_name}</p>
                 <p><span className="font-medium">Requester:</span> {selectedRequest.requester_name}</p>
-                <p><span className="font-medium">Items:</span> {selectedRequest.items.length} chemical(s)</p>
+              </div>
+
+              {/* Per-item approved quantity inputs — HO Executive sets exact approved qty */}
+              <div>
+                <Label className="font-semibold text-sm mb-2 block">
+                  Approved Quantities
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">(Enter the quantity you wish to approve for each item)</span>
+                </Label>
+                <div className="border rounded-lg overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50">
+                        <TableHead>Chemical</TableHead>
+                        <TableHead className="text-right">Requested</TableHead>
+                        <TableHead className="text-right w-36">Approved Qty</TableHead>
+                        <TableHead>Unit</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {selectedRequest.items.map(item => (
+                        <TableRow key={item.id}>
+                          <TableCell className="font-medium">{item.chemical_name}</TableCell>
+                          <TableCell className="text-right">{item.quantity}</TableCell>
+                          <TableCell className="text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              max={item.quantity}
+                              value={approvedItemQuantities[item.id] ?? item.quantity}
+                              onChange={(e) =>
+                                setApprovedItemQuantities(prev => ({
+                                  ...prev,
+                                  [item.id]: parseFloat(e.target.value) || 0
+                                }))
+                              }
+                              className="h-8 text-right w-24 ml-auto"
+                            />
+                          </TableCell>
+                          <TableCell className="text-muted-foreground">{item.measurement_unit}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
               </div>
 
               <div>
@@ -1480,12 +1570,26 @@ export function InterTransferWorkflow() {
 
               <div>
                 <Label className="text-muted-foreground mb-2 block">Items to Transfer</Label>
-                {selectedRequest.items.map(item => (
-                  <div key={item.id} className="flex justify-between p-2 bg-muted rounded mb-1">
-                    <span>{item.chemical_name}</span>
-                    <span className="font-medium">{item.quantity} {item.measurement_unit}</span>
-                  </div>
-                ))}
+                <div className="border rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted">
+                      <tr>
+                        <th className="text-left p-2 font-medium">Chemical</th>
+                        <th className="text-right p-2 font-medium">Qty Requested</th>
+                        <th className="text-right p-2 font-medium">Qty Approved</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedRequest.items.map(item => (
+                        <tr key={item.id} className="border-t">
+                          <td className="p-2">{item.chemical_name}</td>
+                          <td className="p-2 text-right text-muted-foreground">{item.requested_quantity || item.quantity} {item.measurement_unit}</td>
+                          <td className="p-2 text-right font-medium text-green-700">{item.quantity} {item.measurement_unit}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div>

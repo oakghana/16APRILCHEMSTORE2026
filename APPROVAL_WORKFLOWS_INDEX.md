@@ -339,6 +339,81 @@ Examples:
 
 ---
 
+## 🔬 Research Department Preparation Rate Workflow (NEW)
+
+### Overview
+The Research Department provides preparation rates during batch inspections in consultation with the HO Central Store Keeper.
+
+### Workflow Steps
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│         RESEARCH DEPARTMENT PREPARATION RATE WORKFLOW               │
+└─────────────────────────────────────────────────────────────────────┘
+
+  1. Batch Inspection Scheduled
+          │
+          ▼
+  2. HO Central Store Keeper requests preparation rate
+          │
+          ▼
+  3. Research Staff reviews chemical batch information
+          │
+          ▼
+  4. Research Staff consults with HO Central Store Keeper
+          │
+          ▼
+  5. Research Staff submits preparation rate:
+     • Preparation rate (g/L, ml/L, kg/ha, etc.)
+     • Concentration percentage
+     • Dilution ratio
+     • Recommended volume per hectare
+     • Application method
+     • Research notes
+          │
+          ▼
+  6. HO Central Store Keeper receives notification
+          │
+          ▼
+  7. HO Central Store Keeper reviews & confirms rate
+          │
+     ┌────┴────┐
+     ▼         ▼
+  CONFIRMED   REJECTED
+     │         │
+     ▼         ▼
+  Rate attached   Research Staff
+  to inspection   resubmits
+```
+
+### Roles & Permissions
+
+| Role | Create Rate | Confirm Rate | View Reports | Executive Dashboard |
+|------|-------------|--------------|--------------|---------------------|
+| Research Staff | ✅ | ❌ | ✅ (Own) | ❌ |
+| HO Central Store Keeper | ❌ | ✅ | ✅ | ✅ |
+| HO Executive | ❌ | ❌ | ✅ | ✅ |
+| Admin | ✅ | ✅ | ✅ | ✅ |
+
+### Database Tables
+
+- **preparation_rates**: Stores all submitted preparation rates
+- **preparation_rates_executive_report**: View for executive reporting
+
+### Key Components
+
+- `ResearchStaffDashboard`: Dashboard for Research Staff to submit rates
+- `PreparationRateExecutiveReport`: Executive reporting on all preparation rate activities
+- `ConfirmPreparationRates`: Interface for HO Central Store Keeper to confirm rates
+
+### Access Points
+
+- Research Staff: Batch Inspection tab (auto-redirects to Research Staff Dashboard)
+- HO Central Store Keeper: Batch Inspection tab → "Confirm Prep Rates" tab
+- Executives: Batch Inspection tab → "Executive Reports" tab
+
+---
+
 ## 🔄 Workflow Types Covered
 
 1. ✅ Chemical Requisitions (HO, Regional, District)

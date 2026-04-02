@@ -9,10 +9,21 @@ function getSupabaseAdmin() {
   )
 }
 
+/**
+ * Requisitions Fetch API
+ * 
+ * Updated workflow per spec:
+ * - District: Staff → District Officer → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
+ * - Regional: Staff → Regional Manager → HO Executive → HO Central SK (issues)
+ * - HO: Staff → HOD → HO Executive → HO Account Head → HO Central SK (issues)
+ * 
+ * NOTE: District Store Keeper role has been REMOVED. District Officer now handles
+ * district-level approvals. HO Central SK handles ALL issuance.
+ */
 export async function POST(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
-    const { roleName, userId, locationId, department } = await req.json()
+    const { roleName, userId, locationId, department, zoneId } = await req.json()
 
     if (!roleName || !userId) {
       return NextResponse.json({ error: 'Missing roleName or userId' }, { status: 400 })
@@ -23,7 +34,7 @@ export async function POST(req: NextRequest) {
       .select(`
         *,
         requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
-        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, qcc_regions(name)),
+        location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, zone_id, qcc_regions(name)),
         requisition_items(
           id, item_number, description, quantity_figures, quantity_words,
           unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
@@ -33,77 +44,117 @@ export async function POST(req: NextRequest) {
       `)
       .order('created_at', { ascending: false })
 
-    if (roleName === 'Regional Manager') {
-      // Regional Manager sees their location's requisitions that have NOT yet been RM-approved
-      query = query
-        .eq('location_id', locationId)
-        .is('regional_manager_id', null)
-        .neq('status', 'rejected')
+    switch (roleName) {
+      case 'District Officer':
+        // District Officer sees pending requisitions at their location
+        query = query
+          .eq('location_id', locationId)
+          .eq('status', 'pending')
+          .is('district_officer_id', null)
+          .neq('status', 'rejected')
+        break
 
-    } else if (roleName === 'Regional Store Keeper') {
-      // Regional SK sees RM-approved requisitions at their location.
-      // Exclude 'issued' (voucher generated, awaiting confirmation) and 'inactive' (fully done).
-      query = query
-        .eq('location_id', locationId)
-        .not('regional_manager_id', 'is', null)
-        .is('regional_store_keeper_id', null)
-        .in('status', ['approved'])
-
-    } else if (roleName === 'District Officer') {
-      // District Officer sees their district's requisitions awaiting DO approval
-      query = query
-        .eq('location_id', locationId)
-        .is('district_officer_id', null)
-        .neq('status', 'rejected')
-
-    } else if (roleName === 'District Store Keeper') {
-      // District SK sees DO-approved requisitions at their location.
-      // Exclude 'issued' (voucher generated, awaiting confirmation) and 'inactive' (fully done).
-      query = query
-        .eq('location_id', locationId)
-        .not('district_officer_id', 'is', null)
-        .is('district_store_keeper_id', null)
-        .in('status', ['approved'])
-
-    } else if (roleName === 'Head Office Head of Department') {
-      // HOD sees HO requisitions not yet HOD-approved, EXCLUDING HO Central Store Keeper submissions
-      const { data: skRole } = await supabaseAdmin
-        .from('user_roles')
-        .select('id')
-        .eq('name', 'Head Office Central Stores Keeper')
-        .single()
-
-      query = query.is('hod_id', null)
-      if (skRole?.id) {
-        const { data: skUsers } = await supabaseAdmin
-          .from('qcc_users')
-          .select('id')
-          .eq('role_id', skRole.id)
-        const excludeIds = (skUsers || []).map((u: any) => u.id)
-        if (excludeIds.length > 0) {
-          query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
+      case 'Zonal Officer':
+        // Zonal Officer sees district_approved requisitions in their zone
+        // They need to see all districts within their zone
+        if (zoneId) {
+          // Get all locations in this zone first
+          const { data: zoneLocations } = await supabaseAdmin
+            .from('qcc_locations')
+            .select('id')
+            .eq('zone_id', zoneId)
+          
+          const locationIds = (zoneLocations || []).map((l: any) => l.id)
+          
+          if (locationIds.length > 0) {
+            query = query
+              .in('location_id', locationIds)
+              .eq('status', 'district_approved')
+              .is('zonal_officer_id', null)
+          }
+        } else {
+          // Fallback: show all district_approved requisitions awaiting zonal approval
+          query = query
+            .eq('status', 'district_approved')
+            .is('zonal_officer_id', null)
         }
-      }
+        break
 
-    } else if (roleName === 'Head Office Executive') {
-      // HO Executive sees ALL requisitions where executive has not yet acted.
-      // Covers: HO staff (after HOD), HO Store Keepers (bypass HOD), Greater Accra users.
-      query = query.is('executive_id', null)
+      case 'Regional Manager':
+        // Regional Manager sees zonal_approved OR district_approved (legacy) requisitions
+        // at their region that have NOT yet been RM-approved
+        query = query
+          .is('regional_manager_id', null)
+          .in('status', ['zonal_approved', 'regional_approved', 'pending'])
+          .neq('status', 'rejected')
+        break
 
-    } else if (roleName === 'Head Office Account Head') {
-      // Account Head sees exec-approved requisitions awaiting their sign-off
-      query = query.not('executive_id', 'is', null).is('account_head_id', null)
+      case 'Regional Store Keeper':
+        // Regional SK now forwards to HO Executive instead of issuing
+        // They see regional_approved requisitions
+        query = query
+          .eq('location_id', locationId)
+          .not('regional_manager_id', 'is', null)
+          .eq('status', 'regional_approved')
+        break
 
-    } else if (roleName === 'Head Office Central Stores Keeper') {
-      // CSK sees all account_head-approved requisitions with status 'approved' only.
-      // 'issued' = voucher generated awaiting confirmation, 'inactive' = fully done — both excluded.
-      query = query
-        .not('account_head_id', 'is', null)
-        .in('status', ['approved'])
+      case 'Head Office Head of Department':
+        // HOD sees HO requisitions not yet HOD-approved
+        // EXCLUDING HO Central Store Keeper submissions (they bypass HOD)
+        const { data: skRole } = await supabaseAdmin
+          .from('user_roles')
+          .select('id')
+          .eq('name', 'Head Office Central Stores Keeper')
+          .single()
 
-    } else {
-      // Any other role — show only their own submissions
-      query = query.eq('requested_by', userId)
+        query = query
+          .eq('status', 'pending')
+          .is('hod_id', null)
+        
+        if (skRole?.id) {
+          const { data: skUsers } = await supabaseAdmin
+            .from('qcc_users')
+            .select('id')
+            .eq('role_id', skRole.id)
+          const excludeIds = (skUsers || []).map((u: any) => u.id)
+          if (excludeIds.length > 0) {
+            query = query.not('requested_by', 'in', `(${excludeIds.join(',')})`)
+          }
+        }
+        break
+
+      case 'Head Office Executive':
+        // HO Executive sees ALL requisitions where executive has not yet acted.
+        // This includes:
+        // - HO staff (after HOD): status = 'hod_approved'
+        // - HO Store Keepers (bypass HOD): status = 'pending'
+        // - Regional requisitions: status = 'regional_approved'
+        // - District requisitions: status = 'zonal_approved' or 'regional_approved'
+        query = query
+          .is('executive_id', null)
+          .in('status', ['hod_approved', 'regional_approved', 'zonal_approved'])
+        break
+
+      case 'Head Office Account Head':
+        // Account Head sees ho_approved requisitions awaiting their sign-off
+        query = query
+          .not('executive_id', 'is', null)
+          .eq('status', 'ho_approved')
+          .is('account_head_id', null)
+        break
+
+      case 'Head Office Central Stores Keeper':
+        // HO Central SK issues ALL requisitions from all locations
+        // They see account_approved, ho_approved, OR 'Approved' (legacy/combined status)
+        // EXCLUDING already issued requisitions
+        query = query
+          .in('status', ['account_approved', 'ho_approved', 'Approved', 'approved'])
+          .not('status', 'in', '(issued,inactive,rejected)')
+        break
+
+      default:
+        // Any other role — show only their own submissions
+        query = query.eq('requested_by', userId)
     }
 
     const { data, error } = await query
