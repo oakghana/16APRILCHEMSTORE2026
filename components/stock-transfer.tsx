@@ -106,7 +106,6 @@ export function StockTransfer() {
 
   const [transferForm, setTransferForm] = useState({
     from_district_id: "",
-    to_district_id: "",
     chemical_id: "",
     quantity: "",
     reason: "",
@@ -167,30 +166,18 @@ export function StockTransfer() {
   const loadChemicals = async () => {
     try {
       const supabase = createClient()
-      // Only load chemicals that actually have stock in the system (in use)
-      const { data: stockChemicalIds, error: stockError } = await supabase
-        .from("chemical_stock")
-        .select("chemical_id")
-        .gt("current_stock", 0)
-
-      if (stockError) throw stockError
-
-      const uniqueIds = [...new Set((stockChemicalIds || []).map((s: any) => s.chemical_id))]
-      if (uniqueIds.length === 0) {
-        setChemicals([])
-        return
-      }
-
+      // Load ALL active chemicals in the database for selection
       const { data, error } = await supabase
         .from("chemicals")
         .select("id, name, measurement_unit")
         .eq("active", true)
-        .in("id", uniqueIds)
+        .order("name", { ascending: true })
 
       if (error) throw error
       setChemicals(data || [])
     } catch (error: any) {
       console.error("Error loading chemicals:", error)
+      toast.error("Failed to load chemicals")
     }
   }
 
@@ -397,13 +384,13 @@ export function StockTransfer() {
         return
       }
 
-      // Create transfer request
+      // Create transfer request (to_district_id will be set by Regional Manager during approval)
       const { data, error } = await supabase
         .from("stock_transfer_requests")
         .insert({
           chemical_id: parseInt(transferForm.chemical_id),
           from_district_id: parseInt(transferForm.from_district_id),
-          to_district_id: parseInt(transferForm.to_district_id),
+          to_district_id: null, // Regional Manager will decide destination
           quantity: parseInt(transferForm.quantity),
           reason: transferForm.reason,
           requested_by: user.id,
@@ -442,13 +429,12 @@ export function StockTransfer() {
       }
 
       toast.success("Transfer request created", {
-        description: "The Regional Manager has been notified for approval",
+        description: "The Regional Manager will determine the destination district",
       })
 
       setCreateDialogOpen(false)
       setTransferForm({
         from_district_id: "",
-        to_district_id: "",
         chemical_id: "",
         quantity: "",
         reason: "",
@@ -767,27 +753,10 @@ export function StockTransfer() {
                     </Select>
                   </div>
 
-                  <div className="space-y-2">
-                    <Label>To District *</Label>
-                    <Select
-                      value={transferForm.to_district_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, to_district_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select destination district" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {districts
-                          .filter((d) => d.id.toString() !== transferForm.from_district_id)
-                          .map((district) => (
-                            <SelectItem key={district.id} value={district.id.toString()}>
-                              {district.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                  <div className="space-y-2 p-3 bg-blue-50 border border-blue-200 rounded-md">
+                    <p className="text-sm text-blue-900">
+                      <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
+                    </p>
                   </div>
 
                   <div className="space-y-2">
@@ -879,7 +848,6 @@ export function StockTransfer() {
                     disabled={
                       loading ||
                       !transferForm.from_district_id ||
-                      !transferForm.to_district_id ||
                       !transferForm.chemical_id ||
                       !transferForm.quantity ||
                       !transferForm.reason

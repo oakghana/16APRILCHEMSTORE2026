@@ -390,7 +390,7 @@ export function IssuanceConfirmation() {
           issuanceData.to_location_id.toString(),
           issuanceData.number_of_units,
           user.user.id,
-          issuanceId.toString()
+          selectedIssuance.id.toString()
         )
         
         if (!result.success) {
