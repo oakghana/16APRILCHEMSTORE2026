@@ -36,6 +36,8 @@ import {
   Send,
   Inbox,
   Globe,
+  Edit2,
+  Trash2,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
@@ -670,6 +672,80 @@ export function RegionalStockTransfer() {
     }
   }
 
+  const handleSoftDeleteRegionalTransfer = async (requestId: number) => {
+    if (!window.confirm("Are you sure you want to delete this transfer request?")) {
+      return
+    }
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({ deleted_at: new Date().toISOString() })
+        .eq("id", requestId)
+
+      if (error) throw error
+
+      toast.success("Transfer request deleted successfully")
+      loadTransferRequests()
+    } catch (error: any) {
+      toast.error("Failed to delete transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleEditRegionalTransfer = (request: RegionalTransferRequest) => {
+    // Pre-fill form with existing data
+    setRegionalTransferForm({
+      chemical_id: request.chemical_id.toString(),
+      quantity: request.quantity.toString(),
+      reason: request.reason || "",
+    })
+    setSelectedRequest(request)
+    setCreateTransferDialogOpen(true)
+  }
+
+  const handleUpdateRegionalTransfer = async () => {
+    if (!selectedRequest || !regionalTransferForm.chemical_id || !regionalTransferForm.quantity) {
+      toast.error("Please fill in all required fields")
+      return
+    }
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          chemical_id: parseInt(regionalTransferForm.chemical_id),
+          quantity: parseInt(regionalTransferForm.quantity),
+          reason: regionalTransferForm.reason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (error) throw error
+
+      toast.success("Transfer request updated successfully")
+      setCreateTransferDialogOpen(false)
+      setSelectedRequest(null)
+      setRegionalTransferForm({
+        chemical_id: "",
+        quantity: "",
+        reason: "",
+      })
+      loadTransferRequests()
+    } catch (error: any) {
+      toast.error("Failed to update transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     const loadData = async () => {
       await Promise.all([
@@ -896,7 +972,7 @@ export function RegionalStockTransfer() {
                   .map((request) => (
                     <Card key={request.id} className="mb-3">
                       <CardContent className="p-4">
-                        <div className="flex items-start justify-between">
+                        <div className="flex items-start justify-between gap-4">
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-2">
                               <h4 className="font-semibold">{request.chemical_name}</h4>
@@ -943,6 +1019,34 @@ export function RegionalStockTransfer() {
                               </span>
                             </div>
                           </div>
+                          
+                          {/* Action Buttons - Edit and Delete for requester, only for draft/pending transfers */}
+                          {request.requested_by === currentUser?.id && !['approved', 'rejected'].includes(request.status) && (
+                            <div className="flex gap-2 flex-shrink-0">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleEditRegionalTransfer(request)}
+                                disabled={loading}
+                                title="Edit this transfer request"
+                              >
+                                <Edit2 className="h-4 w-4" />
+                              </Button>
+                              {/* Only show delete button for admins, and only if transfer is not approved/confirmed */}
+                              {isAdmin && !['approved', 'confirmed', 'received'].includes(request.status) && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => handleSoftDeleteRegionalTransfer(request.id)}
+                                  disabled={loading}
+                                  title="Delete this transfer request (Admin only)"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </CardContent>
                     </Card>
