@@ -607,7 +607,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
-                  // Zonal Officer has notifications, stock, approvals, and requisitions tabs
+                  // Zonal Officer has notifications, stock, transfers, approvals, and requisitions tabs
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
@@ -616,6 +616,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       <Package className="h-3 w-3 mr-1" />
                       Stock
+                    </TabsTrigger>
+                    <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
+                      <ArrowRightLeft className="h-3 w-3 mr-1" />
+                      Transfers
                     </TabsTrigger>
                     <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
                       <CheckCircle2 className="h-3 w-3 mr-1" />
@@ -893,7 +897,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {/* Zonal Officer has notifications, stock, approvals, and requisitions tabs */}
+              {/* Zonal Officer has notifications, stock, transfers, approvals, and requisitions tabs */}
               {isZonalOfficer && (
                 <>
                   <TabsContent value="notifications" className="mt-0 space-y-4">
@@ -901,6 +905,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
+                  </TabsContent>
+                  <TabsContent value="transfers" className="mt-0 space-y-4">
+                    <StockTransfer />
                   </TabsContent>
                   <TabsContent value="approval" className="mt-0 space-y-4">
                     <HOExecutiveApprovals />
