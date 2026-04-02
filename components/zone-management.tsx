@@ -46,6 +46,7 @@ import {
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
+import { useAuditLogger } from "@/lib/audit-logger"
 
 interface Zone {
   id: number
@@ -74,6 +75,7 @@ interface District {
 export function ZoneManagement() {
   const { user } = useAuth()
   const supabase = createClient()
+  const auditLogger = useAuditLogger()
 
   const [loading, setLoading] = useState(true)
   const [zones, setZones] = useState<Zone[]>([])
@@ -117,15 +119,20 @@ export function ZoneManagement() {
 
   const loadZones = async () => {
     try {
+      // Fetch zones first (no FK join to avoid errors)
       const { data: zonesData, error } = await supabase
         .from("zones")
-        .select(`
-          id, name, code, region_id, description, active, created_at,
-          region:qcc_regions!zones_region_id_fkey(name)
-        `)
+        .select("id, name, code, region_id, description, active, created_at")
         .order("name")
 
       if (error) throw error
+
+      // Fetch all regions for mapping
+      const { data: regionsData } = await supabase
+        .from("qcc_regions")
+        .select("id, name")
+      
+      const regionsMap = new Map((regionsData || []).map(r => [r.id, r.name]))
 
       // Get counts for each zone
       const enrichedZones = await Promise.all(
@@ -158,7 +165,7 @@ export function ZoneManagement() {
             name: zone.name,
             code: zone.code,
             region_id: zone.region_id,
-            region_name: zone.region?.name || null,
+            region_name: zone.region_id ? regionsMap.get(zone.region_id) || null : null,
             description: zone.description,
             active: zone.active,
             created_at: zone.created_at,
@@ -225,6 +232,16 @@ export function ZoneManagement() {
 
       if (error) throw error
 
+      // Log audit event
+      await auditLogger.logDataChange(
+        "CREATE",
+        "zones",
+        formData.code,
+        null,
+        { name: formData.name, code: formData.code, region_id: formData.region_id },
+        { created_by: user?.email }
+      )
+
       toast.success("Zone created successfully")
       setCreateDialogOpen(false)
       resetForm()
@@ -259,6 +276,16 @@ export function ZoneManagement() {
 
       if (error) throw error
 
+      // Log audit event
+      await auditLogger.logDataChange(
+        "UPDATE",
+        "zones",
+        selectedZone.id.toString(),
+        { name: selectedZone.name, code: selectedZone.code },
+        { name: formData.name, code: formData.code, region_id: formData.region_id },
+        { updated_by: user?.email }
+      )
+
       toast.success("Zone updated successfully")
       setEditDialogOpen(false)
       setSelectedZone(null)
@@ -291,6 +318,16 @@ export function ZoneManagement() {
         .eq("id", selectedZone.id)
 
       if (error) throw error
+
+      // Log audit event
+      await auditLogger.logDataChange(
+        "DELETE",
+        "zones",
+        selectedZone.id.toString(),
+        { name: selectedZone.name, code: selectedZone.code },
+        null,
+        { deleted_by: user?.email }
+      )
 
       toast.success("Zone deleted successfully")
       setDeleteDialogOpen(false)

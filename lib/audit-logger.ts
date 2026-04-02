@@ -35,39 +35,48 @@ export class AuditLogger {
       } = await this.supabase.auth.getUser()
 
       // Get user details from qcc_users table
-      const { data: qccUser } = await this.supabase.from("qcc_users").select("id").eq("email", user?.email).single()
+      let userId: number | null = null
+      let userEmail: string | null = user?.email || null
+      
+      if (user?.email) {
+        const { data: qccUser } = await this.supabase
+          .from("qcc_users")
+          .select("id")
+          .eq("email", user.email)
+          .single()
+        userId = qccUser?.id || null
+      }
 
       // Get client information
       const clientInfo = this.getClientInfo()
 
+      // Build audit entry matching the actual audit_logs table schema
+      // Columns: id, user_id, user_email, action, table_name, record_id, old_values, new_values, description, severity, ip_address, user_agent, session_id, created_at
       const auditEntry = {
-        user_id: qccUser?.id || null,
+        user_id: userId,
+        user_email: userEmail,
         action: entry.action,
-        table_name: entry.tableName,
-        record_id: entry.recordId,
-        old_values: entry.oldValues,
-        new_values: entry.newValues,
-        module: entry.module,
-        description: entry.description,
+        table_name: entry.tableName || null,
+        record_id: entry.recordId ? parseInt(entry.recordId) : null,
+        old_values: entry.oldValues || null,
+        new_values: entry.newValues || null,
+        description: `[${entry.module}] ${entry.description}`,
         severity: entry.severity || "INFO",
-        ip_address: clientInfo.ipAddress,
+        ip_address: null, // Server-side only
         user_agent: clientInfo.userAgent,
         session_id: clientInfo.sessionId,
-        metadata: {
-          ...entry.metadata,
-          timestamp: new Date().toISOString(),
-          url: window.location.href,
-          ...clientInfo,
-        },
       }
 
+      console.log("[v0] Inserting audit log entry:", auditEntry)
       const { error } = await this.supabase.from("audit_logs").insert([auditEntry])
 
       if (error) {
-        console.error("Failed to log audit entry:", error)
+        console.error("[v0] Failed to log audit entry:", error)
+      } else {
+        console.log("[v0] Audit log entry created successfully")
       }
     } catch (error) {
-      console.error("Audit logging error:", error)
+      console.error("[v0] Audit logging error:", error)
     }
   }
 
