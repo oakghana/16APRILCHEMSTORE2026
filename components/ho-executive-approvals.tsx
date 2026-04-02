@@ -218,10 +218,12 @@ export function HOExecutiveApprovals() {
           .is("regional_store_keeper_approval", null)
       } else if (isDistrictOfficer && userLocationId) {
         // District Officer sees district_requisition requests from their location with no DO approval yet
+        // Excludes requests they submitted themselves — a user cannot approve their own submission
         workflowQuery = workflowQuery
           .eq("request_type", "district_requisition")
           .eq("requester_location_id", userLocationId)
           .is("district_officer_approval", null)
+          .neq("requester_id", user?.id)
       } else if (isDistrictSK && userLocationId) {
         // District Store Keeper sees District Officer-approved requests not yet processed
         workflowQuery = workflowQuery

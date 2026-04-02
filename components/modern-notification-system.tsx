@@ -42,12 +42,9 @@ export function ModernNotificationSystem() {
     fetchUser()
     fetchNotifications()
     
-    // Set up real-time subscription for both notification tables
+    // Real-time subscription for authorization_notifications (integer user_id — matches qcc_users)
     const subscription = supabase
       .channel('all-notifications')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
-        setNotifications(prev => [payload.new as Notification, ...prev])
-      })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'authorization_notifications' }, (payload: any) => {
         const n = payload.new
         // Only show notifications that belong to the current user
@@ -106,22 +103,11 @@ export function ModernNotificationSystem() {
         return
       }
 
-      const { data, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', currentUser.id)
-        .order('created_at', { ascending: false })
-        .limit(50)
-
-      if (error) throw error
-
-      // Also fetch inspection/action notifications from authorization_notifications (uses integer user_id)
-      // Use a raw fetch to avoid TypeScript strict table name checking
+      // The `notifications` table uses uuid user_id (Supabase Auth users) which does not
+      // match qcc_users integer IDs. Load only from authorization_notifications via the API route.
       const authRes = await fetch(`/api/notifications/auth?userId=${currentUser.id}`)
       const authNotifs = authRes.ok ? await authRes.json() : []
 
-      // Merge and normalize auth notifications into the same shape
-      // All authorization_notifications are tagged with 'authorization_notifications' so mark-read routes correctly
       const normalizedAuthNotifs: Notification[] = (authNotifs || []).map((n: any) => ({
         id: n.id,
         user_id: n.user_id,
@@ -132,7 +118,7 @@ export function ModernNotificationSystem() {
         title: n.title,
         message: n.description || n.title,
         action_link: n.action_url,
-        priority: (n.type === 'rejection' ? 'high' : 'medium') as const,
+        priority: (n.type === 'rejection' ? 'high' : 'medium') as 'high' | 'medium' | 'low',
         is_read: n.read,
         is_acknowledged: n.read,
         created_at: n.created_at,
@@ -140,7 +126,7 @@ export function ModernNotificationSystem() {
         related_table: 'authorization_notifications',
       }))
 
-      setNotifications([...(data || []), ...normalizedAuthNotifs].sort(
+      setNotifications(normalizedAuthNotifs.sort(
         (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       ))
     } catch (error) {
@@ -155,21 +141,12 @@ export function ModernNotificationSystem() {
   const handleMarkAsRead = async (notification: Notification) => {
     try {
       setIsMarkingRead(true)
-      const isAuthNotif = notification.related_table === 'authorization_notifications' || notification.related_table === 'inspection_requests'
-
-      if (isAuthNotif) {
-        await fetch('/api/notifications/auth/mark-read', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: [notification.id] }),
-        })
-      } else {
-        const { error } = await supabase
-          .from('notifications')
-          .update({ is_read: true })
-          .eq('id', notification.id)
-        if (error) throw error
-      }
+      // All notifications come from authorization_notifications
+      await fetch('/api/notifications/auth/mark-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [notification.id] }),
+      })
 
       setNotifications(prev =>
         prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n)
@@ -186,13 +163,11 @@ export function ModernNotificationSystem() {
   const handleAcknowledge = async (notificationId: number) => {
     try {
       setIsMarkingRead(true)
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_acknowledged: true, is_read: true })
-        .eq('id', notificationId)
-
-      if (error) throw error
-
+      await fetch('/api/notifications/auth/mark-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [notificationId] }),
+      })
       setNotifications(prev =>
         prev.map(n => n.id === notificationId ? { ...n, is_acknowledged: true, is_read: true } : n)
       )
@@ -207,18 +182,17 @@ export function ModernNotificationSystem() {
 
   const handleDelete = async (notificationId: number) => {
     try {
-      const { error } = await supabase
-        .from('notifications')
-        .delete()
-        .eq('id', notificationId)
-
-      if (error) throw error
-
+      // Soft-delete: mark as read (authorization_notifications has no delete RLS)
+      await fetch('/api/notifications/auth/mark-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: [notificationId] }),
+      })
       setNotifications(prev => prev.filter(n => n.id !== notificationId))
-      toast.success('Notification deleted')
+      toast.success('Notification removed')
     } catch (error) {
-      console.error('Error deleting notification:', error)
-      toast.error('Failed to delete notification')
+      console.error('Error removing notification:', error)
+      toast.error('Failed to remove notification')
     }
   }
 
@@ -230,22 +204,14 @@ export function ModernNotificationSystem() {
         return
       }
 
-      // Split by source table
-      const standardIds = unreadNotifs.filter(n => n.related_table !== 'inspection_requests').map(n => n.id)
-      const authIds = unreadNotifs.filter(n => n.related_table === 'inspection_requests').map(n => n.id)
-
-      if (standardIds.length > 0) {
-        await supabase.from('notifications').update({ is_read: true }).in('id', standardIds)
-      }
-      if (authIds.length > 0) {
-        await fetch('/api/notifications/auth/mark-read', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ids: authIds }),
-        })
-      }
-
+      // All notifications come from authorization_notifications
       const allUnreadIds = unreadNotifs.map(n => n.id)
+      await fetch('/api/notifications/auth/mark-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: allUnreadIds }),
+      })
+
       setNotifications(prev =>
         prev.map(n => allUnreadIds.includes(n.id) ? { ...n, is_read: true } : n)
       )

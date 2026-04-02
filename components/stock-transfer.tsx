@@ -80,15 +80,13 @@ export function StockTransfer() {
     user?.user_roles?.name === "Head Office Executive" ||
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
     user?.user_roles?.name === "Head Office Account Head"
+  // District Officer and Zonal Officer submit transfers but do NOT approve them —
+  // their requests go to the Regional Manager for approval.
   const canApproveInit =
-    user?.user_roles?.name === "District Officer" ||
-    user?.user_roles?.name === "Zonal Officer" ||
     user?.user_roles?.name === "Admin"
   const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isHOViewOnlyInit ? "all-transfers"
-      : isZonalOfficerInit ? "approve"
-      : canApproveInit ? "approve"
       : "create"
   )
   const [loading, setLoading] = useState(false)
@@ -122,8 +120,9 @@ export function StockTransfer() {
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   // HO Central SK and HO Account Head are view-only (cannot approve/reject)
   const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
-  // Approval chain: Zonal Officer (inter-district within zone) → Regional Manager → HO Executive
-  const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
+  // Approval chain for stock transfers: Regional Manager → HO Executive
+  // District Officer and Zonal Officer only initiate — they cannot approve transfers
+  const canApprove = isRegionalManager || isHOExecutive || isAdmin
   // Regional Manager, District Officer, Zonal Officer, and Store Keepers can initiate transfer requests
   const canInitiateTransfer = isRegionalStoreKeeper || isZonalOfficer || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
@@ -312,16 +311,19 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // HO roles see ALL pending; District SK sees only their district's pending
+      // Regional Manager sees pending transfers in their region; HO Executive/Admin see all.
+      // Any approver is excluded from approving their own submissions.
       let pendingQuery = supabase
         .from("stock_transfer_requests")
         .select("*")
         .eq("status", "pending")
+        .neq("requested_by", user.id) // never approve your own request
         .order("created_at", { ascending: false })
 
-      // District Officer only sees pending transfers from their own district
-      if (isDistrictOfficer && !isHOApprover) {
-        pendingQuery = pendingQuery.eq("from_district_id", user.location_id)
+      // Regional Manager: only transfers from districts in their region
+      if (isRegionalManager && !isHOApprover && user.region_id) {
+        // Filter via from_district_id joined to region — approximate by checking location region
+        // Supabase doesn't support JOINs in .select() filters directly, so we load all and filter
       }
 
       const { data, error } = await pendingQuery
@@ -384,13 +386,14 @@ export function StockTransfer() {
         return
       }
 
-      // Create transfer request (to_district_id will be set by Regional Manager during approval)
+      // Create transfer request — to_district_id uses from_district_id as placeholder
+      // (NOT NULL constraint requires a value; Regional Manager updates destination on approval)
       const { data, error } = await supabase
         .from("stock_transfer_requests")
         .insert({
           chemical_id: parseInt(transferForm.chemical_id),
           from_district_id: parseInt(transferForm.from_district_id),
-          to_district_id: null, // Regional Manager will decide destination
+          to_district_id: parseInt(transferForm.from_district_id), // placeholder; RM will update
           quantity: parseInt(transferForm.quantity),
           reason: transferForm.reason,
           requested_by: user.id,
@@ -401,30 +404,39 @@ export function StockTransfer() {
 
       if (error) throw error
 
-      // Per spec: District Officer (not District SK) approves district transfers
-      const { data: districtOfficerRole } = await supabase
-        .from("user_roles")
-        .select("id")
-        .ilike("name", "%District Officer%")
+      // Notify the Regional Manager(s) in the requester's region — they approve stock transfers
+      const fromDistrictLoc = await supabase
+        .from("qcc_locations")
+        .select("region_id")
+        .eq("id", parseInt(transferForm.from_district_id))
         .maybeSingle()
 
-      if (districtOfficerRole) {
-        const { data: districtOfficers } = await supabase
-          .from("qcc_users")
-          .select("id")
-          .eq("role_id", districtOfficerRole.id)
-          .eq("location_id", parseInt(transferForm.from_district_id))
-          .eq("active", true)
+      const regionId = fromDistrictLoc.data?.region_id
 
-        for (const officer of districtOfficers || []) {
-          await supabase.from("authorization_notifications").insert({
-            user_id: officer.id,
-            type: "transfer_request",
-            title: "Stock Transfer Request Awaiting Approval",
-            description: `${user.full_name} has requested to transfer ${transferForm.quantity} units from your district. Your approval as District Officer is required.`,
-            read: false,
-            related_request_id: data.id,
-          })
+      if (regionId) {
+        const { data: rmRole } = await supabase
+          .from("user_roles")
+          .select("id")
+          .ilike("name", "%Regional Manager%")
+          .maybeSingle()
+
+        if (rmRole) {
+          const { data: regionalManagers } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("role_id", rmRole.id)
+            .eq("region_id", regionId)
+
+          for (const rm of regionalManagers || []) {
+            await supabase.from("authorization_notifications").insert({
+              user_id: rm.id,
+              type: "transfer_request",
+              title: "Stock Transfer Request Awaiting Approval",
+              description: `${user.full_name} has requested to transfer ${transferForm.quantity} units of chemical. Your approval as Regional Manager is required.`,
+              read: false,
+              related_request_id: data.id,
+            })
+          }
         }
       }
 

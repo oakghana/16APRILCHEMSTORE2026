@@ -47,11 +47,12 @@ export async function POST(req: NextRequest) {
     switch (roleName) {
       case 'District Officer':
         // District Officer sees pending requisitions at their location
+        // Excludes requests they submitted themselves — a user cannot approve their own submission
         query = query
           .eq('location_id', locationId)
           .eq('status', 'pending')
           .is('district_officer_id', null)
-          .neq('status', 'rejected')
+          .neq('requested_by', userId)
         break
 
       case 'Zonal Officer':
