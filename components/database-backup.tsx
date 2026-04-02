@@ -1060,7 +1060,6 @@ export function DatabaseBackup() {
           </div>
         </CardContent>
       </Card>
-    </div>
 
     {/* Backup Prompt Dialog - MUST backup before reset */}
     <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
