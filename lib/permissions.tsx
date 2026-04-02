@@ -110,7 +110,7 @@ export class PermissionChecker {
       case "analytics":
         return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "reports":
-        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Regional Manager"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Regional Manager", "Research Staff"].includes(this.user.user_roles.name)
       case "approvals":
         return ["Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "issuance":
@@ -122,7 +122,9 @@ export class PermissionChecker {
       case "audit-logs":
         return ["Admin", "Security Officer"].includes(this.user.user_roles.name)
       case "batch-inspection":
-        return ["Head Office Central Stores Keeper", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Security Officer", "Research Staff"].includes(this.user.user_roles.name)
+      case "preparation-rates":
+        return ["Head Office Central Stores Keeper", "Head Office Executive", "Research Staff", "Admin"].includes(this.user.user_roles.name)
       case "requisitions":
         return !["Admin"].includes(this.user.user_roles.name) || this.user.user_roles.name === "Security Officer"
       default:
@@ -576,6 +578,34 @@ export class PermissionChecker {
     if (!this.user) return false
     // District Officer now handles issuance at district level (DSK role removed)
     return ["District Officer", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  // Research Staff permissions
+  isResearchStaff(): boolean {
+    return this.user?.user_roles?.name === "Research Staff"
+  }
+
+  canSubmitPreparationRates(): boolean {
+    if (!this.user) return false
+    // Research Staff submits preparation rates during batch inspections
+    return ["Research Staff", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  canConfirmPreparationRates(): boolean {
+    if (!this.user) return false
+    // HO Central Store Keeper confirms preparation rates
+    return ["Head Office Central Stores Keeper", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  canViewPreparationRateReports(): boolean {
+    if (!this.user) return false
+    // Executive roles and Research Staff can view preparation rate reports
+    return ["Head Office Executive", "Head Office Central Stores Keeper", "Research Staff", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  canAccessResearchDashboard(): boolean {
+    if (!this.user) return false
+    return ["Research Staff", "Admin"].includes(this.user.user_roles.name)
   }
 }
 
