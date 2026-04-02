@@ -782,9 +782,10 @@ export function StockTransfer() {
   // DSK role removed - District Officer now handles all district operations
   const hasAccess = isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
 
-  return !hasAccess ? (
-    <Card>
-      <CardContent className="p-8 text-center">
+  return (
+    !hasAccess ? (
+      <Card>
+        <CardContent className="p-8 text-center">
         <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
         <p className="text-muted-foreground">
           Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
