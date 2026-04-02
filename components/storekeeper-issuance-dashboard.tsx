@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
+import { Loader2, CheckCircle2, FileText, Download, RefreshCw } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
@@ -53,6 +53,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   useEffect(() => {
     fetchUser()
     fetchRequisitions()
+    
+    // Auto-refresh every 30 seconds to catch quantity updates from approvals
+    const refreshInterval = setInterval(() => {
+      console.log('[v0] Auto-refreshing storekeeper dashboard for quantity updates')
+      fetchRequisitions()
+    }, 30000)
+    
+    return () => clearInterval(refreshInterval)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -605,8 +613,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   return (
     <div className="space-y-6">
       <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-lg p-4">
-        <h2 className="text-2xl font-bold text-green-900">Storekeeper Issuance Dashboard</h2>
-        <p className="text-sm text-green-700 mt-1">Issue approved chemical requisitions and generate vouchers</p>
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <h2 className="text-2xl font-bold text-green-900">Storekeeper Issuance Dashboard</h2>
+            <p className="text-sm text-green-700 mt-1">Issue approved chemical requisitions and generate vouchers</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              console.log('[v0] Manual refresh triggered by storekeeper')
+              fetchRequisitions()
+            }}
+            disabled={isLoading}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            {isLoading ? 'Refreshing...' : 'Refresh'}
+          </Button>
+        </div>
         {user?.location_id && (
           <div className="mt-3 flex items-center gap-2">
             <span className="text-xs font-medium bg-green-200 text-green-900 px-3 py-1 rounded-full">
@@ -683,6 +708,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                         <div className="border rounded-lg divide-y">
                           {req.requisition_items.map((item: any, idx: number) => {
                             const chem = item.chemical || item.chemicals
+                            // Use approved quantity (quantity_figures) or fall back to issued quantity
+                            const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
+                            console.log('[v0] Displaying requisition item:', { 
+                              name: chem?.name, 
+                              quantity_figures: item.quantity_figures,
+                              quantity_issued: item.quantity_issued,
+                              quantity: item.quantity,
+                              displayQty
+                            })
                             return (
                               <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
                                 <div className="flex-1 min-w-0">
@@ -695,7 +729,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                                   )}
                                 </div>
                                 <div className="text-right shrink-0 ml-3">
-                                  <p className="font-semibold text-sm">{item.quantity_figures} {chem?.measurement_unit || 'units'}</p>
+                                  <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
                                   {item.unit_rate > 0 && (
                                     <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
                                   )}
