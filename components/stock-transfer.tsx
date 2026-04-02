@@ -1342,6 +1342,7 @@ export function StockTransfer() {
         </TabsContent>
       </Tabs>
 
+      </div>
       </TabsContent>
 
       {/* Approve Dialog */}
