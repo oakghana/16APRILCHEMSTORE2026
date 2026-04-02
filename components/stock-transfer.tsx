@@ -782,20 +782,16 @@ export function StockTransfer() {
   // DSK role removed - District Officer now handles all district operations
   const hasAccess = isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
 
-  if (!hasAccess) {
-    return (
-      <Card>
-        <CardContent className="p-8 text-center">
-          <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
-          <p className="text-muted-foreground">
-            Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
-          </p>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return (
+  return !hasAccess ? (
+    <Card>
+      <CardContent className="p-8 text-center">
+        <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
+        <p className="text-muted-foreground">
+          Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
+        </p>
+      </CardContent>
+    </Card>
+  ) : (
     <Tabs defaultValue="district" className="w-full">
       <TabsList>
         <TabsTrigger value="district">
@@ -1474,6 +1470,7 @@ export function StockTransfer() {
         <TabsContent value="regional" className="mt-4">
           <RegionalStockTransfer />
         </TabsContent>
+      )}
       )}
     </Tabs>
   )
