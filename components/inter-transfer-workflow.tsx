@@ -761,8 +761,11 @@ export function InterTransferWorkflow() {
       const returnData = {
         return_number: request.request_number,
         return_date: request.created_at,
-        from_location: request.from_location_name,
-        to_location: request.to_location_name,
+        from_name: request.from_location_name,
+        from_location_name: request.from_location_name,
+        to_location_name: request.to_location_name,
+        receiving_officer_name: request.to_location_name, // Receiving officer is at the destination
+        officer_in_charge_name: user?.full_name || 'Officer in Charge', // Current user is approving/executing
         items: request.items.map(item => ({
           description: item.chemical_name,
           quantity: item.quantity,

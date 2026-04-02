@@ -824,12 +824,13 @@ export function generateMaterialReturnPDF(data: any) {
   pdf.text('Original', PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 8
   
-  // From line
+  // From line - populate from location or requester info
   pdf.setFont('times', 'normal')
   pdf.text('From', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 12, y, PAGE_WIDTH - MARGIN, y)
-  if (data.from_name || data.returned_by_name) {
-    pdf.text(data.from_name || data.returned_by_name || '', MARGIN + 14, y - 1)
+  const fromLocation = data.from_name || data.from_location_name || data.from_location || data.returned_by_name || data.requester_location || ''
+  if (fromLocation) {
+    pdf.text(fromLocation.substring(0, 70), MARGIN + 14, y - 1)
   }
   y += 10
   
@@ -895,19 +896,35 @@ export function generateMaterialReturnPDF(data: any) {
   pdf.setFontSize(9)
   pdf.setFont('times', 'normal')
   
-  // Receiving Officer line
+  // Receiving Officer line - populate from the receiving officer data
   pdf.text('Receiving Officer', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 28, y, MARGIN + 80, y)
+  const receivingOfficer = data.receiving_officer_name || data.to_location_name || data.receiving_officer_id || ''
+  if (receivingOfficer) {
+    pdf.text(receivingOfficer.substring(0, 35), MARGIN + 30, y - 1)
+  }
   
-  // Officer in Charge line
+  // Officer in Charge line - populate from officer in charge data
   pdf.text('Officer in Charge', PAGE_WIDTH / 2, y)
   drawDottedLine(pdf, PAGE_WIDTH / 2 + 28, y, PAGE_WIDTH - MARGIN, y)
+  const officerInCharge = data.officer_in_charge_name || data.hod_name || data.approver_name || ''
+  if (officerInCharge) {
+    pdf.text(officerInCharge.substring(0, 40), PAGE_WIDTH / 2 + 30, y - 1)
+  }
   y += 10
   
-  // Date line
+  // Date line - populate from return date or created date
   pdf.text('Date', MARGIN, y)
   drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 50, y)
-  pdf.text('.20', MARGIN + 52, y)
+  const returnDate = data.return_date || data.created_at || new Date().toISOString()
+  if (returnDate) {
+    const dateStr = formatDateToDDMMYYYY(new Date(returnDate))
+    const [day, month, year] = dateStr.split('/')
+    pdf.text(day + '/' + month, MARGIN + 12, y - 1)
+    pdf.text('.20' + year.substring(2), MARGIN + 44, y)
+  } else {
+    pdf.text('.20', MARGIN + 52, y)
+  }
   drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
   
   return pdf
