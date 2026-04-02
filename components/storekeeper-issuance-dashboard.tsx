@@ -46,6 +46,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     ledger_folio: '',
     itemRates: {} as Record<number, number>, // Per-item rates indexed by requisition_item ID
     notes: '',
+    date_received: '', // Auto-populated with today's date
+    storekeeper_name: '', // Auto-populated with current user name
   })
 
   useEffect(() => {
@@ -273,12 +275,47 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     }
   }
 
-  const handleIssueClick = (requisition: any) => {
-    // Block if already issued — prevent double issuance. 'issued' = new status; 'inactive' = legacy
-    if (requisition.status === 'issued' || requisition.status === 'inactive') {
-      systemToasts.error('Already Issued', 'This requisition has already been issued. A voucher was already generated.')
-      return
+  const handleIssueClick = async (requisition: any) => {
+    setSelectedRequisition(requisition)
+    setIsIssueDialogOpen(true)
+    
+    // Fetch unit prices from store_receipt_vouchers for each chemical
+    const itemRates: Record<number, number> = {}
+    
+    try {
+      for (const item of requisition.requisition_items || []) {
+        const chemicalId = item.chemical_id || item.chemical?.id
+        if (chemicalId) {
+          // Query store_receipt_vouchers for the unit price of this chemical
+          const { data: vouchers } = await supabase
+            .from('store_receipt_vouchers')
+            .select('unit_price')
+            .eq('chemical_id', chemicalId)
+            .order('receipt_date', { ascending: false })
+            .limit(1)
+            .single()
+          
+          // Use the most recent unit price from voucher, or fallback to requisition rate
+          itemRates[item.id] = vouchers?.unit_price || item.unit_price || 0
+        }
+      }
+    } catch (err) {
+      console.warn('[v0] Error fetching unit prices from store_receipt_vouchers:', err)
+      // Fallback: use rates from requisition items
+      requisition.requisition_items.forEach((item: any) => {
+        itemRates[item.id] = item.unit_price || 0
+      })
     }
+    
+    setIssueFormData({ 
+      batch_number: '', 
+      ledger_folio: '', 
+      itemRates, 
+      notes: '',
+      date_received: new Date().toISOString().split('T')[0], // Auto-populate today's date
+      storekeeper_name: user?.full_name || user?.name || '', // Auto-populate current user name
+    })
+  }
 
     // Check if inspection is required and completed for THIS BATCH
     if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
@@ -471,27 +508,55 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
       // Create a chemical_issuances record so the destination DSK/RSK can see it
       // in their Confirmations tab. to_location_id = requisition's location, issued_to = requester.
+      // CHECK: If this requisition already has an issuance record, UPDATE it instead of INSERT
       const firstItem = selectedRequisition.requisition_items?.[0]
       const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id || null
       const quantityIssued = firstItem?.quantity_figures || firstItem?.quantity_issued || 0
+      
       if (chemicalId) {
-        const { error: ciError } = await supabase
+        // First, check if an issuance record already exists for this requisition
+        const { data: existingIssuance } = await supabase
           .from('chemical_issuances')
-          .insert([{
-            requisition_number: selectedRequisition.requisition_number,
-            chemical_id: chemicalId,
-            number_of_units: quantityIssued,
-            issued_by: user?.id,
-            issued_to: selectedRequisition.requested_by || null,
-            from_location_id: user?.location_id || null,
-            to_location_id: selectedRequisition.location_id || null,
-            issuance_date: new Date().toISOString().split('T')[0],
-            confirmed: false,
-            purpose: selectedRequisition.purpose || '',
-            notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
-          }])
-        if (ciError) {
-          console.error('[storekeeper] Error creating chemical_issuances record:', ciError)
+          .select('id')
+          .eq('requisition_number', selectedRequisition.requisition_number)
+          .single()
+          .catch(() => ({ data: null }))
+        
+        if (existingIssuance?.id) {
+          // UPDATE existing record instead of creating a duplicate
+          const { error: ciError } = await supabase
+            .from('chemical_issuances')
+            .update({
+              number_of_units: quantityIssued,
+              issued_by: user?.id,
+              issued_date: new Date().toISOString().split('T')[0],
+              notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', existingIssuance.id)
+          if (ciError) {
+            console.error('[storekeeper] Error updating chemical_issuances record:', ciError)
+          }
+        } else {
+          // CREATE new record if none exists
+          const { error: ciError } = await supabase
+            .from('chemical_issuances')
+            .insert([{
+              requisition_number: selectedRequisition.requisition_number,
+              chemical_id: chemicalId,
+              number_of_units: quantityIssued,
+              issued_by: user?.id,
+              issued_to: selectedRequisition.requested_by || null,
+              from_location_id: user?.location_id || null,
+              to_location_id: selectedRequisition.location_id || null,
+              issuance_date: new Date().toISOString().split('T')[0],
+              confirmed: false,
+              purpose: selectedRequisition.purpose || '',
+              notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
+            }])
+          if (ciError) {
+            console.error('[storekeeper] Error creating chemical_issuances record:', ciError)
+          }
         }
       }
 
