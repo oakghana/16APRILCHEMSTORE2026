@@ -211,6 +211,18 @@ export function StoreReceiptVoucherFormComponent() {
         return;
       }
 
+      // Validate all items have rates - prevent saving blank PDFs
+      const itemsWithoutRate = validItems.filter(item => (!item.rate || item.rate === 0));
+      if (itemsWithoutRate.length > 0) {
+        toast({
+          title: 'Missing Rates',
+          description: `Please add rates for all items (${itemsWithoutRate.length} missing). Rates are required to generate valid PDF documents.`,
+          variant: 'destructive',
+        });
+        setLoading(false);
+        return;
+      }
+
       const stored = localStorage.getItem('qcc_user');
       const user = stored ? JSON.parse(stored) : null;
       if (!user) throw new Error('User not found');
