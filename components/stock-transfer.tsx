@@ -780,7 +780,9 @@ export function StockTransfer() {
 
   // Access check: Allow Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, HO roles, and Admin
   // DSK role removed - District Officer now handles all district operations
-  if (!isRegionalStoreKeeper && !isZonalOfficer && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
+  const hasAccess = isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
+
+  if (!hasAccess) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
