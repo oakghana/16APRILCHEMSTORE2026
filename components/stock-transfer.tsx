@@ -778,8 +778,6 @@ export function StockTransfer() {
     )[0]?.current_stock || 0
   }, [districtStocks, transferForm.from_district_id, transferForm.chemical_id])
 
-  // Access check: Allow Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, HO roles, and Admin
-  // DSK role removed - District Officer now handles all district operations
   const hasAccess = isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
 
   if (!hasAccess) {
