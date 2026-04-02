@@ -55,15 +55,6 @@ import { useAuth } from "@/lib/auth"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { generateMaterialGoodsReturnPDF, downloadPDF } from "@/lib/pdf-generator"
 import { transferStock } from "@/lib/stock-transaction-processor"
-import {
-  getDistrictTransferApprovalFlow,
-  getRegionalTransferApprovalFlow,
-  getNextApproverForTransfer,
-  getTransferWorkflowSummary,
-  validateTransferRequest,
-  type TransferType,
-  type InitiatorLevel,
-} from "@/utils/transfer-approval-workflow"
 
 // Types
 interface TransferRequest {
@@ -467,26 +458,15 @@ export function InterTransferWorkflow() {
 
   const determineCurrentApprover = (
     locationType: string | undefined,
-    status: string,
-    isMaterialReturn: boolean = false,
-    isInterRegionalTransfer: boolean = false
+    status: string
   ): string => {
     if (status !== "pending") return ""
 
-    // Determine initiator level from location type
-    const initiatorLevel: InitiatorLevel =
-      locationType === "region" || locationType === "Regional" ? "regional" : "district"
-
-    // Get the next approver for this transfer type
-    const nextApprover = getNextApproverForTransfer(
-      status,
-      "inter_transfer",
-      initiatorLevel,
-      isInterRegionalTransfer,
-      isMaterialReturn
-    )
-
-    return nextApprover || ""
+    // Simple logic: District transfers go to Regional Manager, Regional go to HO Executive
+    if (locationType === "region" || locationType === "Regional") {
+      return "Head Office Executive"
+    }
+    return "Regional Manager"
   }
 
   const generateRequestNumber = async (): Promise<string> => {
