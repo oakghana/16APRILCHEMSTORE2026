@@ -2,14 +2,20 @@
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Package, FileText } from "lucide-react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { StorekeeperIssuanceDashboard } from "@/components/storekeeper-issuance-dashboard"
+import { ChemicalRequisitionForm } from "@/components/chemical-requisition-form"
 
 interface RequisitionsManagementProps {
   isHOD?: boolean
-  onStartIssuance?: () => void
+  onStartIssuance?: (requisitionId: string) => void
+  preselectedRequisitionId?: string
 }
 
-export function RequisitionsManagement({ isHOD = false, onStartIssuance }: RequisitionsManagementProps) {
+export function RequisitionsManagement({ 
+  isHOD = false, 
+  onStartIssuance,
+  preselectedRequisitionId 
+}: RequisitionsManagementProps) {
   return (
     <Tabs defaultValue="issue-chemicals" className="w-full">
       <TabsList className="grid w-full grid-cols-2 bg-muted/50">
@@ -25,27 +31,17 @@ export function RequisitionsManagement({ isHOD = false, onStartIssuance }: Requi
 
       <div className="mt-4">
         <TabsContent value="issue-chemicals" className="mt-0">
-          <Card>
-            <CardHeader>
-              <CardTitle>Issue Chemicals</CardTitle>
-              <CardDescription>Issue chemicals from inventory to requesters</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">Chemical issuance dashboard coming soon.</p>
-            </CardContent>
-          </Card>
+          <StorekeeperIssuanceDashboard 
+            preselectedRequisitionId={preselectedRequisitionId}
+            onStartIssuance={onStartIssuance || (() => {})}
+          />
         </TabsContent>
 
         <TabsContent value="requisitions" className="mt-0">
-          <Card>
-            <CardHeader>
-              <CardTitle>Requisitions</CardTitle>
-              <CardDescription>Submit and manage chemical requisitions</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">Requisitions management dashboard coming soon.</p>
-            </CardContent>
-          </Card>
+          <ChemicalRequisitionForm
+            onStartIssuance={onStartIssuance || (() => {})}
+            isHOD={isHOD}
+          />
         </TabsContent>
       </div>
     </Tabs>

@@ -2,7 +2,9 @@
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { TrendingUp, BarChart3 } from "lucide-react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { StaffStockDashboard } from "@/components/staff-stock-dashboard"
+import { CustomReports } from "@/components/custom-reports"
+import { ModernChemicalAllocation } from "@/components/modern-chemical-allocation"
 
 export function InventoryManagementCombined() {
   return (
@@ -20,27 +22,22 @@ export function InventoryManagementCombined() {
 
       <div className="mt-4">
         <TabsContent value="stock" className="mt-0 space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Stock Levels</CardTitle>
-              <CardDescription>View and manage inventory stock levels across all locations</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">Stock inventory dashboard coming soon.</p>
-            </CardContent>
-          </Card>
+          <StaffStockDashboard />
         </TabsContent>
 
         <TabsContent value="reports" className="mt-0 space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Reports & Allocations</CardTitle>
-              <CardDescription>Generate reports and manage chemical allocations</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">Reports and allocations dashboard coming soon.</p>
-            </CardContent>
-          </Card>
+          <div className="space-y-6">
+            {/* Reports Section */}
+            <div>
+              <h3 className="text-lg font-semibold mb-4">Reports</h3>
+              <CustomReports />
+            </div>
+            {/* Chemical Allocations Section */}
+            <div>
+              <h3 className="text-lg font-semibold mb-4">Chemical Allocations</h3>
+              <ModernChemicalAllocation />
+            </div>
+          </div>
         </TabsContent>
       </div>
     </Tabs>
