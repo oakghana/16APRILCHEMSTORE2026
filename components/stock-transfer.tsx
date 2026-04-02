@@ -1471,7 +1471,6 @@ export function StockTransfer() {
           <RegionalStockTransfer />
         </TabsContent>
       )}
-      )}
     </Tabs>
   )
 }
