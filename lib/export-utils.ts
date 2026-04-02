@@ -80,22 +80,42 @@ export async function fetchAllRecords(
 }
 
 /**
- * Exports data to CSV format
+ * Exports data to CSV format with optional serial grouping
  * @param data - Array of records to export
  * @param columns - Column names to include in export
  * @param filename - Name of the file to download
+ * @param serialColumn - Optional column name to use for grouping (groups all entries with same serial)
  */
-export function exportToCSV(data: any[], columns: string[], filename: string = 'export.csv') {
+export function exportToCSV(data: any[], columns: string[], filename: string = 'export.csv', serialColumn?: string) {
   if (data.length === 0) {
     console.warn('No data to export')
     return
+  }
+
+  // Group data by serial if specified
+  let exportData = data
+  if (serialColumn && data.length > 0) {
+    // Check if serialColumn exists in data
+    if (serialColumn in data[0]) {
+      const grouped = data.reduce((acc: { [key: string]: any[] }, item: any) => {
+        const serial = item[serialColumn]
+        if (!acc[serial]) {
+          acc[serial] = []
+        }
+        acc[serial].push(item)
+        return acc
+      }, {})
+
+      // Flatten grouped data back to array (maintains grouping in sequential order)
+      exportData = Object.values(grouped).flat()
+    }
   }
 
   // Create CSV header
   const header = columns.join(',')
 
   // Create CSV rows
-  const rows = data.map((row) =>
+  const rows = exportData.map((row) =>
     columns
       .map((col) => {
         const value = row[col]
@@ -122,16 +142,35 @@ export function exportToCSV(data: any[], columns: string[], filename: string = '
  * @param data - Array of records to export
  * @param columns - Column names to include in export
  * @param filename - Name of the file to download
+ * @param serialColumn - Optional column name to use for grouping (groups all entries with same serial)
  */
-export function exportToExcel(data: any[], columns: string[], filename: string = 'export.xlsx') {
+export function exportToExcel(data: any[], columns: string[], filename: string = 'export.xlsx', serialColumn?: string) {
   if (data.length === 0) {
     console.warn('No data to export')
     return
   }
 
+  // Group data by serial if specified
+  let exportData = data
+  if (serialColumn && data.length > 0) {
+    if (serialColumn in data[0]) {
+      const grouped = data.reduce((acc: { [key: string]: any[] }, item: any) => {
+        const serial = item[serialColumn]
+        if (!acc[serial]) {
+          acc[serial] = []
+        }
+        acc[serial].push(item)
+        return acc
+      }, {})
+
+      // Flatten grouped data back to array (maintains grouping in sequential order)
+      exportData = Object.values(grouped).flat()
+    }
+  }
+
   // Create CSV-formatted data for Excel
   const header = columns.join('\t')
-  const rows = data.map((row) =>
+  const rows = exportData.map((row) =>
     columns
       .map((col) => {
         const value = row[col]
@@ -172,6 +211,7 @@ export function downloadFile(blob: Blob, filename: string) {
  * @param format - Export format ('csv' or 'excel')
  * @param filename - Output filename
  * @param filters - Optional filters to apply
+ * @param serialColumn - Optional column name to group entries by serial (groups all entries with same serial together)
  */
 export async function exportFullDataset(
   supabase: SupabaseClient,
@@ -179,7 +219,8 @@ export async function exportFullDataset(
   columns: string[],
   format: 'csv' | 'excel' = 'csv',
   filename: string = `${tableName}-export`,
-  filters?: { column: string; value: any; operator?: 'eq' | 'gte' | 'lte' | 'gt' | 'lt' }[]
+  filters?: { column: string; value: any; operator?: 'eq' | 'gte' | 'lte' | 'gt' | 'lt' }[],
+  serialColumn?: string
 ) {
   try {
     // Fetch all records in chunks
@@ -203,9 +244,9 @@ export async function exportFullDataset(
 
     // Export based on format
     if (format === 'csv') {
-      exportToCSV(exportData, columns, `${filename}.csv`)
+      exportToCSV(exportData, columns, `${filename}.csv`, serialColumn)
     } else if (format === 'excel') {
-      exportToExcel(exportData, columns, `${filename}.xlsx`)
+      exportToExcel(exportData, columns, `${filename}.xlsx`, serialColumn)
     }
   } catch (error) {
     console.error('Error exporting data:', error)
