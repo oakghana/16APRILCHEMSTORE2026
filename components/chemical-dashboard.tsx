@@ -58,13 +58,13 @@ const StockRestockRequest = dynamic(() => import("@/components/stock-restock-req
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
-const ResearchStaffDashboardAdvanced = dynamic(() => import("@/components/research-staff-dashboard-advanced").then(mod => ({ default: mod.ResearchStaffDashboardAdvanced })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ResearchStaffDashboard } from "@/components/research-staff-dashboard"
 
 interface DashboardStats {
   totalChemicals: number
@@ -739,8 +739,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         Research Dashboard
                       </TabsTrigger>
                     )}
-
-                    {/* Storekeeper Issuance + Requisitions merged into single "Requisitions Management" tab */}
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
                         Requisitions
@@ -826,7 +824,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               {isResearchStaff && (
                 <>
                   <TabsContent value="research-dashboard" className="mt-0 space-y-4">
-                    <ResearchStaffDashboardAdvanced />
+                    <ResearchStaffDashboard user={user} />
                   </TabsContent>
                 </>
               )}
