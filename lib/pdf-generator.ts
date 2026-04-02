@@ -456,8 +456,8 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.setFont('times', 'bold')
   pdf.setLineWidth(0.5)
   
-  // Updated columns without Ledger Folio
-  const colWidths = [20, 15, 75, 25, 35]
+  // Updated columns without Ledger Folio - ADD STOCK LEVEL COLUMNS
+  const colWidths = [15, 12, 55, 15, 22, 20, 21]
   const colStarts = [MARGIN]
   for (let i = 1; i < colWidths.length; i++) {
     colStarts.push(colStarts[i-1] + colWidths[i-1])
@@ -465,13 +465,13 @@ export function generateStoreIssueVoucherPDF(data: any) {
   
   // Header row
   pdf.rect(colStarts[0], y, colWidths[0], 10)
-  pdf.text('Quantity', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
+  pdf.text('Qty', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
   
   pdf.rect(colStarts[1], y, colWidths[1], 10)
   pdf.text('Unit', colStarts[1] + colWidths[1]/2, y + 6, { align: 'center' })
   
   pdf.rect(colStarts[2], y, colWidths[2], 10)
-  pdf.text('Article', colStarts[2] + colWidths[2]/2, y + 6, { align: 'center' })
+  pdf.text('Article/Chemical', colStarts[2] + colWidths[2]/2, y + 6, { align: 'center' })
   
   pdf.rect(colStarts[3], y, colWidths[3], 10)
   pdf.text('Rate', colStarts[3] + colWidths[3]/2, y + 6, { align: 'center' })
@@ -484,11 +484,22 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
   pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
   
+  // Stock level columns
+  pdf.rect(colStarts[5], y, colWidths[5], 5)
+  pdf.text('Current', colStarts[5] + colWidths[5]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[5], y + 5, colWidths[5], 5)
+  pdf.text('Stock', colStarts[5] + colWidths[5]/2, y + 9, { align: 'center' })
+  
+  pdf.rect(colStarts[6], y, colWidths[6], 5)
+  pdf.text('After', colStarts[6] + colWidths[6]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[6], y + 5, colWidths[6], 5)
+  pdf.text('Issue', colStarts[6] + colWidths[6]/2, y + 9, { align: 'center' })
+  
   y += 10
   
   // Table rows
   pdf.setFont('times', 'normal')
-  pdf.setFontSize(8)
+  pdf.setFontSize(7)
   
   const rowHeight = 8
   const numRows = data.items?.length || 0
@@ -506,16 +517,27 @@ export function generateStoreIssueVoucherPDF(data: any) {
     
     // Fill in data if item exists
     if (item) {
-      pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[0] + 2, y + 5)
-      pdf.text((item.unit || '').toString(), colStarts[1] + 2, y + 5)
-      pdf.text((item.article || item.description || item.chemical_name || '').substring(0, 50), colStarts[2] + 2, y + 5)
-      pdf.text((item.rate || '').toString(), colStarts[3] + 2, y + 5)
+      const quantity = item.quantity || item.quantity_figures || 0
+      const unit = item.unit || item.measurement_unit || ''
+      const description = item.article || item.description || item.chemical_name || ''
+      const rate = item.rate || item.unit_price || item.preparation_rate || 0
+      const currentStock = item.current_stock || 0
+      const stockAfterIssue = Math.max(0, currentStock - quantity)
       
-      const amount = (item.quantity || item.quantity_figures || 0) * (item.rate || 0)
+      pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
+      pdf.text(unit.substring(0, 8), colStarts[1] + 2, y + 5)
+      pdf.text(description.substring(0, 35), colStarts[2] + 2, y + 5)
+      pdf.text(rate.toString(), colStarts[3] + 2, y + 5)
+      
+      const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
       pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
+      
+      // Stock levels
+      pdf.text(currentStock.toString(), colStarts[5] + 2, y + 5)
+      pdf.text(stockAfterIssue.toString(), colStarts[6] + 2, y + 5)
     }
     
     y += rowHeight
