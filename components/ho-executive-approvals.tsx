@@ -588,6 +588,14 @@ export function HOExecutiveApprovals() {
       const isApproval = actionType === "approve"
       const now = new Date().toISOString()
       const userRole = user?.user_roles?.name
+      
+      console.log('[v0] handleAction called:', { 
+        isApproval, 
+        userRole, 
+        userId: user.id,
+        requestId: (selectedRequest as any).id,
+        isChemicalRequisition: "requisition_number" in selectedRequest 
+      })
 
       // Determine request type and update accordingly
       if ("request_type" in selectedRequest && "head_office_executive_approval" in selectedRequest) {
@@ -710,6 +718,14 @@ export function HOExecutiveApprovals() {
       } else if ("requisition_number" in selectedRequest) {
         // Direct chemical requisition from chemical_requisitions table
         // Use the server-side API to bypass RLS
+        console.log('[v0] Calling /api/requisitions/approve with:', {
+          requisitionId: selectedRequest.id,
+          approve: isApproval,
+          userId: user.id,
+          roleName: userRole,
+          remarks: actionNotes,
+        })
+        
         const res = await fetch('/api/requisitions/approve', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -723,7 +739,11 @@ export function HOExecutiveApprovals() {
         })
         
         const json = await res.json()
-        if (!res.ok) throw new Error(json.error || 'Failed to process approval')
+        console.log('[v0] API response:', { ok: res.ok, status: res.status, json })
+        
+        if (!res.ok) {
+          throw new Error(json.error || `API returned ${res.status}: ${JSON.stringify(json)}`)
+        }
 
         // Save approved quantities to requisition_items for HO Executive and Account Head
         if (isApproval && Object.keys(approvedQuantities).length > 0 &&
@@ -740,9 +760,12 @@ export function HOExecutiveApprovals() {
           }
         }
         
+        // Show toast notification
         if (isApproval) {
+          console.log('[v0] Showing approved toast for:', (selectedRequest as any).requisition_number)
           requisitionToasts.approved((selectedRequest as any).requisition_number, user.full_name || user.name || 'Approver')
         } else {
+          console.log('[v0] Showing rejected toast for:', (selectedRequest as any).requisition_number)
           requisitionToasts.rejected((selectedRequest as any).requisition_number, actionNotes || 'Rejected by approver')
         }
       }
@@ -754,11 +777,12 @@ export function HOExecutiveApprovals() {
       setApprovedQuantities({})
       
     } catch (err) {
-      console.error("[approval] Error processing request:", err)
+      console.error("[v0] Error processing request:", err)
       systemToasts.error("Failed to process request", (err as Error).message)
     } finally {
       setIsProcessing(false)
       // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
+      console.log('[v0] Calling loadAllRequests to refresh data')
       loadAllRequests()
     }
   }

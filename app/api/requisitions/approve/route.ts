@@ -24,8 +24,11 @@ export async function POST(request: Request) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
     const { requisitionId, approve, userId, roleName, remarks } = await request.json()
+    
+    console.log('[v0] Approve API called:', { requisitionId, approve, userId, roleName })
 
     if (!requisitionId || !userId || !roleName) {
+      console.error('[v0] Missing required fields:', { requisitionId, userId, roleName })
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
@@ -90,7 +93,8 @@ export async function POST(request: Request) {
           hod_id: userId,
           hod_approved_at: now,
           hod_remarks: remarks || null,
-          hod_approval: 'approved',
+          hod_approval: approve ? 'approved' : 'rejected',
+          status: approve ? 'hod_approved' : 'rejected',
         }
         break
 
@@ -100,7 +104,8 @@ export async function POST(request: Request) {
           executive_id: userId,
           executive_approved_at: now,
           executive_remarks: remarks || null,
-          executive_approval: 'approved',
+          executive_approval: approve ? 'approved' : 'rejected',
+          status: approve ? 'executive_approved' : 'rejected',
         }
         break
 
@@ -111,7 +116,8 @@ export async function POST(request: Request) {
           account_head_id: userId,
           account_head_approved_at: now,
           account_head_remarks: remarks || null,
-          account_head_approval: 'approved',
+          account_head_approval: approve ? 'approved' : 'rejected',
+          status: approve ? 'account_head_approved' : 'rejected',
         }
         break
 
@@ -129,6 +135,8 @@ export async function POST(request: Request) {
     }
 
     // Update the requisition using service role (bypasses RLS)
+    console.log('[v0] Updating requisition with:', { requisitionId, updateData })
+    
     const { data: requisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
@@ -137,8 +145,11 @@ export async function POST(request: Request) {
       .single()
 
     if (updateError) {
+      console.error('[v0] Update error:', updateError)
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
+    
+    console.log('[v0] Updated requisition:', { id: requisition?.id, status: requisition?.status })
 
     // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
     if (requisition.type === 'HO' || requisition.department === 'Head Office') {
@@ -203,6 +214,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true })
   } catch (err: any) {
+    console.error('[v0] Approval API error:', err)
     return NextResponse.json({ error: err.message || 'Failed to process approval' }, { status: 500 })
   }
 }
