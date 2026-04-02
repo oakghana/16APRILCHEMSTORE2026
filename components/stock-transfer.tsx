@@ -46,6 +46,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
+import { StockRestockRequest } from "./stock-restock-request"
 
 interface TransferRequest {
   id: number
@@ -104,6 +105,7 @@ export function StockTransfer() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
+  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [viewFlowRequest, setViewFlowRequest] = useState<TransferRequest | null>(null)
   const [selectedRequest, setSelectedRequest] = useState<TransferRequest | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
@@ -485,6 +487,78 @@ export function StockTransfer() {
     } catch (error: any) {
       console.error("Error creating transfer:", error)
       toast.error("Failed to create transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleEditTransfer = (request: TransferRequest) => {
+    setSelectedRequest(request)
+    setTransferForm({
+      from_district_id: request.from_district_id.toString(),
+      chemical_id: request.chemical_id.toString(),
+      quantity: request.quantity.toString(),
+      reason: request.reason,
+    })
+    setEditDialogOpen(true)
+  }
+
+  const handleUpdateTransfer = async () => {
+    if (!selectedRequest || !user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      if (!transferForm.chemical_id || !transferForm.quantity || !transferForm.reason) {
+        toast.error("Please fill in all required fields")
+        return
+      }
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          chemical_id: parseInt(transferForm.chemical_id),
+          quantity: parseInt(transferForm.quantity),
+          reason: transferForm.reason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (error) throw error
+
+      toast.success("Transfer request updated successfully")
+      setEditDialogOpen(false)
+      setSelectedRequest(null)
+      setTransferForm({ from_district_id: "", chemical_id: "", quantity: "", reason: "" })
+      await loadTransferRequests()
+    } catch (error: any) {
+      console.error("Error updating transfer:", error)
+      toast.error("Failed to update transfer request")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleDeleteTransfer = async (requestId: number) => {
+    if (!window.confirm("Are you sure you want to delete this transfer request?")) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .delete()
+        .eq("id", requestId)
+
+      if (error) throw error
+
+      toast.success("Transfer request deleted successfully")
+      await loadTransferRequests()
+    } catch (error: any) {
+      console.error("Error deleting transfer:", error)
+      toast.error("Failed to delete transfer request")
     } finally {
       setLoading(false)
     }
@@ -1039,6 +1113,12 @@ export function StockTransfer() {
                 <Building2 className="h-4 w-4 mr-2" />
                 District Stocks
               </TabsTrigger>
+              {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
+                <TabsTrigger value="request-chemical">
+                  <Package className="h-4 w-4 mr-2" />
+                  Request Chemical
+                </TabsTrigger>
+              )}
             </TabsList>
 
             {(isHOViewOnly || isAdmin || isZonalOfficer) && (
@@ -1201,14 +1281,40 @@ export function StockTransfer() {
                             </div>
                           )}
                         </div>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="ml-2 text-xs shrink-0"
-                          onClick={() => setViewFlowRequest(request)}
-                        >
-                          View Flow
-                        </Button>
+                        <div className="flex flex-col gap-2 ml-4 shrink-0">
+                          {request.status === "pending" && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1"
+                                onClick={() => handleEditTransfer(request)}
+                                disabled={loading}
+                              >
+                                <Edit2 className="h-4 w-4" />
+                                Edit
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1 text-red-600 hover:text-red-700"
+                                onClick={() => handleDeleteTransfer(request.id)}
+                                disabled={loading}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                Delete
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-xs"
+                            onClick={() => setViewFlowRequest(request)}
+                          >
+                            View Flow
+                          </Button>
+                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -1344,10 +1450,85 @@ export function StockTransfer() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {/* Request Chemical Tab — for District/Zonal Officers and Regional Managers */}
+        {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
+          <TabsContent value="request-chemical" className="mt-4">
+            <StockRestockRequest />
+          </TabsContent>
+        )}
       </Tabs>
 
       </div>
       </TabsContent>
+
+      {/* Edit Transfer Dialog */}
+      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Transfer Request</DialogTitle>
+            <DialogDescription>
+              Update your transfer request details. Only pending requests can be edited.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="edit-chemical">Chemical *</Label>
+              <Select value={transferForm.chemical_id} onValueChange={(value) =>
+                setTransferForm({ ...transferForm, chemical_id: value })
+              }>
+                <SelectTrigger id="edit-chemical">
+                  <SelectValue placeholder="Select chemical" />
+                </SelectTrigger>
+                <SelectContent>
+                  {chemicals.map((chem) => (
+                    <SelectItem key={chem.id} value={chem.id.toString()}>
+                      {chem.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-quantity">Quantity *</Label>
+              <Input
+                id="edit-quantity"
+                type="number"
+                value={transferForm.quantity}
+                onChange={(e) => setTransferForm({ ...transferForm, quantity: e.target.value })}
+                placeholder="Enter quantity"
+                min="1"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-reason">Reason for Transfer *</Label>
+              <Textarea
+                id="edit-reason"
+                value={transferForm.reason}
+                onChange={(e) => setTransferForm({ ...transferForm, reason: e.target.value })}
+                placeholder="Explain why this transfer is needed"
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => {
+              setEditDialogOpen(false)
+              setSelectedRequest(null)
+              setTransferForm({ from_district_id: "", chemical_id: "", quantity: "", reason: "" })
+            }}>
+              Cancel
+            </Button>
+            <Button
+              onClick={handleUpdateTransfer}
+              disabled={loading}
+              className="bg-blue-600 hover:bg-blue-700"
+            >
+              {loading ? "Saving..." : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Approve Dialog */}
       <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
