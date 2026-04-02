@@ -191,7 +191,6 @@ export function StockTransfer() {
       console.error("Error loading zones:", error)
     }
   }
-  }
 
   const loadChemicals = async () => {
     try {
