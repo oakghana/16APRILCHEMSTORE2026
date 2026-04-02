@@ -767,8 +767,8 @@ export function StockTransfer() {
                     </Select>
                   </div>
 
-                  <div className="space-y-2 p-3 bg-blue-50 border border-blue-200 rounded-md">
-                    <p className="text-sm text-blue-900">
+                  <div className="space-y-2 p-3 bg-red-600 rounded-md">
+                    <p className="text-sm text-white">
                       <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
                     </p>
                   </div>
