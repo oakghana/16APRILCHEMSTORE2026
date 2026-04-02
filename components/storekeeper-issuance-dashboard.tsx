@@ -197,14 +197,23 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       }))
 
       // Exclude requisitions already issued/inactive from pending and in-progress buckets
-      // FIXED: Properly categorize based on status and issuance_status
-      const notYetIssued = enrichedApproved.filter(req => req.status !== 'issued' && req.status !== 'inactive')
+      // Accept all approved status variants: Approved, approved, account_approved, ho_approved
+      const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+      const notYetIssued = enrichedApproved.filter(req => 
+        req.status !== 'issued' && 
+        req.status !== 'inactive' && 
+        req.status !== 'rejected'
+      )
       
-      // Pending Issuances: Status = 'Approved' AND no issuance_status yet (voucher not generated)
-      const pending = notYetIssued.filter(req => !req.issuance_status && req.status === 'Approved')
+      // Pending Issuances: Has approved status AND no issuance_status yet (voucher not generated)
+      const pending = notYetIssued.filter(req => 
+        !req.issuance_status && approvedStatuses.includes(req.status)
+      )
       
-      // In Progress: Status = 'Approved' AND issuance_status exists but not 'completed'
-      const inProgress = notYetIssued.filter(req => req.issuance_status && req.issuance_status !== 'completed')
+      // In Progress: Has approved status AND issuance_status exists but not 'completed'
+      const inProgress = notYetIssued.filter(req => 
+        req.issuance_status && req.issuance_status !== 'completed'
+      )
       
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)

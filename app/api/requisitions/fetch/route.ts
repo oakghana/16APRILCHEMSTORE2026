@@ -145,8 +145,11 @@ export async function POST(req: NextRequest) {
 
       case 'Head Office Central Stores Keeper':
         // HO Central SK issues ALL requisitions from all locations
-        // They see account_approved (HO workflow) or ho_approved (Regional/District workflow)
-        query = query.in('status', ['account_approved', 'ho_approved'])
+        // They see account_approved, ho_approved, OR 'Approved' (legacy/combined status)
+        // EXCLUDING already issued requisitions
+        query = query
+          .in('status', ['account_approved', 'ho_approved', 'Approved', 'approved'])
+          .not('status', 'in', '(issued,inactive,rejected)')
         break
 
       default:

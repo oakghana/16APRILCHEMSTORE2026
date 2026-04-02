@@ -767,10 +767,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                   {requisitions.map((req: any) => {
                     // 'issued' = new status after voucher generated; 'inactive' = legacy equivalent
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
-                    const isApproved = req.status === 'approved' && !isIssued
+                    // Accept all approved status variants: Approved, approved, account_approved, ho_approved
+                    const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+                    const isApproved = approvedStatuses.includes(req.status) && !isIssued
                     const canIssue = user?.user_roles?.name && [
                       'Head Office Central Stores Keeper',
-                      'District Store Keeper',
                       'Regional Store Keeper',
                     ].includes(user.user_roles.name)
                     
