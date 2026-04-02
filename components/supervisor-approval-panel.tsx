@@ -30,6 +30,7 @@ import {
 } from "lucide-react"
 import useSWR from "swr"
 import { usePermissions } from "@/lib/permissions"
+import { StockLevelInfoPanel } from "@/components/stock-level-info-panel"
 
 export function SupervisorApprovalPanel() {
   const { user, isResearchSupervisor } = usePermissions()
@@ -199,6 +200,20 @@ export function SupervisorApprovalPanel() {
                         </div>
                       )}
 
+                      {/* Stock Level Information for Decision Making */}
+                      {selectedAllocation?.id === alloc.id && (
+                        <div className="p-3 bg-white rounded-lg border border-green-200 mb-4">
+                          <p className="text-xs font-semibold text-gray-600 mb-3 uppercase tracking-wide flex items-center gap-2">
+                            <Beaker className="h-3.5 w-3.5" />
+                            Current Stock & Availability
+                          </p>
+                          <StockLevelInfoPanel
+                            showAggregated={true}
+                            compact={true}
+                          />
+                        </div>
+                      )}
+
                       {/* Approval Note */}
                       {selectedAllocation?.id === alloc.id && (
                         <div className="p-4 bg-white rounded-lg border border-blue-200 mb-4">
@@ -311,6 +326,18 @@ export function SupervisorApprovalPanel() {
                             Pending
                           </Badge>
                         </div>
+                      </div>
+
+                      {/* Stock Level Information for Usage Review */}
+                      <div className="p-3 bg-white rounded-lg border border-blue-200 mb-4">
+                        <p className="text-xs font-semibold text-gray-600 mb-3 uppercase tracking-wide flex items-center gap-2">
+                          <Beaker className="h-3.5 w-3.5" />
+                          Stock Impact & Availability
+                        </p>
+                        <StockLevelInfoPanel
+                          showAggregated={true}
+                          compact={true}
+                        />
                       </div>
                     </div>
                   </div>

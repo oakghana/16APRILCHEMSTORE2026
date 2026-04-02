@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 
 interface ChemicalRequest {
   id: string
@@ -377,6 +378,16 @@ export function ChemicalRequestApproval() {
                             {new Date(selectedRequest.requested_at).toLocaleString()}
                           </p>
                         </div>
+                      </div>
+
+                      {/* Stock Level Information for Decision Making */}
+                      <div className="border-t pt-4">
+                        <p className="text-xs font-semibold text-gray-600 mb-3 uppercase tracking-wide">Current Stock & Availability</p>
+                        <StockLevelInfoPanel
+                          chemicalIds={[selectedRequest.chemical_id || parseInt(selectedRequest.id)]}
+                          showAggregated={true}
+                          compact={true}
+                        />
                       </div>
 
                       <div className="space-y-3 border-t pt-4">

@@ -95,23 +95,25 @@ export async function POST(request: Request) {
         break
 
       case 'Head Office Executive':
-        // HO Executive approves - need to check if HOD and Account Head have also approved
+        // HO Executive approves - update status to ho_approved so Account Head can see it
         updateData = {
           executive_id: userId,
           executive_approved_at: now,
           executive_remarks: remarks || null,
           executive_approval: 'approved',
+          status: approve ? 'ho_approved' : 'rejected',
         }
         break
 
       case 'Head Office Account Head':
         // Account Head is the final financial approver for HO requisitions
-        // Check if HOD and Executive have both approved
+        // When Account Head approves, mark as account_approved for HO Central SK
         updateData = {
           account_head_id: userId,
           account_head_approved_at: now,
           account_head_remarks: remarks || null,
           account_head_approval: 'approved',
+          status: approve ? 'account_approved' : 'rejected',
         }
         break
 

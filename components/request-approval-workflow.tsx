@@ -12,6 +12,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { AlertCircle, CheckCircle, Clock, XCircle } from 'lucide-react'
+import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 
 interface Request {
   id: number
@@ -251,6 +252,15 @@ export function RequestApprovalWorkflow() {
                       <span className="text-sm font-medium">{getStatusLabel(selectedRequest.status)}</span>
                     </div>
                   </div>
+                </div>
+
+                {/* Stock Level Information for Decision Making */}
+                <div className="border-t pt-4 mb-4">
+                  <p className="text-xs font-semibold text-gray-600 mb-3 uppercase tracking-wide">Current Stock & Availability</p>
+                  <StockLevelInfoPanel
+                    showAggregated={true}
+                    compact={true}
+                  />
                 </div>
 
                 <div className="space-y-3 border-t pt-4">
