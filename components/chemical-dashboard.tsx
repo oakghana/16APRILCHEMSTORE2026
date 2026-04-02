@@ -656,8 +656,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
-                    {!isAdmin && !shouldRemoveInventoryFromKeepers && (
+                    {/* Inventory — visible to non-staff, non-admin roles EXCEPT HO roles (they use inventory-management instead) */}
+                    {!isAdmin && !shouldRemoveInventoryFromKeepers && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
