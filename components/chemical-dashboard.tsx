@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -54,6 +54,8 @@ const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-re
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
 const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
 const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
+const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
+const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -757,6 +759,22 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* Restock Requests — District Officers, Zonal Officers, Regional Managers */}
+                    {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
+                      <TabsTrigger value="restock-requests" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Restock Requests
+                      </TabsTrigger>
+                    )}
+
+                    {/* Restock Transfer Confirmation — Store Keepers at source locations */}
+                    {isKeeper && (
+                      <TabsTrigger value="restock-transfers" className="text-xs md:text-sm py-2">
+                        <Truck className="h-3 w-3 mr-1" />
+                        Restock Transfers
+                      </TabsTrigger>
+                    )}
+
                     {/* Storekeeper Issuance Dashboard — Keepers only (NOT for HO Executive or HO Account Head) */}
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="storekeeper-issuance" className="text-xs md:text-sm py-2">
@@ -1058,6 +1076,20 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {!isAdmin && (user?.user_roles?.name === "District Store Keeper") && (
                     <TabsContent value="regional-transfers" className="mt-0 space-y-4">
                       <StockTransfer />
+                    </TabsContent>
+                  )}
+
+                  {/* Restock Requests Tab — for District Officers, Zonal Officers, Regional Managers */}
+                  {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
+                    <TabsContent value="restock-requests" className="mt-0 space-y-4">
+                      <StockRestockRequest />
+                    </TabsContent>
+                  )}
+
+                  {/* Restock Transfer Confirmation Tab — for Store Keepers */}
+                  {isKeeper && (
+                    <TabsContent value="restock-transfers" className="mt-0 space-y-4">
+                      <RestockTransferConfirmation />
                     </TabsContent>
                   )}
 
