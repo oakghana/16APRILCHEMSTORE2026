@@ -109,12 +109,19 @@ interface Chemical {
 }
 
 // Workflow approval rules based on user requirements
+// Updated per spec: Zonal Officer added for inter-district transfers, DSK role removed
 const APPROVAL_WORKFLOWS = {
-  // District to Region or another District
-  district: {
+  // District to another District within same zone
+  district_intra_zone: {
+    initiator: "District Officer",
+    approver: "Zonal Officer",
+    executor: "District Officer", // DO now handles issuance (DSK removed)
+  },
+  // District to another District in different zone or to Region/HO
+  district_inter_zone: {
     initiator: "District Officer",
     approver: "Regional Manager",
-    executor: "District Store Keeper",
+    executor: "District Officer", // DO now handles issuance (DSK removed)
   },
   // Region to Head Office or another Region
   region: {
@@ -129,19 +136,22 @@ export function InterTransferWorkflow() {
   const supabase = createClient()
 
   // Role checks
+  // DSK role removed - District Officer now handles all district operations including issuance
   const userRole = user?.user_roles?.name || ""
   const isDistrictOfficer = userRole === "District Officer"
+  const isZonalOfficer = userRole === "Zonal Officer"
   const isRegionalManager = userRole === "Regional Manager"
-  const isDistrictSK = userRole === "District Store Keeper"
   const isRegionalSK = userRole === "Regional Store Keeper"
   const isHOExecutive = userRole === "Head Office Executive"
   const isHOCentralSK = userRole === "Head Office Central Stores Keeper"
   const isAdmin = userRole === "Admin"
 
   // Permission checks
-  const canInitiateTransfer = isDistrictOfficer || isRegionalManager || isAdmin
-  const canApprove = isRegionalManager || isHOExecutive || isAdmin
-  const canExecuteTransfer = isDistrictSK || isRegionalSK || isHOCentralSK || isAdmin
+  const canInitiateTransfer = isDistrictOfficer || isZonalOfficer || isRegionalManager || isAdmin
+  // Zonal Officer can approve intra-zone transfers
+  const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
+  // District Officer now executes transfers (DSK removed)
+  const canExecuteTransfer = isDistrictOfficer || isRegionalSK || isHOCentralSK || isAdmin
   const isViewOnly = !canInitiateTransfer && !canApprove && !canExecuteTransfer
 
   // State
@@ -233,13 +243,28 @@ export function InterTransferWorkflow() {
         .order("created_at", { ascending: false })
 
       // Filter based on role
-      if (isRegionalManager) {
-        // Regional Manager approves district requests within their region
+      if (isZonalOfficer) {
+        // Zonal Officer approves inter-district transfers within their zone
+        const zoneId = (user as any).zone_id
+        if (zoneId) {
+          const { data: zoneLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("zone_id", zoneId)
+            .eq("type", "District")
+
+          const zoneLocationIds = zoneLocations?.map(l => l.id) || []
+          if (zoneLocationIds.length > 0) {
+            query = query.in("from_location_id", zoneLocationIds)
+          }
+        }
+      } else if (isRegionalManager) {
+        // Regional Manager approves district requests within their region (inter-zone)
         const { data: districtLocations } = await supabase
           .from("qcc_locations")
           .select("id")
           .eq("region_id", user.region_id)
-          .eq("type", "district")
+          .eq("type", "District")
 
         const districtIds = districtLocations?.map(l => l.id) || []
         if (districtIds.length > 0) {
@@ -250,7 +275,7 @@ export function InterTransferWorkflow() {
         const { data: regionalLocations } = await supabase
           .from("qcc_locations")
           .select("id")
-          .eq("type", "region")
+          .eq("type", "Regional")
 
         const regionIds = regionalLocations?.map(l => l.id) || []
         if (regionIds.length > 0) {
@@ -284,7 +309,8 @@ export function InterTransferWorkflow() {
         .order("created_at", { ascending: false })
 
       // Filter based on role and location
-      if (isDistrictSK) {
+      // District Officer now handles execution (DSK role removed)
+      if (isDistrictOfficer) {
         query = query.eq("from_location_id", user.location_id)
       } else if (isRegionalSK) {
         query = query.eq("from_location_id", user.location_id)
@@ -395,10 +421,13 @@ export function InterTransferWorkflow() {
     })
   }
 
-  const determineCurrentApprover = (locationType: string | undefined, status: string): string => {
+  const determineCurrentApprover = (locationType: string | undefined, status: string, isIntraZone: boolean = false): string => {
     if (status !== "pending") return ""
-    if (locationType === "district") return "Regional Manager"
-    if (locationType === "region") return "Head Office Executive"
+    // For district transfers, Zonal Officer approves intra-zone transfers
+    if (locationType === "district" || locationType === "District") {
+      return isIntraZone ? "Zonal Officer" : "Regional Manager"
+    }
+    if (locationType === "region" || locationType === "Regional") return "Head Office Executive"
     return ""
   }
 
@@ -563,10 +592,13 @@ export function InterTransferWorkflow() {
         action_url: `/transfers?request=${selectedRequest.id}`,
       })
 
-      // If approved, notify the relevant storekeeper to execute
+      // If approved, notify the relevant officer/storekeeper to execute
+      // DSK role removed - District Officer now handles execution at district level
       if (approved) {
         const fromLocation = locations.find(l => l.id === selectedRequest.from_location_id)
-        const executorRole = fromLocation?.type === "district" ? "District Store Keeper" : "Regional Store Keeper"
+        const executorRole = (fromLocation?.type === "district" || fromLocation?.type === "District") 
+          ? "District Officer" 
+          : "Regional Store Keeper"
 
         const { data: executorRoleData } = await supabase
           .from("user_roles")

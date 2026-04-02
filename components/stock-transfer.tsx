@@ -82,11 +82,12 @@ export function StockTransfer() {
     user?.user_roles?.name === "Head Office Account Head"
   const canApproveInit =
     user?.user_roles?.name === "District Officer" ||
+    user?.user_roles?.name === "Zonal Officer" ||
     user?.user_roles?.name === "Admin"
-  const isDistrictSKInit = user?.user_roles?.name === "District Store Keeper"
+  const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isHOViewOnlyInit ? "all-transfers"
-      : isDistrictSKInit ? "all-transfers"
+      : isZonalOfficerInit ? "approve"
       : canApproveInit ? "approve"
       : "create"
   )
@@ -112,7 +113,8 @@ export function StockTransfer() {
   })
 
   const isRegionalStoreKeeper = user?.user_roles?.name === "Regional Store Keeper"
-  const isDistrictStoreKeeper = user?.user_roles?.name === "District Store Keeper"
+  // DSK role removed - District Officer now handles all district operations
+  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
   const isRegionalManager = user?.user_roles?.name === "Regional Manager"
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
@@ -121,10 +123,10 @@ export function StockTransfer() {
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   // HO Central SK and HO Account Head are view-only (cannot approve/reject)
   const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
-  // CORRECTED: Regional Manager approves first, then Head Office Executive gives final approval
-  const canApprove = isRegionalManager || isHOExecutive || isAdmin
-  // Regional Manager, District Officer, and Store Keepers can initiate transfer requests
-  const canInitiateTransfer = isRegionalStoreKeeper || isDistrictStoreKeeper || isRegionalManager || isDistrictOfficer || isAdmin
+  // Approval chain: Zonal Officer (inter-district within zone) → Regional Manager → HO Executive
+  const canApprove = isZonalOfficer || isRegionalManager || isHOExecutive || isAdmin
+  // Regional Manager, District Officer, Zonal Officer, and Store Keepers can initiate transfer requests
+  const canInitiateTransfer = isRegionalStoreKeeper || isZonalOfficer || isRegionalManager || isDistrictOfficer || isAdmin
   // isHOApprover used to decide if pending approvals query is filtered by location
   const isHOApprover = isHOExecutive || isAdmin
 
@@ -230,12 +232,18 @@ export function StockTransfer() {
         .select("*")
         .order("created_at", { ascending: false })
 
-      if (isHOViewOnly || isAdmin) {
-        // HO view-only roles and Admin see all transfers
-      } else if (isRegionalStoreKeeper) {
+      if (isHOViewOnly || isAdmin || isHOExecutive) {
+        // HO roles and Admin see all transfers
+      } else if (isZonalOfficer) {
+        // Zonal Officer sees transfers within their zone
+        // TODO: Filter by zone_id when available on user
         query = query.eq("requested_by", user.id)
-      } else if (isDistrictStoreKeeper) {
-        query = query.eq("to_district_id", user.location_id)
+      } else if (isRegionalStoreKeeper || isRegionalManager) {
+        // Regional roles see transfers in their region
+        query = query.eq("requested_by", user.id)
+      } else if (isDistrictOfficer) {
+        // District Officer sees transfers involving their district
+        query = query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
       }
 
       const { data, error } = await query
@@ -629,14 +637,15 @@ export function StockTransfer() {
          s.chemical_id === parseInt(transferForm.chemical_id)
   )[0]?.current_stock || 0
 
-  // Access check: Allow Regional/District Store Keepers, District Officers, Regional Managers, HO roles, and Admin
-  if (!isRegionalStoreKeeper && !isDistrictStoreKeeper && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
+  // Access check: Allow Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, HO roles, and Admin
+  // DSK role removed - District Officer now handles all district operations
+  if (!isRegionalStoreKeeper && !isZonalOfficer && !isDistrictOfficer && !isRegionalManager && !isHOViewOnly && !isHOExecutive && !isAdmin) {
     return (
       <Card>
         <CardContent className="p-8 text-center">
           <AlertTriangle className="h-12 w-12 mx-auto text-amber-500 mb-4" />
           <p className="text-muted-foreground">
-            Stock transfers are only available to Regional and District Store Keepers, District Officers, Regional Managers, and Head Office staff.
+            Stock transfers are only available to Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, and Head Office staff.
           </p>
         </CardContent>
       </Card>
@@ -883,7 +892,7 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
+          {(isHOViewOnly || isAdmin || isZonalOfficer) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -895,7 +904,7 @@ export function StockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {(isHOViewOnly || isAdmin || isDistrictStoreKeeper) && (
+        {(isHOViewOnly || isAdmin || isZonalOfficer) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (
@@ -907,8 +916,9 @@ export function StockTransfer() {
                 </Card>
               ) : (
                 transferRequests.map((request) => {
+                  // District Officer can receive approved transfers to their district
                   const canReceive =
-                    isDistrictStoreKeeper &&
+                    isDistrictOfficer &&
                     request.status === 'approved' &&
                     request.to_district_id === user?.location_id
 

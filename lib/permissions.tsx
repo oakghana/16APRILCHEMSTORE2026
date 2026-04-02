@@ -42,7 +42,8 @@ export class PermissionChecker {
     }
 
     const staffRoles = ["Head Office Staff", "Regional Staff", "District Staff"]
-    const keeperRoles = ["Regional Store Keeper", "District Store Keeper"]
+    // DSK role removed - District Officer now handles all district-level operations
+    const keeperRoles = ["Regional Store Keeper", "Head Office Central Stores Keeper"]
     const restrictedModules = ["chemical_stock", "issuances", "expiry_dashboard", "audit_trail"]
 
     if (staffRoles.includes(this.user.user_roles.name) && restrictedModules.includes(module)) {
@@ -71,13 +72,15 @@ export class PermissionChecker {
         case "own":
           return true // Can perform action on own data
         case "regional":
-          return this.user.user_roles.name === "Regional Store Keeper"
+          return ["Regional Store Keeper", "Regional Manager"].includes(this.user.user_roles.name)
+        case "zonal":
+          return this.user.user_roles.name === "Zonal Officer"
         case "district":
-          return this.user.user_roles.name === "District Store Keeper"
+          return this.user.user_roles.name === "District Officer"
         case "assigned":
           return ["Head Office Staff", "Regional Staff", "District Staff"].includes(this.user.user_roles.name)
         case "global":
-          return ["Admin", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
+          return ["Admin", "Head Office Central Stores Keeper", "Head Office Executive"].includes(this.user.user_roles.name)
         default:
           return false
       }
@@ -102,19 +105,20 @@ export class PermissionChecker {
     }
 
     // Fallback to legacy permission structure for backward compatibility
+    // DSK role removed - District Officer now handles all district-level operations
     switch (tabKey) {
       case "analytics":
-        return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "reports":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "approvals":
-        return ["Head Office Executive", "Head Office Authority", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "issuance":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
       case "inventory":
-        return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Security Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "transfers":
-        return ["Head Office Executive", "Security Officer"].includes(this.user.user_roles.name)
+        return ["Head Office Executive", "Security Officer", "Zonal Officer", "Regional Manager", "District Officer"].includes(this.user.user_roles.name)
       case "audit-logs":
         return ["Admin", "Security Officer"].includes(this.user.user_roles.name)
       case "batch-inspection":
@@ -137,16 +141,18 @@ export class PermissionChecker {
     switch (workflowType) {
       case "requisition":
         if (action === "create") {
-          return ["District Staff", "Regional Staff", "Head Office Staff"].includes(this.user.user_roles.name)
+          return ["District Staff", "Regional Staff", "Head Office Staff", "Staff"].includes(this.user.user_roles.name)
         }
         if (action === "approve") {
-          return ["Regional Manager", "Head Office Executive"].includes(this.user.user_roles.name)
+          // New workflow: Zonal Officer approves before Regional Manager
+          return ["Zonal Officer", "Regional Manager", "Head Office Executive"].includes(this.user.user_roles.name)
         }
         return false
 
       case "issuance":
         if (action === "create") {
-          return ["Regional Store Keeper", "District Store Keeper", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
+          // DSK removed - District Officer now handles issuance at district level
+          return ["Regional Store Keeper", "District Officer", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
         }
         if (action === "approve") {
           return ["Head Office Executive", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
@@ -173,19 +179,25 @@ export class PermissionChecker {
 
     const roleName = this.user.user_roles.name
 
-    // Admin and Central Stores Keeper can access all locations
-    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+    // Admin, Central Stores Keeper, and HO Executive can access all locations
+    if (["Admin", "Head Office Central Stores Keeper", "Head Office Executive"].includes(roleName)) {
       return true
     }
 
-    // Regional Store Keeper can access their region and districts under it
-    if (roleName === "Regional Store Keeper") {
+    // Regional Store Keeper and Regional Manager can access their region and districts under it
+    if (["Regional Store Keeper", "Regional Manager"].includes(roleName)) {
       // This would need to be checked against the database
       return true // Simplified for now
     }
 
-    // District Store Keeper can access their district
-    if (roleName === "District Store Keeper") {
+    // Zonal Officer can access all districts within their zone
+    if (roleName === "Zonal Officer") {
+      // This would need to be checked against zone_id in database
+      return true // Simplified for now - will be filtered by zone_id
+    }
+
+    // District Officer can access their district (handles all district operations)
+    if (roleName === "District Officer") {
       return this.user.location_id === locationId
     }
 
@@ -263,8 +275,9 @@ export class PermissionChecker {
   }
 
   // Check if user is in a specific role category
+  // DSK role removed - District Officer now handles all district operations
   isKeeper(): boolean {
-    return ["Head Office Central Stores Keeper", "Regional Store Keeper", "District Store Keeper"].includes(
+    return ["Head Office Central Stores Keeper", "Regional Store Keeper"].includes(
       this.user?.user_roles?.name || "",
     )
   }
@@ -462,6 +475,7 @@ export class PermissionChecker {
     if (!this.user) return false
     const requestViewerRoles = [
       "District Officer",
+      "Zonal Officer",
       "Regional Manager",
       "Head Office Executive",
       "Head Office Central Stores Keeper",
@@ -479,25 +493,25 @@ export class PermissionChecker {
   // Digital Forms permissions
   canCreateDigitalForms(): boolean {
     if (!this.user) return false
-    const creatorRoles = ["District Officer", "Regional Manager", "Head Office Executive", "Head Office Central Stores Keeper", "Admin"]
+    const creatorRoles = ["District Officer", "Zonal Officer", "Regional Manager", "Head Office Executive", "Head Office Central Stores Keeper", "Admin"]
     return creatorRoles.includes(this.user.user_roles.name)
   }
 
   canApproveDigitalForms(): boolean {
     if (!this.user) return false
-    const approverRoles = ["Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive", "Admin"]
+    const approverRoles = ["Head Office Central Stores Keeper", "Zonal Officer", "Regional Manager", "Head Office Executive", "Admin"]
     return approverRoles.includes(this.user.user_roles.name)
   }
 
   canViewAllDigitalForms(): boolean {
     if (!this.user) return false
-    const viewerRoles = ["Admin", "Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive"]
+    const viewerRoles = ["Admin", "Head Office Central Stores Keeper", "Zonal Officer", "Regional Manager", "Head Office Executive"]
     return viewerRoles.includes(this.user.user_roles.name)
   }
 
   canAccessDigitalFormsDashboard(): boolean {
     if (!this.user) return false
-    const dashboardRoles = ["Admin", "Head Office Central Stores Keeper", "Regional Manager", "Head Office Executive", "District Officer"]
+    const dashboardRoles = ["Admin", "Head Office Central Stores Keeper", "Zonal Officer", "Regional Manager", "Head Office Executive", "District Officer"]
     return dashboardRoles.includes(this.user.user_roles.name)
   }
 
@@ -506,13 +520,18 @@ export class PermissionChecker {
 
     const roleName = this.user.user_roles.name
 
-    // Regional Store Keeper can view data from their region and subordinate districts
-    if (roleName === "Regional Store Keeper") {
+    // Regional Store Keeper and Regional Manager can view data from their region and subordinate districts
+    if (["Regional Store Keeper", "Regional Manager"].includes(roleName)) {
       return true // Will be filtered by location in DataFilter
     }
 
-    // District Store Keeper can view data from their district and staff under them
-    if (roleName === "District Store Keeper") {
+    // Zonal Officer can view data from all districts in their zone
+    if (roleName === "Zonal Officer") {
+      return true // Will be filtered by zone_id in DataFilter
+    }
+
+    // District Officer can view data from their district (DSK role removed)
+    if (roleName === "District Officer") {
       return true // Will be filtered by location in DataFilter
     }
 
@@ -524,12 +543,39 @@ export class PermissionChecker {
 
     const roleName = this.user.user_roles.name
 
-    // Regional and District Store Keepers can only edit data they originated
-    if (["Regional Store Keeper", "District Store Keeper"].includes(roleName)) {
+    // Regional Store Keeper and District Officer can edit data they originated
+    if (["Regional Store Keeper", "District Officer"].includes(roleName)) {
       return true // Will be checked against ownership in canEdit method
     }
 
     return false
+  }
+
+  // Zonal Officer specific permissions
+  isZonalOfficer(): boolean {
+    return this.user?.user_roles?.name === "Zonal Officer"
+  }
+
+  canApproveZonalRequests(): boolean {
+    if (!this.user) return false
+    return ["Zonal Officer", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  canApproveInterDistrictTransfers(): boolean {
+    if (!this.user) return false
+    // Zonal Officer approves inter-district transfers within their zone
+    return ["Zonal Officer", "Admin"].includes(this.user.user_roles.name)
+  }
+
+  // Check if user is District Officer (handles all district operations including issuance)
+  isDistrictOfficer(): boolean {
+    return this.user?.user_roles?.name === "District Officer"
+  }
+
+  canIssueChemicalsAtDistrict(): boolean {
+    if (!this.user) return false
+    // District Officer now handles issuance at district level (DSK role removed)
+    return ["District Officer", "Admin"].includes(this.user.user_roles.name)
   }
 }
 
@@ -548,19 +594,29 @@ export class DataFilter {
 
     const roleName = this.user.user_roles.name
 
-    // Admin and Central Stores Keeper and Head Office Executive see all data (global access)
+    // Admin, Central Stores Keeper, and Head Office Executive see all data (global access)
     if (["Admin", "Head Office Central Stores Keeper", "Head Office Executive"].includes(roleName)) {
       return query
     }
 
-    if (roleName === "Regional Store Keeper") {
+    // Regional Store Keeper and Regional Manager see data from their region
+    if (["Regional Store Keeper", "Regional Manager"].includes(roleName)) {
       // Filter to show only data from their region
-      // Regional Store Keeper can see their own location + all locations in their region
       return query.eq("qcc_locations.region_id", this.user.region_id)
     }
 
-    if (roleName === "District Store Keeper") {
-      // District Store Keeper can only see their own district location
+    // Zonal Officer sees data from all districts in their zone
+    if (roleName === "Zonal Officer") {
+      // Filter by zone_id - requires zone_id on user
+      const zoneId = (this.user as any).zone_id
+      if (zoneId) {
+        return query.eq("qcc_locations.zone_id", zoneId)
+      }
+      return query
+    }
+
+    // District Officer sees their district data (DSK role removed)
+    if (roleName === "District Officer") {
       return query.eq(locationField, this.user.location_id)
     }
 
