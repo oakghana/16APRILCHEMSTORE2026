@@ -778,13 +778,13 @@ export function StockTransfer() {
     )[0]?.current_stock || 0
   }, [districtStocks, transferForm.from_district_id, transferForm.chemical_id])
 
-  // Check if user has access to stock transfers
+  // Check access permissions
   const hasAccess = Boolean(
-    isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer || 
+    isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer ||
     isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
   )
 
-  // Render access denied message for unauthorized users
+  // Show access denied if user doesn't have permission
   if (!hasAccess) {
     return (
       <Card>
@@ -798,7 +798,7 @@ export function StockTransfer() {
     )
   }
 
-  // Main component render for authorized users
+  // Render main content for authorized users
   return (
     <Tabs defaultValue="district" className="w-full">
       <TabsList>
