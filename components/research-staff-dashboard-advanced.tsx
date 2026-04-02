@@ -472,8 +472,8 @@ export function ResearchStaffDashboardAdvanced() {
       const ws1 = XLSX.utils.aoa_to_sheet(ws1Data)
       const ws2 = XLSX.utils.aoa_to_sheet(ws2Data)
 
-      ws1.['!cols'] = [{ wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 15 }]
-      ws2.['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 15 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 15 }, { wch: 20 }, { wch: 12 }, { wch: 12 }]
+      ws1['!cols'] = [{ wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 12 }, { wch: 12 }, { wch: 15 }, { wch: 15 }]
+      ws2['!cols'] = [{ wch: 18 }, { wch: 18 }, { wch: 15 }, { wch: 12 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 15 }, { wch: 20 }, { wch: 12 }, { wch: 12 }]
 
       XLSX.utils.book_append_sheet(wb, ws1, 'Summary')
       XLSX.utils.book_append_sheet(wb, ws2, 'Detailed Records')

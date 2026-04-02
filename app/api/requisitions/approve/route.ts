@@ -85,34 +85,33 @@ export async function POST(request: Request) {
 
       case 'Head Office Head of Department':
         // HOD approves at department level (HO workflow)
-        // Next step: HO Executive
+        // Next step: HO Executive (and Account Head also needs to approve)
         updateData = {
           hod_id: userId,
           hod_approved_at: now,
           hod_remarks: remarks || null,
-          status: approve ? 'hod_approved' : 'rejected',
+          hod_approval: 'approved',
         }
         break
 
       case 'Head Office Executive':
-        // HO Executive gives near-final approval
-        // Next step: HO Account Head (for HO requests) or HO Central SK (for regional/district)
+        // HO Executive approves - need to check if HOD and Account Head have also approved
         updateData = {
           executive_id: userId,
           executive_approved_at: now,
           executive_remarks: remarks || null,
-          status: approve ? 'ho_approved' : 'rejected',
+          executive_approval: 'approved',
         }
         break
 
       case 'Head Office Account Head':
         // Account Head is the final financial approver for HO requisitions
-        // Next step: HO Central Store Keeper for issuance
+        // Check if HOD and Executive have both approved
         updateData = {
           account_head_id: userId,
           account_head_approved_at: now,
           account_head_remarks: remarks || null,
-          status: approve ? 'account_approved' : 'rejected',
+          account_head_approval: 'approved',
         }
         break
 
@@ -134,11 +133,35 @@ export async function POST(request: Request) {
       .from('chemical_requisitions')
       .update(updateData)
       .eq('id', requisitionId)
-      .select('requested_by, requisition_number, department, officer_name')
+      .select('*')
       .single()
 
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 })
+    }
+
+    // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
+    if (requisition.type === 'HO' || requisition.department === 'Head Office') {
+      const hodApproved = requisition.hod_approval === 'approved' || updateData.hod_approval === 'approved'
+      const execApproved = requisition.executive_approval === 'approved' || updateData.executive_approval === 'approved'
+      const acctApproved = requisition.account_head_approval === 'approved' || updateData.account_head_approval === 'approved'
+
+      // Only mark as "approved" if ALL THREE have approved
+      if (hodApproved && execApproved && acctApproved) {
+        await supabaseAdmin
+          .from('chemical_requisitions')
+          .update({ status: 'approved' })
+          .eq('id', requisitionId)
+      } else {
+        // Still pending - at least one approver hasn't approved yet
+        await supabaseAdmin
+          .from('chemical_requisitions')
+          .update({ status: 'multi_approval_pending' })
+          .eq('id', requisitionId)
+      }
+    } else if (approve && updateData.status !== 'issued' && updateData.status !== 'rejected') {
+      // For non-HO requisitions, use the status from updateData
+      // (already set in the switch statement above)
     }
 
     // Insert in-app notification for the requester
