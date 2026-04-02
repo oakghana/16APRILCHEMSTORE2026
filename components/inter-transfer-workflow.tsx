@@ -197,7 +197,7 @@ export function InterTransferWorkflow() {
     try {
       await Promise.all([
         loadRequests(),
-        isHOCentralKeeper ? loadAllTransfers() : Promise.resolve(),
+        isHOCentralSK ? loadAllTransfers() : Promise.resolve(),
         loadPendingApprovals(),
         loadExecutionQueue(),
         loadLocations(),
@@ -234,7 +234,7 @@ export function InterTransferWorkflow() {
 
   const loadAllTransfers = async () => {
     // HO Central Keeper can see ALL transfers in the system
-    if (!isHOCentralKeeper) return
+    if (!isHOCentralSK) return
 
     try {
       const { data, error } = await supabase
@@ -1111,7 +1111,7 @@ export function InterTransferWorkflow() {
             <CardHeader>
               <CardTitle>All Transfer History</CardTitle>
               <CardDescription>
-                {isHOCentralKeeper 
+                {isHOCentralSK 
                   ? "Complete history of all transfers in the system" 
                   : "Complete history of all transfers"}
               </CardDescription>
@@ -1131,14 +1131,14 @@ export function InterTransferWorkflow() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(isHOCentralKeeper ? allTransfers : requests).length === 0 ? (
+                  {(isHOCentralSK ? allTransfers : requests).length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                         No transfer records found
                       </TableCell>
                     </TableRow>
                   ) : (
-                    (isHOCentralKeeper ? allTransfers : requests).map(request => (
+                    (isHOCentralSK ? allTransfers : requests).map(request => (
                       <TableRow key={request.id}>
                         <TableCell className="font-mono">{request.request_number}</TableCell>
                         <TableCell>

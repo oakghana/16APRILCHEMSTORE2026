@@ -417,13 +417,13 @@ export function StockTransfer() {
           .eq("active", true)
 
         for (const officer of districtOfficers || []) {
-          await supabase.from("notifications").insert({
-            recipient_id: officer.id,
-            notification_type_id: "transfer_request",
+          await supabase.from("authorization_notifications").insert({
+            user_id: officer.id,
+            type: "transfer_request",
             title: "Stock Transfer Request Awaiting Approval",
-            message: `${user.full_name} has requested to transfer ${transferForm.quantity} units of chemical from your district to another district. Your approval as District Officer is required.`,
-            severity: "WARNING",
-            data: { transfer_id: data.id },
+            description: `${user.full_name} has requested to transfer ${transferForm.quantity} units from your district. Your approval as District Officer is required.`,
+            read: false,
+            related_request_id: data.id,
           })
         }
       }
@@ -509,14 +509,14 @@ export function StockTransfer() {
         })
       }
 
-      // Notify Regional SK
-      await supabase.from("notifications").insert({
-        recipient_id: selectedRequest.requested_by,
-        notification_type_id: "transfer_approved",
+      // Notify requester
+      await supabase.from("authorization_notifications").insert({
+        user_id: selectedRequest.requested_by,
+        type: "transfer_approved",
         title: "Transfer Request Approved",
-        message: `Your transfer request for ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been approved and stock has been moved.`,
-        severity: "INFO",
-        data: { transfer_id: selectedRequest.id },
+        description: `Your transfer request for ${selectedRequest.quantity} of ${selectedRequest.chemical_name} has been approved and stock has been moved.`,
+        read: false,
+        related_request_id: selectedRequest.id,
       })
 
       toast.success("Transfer approved", {
@@ -558,14 +558,14 @@ export function StockTransfer() {
 
       if (updateError) throw updateError
 
-      // Notify Regional SK
-      await supabase.from("notifications").insert({
-        recipient_id: selectedRequest.requested_by,
-        notification_type_id: "transfer_rejected",
+      // Notify requester
+      await supabase.from("authorization_notifications").insert({
+        user_id: selectedRequest.requested_by,
+        type: "transfer_rejected",
         title: "Transfer Request Rejected",
-        message: `Your transfer request for ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been rejected. Reason: ${rejectionReason}`,
-        severity: "WARNING",
-        data: { transfer_id: selectedRequest.id, reason: rejectionReason },
+        description: `Your transfer request for ${selectedRequest.quantity} of ${selectedRequest.chemical_name} has been rejected. Reason: ${rejectionReason}`,
+        read: false,
+        related_request_id: selectedRequest.id,
       })
 
       toast.success("Transfer rejected", {
