@@ -54,6 +54,7 @@ import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { generateMaterialGoodsReturnPDF, downloadPDF } from "@/lib/pdf-generator"
+import { transferStock } from "@/lib/stock-transaction-processor"
 
 // Types
 interface TransferRequest {
@@ -667,48 +668,19 @@ export function InterTransferWorkflow() {
 
       if (logError) throw logError
 
-      // Update stock levels
+      // Update stock levels using stock transaction processor
       for (const item of selectedRequest.items) {
-        // Deduct from source location
-        const { data: fromStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", item.chemical_id)
-          .eq("location_id", selectedRequest.from_location_id)
-          .single()
-
-        if (fromStock) {
-          await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: Math.max(0, fromStock.current_stock - item.quantity),
-            })
-            .eq("id", fromStock.id)
-        }
-
-        // Add to destination location
-        const { data: toStock } = await supabase
-          .from("chemical_stock")
-          .select("id, current_stock")
-          .eq("chemical_id", item.chemical_id)
-          .eq("location_id", selectedRequest.to_location_id)
-          .single()
-
-        if (toStock) {
-          await supabase
-            .from("chemical_stock")
-            .update({
-              current_stock: toStock.current_stock + item.quantity,
-            })
-            .eq("id", toStock.id)
-        } else {
-          await supabase.from("chemical_stock").insert({
-            chemical_id: item.chemical_id,
-            location_id: selectedRequest.to_location_id,
-            current_stock: item.quantity,
-            minimum_stock: 0,
-            maximum_stock: 10000,
-          })
+        const result = await transferStock(
+          item.chemical_id.toString(),
+          selectedRequest.from_location_id.toString(),
+          selectedRequest.to_location_id.toString(),
+          item.quantity,
+          user.user.id,
+          selectedRequest.id.toString()
+        )
+        
+        if (!result.success) {
+          console.warn(`[v0] Stock transfer failed for chemical ${item.chemical_id}:`, result.error)
         }
       }
 

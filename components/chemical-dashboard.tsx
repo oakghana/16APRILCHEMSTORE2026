@@ -174,7 +174,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
 
-  const canSeeApprovalTab = isRegionalManager || isHOHeadOfDepartment || isHeadOfficeExecutive || isHeadOfficeAccountHead || isDistrictOfficer || isSecurityOfficer
+  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
+
+  const canSeeApprovalTab = isRegionalManager || isHOHeadOfDepartment || isHeadOfficeExecutive || isHeadOfficeAccountHead || isDistrictOfficer || isSecurityOfficer || isZonalOfficer
 
   const shouldRemoveInventoryFromKeepers = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
@@ -578,8 +580,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isDistrictOfficer ? (
-                  // District Officer has approval, transfer, and workflow tabs
+                  // District Officer has notifications, stock, approval, transfer, and workflow tabs
                   <>
+                    <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
+                      <Bell className="h-3 w-3 mr-1" />
+                      Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
+                      <Package className="h-3 w-3 mr-1" />
+                      Stock
+                    </TabsTrigger>
                     <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                       <ArrowRightLeft className="h-3 w-3 mr-1" />
                       Transfers
@@ -595,8 +605,43 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       Requisitions
                     </TabsTrigger>
                   </>
+                ) : isZonalOfficer ? (
+                  // Zonal Officer has notifications, stock, approvals, and requisitions tabs
+                  <>
+                    <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
+                      <Bell className="h-3 w-3 mr-1" />
+                      Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
+                      <Package className="h-3 w-3 mr-1" />
+                      Stock
+                    </TabsTrigger>
+                    <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Approvals
+                    </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
+                    </TabsTrigger>
+                  </>
                 ) : (
                   <>
+                    {/* Notifications — Regional Manager and non-HO users with location */}
+                    {!isAdmin && isRegionalManager && (
+                      <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
+                        <Bell className="h-3 w-3 mr-1" />
+                        Notifications
+                      </TabsTrigger>
+                    )}
+
+                    {/* Stock — Regional Manager sees stock for all locations in their region */}
+                    {!isAdmin && isRegionalManager && (
+                      <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Stock
+                      </TabsTrigger>
+                    )}
+
                     {/* Inventory — visible to all non-staff, non-admin roles (view-only chemical inventory) */}
                     {!isAdmin && !shouldRemoveInventoryFromKeepers && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
@@ -624,6 +669,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
+                      </TabsTrigger>
+                    )}
+
+                    {/* Stock — HO users see all stock nationwide */}
+                    {!isAdmin && (isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeper) && (
+                      <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Stock
                       </TabsTrigger>
                     )}
 
@@ -813,9 +866,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {/* District Officer has approval workflow tabs */}
+              {/* District Officer has notifications, stock, approval workflow tabs */}
               {isDistrictOfficer && (
                 <>
+                  <TabsContent value="notifications" className="mt-0 space-y-4">
+                    <ModernNotificationSystem />
+                  </TabsContent>
+                  <TabsContent value="stock-levels" className="mt-0 space-y-4">
+                    <StaffStockDashboard />
+                  </TabsContent>
                   <TabsContent value="transfers" className="mt-0 space-y-4">
                     <StockTransfer />
                   </TabsContent>
@@ -833,8 +892,42 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {!isStaff && !isInspectionTeamMember && !isSecurityOfficer && !isDistrictOfficer && (
+              {/* Zonal Officer has notifications, stock, approvals, and requisitions tabs */}
+              {isZonalOfficer && (
                 <>
+                  <TabsContent value="notifications" className="mt-0 space-y-4">
+                    <ModernNotificationSystem />
+                  </TabsContent>
+                  <TabsContent value="stock-levels" className="mt-0 space-y-4">
+                    <StaffStockDashboard />
+                  </TabsContent>
+                  <TabsContent value="approval" className="mt-0 space-y-4">
+                    <HOExecutiveApprovals />
+                  </TabsContent>
+                  <TabsContent value="requisitions" className="mt-0 space-y-4">
+                    <ChemicalRequisitionForm
+                      onStartIssuance={() => {}}
+                      isHOD={false}
+                    />
+                  </TabsContent>
+                </>
+              )}
+              {!isStaff && !isInspectionTeamMember && !isSecurityOfficer && !isDistrictOfficer && !isZonalOfficer && (
+                <>
+                  {/* Notifications — Regional Manager */}
+                  {isRegionalManager && (
+                    <TabsContent value="notifications" className="mt-0 space-y-4">
+                      <ModernNotificationSystem />
+                    </TabsContent>
+                  )}
+
+                  {/* Stock — Regional Manager sees stock for all locations in their region */}
+                  {isRegionalManager && (
+                    <TabsContent value="stock-levels" className="mt-0 space-y-4">
+                      <StaffStockDashboard />
+                    </TabsContent>
+                  )}
+
                   {/* Chemicals — all non-staff roles, read-only for HO Executive */}
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
@@ -866,6 +959,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 <TabsContent value="transfers" className="mt-0 space-y-4">
 <InterTransferWorkflow />
 </TabsContent>
+                  )}
+
+                  {/* Stock — HO users see all stock nationwide */}
+                  {!isAdmin && (isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeper) && (
+                    <TabsContent value="stock-levels" className="mt-0 space-y-4">
+                      <StaffStockDashboard />
+                    </TabsContent>
                   )}
 
                   {/* Analytics — HO Executive and Account Head */}

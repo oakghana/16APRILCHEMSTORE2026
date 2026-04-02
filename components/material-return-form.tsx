@@ -17,6 +17,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
+import { processStockTransaction, transferStock } from '@/lib/stock-transaction-processor';
+import { useAuth } from '@/lib/auth';
 import { Plus, Trash2, Printer, ClipboardList, CheckCircle2, Clock, XCircle, RefreshCw, Download, Edit2 } from 'lucide-react';
 import { toast as sonnerToast } from 'sonner';
 
@@ -78,6 +80,7 @@ interface MaterialReturnForm {
 
 export function MaterialReturnFormComponent() {
   const { toast } = useToast();
+  const { user } = useAuth();
   const supabase = createClient();
   
   const [formData, setFormData] = useState<MaterialReturnForm>({
@@ -416,43 +419,26 @@ export function MaterialReturnFormComponent() {
         // Process stock transfer: deduct from location, add to Head Office
         for (const item of validItems) {
           try {
-            // Create transaction record for stock deduction
-            const { error: deductError } = await supabase
-              .from('transactions')
-              .insert({
-                chemical_id: item.chemical_id,
-                location_id: formData.from_location_id,
-                from_location_id: formData.from_location_id,
-                quantity: -item.quantity, // Negative for deduction
-                type: 'material_return_deduction',
-                remarks: `Return from ${locationName} - Reason: ${item.reason || 'unspecified'}`,
-                user_id: user.user.id,
-                created_at: new Date().toISOString(),
-              });
-
-            if (deductError) console.warn('[v0] Warning: Could not create deduction transaction', deductError);
-
             // Find Head Office location
             const headOffice = locations.find((l) => l.type === 'head_office' || l.name.toLowerCase().includes('head office'));
-            if (headOffice) {
-              const { error: addError } = await supabase
-                .from('transactions')
-                .insert({
-                  chemical_id: item.chemical_id,
-                  location_id: headOffice.id,
-                  from_location_id: formData.from_location_id,
-                  quantity: item.quantity, // Positive for addition
-                  type: 'material_return_addition',
-                  remarks: `Returned from ${locationName} - Reason: ${item.reason || 'unspecified'}`,
-                  user_id: user.user.id,
-                  created_at: new Date().toISOString(),
-                });
-
-              if (addError) console.warn('[v0] Warning: Could not create addition transaction', addError);
+            
+            if (headOffice && item.chemical_id) {
+              // Use stock transaction processor to transfer stock
+              const transferResult = await transferStock(
+                item.chemical_id.toString(),
+                formData.from_location_id!.toString(),
+                headOffice.id.toString(),
+                item.quantity,
+                user.user.id,
+                formData.id
+              );
+              
+              if (!transferResult.success) {
+                console.warn('[v0] Warning: Stock transfer failed', transferResult.error);
+              }
             }
           } catch (txError) {
-            console.warn('[v0] Transaction creation warning:', txError);
-            // Don't fail the entire operation if transactions can't be created
+            console.warn('[v0] Stock transfer error:', txError);
           }
         }
       }
