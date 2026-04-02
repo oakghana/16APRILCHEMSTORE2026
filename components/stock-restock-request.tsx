@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { useAuth } from "@/hooks/use-auth"
+import { useAuth } from "@/lib/auth"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -61,7 +61,6 @@ export function StockRestockRequest() {
   const [locations, setLocations] = useState<Location[]>([])
   const [availableSourceLocations, setAvailableSourceLocations] = useState<Location[]>([])
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
   const [selectedRequest, setSelectedRequest] = useState<RestockRequest | null>(null)
   const [selectedSourceLocation, setSelectedSourceLocation] = useState("")
@@ -267,77 +266,6 @@ export function StockRestockRequest() {
     } catch (error: any) {
       console.error("Error creating restock request:", error)
       toast.error("Failed to create restock request")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleEditRequest = (request: RestockRequest) => {
-    setSelectedRequest(request)
-    setRestockForm({
-      chemical_id: request.chemical_id.toString(),
-      quantity_requested: request.quantity_requested.toString(),
-      reason: request.reason,
-    })
-    setEditDialogOpen(true)
-  }
-
-  const handleUpdateRestockRequest = async () => {
-    if (!selectedRequest || !user) return
-
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      if (!restockForm.chemical_id || !restockForm.quantity_requested || !restockForm.reason) {
-        toast.error("Please fill in all required fields")
-        return
-      }
-
-      const { error } = await supabase
-        .from("stock_restock_requests")
-        .update({
-          chemical_id: parseInt(restockForm.chemical_id),
-          quantity_requested: parseInt(restockForm.quantity_requested),
-          reason: restockForm.reason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", selectedRequest.id)
-
-      if (error) throw error
-
-      toast.success("Restock request updated successfully")
-      setEditDialogOpen(false)
-      setSelectedRequest(null)
-      setRestockForm({ chemical_id: "", quantity_requested: "", reason: "" })
-      await loadRestockRequests()
-    } catch (error: any) {
-      console.error("Error updating restock request:", error)
-      toast.error("Failed to update restock request")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDeleteRequest = async (requestId: number) => {
-    if (!window.confirm("Are you sure you want to delete this restock request?")) return
-
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      const { error } = await supabase
-        .from("stock_restock_requests")
-        .delete()
-        .eq("id", requestId)
-
-      if (error) throw error
-
-      toast.success("Restock request deleted successfully")
-      await loadRestockRequests()
-    } catch (error: any) {
-      console.error("Error deleting restock request:", error)
-      toast.error("Failed to delete restock request")
     } finally {
       setLoading(false)
     }
@@ -673,32 +601,6 @@ export function StockRestockRequest() {
                             <p className="text-xs">{new Date(request.created_at).toLocaleDateString()}</p>
                           </div>
                         </div>
-                        <div className="flex flex-col gap-2 ml-4">
-                          {request.status === "pending_regional" && request.requested_by === user?.id && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="gap-1"
-                                onClick={() => handleEditRequest(request)}
-                                disabled={loading}
-                              >
-                                <Edit2 className="h-4 w-4" />
-                                Edit
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="gap-1 text-red-600 hover:text-red-700"
-                                onClick={() => handleDeleteRequest(request.id)}
-                                disabled={loading}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                                Delete
-                              </Button>
-                            </>
-                          )}
-                        </div>
                       </div>
                     </CardContent>
                   </Card>
@@ -707,74 +609,6 @@ export function StockRestockRequest() {
             )}
           </TabsContent>
         )}
-
-        {/* Edit Dialog */}
-        <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Edit Restock Request</DialogTitle>
-              <DialogDescription>
-                Update your restock request details. Only pending requests can be edited.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-chemical">Chemical *</Label>
-                <Select value={restockForm.chemical_id} onValueChange={(value) =>
-                  setRestockForm({ ...restockForm, chemical_id: value })
-                }>
-                  <SelectTrigger id="edit-chemical">
-                    <SelectValue placeholder="Select chemical" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {chemicals.map((chem) => (
-                      <SelectItem key={chem.id} value={chem.id.toString()}>
-                        {chem.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-quantity">Quantity Requested *</Label>
-                <Input
-                  id="edit-quantity"
-                  type="number"
-                  value={restockForm.quantity_requested}
-                  onChange={(e) => setRestockForm({ ...restockForm, quantity_requested: e.target.value })}
-                  placeholder="Enter quantity"
-                  min="1"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-reason">Reason for Restock *</Label>
-                <Textarea
-                  id="edit-reason"
-                  value={restockForm.reason}
-                  onChange={(e) => setRestockForm({ ...restockForm, reason: e.target.value })}
-                  placeholder="Explain why this restock is needed"
-                  rows={3}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => {
-                setEditDialogOpen(false)
-                setSelectedRequest(null)
-                setRestockForm({ chemical_id: "", quantity_requested: "", reason: "" })
-              }}>
-                Cancel
-              </Button>
-              <Button
-                onClick={handleUpdateRestockRequest}
-                disabled={loading}
-                className="bg-blue-600 hover:bg-blue-700"
-              >
-                {loading ? "Saving..." : "Save Changes"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
 
         {(canApproveAsRegionalManager || canApproveAsHOExecutive) && (
           <TabsContent value="pending-approval" className="mt-4">
