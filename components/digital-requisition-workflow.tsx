@@ -16,6 +16,7 @@ import { CheckCircle2, AlertTriangle, Loader2, Plus, FileText, ArrowRight, Clock
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from '@/utils/approval-bottleneck'
 import { PaginationControls } from '@/components/pagination-controls'
+import { RequestApprovalFlow } from '@/components/request-approval-flow'
 
 interface RequisitionItem {
   chemical_id: number
@@ -876,141 +877,13 @@ export function DigitalRequisitionWorkflow() {
               )}
             </div>
 
-            {/* Approval Trail */}
+            {/* Approval Flow */}
             <div className="py-4 border-b">
-              <Label className="text-xs uppercase text-muted-foreground tracking-wider">Approval Trail</Label>
-              <div className="mt-3 space-y-2">
-                {/* Regional workflow trail */}
-                {selectedRequisition.regional_manager_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Regional Manager Approved</span>
-                    {selectedRequisition.regional_manager_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.regional_manager_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {selectedRequisition.regional_store_keeper_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Regional Store Keeper Issued</span>
-                    {selectedRequisition.regional_store_keeper_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.regional_store_keeper_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {/* District workflow trail */}
-                {selectedRequisition.district_officer_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>District Officer Approved</span>
-                    {selectedRequisition.district_officer_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.district_officer_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {selectedRequisition.district_store_keeper_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>District Store Keeper Issued</span>
-                    {selectedRequisition.district_store_keeper_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.district_store_keeper_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {/* HO workflow trail */}
-                {selectedRequisition.hod_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>HOD Approved</span>
-                    {selectedRequisition.hod_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.hod_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {selectedRequisition.executive_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>HO Executive Approved</span>
-                    {selectedRequisition.executive_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.executive_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {selectedRequisition.account_head_id && (
-                  <div className="flex items-center gap-2 text-sm">
-                    <CheckCircle2 className="h-4 w-4 text-green-600" />
-                    <span>Account Head Approved</span>
-                    {selectedRequisition.account_head_approved_at && (
-                      <span className="text-muted-foreground">
-                        — {new Date(selectedRequisition.account_head_approved_at).toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-                {!selectedRequisition.hod_id && !selectedRequisition.executive_id && !selectedRequisition.account_head_id &&
-                  !selectedRequisition.regional_manager_id && !selectedRequisition.district_officer_id && (
-                  <p className="text-sm text-muted-foreground">No approvals yet — awaiting first approval</p>
-                )}
-              </div>
+              <Label className="text-xs uppercase text-muted-foreground tracking-wider mb-3 block">
+                Approval Flow &amp; Status
+              </Label>
+              <RequestApprovalFlow type="requisition" record={selectedRequisition} />
             </div>
-
-            {/* Next Approver / Status Alert */}
-            {(() => {
-              const nextApproverForDialog = getNextApprover(selectedRequisition)
-              const status = (selectedRequisition.status || '').toLowerCase()
-              const isReadyForIssuance = !nextApproverForDialog && status === 'approved'
-              const isIssued = status === 'issued' || status === 'inactive'
-              if (nextApproverForDialog) {
-                return (
-                  <div className="p-3 bg-amber-50 rounded-lg border border-amber-200">
-                    <div className="flex items-center gap-2">
-                      <AlertCircle className="h-4 w-4 text-amber-600" />
-                      <span className="text-sm font-medium text-amber-800">
-                        Awaiting approval from: {nextApproverForDialog.role}
-                      </span>
-                    </div>
-                  </div>
-                )
-              }
-              if (isReadyForIssuance) {
-                return (
-                  <div className="p-3 bg-green-50 rounded-lg border border-green-200">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-green-600" />
-                      <span className="text-sm font-medium text-green-800">
-                        Approved — pending issuance by Store Keeper
-                      </span>
-                    </div>
-                  </div>
-                )
-              }
-              if (isIssued) {
-                return (
-                  <div className="p-3 bg-green-50 rounded-lg border border-green-200">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-green-600" />
-                      <span className="text-sm font-medium text-green-800">
-                        Issued and completed
-                      </span>
-                    </div>
-                  </div>
-                )
-              }
-              return null
-            })()}
 
             {/* Approval Remarks + Action Buttons — only for roles that can approve, never for RSK/DSK who only issue */}
             {(() => {

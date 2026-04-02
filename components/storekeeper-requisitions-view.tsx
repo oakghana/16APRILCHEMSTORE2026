@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ChevronLeft, ChevronRight, Eye, AlertCircle, Package, MapPin, Calendar, User } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
+import { RequestApprovalFlow } from '@/components/request-approval-flow'
 
 const ITEMS_PER_PAGE_OPTIONS = [10, 100, 500, 1000]
 
@@ -368,35 +369,10 @@ export function StorekeeperRequisitionsView() {
                 <p className="text-sm">{selectedRequisition.purpose}</p>
               </div>
 
-              {/* Approvals Status */}
+              {/* Approval Flow */}
               <div>
-                <p className="text-sm font-medium text-muted-foreground mb-3">Approval Trail</p>
-                <div className="space-y-2">
-                  {selectedRequisition.hod_approval && (
-                    <div className="flex items-center justify-between text-sm p-2 bg-green-50 rounded">
-                      <span>HOD Approval</span>
-                      <span className="text-green-700">✓ {formatDate(selectedRequisition.hod_approved_at)}</span>
-                    </div>
-                  )}
-                  {selectedRequisition.regional_manager_approval && (
-                    <div className="flex items-center justify-between text-sm p-2 bg-green-50 rounded">
-                      <span>Regional Manager Approval</span>
-                      <span className="text-green-700">✓ {formatDate(selectedRequisition.regional_manager_approved_at)}</span>
-                    </div>
-                  )}
-                  {selectedRequisition.executive_approval && (
-                    <div className="flex items-center justify-between text-sm p-2 bg-green-50 rounded">
-                      <span>Executive Approval</span>
-                      <span className="text-green-700">✓ {formatDate(selectedRequisition.executive_approved_at)}</span>
-                    </div>
-                  )}
-                  {selectedRequisition.account_head_approval && (
-                    <div className="flex items-center justify-between text-sm p-2 bg-green-50 rounded">
-                      <span>Account Head Approval</span>
-                      <span className="text-green-700">✓ {formatDate(selectedRequisition.account_head_approved_at)}</span>
-                    </div>
-                  )}
-                </div>
+                <p className="text-sm font-medium text-muted-foreground mb-3">Approval Flow</p>
+                <RequestApprovalFlow type="requisition" record={selectedRequisition} />
               </div>
 
               {/* Notes */}

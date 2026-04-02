@@ -43,6 +43,7 @@ import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
+import { RequestApprovalFlow } from "./request-approval-flow"
 
 interface TransferRequest {
   id: number
@@ -99,6 +100,7 @@ export function StockTransfer() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
+  const [viewFlowRequest, setViewFlowRequest] = useState<TransferRequest | null>(null)
   const [selectedRequest, setSelectedRequest] = useState<TransferRequest | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
 
@@ -889,7 +891,7 @@ export function StockTransfer() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          {isRegionalStoreKeeper && (
+          {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
             <TabsTrigger value="create">
               <Send className="h-4 w-4 mr-2" />
               My Requests
@@ -997,18 +999,19 @@ export function StockTransfer() {
           </TabsContent>
         )}
 
-        {isRegionalStoreKeeper && (
+        {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
           <TabsContent value="create" className="mt-4">
             <ScrollArea className="h-[500px]">
-              {transferRequests.length === 0 ? (
+              {transferRequests.filter(r => r.requested_by === user?.id).length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center">
                     <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
                     <p className="text-muted-foreground">No transfer requests yet</p>
+                    <p className="text-xs text-muted-foreground mt-1">Use the New Transfer button above to submit one</p>
                   </CardContent>
                 </Card>
               ) : (
-                transferRequests.map((request) => (
+                transferRequests.filter(r => r.requested_by === user?.id).map((request) => (
                   <Card key={request.id} className="mb-3">
                     <CardContent className="p-4">
                       <div className="flex items-start justify-between">
@@ -1049,6 +1052,14 @@ export function StockTransfer() {
                             </div>
                           )}
                         </div>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="ml-2 text-xs shrink-0"
+                          onClick={() => setViewFlowRequest(request)}
+                        >
+                          View Flow
+                        </Button>
                       </div>
                     </CardContent>
                   </Card>
@@ -1237,6 +1248,23 @@ export function StockTransfer() {
               {loading ? "Approving..." : "Approve Transfer"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Transfer Flow Dialog */}
+      <Dialog open={!!viewFlowRequest} onOpenChange={() => setViewFlowRequest(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Transfer Request Flow</DialogTitle>
+            {viewFlowRequest && (
+              <p className="text-sm text-muted-foreground">
+                {viewFlowRequest.chemical_name} — {viewFlowRequest.quantity} {viewFlowRequest.unit}
+              </p>
+            )}
+          </DialogHeader>
+          {viewFlowRequest && (
+            <RequestApprovalFlow type="transfer" record={viewFlowRequest} />
+          )}
         </DialogContent>
       </Dialog>
 

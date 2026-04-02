@@ -111,10 +111,11 @@ export function RegionalStockTransfer() {
     if (!user) return
     if (isHOCentralKeeper) {
       setActiveTab("all-transfers")
-    } else if (canApprove && !isRegionalStoreKeeper) {
-      setActiveTab("approve")
-    } else if (isRegionalStoreKeeper) {
+    } else if (isRegionalStoreKeeper || isRegionalManager) {
+      // RM and Regional SK land on My Requests to track their submissions
       setActiveTab("create")
+    } else if (canApprove) {
+      setActiveTab("approve")
     }
   }, [user?.id])
 
@@ -262,7 +263,8 @@ export function RegionalStockTransfer() {
 
       if (isHOViewOnly || isAdmin) {
         // HO view-only roles and Admin see all transfers
-      } else if (isRegionalStoreKeeper) {
+      } else if (isRegionalStoreKeeper || isRegionalManager) {
+        // RM and Regional SK see their own submitted transfers in My Requests
         query = query.eq("requested_by", user.id)
       }
 
@@ -838,7 +840,7 @@ export function RegionalStockTransfer() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          {isRegionalStoreKeeper && (
+          {(isRegionalStoreKeeper || isRegionalManager) && (
             <TabsTrigger value="create">
               <Send className="h-4 w-4 mr-2" />
               My Requests
@@ -867,19 +869,30 @@ export function RegionalStockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {(isRegionalStoreKeeper || isAdmin) && (
+        {(isRegionalStoreKeeper || isRegionalManager || isAdmin) && (
           <TabsContent value="create" className="mt-4">
-            <ScrollArea className="h-[500px]">
-              {transferRequests.filter(r => r.status !== "pending").length === 0 ? (
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-base font-semibold">My Transfer Requests</h3>
+                <p className="text-xs text-muted-foreground">Track all regional transfers you have submitted</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+                Refresh
+              </Button>
+            </div>
+            <ScrollArea className="h-[460px]">
+              {transferRequests.filter(r => r.requested_by === user?.id).length === 0 ? (
                 <Card>
                   <CardContent className="p-8 text-center">
                     <Send className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
                     <p className="text-muted-foreground">No transfer requests yet</p>
+                    <p className="text-xs text-muted-foreground mt-1">Use the New Regional Transfer button above to submit one</p>
                   </CardContent>
                 </Card>
               ) : (
                 transferRequests
-                  .filter(r => r.status !== "pending")
+                  .filter(r => r.requested_by === user?.id)
                   .map((request) => (
                     <Card key={request.id} className="mb-3">
                       <CardContent className="p-4">
@@ -892,13 +905,42 @@ export function RegionalStockTransfer() {
                                 {request.status}
                               </Badge>
                             </div>
-                            <div className="text-sm text-muted-foreground space-y-1">
-                              <p>{request.from_region_name} → {request.to_region_name}</p>
-                              <p>Quantity: {request.quantity} {request.unit}</p>
-                              <p>Reason: {request.reason}</p>
-                              <p className="text-xs">
-                                {new Date(request.created_at).toLocaleDateString()}
-                              </p>
+                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                              <div><span className="font-medium">Chemical:</span> {request.chemical_name}</div>
+                              <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
+                              {request.from_region_name && request.from_region_name !== "Unknown" && (
+                                <div><span className="font-medium">From:</span> {request.from_region_name}</div>
+                              )}
+                              {request.to_region_name && request.to_region_name !== "Unknown" && (
+                                <div><span className="font-medium">To:</span> {request.to_region_name}</div>
+                              )}
+                              <div><span className="font-medium">Date:</span> {new Date(request.created_at).toLocaleDateString()}</div>
+                              {request.reason && (
+                                <div className="col-span-2"><span className="font-medium">Reason:</span> {request.reason}</div>
+                              )}
+                              {request.rejection_reason && (
+                                <div className="col-span-2 text-red-600">
+                                  <span className="font-medium">Rejection:</span> {request.rejection_reason}
+                                </div>
+                              )}
+                            </div>
+                            {/* Approval progress */}
+                            <div className="mt-3 flex items-center gap-1 text-xs">
+                              <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-700">Submitted</span>
+                              <span className="text-muted-foreground">→</span>
+                              <span className={`px-2 py-0.5 rounded-full ${
+                                request.status === "approved" ? "bg-green-100 text-green-700"
+                                : request.status === "rejected" ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-700"
+                              }`}>
+                                {request.status === "approved" ? "HO Approved" : request.status === "rejected" ? "Rejected" : "Awaiting HO Executive"}
+                              </span>
+                              <span className="text-muted-foreground">→</span>
+                              <span className={`px-2 py-0.5 rounded-full ${
+                                request.status === "approved" ? "bg-green-100 text-green-700" : "bg-muted text-muted-foreground"
+                              }`}>
+                                {request.status === "approved" ? "Stock Moved" : "Final"}
+                              </span>
                             </div>
                           </div>
                         </div>
