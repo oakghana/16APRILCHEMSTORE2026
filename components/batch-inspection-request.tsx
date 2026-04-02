@@ -95,11 +95,11 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get all batches that have been inspected (unlocked_at is set = inspection completed)
+      // Get all batches that have been inspected (unlocked_at is set = inspection completed OR status = 'completed')
       const { data: inspectedBatches, error: inspError } = await supabase
         .from('inspection_batches')
         .select('chemical_id, location_id')
-        .not('unlocked_at', 'is', null)
+        .or('unlocked_at.not.is.null,status.eq.completed')
 
       if (inspError) console.warn('Error fetching inspected batches:', inspError)
 

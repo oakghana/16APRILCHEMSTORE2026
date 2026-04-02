@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
         ...header,
         requisition_number: requisitionNumber,
         requested_by: userId,
-        status: 'submitted', // Initially "submitted", not "pending"
+        status: 'pending', // Use 'pending' which matches the constraint check
         requested_at: new Date().toISOString(),
       })
       .select()

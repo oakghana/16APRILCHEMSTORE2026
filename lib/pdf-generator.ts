@@ -442,9 +442,10 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.setFont('times', 'normal')
   pdf.text('STORE ISSUE VOUCHER (ALLOCATED STORE)', MARGIN, y)
   
-  // Serial number on right
+  // Serial number on right - Use SIV/REQ NO. instead of hardcoded fallback
   pdf.setFont('times', 'bold')
-  pdf.text(`QCC SL No. ${data.voucher_number || data.serial_number || '0011001'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  const sivNo = data.voucher_number || data.serial_number || data.requisition_number || 'SIV-PENDING'
+  pdf.text(`QCC SL No. (SIV ${sivNo})`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 12
   
   // Department line
