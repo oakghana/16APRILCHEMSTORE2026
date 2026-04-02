@@ -191,22 +191,6 @@ export function StockTransfer() {
       console.error("Error loading zones:", error)
     }
   }
-      // Zonal Officer: only districts in their region (refine by zone when zone_id available)
-      else if (isZonalOfficer && user.region_id) {
-        query = query.eq("region_id", user.region_id)
-      }
-      // District Officer: only their own district
-      else if (isDistrictOfficer && user.location_id) {
-        query = query.eq("id", user.location_id)
-      }
-
-      const { data, error } = await query
-
-      if (error) throw error
-      setDistricts(data || [])
-    } catch (error: any) {
-      console.error("Error loading districts:", error)
-    }
   }
 
   const loadChemicals = async () => {
