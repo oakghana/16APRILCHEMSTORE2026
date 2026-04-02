@@ -65,6 +65,8 @@ export function DigitalRequisitionWorkflow() {
   })
 
   const [approvalRemarks, setApprovalRemarks] = useState('')
+  const [editableItems, setEditableItems] = useState<Map<number, { quantity_figures: number; amount_ghc: number; edit_reason: string }>>(new Map())
+  const [isEditingItems, setIsEditingItems] = useState(false)
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
@@ -861,15 +863,42 @@ export function DigitalRequisitionWorkflow() {
 
             {/* Chemical Items Requested - Full Table with Stock Impact Analysis */}
             <div className="py-4 border-b">
-              <Label className="text-xs uppercase text-muted-foreground tracking-wider">
-                Chemicals Requested ({selectedRequisition.requisition_items?.length || 0} Item{(selectedRequisition.requisition_items?.length || 0) !== 1 ? 's' : ''})
-              </Label>
+              <div className="flex items-center justify-between mb-3">
+                <Label className="text-xs uppercase text-muted-foreground tracking-wider">
+                  Chemicals Requested ({selectedRequisition.requisition_items?.length || 0} Item{(selectedRequisition.requisition_items?.length || 0) !== 1 ? 's' : ''})
+                </Label>
+                {(() => {
+                  const roleName = user?.user_roles?.name || ''
+                  const isIssuerOnly = roleName === 'Regional Store Keeper' || roleName === 'District Store Keeper'
+                  const nextApproverForAction = getNextApprover(selectedRequisition)
+                  const canApprove = !isIssuerOnly && nextApproverForAction && nextApproverForAction.role === roleName
+                  
+                  return canApprove ? (
+                    <Button
+                      size="sm"
+                      variant={isEditingItems ? "default" : "outline"}
+                      onClick={() => {
+                        if (isEditingItems) {
+                          // Save edits
+                          setEditableItems(new Map())
+                        }
+                        setIsEditingItems(!isEditingItems)
+                      }}
+                      className="text-xs"
+                    >
+                      {isEditingItems ? 'Done Editing' : 'Edit Quantities'}
+                    </Button>
+                  ) : null
+                })()}
+              </div>
+              
               {selectedRequisition.requisition_items && selectedRequisition.requisition_items.length > 0 ? (
                 <div className="mt-3 space-y-3">
                   <Alert className="bg-blue-50 border-blue-200">
                     <AlertCircle className="h-4 w-4 text-blue-600" />
                     <AlertDescription className="text-sm text-blue-900">
                       <strong>Decision Support:</strong> Current stock and projected stock after issuance to help approve/reject based on available quantities
+                      {isEditingItems && <> • You can modify quantities and add edit reasons below</>}
                     </AlertDescription>
                   </Alert>
                   <div className="border rounded-lg overflow-hidden">
@@ -887,16 +916,42 @@ export function DigitalRequisitionWorkflow() {
                       </thead>
                       <tbody>
                         {selectedRequisition.requisition_items.map((item: any, idx: number) => {
+                          const edited = editableItems.get(item.id)
+                          const qtyRequested = edited?.quantity_figures ?? (item.quantity_figures || 0)
                           const currentStock = item.stock_on_hand ?? 0
-                          const qtyRequested = item.quantity_figures || 0
                           const stockAfterIssuance = Math.max(0, currentStock - qtyRequested)
                           const isLowStock = stockAfterIssuance < 5
+                          const isModified = !!edited
                           
                           return (
-                            <tr key={item.id || idx} className={`border-t ${isLowStock ? 'bg-red-50' : ''}`}>
+                            <tr key={item.id || idx} className={`border-t ${isModified ? 'bg-amber-50' : isLowStock ? 'bg-red-50' : ''}`}>
                               <td className="px-3 py-2">{idx + 1}</td>
                               <td className="px-3 py-2 font-medium">{item.chemical?.name || item.description || 'Unknown'}</td>
-                              <td className="px-3 py-2 text-right font-semibold text-orange-600">{qtyRequested}</td>
+                              <td className="px-3 py-2 text-right">
+                                {isEditingItems ? (
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    value={qtyRequested}
+                                    onChange={(e) => {
+                                      const newQty = parseInt(e.target.value, 10) || 0
+                                      const updated = new Map(editableItems)
+                                      updated.set(item.id, {
+                                        ...edited,
+                                        quantity_figures: newQty,
+                                        amount_ghc: newQty * (item.unit_rate || 0)
+                                      })
+                                      setEditableItems(updated)
+                                    }}
+                                    className="w-20 text-right text-xs"
+                                  />
+                                ) : (
+                                  <span className={`font-semibold ${isModified ? 'text-amber-600' : 'text-orange-600'}`}>
+                                    {qtyRequested}
+                                    {isModified && ' (edited)'}
+                                  </span>
+                                )}
+                              </td>
                               <td className="px-3 py-2">{item.chemical?.measurement_unit || 'Units'}</td>
                               <td className="px-3 py-2 text-right">
                                 <span className={`font-semibold px-2 py-1 rounded ${currentStock > 10 ? 'bg-green-100 text-green-900' : 'bg-yellow-100 text-yellow-900'}`}>
@@ -908,13 +963,39 @@ export function DigitalRequisitionWorkflow() {
                                   {stockAfterIssuance}
                                 </span>
                               </td>
-                              <td className="px-3 py-2 text-right">{item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—'}</td>
+                              <td className="px-3 py-2 text-right">
+                                {edited?.amount_ghc.toFixed(2) ?? (item.amount_ghc ? `${item.amount_ghc.toFixed(2)}` : '—')}
+                              </td>
                             </tr>
                           )
                         })}
                       </tbody>
                     </table>
                   </div>
+
+                  {isEditingItems && editableItems.size > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-3">
+                      <Label className="text-sm font-semibold text-amber-900">Edit Reasons for Modified Items</Label>
+                      {Array.from(editableItems.entries()).map(([itemId, edit]) => {
+                        const item = selectedRequisition.requisition_items.find((i: any) => i.id === itemId)
+                        return (
+                          <div key={itemId} className="space-y-1">
+                            <Label className="text-xs text-amber-800">{item?.chemical?.name || 'Item'}</Label>
+                            <Input
+                              placeholder={`Reason for changing quantity from ${item?.quantity_figures || 0} to ${edit.quantity_figures}`}
+                              value={edit.edit_reason}
+                              onChange={(e) => {
+                                const updated = new Map(editableItems)
+                                updated.set(itemId, { ...edit, edit_reason: e.target.value })
+                                setEditableItems(updated)
+                              }}
+                              className="text-sm"
+                            />
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground mt-2">No items listed</p>
@@ -949,15 +1030,52 @@ export function DigitalRequisitionWorkflow() {
               return (
                 <>
                   {canApprove && (
-                    <div className="space-y-2 pt-2">
-                      <Label htmlFor="remarks">Approval Remarks (optional)</Label>
-                      <Textarea
-                        id="remarks"
-                        placeholder="Add any comments for this approval decision..."
-                        value={approvalRemarks}
-                        onChange={(e) => setApprovalRemarks(e.target.value)}
-                        rows={3}
-                      />
+                    <div className="space-y-3 pt-2 border-t pt-4">
+                      {/* Edit Summary */}
+                      {editableItems.size > 0 && (
+                        <Alert className="bg-amber-50 border-amber-200">
+                          <AlertTriangle className="h-4 w-4 text-amber-600" />
+                          <AlertDescription className="text-sm text-amber-900">
+                            <strong>{editableItems.size} item(s) modified:</strong> Quantity adjustments made. Ensure reasons are documented.
+                          </AlertDescription>
+                        </Alert>
+                      )}
+
+                      {/* Main Approval Remarks */}
+                      <div>
+                        <Label htmlFor="remarks" className="text-sm font-medium mb-2 block">
+                          Approval Remarks & Decision Notes
+                        </Label>
+                        <Textarea
+                          id="remarks"
+                          placeholder={editableItems.size > 0 ? 
+                            "Document your approval decision and any changes made to quantities..." 
+                            : "Add any comments for this approval decision..."
+                          }
+                          value={approvalRemarks}
+                          onChange={(e) => setApprovalRemarks(e.target.value)}
+                          rows={3}
+                          className="text-sm"
+                        />
+                      </div>
+
+                      {/* Edit Summary Details */}
+                      {editableItems.size > 0 && (
+                        <Alert className="bg-blue-50 border-blue-200">
+                          <AlertCircle className="h-4 w-4 text-blue-600" />
+                          <AlertDescription className="text-xs text-blue-900">
+                            <strong>Changes Summary:</strong><br/>
+                            {Array.from(editableItems.entries()).map(([itemId, edit]) => {
+                              const item = selectedRequisition.requisition_items.find((i: any) => i.id === itemId)
+                              return (
+                                <div key={itemId} className="mt-1">
+                                  • {item?.chemical?.name}: {item?.quantity_figures || 0} → {edit.quantity_figures} {edit.edit_reason && `(${edit.edit_reason})`}
+                                </div>
+                              )
+                            })}
+                          </AlertDescription>
+                        </Alert>
+                      )}
                     </div>
                   )}
                   <div className="flex justify-end gap-2 pt-4 border-t">
@@ -967,6 +1085,8 @@ export function DigitalRequisitionWorkflow() {
                           onClick={() => {
                             handleApproveRequisition(selectedRequisition.id, true)
                             setSelectedRequisition(null)
+                            setEditableItems(new Map())
+                            setIsEditingItems(false)
                           }}
                           disabled={isSubmitting}
                           className="bg-green-600 hover:bg-green-700"
@@ -979,6 +1099,8 @@ export function DigitalRequisitionWorkflow() {
                           onClick={() => {
                             handleApproveRequisition(selectedRequisition.id, false)
                             setSelectedRequisition(null)
+                            setEditableItems(new Map())
+                            setIsEditingItems(false)
                           }}
                           disabled={isSubmitting}
                         >
@@ -986,7 +1108,14 @@ export function DigitalRequisitionWorkflow() {
                         </Button>
                       </>
                     )}
-                    <Button variant="outline" onClick={() => setSelectedRequisition(null)}>
+                    <Button 
+                      variant="outline" 
+                      onClick={() => {
+                        setSelectedRequisition(null)
+                        setEditableItems(new Map())
+                        setIsEditingItems(false)
+                      }}
+                    >
                       Close
                     </Button>
                   </div>
