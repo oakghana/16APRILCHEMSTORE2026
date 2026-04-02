@@ -85,9 +85,14 @@ export function StockTransfer() {
   const canApproveInit =
     user?.user_roles?.name === "Admin"
   const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
+  const isDistrictOfficerInit = user?.user_roles?.name === "District Officer"
+  const isRegionalManagerInit = user?.user_roles?.name === "Regional Manager"
+  const isRegionalSKInit = user?.user_roles?.name === "Regional Store Keeper"
+  const isZonalInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isHOViewOnlyInit ? "all-transfers"
-      : "create"
+      : (isDistrictOfficerInit || isRegionalManagerInit || isRegionalSKInit || isZonalInit) ? "create"
+      : "stocks"
   )
   const [loading, setLoading] = useState(false)
   const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
@@ -251,16 +256,14 @@ export function StockTransfer() {
 
       if (isHOViewOnly || isAdmin || isHOExecutive) {
         // HO roles and Admin see all transfers
-      } else if (isZonalOfficer) {
-        // Zonal Officer sees transfers within their zone
-        // TODO: Filter by zone_id when available on user
-        query = query.eq("requested_by", user.id)
-      } else if (isRegionalStoreKeeper || isRegionalManager) {
-        // Regional roles see transfers in their region
-        query = query.eq("requested_by", user.id)
-      } else if (isDistrictOfficer) {
-        // District Officer sees transfers involving their district
-        query = query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
+      } else {
+        // All other roles see transfers they submitted OR involving their district/location
+        // This ensures DO, RM, Zonal Officers etc. always see their own requests
+        if (isDistrictOfficer && user.location_id) {
+          query = query.or(`requested_by.eq.${user.id},from_district_id.eq.${user.location_id}`)
+        } else {
+          query = query.eq("requested_by", user.id)
+        }
       }
 
       const { data, error } = await query
@@ -889,7 +892,8 @@ export function StockTransfer() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
-          {isRegionalStoreKeeper && (
+          {/* My Requests: shown to District Officers, Zonal Officers, Regional Managers and Regional SKs so they can track their submissions */}
+          {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
             <TabsTrigger value="create">
               <Send className="h-4 w-4 mr-2" />
               My Requests
@@ -906,7 +910,7 @@ export function StockTransfer() {
               )}
             </TabsTrigger>
           )}
-          {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+          {(isHOViewOnly || isAdmin) && (
             <TabsTrigger value="all-transfers">
               <ArrowRightLeft className="h-4 w-4 mr-2" />
               All Transfers
@@ -918,7 +922,78 @@ export function StockTransfer() {
           </TabsTrigger>
         </TabsList>
 
-        {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+        {/* My Requests tab: DO, Zonal Officer, Regional Manager and RSK track their own submitted transfers */}
+        {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
+          <TabsContent value="create" className="mt-4">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-semibold">My Transfer Requests</h3>
+                  <p className="text-sm text-muted-foreground">Track the status of your submitted transfer requests</p>
+                </div>
+                <Button variant="outline" size="sm" onClick={loadTransferRequests} disabled={loading}>
+                  <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+                  Refresh
+                </Button>
+              </div>
+              {transferRequests.filter(r => r.requested_by === user?.id).length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No transfer requests found</p>
+                    <p className="text-xs text-muted-foreground mt-1">Create a new transfer using the button above</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <ScrollArea className="h-[500px]">
+                  {transferRequests.filter(r => r.requested_by === user?.id).map((request) => (
+                    <Card key={request.id} className="mb-3">
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                              <Package className="h-4 w-4 text-primary" />
+                              <span className="font-semibold">{request.chemical_name}</span>
+                              {getStatusBadge(request.status)}
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                              <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
+                              <div><span className="font-medium">From:</span> {request.from_district_name}</div>
+                              <div><span className="font-medium">Date:</span> {formatDateToDDMMYYYY(request.created_at)}</div>
+                              <div><span className="font-medium">Reason:</span> {request.reason}</div>
+                              {request.approved_by_name && (
+                                <div><span className="font-medium">Approved By:</span> {request.approved_by_name}</div>
+                              )}
+                              {request.rejection_reason && (
+                                <div className="col-span-2 text-red-600">
+                                  <span className="font-medium">Rejection:</span> {request.rejection_reason}
+                                </div>
+                              )}
+                            </div>
+                            {/* Progress indicator */}
+                            <div className="mt-3 flex items-center gap-1 text-xs">
+                              <span className={`px-2 py-0.5 rounded-full ${request.status !== 'rejected' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>Submitted</span>
+                              <span className="text-muted-foreground">→</span>
+                              <span className={`px-2 py-0.5 rounded-full ${request.status === 'approved' || request.status === 'completed' ? 'bg-green-100 text-green-700' : request.status === 'rejected' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'}`}>
+                                {request.status === 'approved' ? 'RM Approved' : request.status === 'rejected' ? 'Rejected' : 'Awaiting RM'}
+                              </span>
+                              <span className="text-muted-foreground">→</span>
+                              <span className={`px-2 py-0.5 rounded-full ${request.status === 'completed' ? 'bg-green-100 text-green-700' : 'bg-muted text-muted-foreground'}`}>
+                                {request.status === 'completed' ? 'Completed' : 'HO Final'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </ScrollArea>
+              )}
+            </div>
+          </TabsContent>
+        )}
+
+        {(isHOViewOnly || isAdmin) && (
           <TabsContent value="all-transfers" className="mt-4">
             <ScrollArea className="h-[500px]">
               {transferRequests.length === 0 ? (

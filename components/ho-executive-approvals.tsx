@@ -204,11 +204,14 @@ export function HOExecutiveApprovals() {
 
       // Filter based on user role
       if (isRegionalManager && userLocationId) {
-        // Regional Manager sees regional_requisition requests from their location with no RM approval yet
+        // Regional Manager sees ALL requisition types (district_requisition, regional_requisition)
+        // from any location in their region that still need RM approval.
+        // We load all and rely on client-side filtering (is() null) since the workflow table
+        // stores both district and regional requests for RM approval.
         workflowQuery = workflowQuery
-          .eq("request_type", "regional_requisition")
-          .eq("requester_location_id", userLocationId)
+          .in("request_type", ["district_requisition", "regional_requisition"])
           .is("regional_manager_approval", null)
+          .neq("requester_id", user?.id)
       } else if (isRegionalSK && userLocationId) {
         // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
         workflowQuery = workflowQuery
