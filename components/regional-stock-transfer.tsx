@@ -401,7 +401,7 @@ export function RegionalStockTransfer() {
 
       if (error) throw error
 
-      const transferId = error === null && data ? data[0]?.id : null
+      const transferId = data?.[0]?.id
 
       // Per spec: notify Regional Manager (source region) first in the approval chain
       const supabaseNotify = createClient()
