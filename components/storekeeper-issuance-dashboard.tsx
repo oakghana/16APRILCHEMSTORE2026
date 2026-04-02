@@ -276,6 +276,44 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   }
 
   const handleIssueClick = async (requisition: any) => {
+    // Check if the chemical batch has head office inspection completed
+    try {
+      const firstItem = requisition.requisition_items?.[0]
+      const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id
+      
+      if (chemicalId) {
+        // Find the batch inspection for this chemical
+        const { data: batchInspections } = await supabase
+          .from('inspection_batches')
+          .select('*')
+          .eq('chemical_id', chemicalId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+        
+        const latestBatch = batchInspections?.[0]
+        
+        // Check if head office inspection is completed
+        if (!latestBatch?.unlocked_at) {
+          systemToasts.error(
+            'Inspection Pending',
+            'Head Office inspection must be completed before issuance. Please contact the inspection team.'
+          )
+          return
+        }
+        
+        // Check if research approval is completed
+        if (latestBatch.research_approval_status !== 'approved') {
+          systemToasts.error(
+            'Research Approval Pending',
+            'Research department must approve the inspection details before issuance. Please contact Research department.'
+          )
+          return
+        }
+      }
+    } catch (err) {
+      console.warn('[v0] Error checking batch inspection status:', err)
+    }
+    
     setSelectedRequisition(requisition)
     setIsIssueDialogOpen(true)
     
@@ -848,7 +886,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                 <div><span className="font-semibold text-muted-foreground">Officer:</span> {selectedRequisition.officer_name}</div>
                 <div><span className="font-semibold text-muted-foreground">Department:</span> {selectedRequisition.department}</div>
                 <div><span className="font-semibold text-muted-foreground">Requisition No:</span> {selectedRequisition.requisition_number}</div>
-                              <div><span className="font-semibold text-muted-foreground">Date:</span> {formatDateToDDMMYYYY(selectedRequisition.created_at)}</div>
+                <div><span className="font-semibold text-muted-foreground">Date:</span> {formatDateToDDMMYYYY(selectedRequisition.created_at)}</div>
               </div>
 
               {/* Chemical Items Table */}
