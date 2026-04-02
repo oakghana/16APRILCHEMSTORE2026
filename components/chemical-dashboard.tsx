@@ -725,44 +725,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Chemical Requisitions — Staff, Keepers (Regional/District), User Department (NOT for HO Executive, HO Account Head, or HOD) */}
-                    {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && !isHOHeadOfDepartment && (
-                      <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
-                        Requisitions
-                      </TabsTrigger>
-                    )}
-
-                    {/* Digital Requisition Workflow — Regional Manager, HO Executive, HO Account Head, and HOD */}
-                    {!isAdmin && (isRegionalManager || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
-                      <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
-                        Approval Workflow
-                      </TabsTrigger>
-                    )}
-
-                    {/* Transfer Tab — Regional Manager and District Store Keeper for initiating regional/district transfers */}
-                    {!isAdmin && (isRegionalManager || (user?.user_roles?.name === "District Store Keeper")) && (
-                      <TabsTrigger value="regional-transfers" className="text-xs md:text-sm py-2">
-                        <ArrowRightLeft className="h-3 w-3 mr-1" />
-                        Transfers
-                      </TabsTrigger>
-                    )}
-
-                    {/* Restock Requests — District Officers, Zonal Officers, Regional Managers */}
-                    {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
-                      <TabsTrigger value="restock-requests" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Restock Requests
-                      </TabsTrigger>
-                    )}
-
-                    {/* Restock Transfer Confirmation — Store Keepers at source locations */}
-                    {isKeeper && (
-                      <TabsTrigger value="restock-transfers" className="text-xs md:text-sm py-2">
-                        <Truck className="h-3 w-3 mr-1" />
-                        Restock Transfers
-                      </TabsTrigger>
-                    )}
-
                     {/* Storekeeper Issuance + Requisitions merged into single "Requisitions Management" tab */}
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
