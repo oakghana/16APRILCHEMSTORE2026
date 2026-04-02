@@ -407,14 +407,27 @@ export function StockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
+      if (!transferForm.from_district_id || !transferForm.chemical_id || !transferForm.quantity || !transferForm.reason) {
+        toast.error("Please fill in all required fields")
+        return
+      }
+
+      const quantity = parseInt(transferForm.quantity)
+      if (quantity <= 0) {
+        toast.error("Quantity must be greater than 0")
+        return
+      }
+
       // Validate stock availability
       const fromStock = districtStocks.find(
         s => s.location_id === parseInt(transferForm.from_district_id) &&
              s.chemical_id === parseInt(transferForm.chemical_id)
       )
 
-      if (!fromStock || fromStock.current_stock < parseInt(transferForm.quantity)) {
-        toast.error("Insufficient stock at source district")
+      if (!fromStock || fromStock.current_stock < quantity) {
+        toast.error(
+          `Insufficient stock. Available: ${fromStock?.current_stock || 0} units`
+        )
         return
       }
 
@@ -485,7 +498,7 @@ export function StockTransfer() {
       })
       loadTransferRequests()
     } catch (error: any) {
-      console.error("Error creating transfer:", error)
+      console.error("[v0] Error creating transfer:", error.message)
       toast.error("Failed to create transfer request", { description: error.message })
     } finally {
       setLoading(false)
@@ -493,6 +506,16 @@ export function StockTransfer() {
   }
 
   const handleEditTransfer = (request: TransferRequest) => {
+    if (request.status !== "pending") {
+      toast.error("Only pending transfer requests can be edited")
+      return
+    }
+
+    if (request.requested_by !== user?.id) {
+      toast.error("You can only edit your own transfer requests")
+      return
+    }
+
     setSelectedRequest(request)
     setTransferForm({
       from_district_id: request.from_district_id.toString(),
@@ -515,11 +538,32 @@ export function StockTransfer() {
         return
       }
 
+      const newQuantity = parseInt(transferForm.quantity)
+      if (newQuantity <= 0) {
+        toast.error("Quantity must be greater than 0")
+        return
+      }
+
+      // Check if source location has enough stock for the new quantity
+      const { data: districtStock } = await supabase
+        .from("chemical_stock")
+        .select("current_stock")
+        .eq("chemical_id", parseInt(transferForm.chemical_id))
+        .eq("location_id", selectedRequest.from_district_id)
+        .single()
+
+      if (!districtStock || districtStock.current_stock < newQuantity) {
+        toast.error(
+          `Insufficient stock. Available: ${districtStock?.current_stock || 0} units`
+        )
+        return
+      }
+
       const { error } = await supabase
         .from("stock_transfer_requests")
         .update({
           chemical_id: parseInt(transferForm.chemical_id),
-          quantity: parseInt(transferForm.quantity),
+          quantity: newQuantity,
           reason: transferForm.reason,
           updated_at: new Date().toISOString(),
         })
@@ -533,14 +577,31 @@ export function StockTransfer() {
       setTransferForm({ from_district_id: "", chemical_id: "", quantity: "", reason: "" })
       await loadTransferRequests()
     } catch (error: any) {
-      console.error("Error updating transfer:", error)
-      toast.error("Failed to update transfer request")
+      console.error("[v0] Error updating transfer:", error.message)
+      toast.error(error.message || "Failed to update transfer request")
     } finally {
       setLoading(false)
     }
   }
 
   const handleDeleteTransfer = async (requestId: number) => {
+    const request = transferRequests.find(r => r.id === requestId)
+    
+    if (!request) {
+      toast.error("Transfer request not found")
+      return
+    }
+
+    if (request.status !== "pending") {
+      toast.error("Only pending transfer requests can be deleted")
+      return
+    }
+
+    if (request.requested_by !== user?.id) {
+      toast.error("You can only delete your own transfer requests")
+      return
+    }
+
     if (!window.confirm("Are you sure you want to delete this transfer request?")) return
 
     try {
@@ -557,8 +618,8 @@ export function StockTransfer() {
       toast.success("Transfer request deleted successfully")
       await loadTransferRequests()
     } catch (error: any) {
-      console.error("Error deleting transfer:", error)
-      toast.error("Failed to delete transfer request")
+      console.error("[v0] Error deleting transfer:", error.message)
+      toast.error(error.message || "Failed to delete transfer request")
     } finally {
       setLoading(false)
     }
