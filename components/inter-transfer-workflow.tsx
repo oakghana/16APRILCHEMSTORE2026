@@ -161,6 +161,7 @@ export function InterTransferWorkflow() {
   )
   const [loading, setLoading] = useState(false)
   const [requests, setRequests] = useState<TransferRequest[]>([])
+  const [allTransfers, setAllTransfers] = useState<TransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
   const [executionQueue, setExecutionQueue] = useState<TransferRequest[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -196,6 +197,7 @@ export function InterTransferWorkflow() {
     try {
       await Promise.all([
         loadRequests(),
+        isHOCentralKeeper ? loadAllTransfers() : Promise.resolve(),
         loadPendingApprovals(),
         loadExecutionQueue(),
         loadLocations(),
@@ -227,6 +229,30 @@ export function InterTransferWorkflow() {
       setRequests(enrichedRequests)
     } catch (error) {
       console.error("Error loading requests:", error)
+    }
+  }
+
+  const loadAllTransfers = async () => {
+    // HO Central Keeper can see ALL transfers in the system
+    if (!isHOCentralKeeper) return
+
+    try {
+      const { data, error } = await supabase
+        .from("goods_return_requests")
+        .select(`
+          *,
+          goods_return_items(*),
+          goods_return_approvals(*)
+        `)
+        .order("created_at", { ascending: false })
+
+      if (error) throw error
+
+      // Enrich with location and user names
+      const enrichedRequests = await enrichRequests(data || [])
+      setAllTransfers(enrichedRequests)
+    } catch (error) {
+      console.error("[v0] Error loading all transfers:", error)
     }
   }
 
@@ -1084,7 +1110,11 @@ export function InterTransferWorkflow() {
           <Card>
             <CardHeader>
               <CardTitle>All Transfer History</CardTitle>
-              <CardDescription>Complete history of all transfers</CardDescription>
+              <CardDescription>
+                {isHOCentralKeeper 
+                  ? "Complete history of all transfers in the system" 
+                  : "Complete history of all transfers"}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <Table>
@@ -1101,14 +1131,14 @@ export function InterTransferWorkflow() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {requests.length === 0 ? (
+                  {(isHOCentralKeeper ? allTransfers : requests).length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                         No transfer records found
                       </TableCell>
                     </TableRow>
                   ) : (
-                    requests.map(request => (
+                    (isHOCentralKeeper ? allTransfers : requests).map(request => (
                       <TableRow key={request.id}>
                         <TableCell className="font-mono">{request.request_number}</TableCell>
                         <TableCell>
