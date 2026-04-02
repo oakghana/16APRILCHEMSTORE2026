@@ -38,6 +38,8 @@ import {
   Inbox,
   Building2,
   Globe,
+  Edit2,
+  Trash2,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
@@ -94,7 +96,8 @@ export function StockTransfer() {
   const [transferRequests, setTransferRequests] = useState<TransferRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<TransferRequest[]>([])
   const [districtStocks, setDistrictStocks] = useState<DistrictStock[]>([])
-  const [districts, setDistricts] = useState<{ id: number; name: string }[]>([])
+  const [districts, setDistricts] = useState<{ id: number; name: string; zone_id?: number; zone_name?: string }[]>([])
+  const [zones, setZones] = useState<{ id: number; name: string }[]>([])
   const [chemicals, setChemicals] = useState<{ id: number; name: string; measurement_unit: string }[]>([])
   
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
@@ -138,14 +141,55 @@ export function StockTransfer() {
 
       let query = supabase
         .from("qcc_locations")
-        .select("id, name, region_id")
-        .eq("type", "District")
+        .select("id, name, zone_id, zones(id, name)")
         .eq("active", true)
 
       // Regional Manager and Regional SK: only districts in their region
       if ((isRegionalManager || isRegionalStoreKeeper) && user.region_id) {
         query = query.eq("region_id", user.region_id)
       }
+      // Zonal Officer: only districts in their region (refine by zone when zone_id available)
+      else if (isZonalOfficer && user.region_id) {
+        query = query.eq("region_id", user.region_id)
+      }
+      // District Officer: only their own district
+      else if (isDistrictOfficer && user.location_id) {
+        query = query.eq("id", user.location_id)
+      }
+
+      const { data, error } = await query
+
+      if (error) throw error
+      
+      // Transform data to include zone_name
+      const transformedData = (data || []).map((item: any) => ({
+        id: item.id,
+        name: item.name,
+        zone_id: item.zone_id,
+        zone_name: item.zones?.name || "No Zone",
+      }))
+      
+      setDistricts(transformedData)
+    } catch (error: any) {
+      console.error("Error loading districts:", error)
+    }
+  }
+
+  const loadZones = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("zones")
+        .select("id, name")
+        .eq("active", true)
+        .order("name", { ascending: true })
+
+      if (error) throw error
+      setZones(data || [])
+    } catch (error: any) {
+      console.error("Error loading zones:", error)
+    }
+  }
       // Zonal Officer: only districts in their region (refine by zone when zone_id available)
       else if (isZonalOfficer && user.region_id) {
         query = query.eq("region_id", user.region_id)
@@ -550,7 +594,83 @@ export function StockTransfer() {
     }
   }
 
-  const handleRejectTransfer = async () => {
+  const handleSoftDeleteTransfer = async (requestId: number) => {
+    if (!window.confirm("Are you sure you want to delete this transfer request? This action cannot be undone.")) {
+      return
+    }
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Soft delete by marking deleted_at timestamp
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({ deleted_at: new Date().toISOString() })
+        .eq("id", requestId)
+
+      if (error) throw error
+
+      toast.success("Transfer request deleted successfully")
+      loadTransferRequests()
+    } catch (error: any) {
+      toast.error("Failed to delete transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleEditTransfer = (request: TransferRequest) => {
+    // Pre-fill the form with existing data
+    setTransferForm({
+      from_district_id: request.from_district_id.toString(),
+      chemical_id: request.chemical_id.toString(),
+      quantity: request.quantity.toString(),
+      reason: request.reason || "",
+    })
+    setSelectedRequest(request)
+    setCreateDialogOpen(true)
+  }
+
+  const handleUpdateTransfer = async () => {
+    if (!selectedRequest || !transferForm.from_district_id || !transferForm.chemical_id || !transferForm.quantity) {
+      toast.error("Please fill in all required fields")
+      return
+    }
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          from_district_id: parseInt(transferForm.from_district_id),
+          chemical_id: parseInt(transferForm.chemical_id),
+          quantity: parseInt(transferForm.quantity),
+          reason: transferForm.reason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", selectedRequest.id)
+
+      if (error) throw error
+
+      toast.success("Transfer request updated successfully")
+      setCreateDialogOpen(false)
+      setSelectedRequest(null)
+      setTransferForm({
+        from_district_id: "",
+        chemical_id: "",
+        quantity: "",
+        reason: "",
+      })
+      loadTransferRequests()
+    } catch (error: any) {
+      toast.error("Failed to update transfer request", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
     if (!selectedRequest || !user || !rejectionReason.trim()) {
       toast.error("Please provide a reason for rejection")
       return
@@ -626,6 +746,7 @@ export function StockTransfer() {
   useEffect(() => {
     if (user) {
       loadDistricts()
+      loadZones()
       loadChemicals()
       loadDistrictStocks()
       loadTransferRequests()
@@ -739,7 +860,7 @@ export function StockTransfer() {
               </DialogTrigger>
               <DialogContent className="max-w-lg">
                 <DialogHeader>
-                  <DialogTitle>Create Stock Transfer</DialogTitle>
+                  <DialogTitle>{selectedRequest ? "Edit Stock Transfer" : "Create Stock Transfer"}</DialogTitle>
                   <DialogDescription>
                     Request to move chemicals between districts. The Regional Manager
                     must approve first, then the Head Office Executive gives final approval.
@@ -760,7 +881,7 @@ export function StockTransfer() {
                       <SelectContent>
                         {districts.map((district) => (
                           <SelectItem key={district.id} value={district.id.toString()}>
-                            {district.name}
+                            {district.name} {district.zone_name && `(Zone: ${district.zone_name})`}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -854,11 +975,20 @@ export function StockTransfer() {
                   </div>
                 </div>
                 <DialogFooter>
-                  <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+                  <Button variant="outline" onClick={() => {
+                    setCreateDialogOpen(false)
+                    setSelectedRequest(null)
+                    setTransferForm({
+                      from_district_id: "",
+                      chemical_id: "",
+                      quantity: "",
+                      reason: "",
+                    })
+                  }}>
                     Cancel
                   </Button>
                   <Button
-                    onClick={handleCreateTransfer}
+                    onClick={selectedRequest ? handleUpdateTransfer : handleCreateTransfer}
                     disabled={
                       loading ||
                       !transferForm.from_district_id ||
@@ -867,7 +997,7 @@ export function StockTransfer() {
                       !transferForm.reason
                     }
                   >
-                    {loading ? "Creating..." : "Create Transfer Request"}
+                    {loading ? (selectedRequest ? "Updating..." : "Creating...") : (selectedRequest ? "Update Transfer Request" : "Create Transfer Request")}
                   </Button>
                 </DialogFooter>
               </DialogContent>
@@ -944,7 +1074,7 @@ export function StockTransfer() {
                       className={`mb-3 transition-shadow ${canReceive ? 'border-green-300 shadow-sm hover:shadow-md' : ''}`}
                     >
                       <CardContent className="p-4">
-                        <div className="flex items-start justify-between">
+                        <div className="flex items-start justify-between gap-4">
                           <div className="flex-1">
                             <div className="flex items-center gap-2 mb-2">
                               <Package className="h-4 w-4 text-primary" />
@@ -989,6 +1119,31 @@ export function StockTransfer() {
                               </div>
                             )}
                           </div>
+                          
+                          {/* Action Buttons - Edit and Delete for requester only, and only for draft/pending transfers */}
+                          {request.requested_by === user?.id && !['approved', 'rejected', 'received'].includes(request.status) && (
+                            <div className="flex gap-2 flex-shrink-0">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleEditTransfer(request)}
+                                disabled={loading}
+                                title="Edit this transfer request"
+                              >
+                                <Edit2 className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="text-red-600 border-red-200 hover:bg-red-50"
+                                onClick={() => handleSoftDeleteTransfer(request.id)}
+                                disabled={loading}
+                                title="Delete this transfer request"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       </CardContent>
                     </Card>
