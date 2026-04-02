@@ -817,243 +817,242 @@ export function StockTransfer() {
       <TabsContent value="district" className="mt-4">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Stock Transfers</h2>
-          <p className="text-muted-foreground">
-            {isRegionalStoreKeeper
-              ? "Transfer chemicals between districts in your region"
-              : isHOViewOnly
-              ? "View all inter-regional and district transfer requests (read only)"
-              : canApprove
-              ? "Approve or reject transfer requests for your district"
-              : "View transfer requests"}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              loadTransferRequests()
-              loadPendingApprovals()
-              loadDistrictStocks()
-            }}
-            disabled={loading}
-          >
-            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-          {canInitiateTransfer && (
-            <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-              <DialogTrigger asChild>
-                <Button>
-                  <ArrowRightLeft className="h-4 w-4 mr-2" />
-                  New Transfer
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>{selectedRequest ? "Edit Stock Transfer" : "Create Stock Transfer"}</DialogTitle>
-                  <DialogDescription>
-                    Request to move chemicals between districts. The Regional Manager
-                    must approve first, then the Head Office Executive gives final approval.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                  <div className="space-y-2">
-                    <Label>From District *</Label>
-                    <Select
-                      value={transferForm.from_district_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, from_district_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select source district" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {districts.map((district) => (
-                          <SelectItem key={district.id} value={district.id.toString()}>
-                            {district.name} {district.zone_name && `(Zone: ${district.zone_name})`}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2 p-3 bg-red-600 rounded-md">
-                    <p className="text-sm text-white">
-                      <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Chemical *</Label>
-                    <Select
-                      value={transferForm.chemical_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, chemical_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select chemical" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {chemicals.map((chemical) => {
-                          const stock = districtStocks.find(
-                            (s) =>
-                              s.location_id === parseInt(transferForm.from_district_id) &&
-                              s.chemical_id === chemical.id
-                          )
-                          return (
-                            <SelectItem
-                              key={chemical.id}
-                              value={chemical.id.toString()}
-                              disabled={!stock || stock.current_stock <= 0}
-                            >
-                              <div className="flex flex-col">
-                                <span>{chemical.name}</span>
-                                {/* Only show available stock to HO users */}
-                                {(isHOExecutive || isHOCentralKeeper || isHOAccountHead || isAdmin) && (
-                                  <span className="text-xs text-muted-foreground">
-                                    Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                                  </span>
-                                )}
-                              </div>
-                            </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Quantity *</Label>
-                    <Input
-                      type="number"
-                      value={transferForm.quantity}
-                      onChange={(e) =>
-                        setTransferForm({ ...transferForm, quantity: e.target.value })
-                      }
-                      placeholder="Enter quantity"
-                      max={availableStockForTransfer}
-                    />
-                    {transferForm.from_district_id && transferForm.chemical_id && (
-                      <p className="text-xs text-muted-foreground">
-                        Available: {availableStockForTransfer}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label>Reason *</Label>
-                    <Textarea
-                      value={transferForm.reason}
-                      onChange={(e) =>
-                        setTransferForm({ ...transferForm, reason: e.target.value })
-                      }
-                      placeholder="Explain why this transfer is needed"
-                      rows={3}
-                    />
-                  </div>
-
-                  <div className="p-3 bg-amber-50 rounded-lg text-sm text-amber-800">
-                    <div className="flex items-center gap-2">
-                      <AlertTriangle className="h-4 w-4" />
-                      <span>
-                        The Regional Manager must approve first, then the Head Office
-                        Executive gives final approval before stock is moved.
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                <DialogFooter>
-                  <Button variant="outline" onClick={() => {
-                    setCreateDialogOpen(false)
-                    setSelectedRequest(null)
-                    setTransferForm({
-                      from_district_id: "",
-                      chemical_id: "",
-                      quantity: "",
-                      reason: "",
-                    })
-                  }}>
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={selectedRequest ? handleUpdateTransfer : handleCreateTransfer}
-                    disabled={
-                      loading ||
-                      !transferForm.from_district_id ||
-                      !transferForm.chemical_id ||
-                      !transferForm.quantity ||
-                      !transferForm.reason
-                    }
-                  >
-                    {loading ? (selectedRequest ? "Updating..." : "Creating...") : (selectedRequest ? "Update Transfer Request" : "Create Transfer Request")}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          )}
-        </div>
-      </div>
-
-      {canApprove && pendingApprovals.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-amber-600" />
-              <span className="font-medium text-amber-800">
-                {pendingApprovals.length} pending transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
-              </span>
+            <div>
+              <h2 className="text-2xl font-bold">Stock Transfers</h2>
+              <p className="text-muted-foreground">
+                {isRegionalStoreKeeper
+                  ? "Transfer chemicals between districts in your region"
+                  : isHOViewOnly
+                  ? "View all inter-regional and district transfer requests (read only)"
+                  : canApprove
+                  ? "Approve or reject transfer requests for your district"
+                  : "View transfer requests"}
+              </p>
             </div>
-          </CardContent>
-        </Card>
-      )}
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  loadTransferRequests()
+                  loadPendingApprovals()
+                  loadDistrictStocks()
+                }}
+                disabled={loading}
+              >
+                <RefreshCw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
+                Refresh
+              </Button>
+              {canInitiateTransfer && (
+                <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button>
+                      <ArrowRightLeft className="h-4 w-4 mr-2" />
+                      New Transfer
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-lg">
+                    <DialogHeader>
+                      <DialogTitle>{selectedRequest ? "Edit Stock Transfer" : "Create Stock Transfer"}</DialogTitle>
+                      <DialogDescription>
+                        Request to move chemicals between districts. The Regional Manager
+                        must approve first, then the Head Office Executive gives final approval.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4 py-4">
+                      <div className="space-y-2">
+                        <Label>From District *</Label>
+                        <Select
+                          value={transferForm.from_district_id}
+                          onValueChange={(value) =>
+                            setTransferForm({ ...transferForm, from_district_id: value })
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select source district" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {districts.map((district) => (
+                              <SelectItem key={district.id} value={district.id.toString()}>
+                                {district.name} {district.zone_name && `(Zone: ${district.zone_name})`}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
-            <TabsTrigger value="create">
-              <Send className="h-4 w-4 mr-2" />
-              My Requests
-            </TabsTrigger>
-          )}
-          {canApprove && (
-            <TabsTrigger value="approve" className="relative">
-              <Inbox className="h-4 w-4 mr-2" />
-              Pending Approval
-              {pendingApprovals.length > 0 && (
-                <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
-                  {pendingApprovals.length}
-                </span>
+                      <div className="space-y-2 p-3 bg-red-600 rounded-md">
+                        <p className="text-sm text-white">
+                          <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
+                        </p>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Chemical *</Label>
+                        <Select
+                          value={transferForm.chemical_id}
+                          onValueChange={(value) =>
+                            setTransferForm({ ...transferForm, chemical_id: value })
+                          }
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select chemical" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {chemicals.map((chemical) => {
+                              const stock = districtStocks.find(
+                                (s) =>
+                                  s.location_id === parseInt(transferForm.from_district_id) &&
+                                  s.chemical_id === chemical.id
+                              )
+                              return (
+                                <SelectItem
+                                  key={chemical.id}
+                                  value={chemical.id.toString()}
+                                  disabled={!stock || stock.current_stock <= 0}
+                                >
+                                  <div className="flex flex-col">
+                                    <span>{chemical.name}</span>
+                                    {(isHOExecutive || isHOCentralKeeper || isHOAccountHead || isAdmin) && (
+                                      <span className="text-xs text-muted-foreground">
+                                        Available: {stock?.current_stock || 0} {chemical.measurement_unit}
+                                      </span>
+                                    )}
+                                  </div>
+                                </SelectItem>
+                              )
+                            })}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Quantity *</Label>
+                        <Input
+                          type="number"
+                          value={transferForm.quantity}
+                          onChange={(e) =>
+                            setTransferForm({ ...transferForm, quantity: e.target.value })
+                          }
+                          placeholder="Enter quantity"
+                          max={availableStockForTransfer}
+                        />
+                        {transferForm.from_district_id && transferForm.chemical_id && (
+                          <p className="text-xs text-muted-foreground">
+                            Available: {availableStockForTransfer}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Reason *</Label>
+                        <Textarea
+                          value={transferForm.reason}
+                          onChange={(e) =>
+                            setTransferForm({ ...transferForm, reason: e.target.value })
+                          }
+                          placeholder="Explain why this transfer is needed"
+                          rows={3}
+                        />
+                      </div>
+
+                      <div className="p-3 bg-amber-50 rounded-lg text-sm text-amber-800">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="h-4 w-4" />
+                          <span>
+                            The Regional Manager must approve first, then the Head Office
+                            Executive gives final approval before stock is moved.
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <DialogFooter>
+                      <Button variant="outline" onClick={() => {
+                        setCreateDialogOpen(false)
+                        setSelectedRequest(null)
+                        setTransferForm({
+                          from_district_id: "",
+                          chemical_id: "",
+                          quantity: "",
+                          reason: "",
+                        })
+                      }}>
+                        Cancel
+                      </Button>
+                      <Button
+                        onClick={selectedRequest ? handleUpdateTransfer : handleCreateTransfer}
+                        disabled={
+                          loading ||
+                          !transferForm.from_district_id ||
+                          !transferForm.chemical_id ||
+                          !transferForm.quantity ||
+                          !transferForm.reason
+                        }
+                      >
+                        {loading ? (selectedRequest ? "Updating..." : "Creating...") : (selectedRequest ? "Update Transfer Request" : "Create Transfer Request")}
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
               )}
-            </TabsTrigger>
-          )}
-          {(isHOViewOnly || isAdmin || isZonalOfficer) && (
-            <TabsTrigger value="all-transfers">
-              <ArrowRightLeft className="h-4 w-4 mr-2" />
-              All Transfers
-            </TabsTrigger>
-          )}
-          <TabsTrigger value="stocks">
-            <Building2 className="h-4 w-4 mr-2" />
-            District Stocks
-          </TabsTrigger>
-        </TabsList>
+            </div>
+          </div>
 
-        {(isHOViewOnly || isAdmin || isZonalOfficer) && (
-          <TabsContent value="all-transfers" className="mt-4">
-            <ScrollArea className="h-[500px]">
-              {transferRequests.length === 0 ? (
-                <Card>
-                  <CardContent className="p-8 text-center">
-                    <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                    <p className="text-muted-foreground">No transfer requests found</p>
-                  </CardContent>
-                </Card>
-              ) : (
+          {canApprove && pendingApprovals.length > 0 && (
+            <Card className="border-amber-200 bg-amber-50/50">
+              <CardContent className="p-4">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 text-amber-600" />
+                  <span className="font-medium text-amber-800">
+                    {pendingApprovals.length} pending transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <TabsList>
+              {(isDistrictOfficer || isZonalOfficer || isRegionalManager || isRegionalStoreKeeper) && (
+                <TabsTrigger value="create">
+                  <Send className="h-4 w-4 mr-2" />
+                  My Requests
+                </TabsTrigger>
+              )}
+              {canApprove && (
+                <TabsTrigger value="approve" className="relative">
+                  <Inbox className="h-4 w-4 mr-2" />
+                  Pending Approval
+                  {pendingApprovals.length > 0 && (
+                    <span className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-amber-500 text-white text-xs flex items-center justify-center">
+                      {pendingApprovals.length}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+              {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+                <TabsTrigger value="all-transfers">
+                  <ArrowRightLeft className="h-4 w-4 mr-2" />
+                  All Transfers
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="stocks">
+                <Building2 className="h-4 w-4 mr-2" />
+                District Stocks
+              </TabsTrigger>
+            </TabsList>
+
+            {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+              <TabsContent value="all-transfers" className="mt-4">
+                <ScrollArea className="h-[500px]">
+                  {transferRequests.length === 0 ? (
+                    <Card>
+                      <CardContent className="p-8 text-center">
+                        <ArrowRightLeft className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                        <p className="text-muted-foreground">No transfer requests found</p>
+                      </CardContent>
+                    </Card>
+                  ) : (
                 transferRequests.map((request) => {
                   // District Officer can receive approved transfers to their district
                   const canReceive =
