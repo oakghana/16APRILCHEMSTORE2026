@@ -77,12 +77,10 @@ export class AuditLogger {
       const { error } = await this.supabase.from("audit_logs").insert([auditEntry])
 
       if (error) {
-        console.error("[v0] Failed to log audit entry:", error)
-      } else {
-        console.log("[v0] Audit log entry created successfully")
+        console.error("Failed to log audit entry:", error)
       }
     } catch (error) {
-      console.error("[v0] Audit logging error:", error)
+      console.error("Audit logging error:", error)
     }
   }
 

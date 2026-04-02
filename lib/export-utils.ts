@@ -226,8 +226,6 @@ export async function exportFullDataset(
     // Fetch all records in chunks
     const allRecords = await fetchAllRecords(supabase, tableName, '*', 1000, filters)
 
-    console.log(`[v0] Fetched ${allRecords.length} records from ${tableName}`)
-
     if (allRecords.length === 0) {
       console.warn('No records found to export')
       return

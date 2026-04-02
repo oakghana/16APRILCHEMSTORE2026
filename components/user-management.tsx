@@ -192,7 +192,6 @@ export function UserManagement() {
         qcc_locations: locationsMap.get(user.location_id) || null,
       }))
 
-      console.log("[v0] Users loaded successfully:", enrichedUsers.length)
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)
