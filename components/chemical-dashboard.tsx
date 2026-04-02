@@ -58,6 +58,7 @@ const StockRestockRequest = dynamic(() => import("@/components/stock-restock-req
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
+const ResearchStaffDashboardAdvanced = dynamic(() => import("@/components/research-staff-dashboard-advanced").then(mod => ({ default: mod.ResearchStaffDashboardAdvanced })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -199,6 +200,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Security Role" ||
     user?.user_roles?.name === "User Department" ||
     user?.user_roles?.name === "User Department Inspector"
+
+  // Research staff: can view and manage batch inspection details, add rates, and generate reports
+  const isResearchStaff =
+    user?.user_roles?.name === "Research Staff" ||
+    user?.user_roles?.name === "Research Department" ||
+    user?.department?.toLowerCase().includes("research")
 
   useEffect(() => {
     loadDashboardStats()
@@ -725,6 +732,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* Research Staff Dashboard — for research department  */}
+                    {isResearchStaff && (
+                      <TabsTrigger value="research-dashboard" className="text-xs md:text-sm py-2">
+                        <FlaskConical className="h-3 w-3 mr-1" />
+                        Research Dashboard
+                      </TabsTrigger>
+                    )}
+
                     {/* Storekeeper Issuance + Requisitions merged into single "Requisitions Management" tab */}
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
@@ -804,6 +819,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       onStartIssuance={() => {}}
                       isHOD={false}
                     />
+                  </TabsContent>
+                </>
+              )}
+              {/* Research Staff sees research dashboard */}
+              {isResearchStaff && (
+                <>
+                  <TabsContent value="research-dashboard" className="mt-0 space-y-4">
+                    <ResearchStaffDashboardAdvanced />
                   </TabsContent>
                 </>
               )}

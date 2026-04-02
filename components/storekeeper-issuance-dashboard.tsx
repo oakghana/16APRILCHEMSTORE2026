@@ -858,7 +858,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   </CardHeader>
                   <CardContent>
                     <p className="text-sm text-muted-foreground">
-                              Issued: {formatDateToDDMMYYYY(req.updated_at)}
+                      Issued: {formatDateToDDMMYYYY(req.updated_at)}
                     </p>
                   </CardContent>
                 </Card>
