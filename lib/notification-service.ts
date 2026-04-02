@@ -84,7 +84,7 @@ export class NotificationService {
       }
 
       // Only show non-expired notifications
-      query = query.or("expires_at.is.null,expires_at.gt." + new Date().toISOString())
+      query = query.or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
 
       const { data, error, count } = await query
 

@@ -739,7 +739,16 @@ export function RegionalStockTransfer() {
         {(isRegionalStoreKeeper || isRegionalManager || canApprove) && !isHOViewOnly && (
           <Dialog
             open={createDialogOpen}
-            onOpenChange={setCreateDialogOpen}
+            onOpenChange={(open) => {
+              setCreateDialogOpen(open)
+              // Auto-populate from_region_id for Regional Manager
+              if (open && isRegionalManager && user?.region_id) {
+                setTransferForm(f => ({ 
+                  ...f, 
+                  from_region_id: user.region_id!.toString() 
+                }))
+              }
+            }}
           >
             <DialogTrigger asChild>
               <Button className="gap-2">
@@ -755,6 +764,34 @@ export function RegionalStockTransfer() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
+                {/* From Region - Auto-populated for Regional Managers */}
+                <div className="space-y-2">
+                  <Label>From Region *</Label>
+                  {isRegionalManager && user?.region_id ? (
+                    <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground font-medium">
+                      {regions.find(r => r.id === user.region_id)?.name || "Your Region"}
+                    </div>
+                  ) : (
+                    <Select
+                      value={transferForm.from_region_id}
+                      onValueChange={(value) =>
+                        setTransferForm({ ...transferForm, from_region_id: value })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select source region" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {regions.map((region) => (
+                          <SelectItem key={region.id} value={region.id.toString()}>
+                            {region.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+
                 <div className="space-y-2">
                   <Label>To Region *</Label>
                   <Select
@@ -846,6 +883,7 @@ export function RegionalStockTransfer() {
                   onClick={handleCreateTransfer}
                   disabled={
                     loading ||
+                    !transferForm.from_region_id ||
                     !transferForm.to_region_id ||
                     !transferForm.chemical_id ||
                     !transferForm.quantity ||
