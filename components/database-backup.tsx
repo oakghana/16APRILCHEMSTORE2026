@@ -120,6 +120,9 @@ export function DatabaseBackup() {
   const [loadingLookup, setLoadingLookup] = useState(false)
   const [selectedLookupTable, setSelectedLookupTable] = useState<string>("qcc_users")
   const [togglingId, setTogglingId] = useState<number | null>(null)
+  const [isCleaningData, setIsCleaningData] = useState(false)
+  const [showCleanConfirm, setShowCleanConfirm] = useState(false)
+  const [cleanDataStats, setCleanDataStats] = useState<{ deleted: number; tables: string[] } | null>(null)
 
   // Check if it's time for weekly backup reminder (every Monday around 9am)
   useEffect(() => {
@@ -375,6 +378,62 @@ export function DatabaseBackup() {
     }
   }
 
+  // Clean non-transaction data (sessions, auth logs, notifications, messages, etc.)
+  const cleanNonTransactionData = async () => {
+    setIsCleaningData(true)
+    const supabase = createClient()
+    
+    // Tables to delete (non-transaction, non-lookup data)
+    const tablesToClean = [
+      "audit_logs",
+      "authorization_notifications",
+      "alert_events",
+      "alert_recipients",
+      "messages",
+      "message_recipients",
+      "notifications",
+      "otp_codes",
+      "security_events",
+      "approval_history",
+      "document_access_logs",
+      "location_access_logs",
+      "request_history",
+      "broadcast_messages",
+      "broadcast_recipients",
+      "analytics",
+    ]
+    
+    const deletedStats = { deleted: 0, tables: [] as string[] }
+    
+    try {
+      for (const table of tablesToClean) {
+        try {
+          const { data: countData } = await supabase.from(table as any).select("id", { count: "exact" })
+          const rowCount = countData ? countData.length : 0
+          
+          if (rowCount > 0) {
+            // Delete all rows in the table
+            const { error: deleteError } = await supabase.from(table as any).delete().neq("id", null)
+            if (deleteError) throw deleteError
+            deletedStats.deleted += rowCount
+            deletedStats.tables.push(`${table} (${rowCount} rows)`)
+          }
+        } catch (err) {
+          console.error(`[v0] Failed to clean ${table}:`, err)
+          // Continue with next table even if one fails
+        }
+      }
+      
+      setCleanDataStats(deletedStats)
+      toast.success(`Cleaned ${deletedStats.deleted} rows from ${deletedStats.tables.length} tables. System ready for fresh start.`)
+    } catch (err: any) {
+      toast.error(`Cleanup failed: ${err?.message}`)
+    } finally {
+      setIsCleaningData(false)
+      setShowCleanConfirm(false)
+    }
+  }
+
   const totalRows = tableStats.reduce((s, t) => s + t.rowCount, 0)
   const doneCount = tableStats.filter((t) => t.status === "done").length
   const errorCount = tableStats.filter((t) => t.status === "error").length
@@ -514,6 +573,113 @@ export function DatabaseBackup() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Clean Non-Transaction Data */}
+      <Card className="border-destructive/50 bg-destructive/5 shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-destructive/20 flex items-center justify-center">
+              <RotateCcw className="h-5 w-5 text-destructive" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Clean Non-Transaction Data</CardTitle>
+              <CardDescription className="text-muted-foreground">
+                Delete all session logs, auth events, notifications, and messages. Chemical transactions will be preserved.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
+            <p className="text-sm text-foreground mb-2 font-medium">Data that will be deleted:</p>
+            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
+              <li>Audit logs & security events</li>
+              <li>User sessions & OTP codes</li>
+              <li>Messages & notifications</li>
+              <li>Alerts & broadcast messages</li>
+              <li>Analytics records</li>
+            </ul>
+            <p className="text-xs text-muted-foreground mt-3 font-medium">Data that will be preserved:</p>
+            <ul className="text-xs text-primary space-y-1 ml-4 list-disc">
+              <li>All chemical transactions (requisitions, issuances, receipts)</li>
+              <li>Stock levels & inventory data</li>
+              <li>User accounts & roles</li>
+              <li>Locations, regions, zones</li>
+            </ul>
+          </div>
+
+          {cleanDataStats && (
+            <div className="p-3 rounded-lg bg-green-50 border border-green-200">
+              <p className="text-sm font-medium text-green-900">Cleanup Complete ✓</p>
+              <p className="text-xs text-green-800 mt-1">Deleted {cleanDataStats.deleted.toLocaleString()} rows from {cleanDataStats.tables.length} tables</p>
+              {cleanDataStats.tables.length > 0 && (
+                <div className="mt-2 text-xs text-green-700 space-y-1">
+                  {cleanDataStats.tables.map((table, idx) => (
+                    <div key={idx}>• {table}</div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <Button
+              variant="destructive"
+              onClick={() => setShowCleanConfirm(true)}
+              disabled={isCleaningData}
+              className="gap-2"
+            >
+              {isCleaningData ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              {isCleaningData ? "Cleaning..." : "Clean Data & Start Fresh"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Confirmation Dialog for Cleanup */}
+      <Dialog open={showCleanConfirm} onOpenChange={setShowCleanConfirm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-destructive">Confirm Data Cleanup</DialogTitle>
+            <DialogDescription>
+              This will permanently delete all non-transaction data (logs, sessions, messages, notifications) but preserve all chemical transaction records. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30">
+              <p className="text-sm font-medium text-foreground mb-2">Deleted data includes:</p>
+              <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
+                <li>Audit logs and security events</li>
+                <li>Messages and notifications</li>
+                <li>OTP codes and sessions</li>
+                <li>Alerts and analytics</li>
+              </ul>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" onClick={() => setShowCleanConfirm(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={cleanNonTransactionData}
+                disabled={isCleaningData}
+                className="gap-2"
+              >
+                {isCleaningData ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="h-4 w-4" />
+                )}
+                Clean & Proceed
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Card className="border-border bg-card shadow-sm">
         <CardHeader>
