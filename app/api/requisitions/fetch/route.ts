@@ -82,12 +82,12 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Regional Manager':
-        // Regional Manager sees zonal_approved OR district_approved (legacy) requisitions
-        // at their region that have NOT yet been RM-approved
+        // Regional Manager sees zonal_approved requisitions from their region
+        // They need requisitions that have been approved at zonal level
+        console.log('[v0] Regional Manager fetch - looking for zonal_approved requisitions')
         query = query
+          .eq('status', 'zonal_approved')
           .is('regional_manager_id', null)
-          .in('status', ['zonal_approved', 'regional_approved', 'pending'])
-          .neq('status', 'rejected')
         break
 
       case 'Regional Store Keeper':
@@ -128,9 +128,9 @@ export async function POST(req: NextRequest) {
         // HO Executive sees ALL requisitions where executive has not yet acted.
         // This includes:
         // - HO staff (after HOD): status = 'hod_approved'
-        // - HO Store Keepers (bypass HOD): status = 'pending'
         // - Regional requisitions: status = 'regional_approved'
-        // - District requisitions: status = 'zonal_approved' or 'regional_approved'
+        // - District requisitions: status = 'zonal_approved'
+        console.log('[v0] HO Executive fetch - looking for hod_approved, regional_approved, zonal_approved statuses')
         query = query
           .is('executive_id', null)
           .in('status', ['hod_approved', 'regional_approved', 'zonal_approved'])
@@ -138,9 +138,10 @@ export async function POST(req: NextRequest) {
 
       case 'Head Office Account Head':
         // Account Head sees ho_approved requisitions awaiting their sign-off
+        // Also check for hod_approved for backward compatibility with existing data
+        console.log('[v0] Account Head fetch - userId:', userId, 'status values to check: ho_approved, hod_approved')
         query = query
-          .not('executive_id', 'is', null)
-          .eq('status', 'ho_approved')
+          .in('status', ['ho_approved', 'hod_approved'])
           .is('account_head_id', null)
         break
 

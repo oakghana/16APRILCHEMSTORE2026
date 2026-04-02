@@ -729,13 +729,35 @@ export function HOExecutiveApprovals() {
         if (isApproval && Object.keys(approvedQuantities).length > 0 &&
             (userRole === "Head Office Executive" || userRole === "Head Office Account Head")) {
           const supabase = createClient()
+          console.log('[v0] Cascading quantity updates for approved requisition:', selectedRequest.id)
+          
           for (const [itemId, qty] of Object.entries(approvedQuantities)) {
             const parsedQty = parseFloat(qty)
             if (!isNaN(parsedQty) && parsedQty >= 0) {
-              await supabase
-                .from("requisition_items")
-                .update({ quantity_issued: parsedQty })
-                .eq("id", parseInt(itemId))
+              console.log('[v0] Triggering cascade update for item', itemId, 'approved qty to:', parsedQty)
+              
+              try {
+                // Call the cascade update API to update all related tables
+                const cascadeRes = await fetch('/api/requisitions/cascade-quantity', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    requisition_id: selectedRequest.id,
+                    item_id: parseInt(itemId),
+                    new_quantity: parsedQty,
+                    location_id: selectedRequest.location_id
+                  })
+                })
+                
+                const cascadeData = await cascadeRes.json()
+                if (!cascadeRes.ok) {
+                  console.error('[v0] Cascade update failed:', cascadeData.error)
+                } else {
+                  console.log('[v0] Cascade update completed for item:', itemId)
+                }
+              } catch (cascadeErr) {
+                console.error('[v0] Error calling cascade API:', cascadeErr)
+              }
             }
           }
         }
@@ -788,20 +810,60 @@ export function HOExecutiveApprovals() {
   }
 
   /**
-   * Generate and download requisition report as PDF
+   * Generate and download requisition report as PDF with robust error handling
    */
   const handleDownloadRequisition = async (requisition: any) => {
+    let pdfBlob = null
     try {
-      // Import PDF generator on demand
+      console.log('[v0] Starting PDF download for requisition:', requisition.id, 'number:', requisition.requisition_number)
+      
+      if (!requisition || !requisition.id) {
+        throw new Error('Invalid requisition data')
+      }
+      
+      // Import PDF utilities
       const { generateRequisitionPDF } = await import('@/lib/pdf-generator')
       
+      // Generate the PDF
+      console.log('[v0] Generating PDF with data')
       const pdf = generateRequisitionPDF(requisition)
-      pdf.save(`Requisition-${requisition.requisition_number || 'document'}.pdf`)
       
-      showModernToast('success', 'Download Complete', `Requisition ${requisition.requisition_number} downloaded successfully`)
+      // Convert to blob for download
+      pdfBlob = pdf.output('blob')
+      console.log('[v0] PDF blob created, size:', pdfBlob.size, 'bytes')
+      
+      if (!pdfBlob || pdfBlob.size === 0) {
+        throw new Error('PDF generation resulted in empty file')
+      }
+      
+      // Create download link
+      const url = URL.createObjectURL(pdfBlob)
+      const filename = `Requisition-${requisition.requisition_number || requisition.id}.pdf`
+      
+      // Create and trigger download
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.style.display = 'none'
+      
+      document.body.appendChild(link)
+      console.log('[v0] Clicking download link for:', filename)
+      link.click()
+      
+      // Clean up
+      setTimeout(() => {
+        document.body.removeChild(link)
+        URL.revokeObjectURL(url)
+        console.log('[v0] Download link cleaned up')
+      }, 100)
+      
+      console.log('[v0] PDF download initiated successfully')
+      showModernToast('success', 'Download Started', `${filename}`)
     } catch (error) {
-      console.error('[v0] Download error:', error)
-      showModernToast('error', 'Download Failed', 'Could not generate PDF. Please try again.')
+      console.error('[v0] PDF download error:', error)
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+      console.error('[v0] Error stack:', error instanceof Error ? error.stack : 'No stack')
+      showModernToast('error', 'Download Failed', `Could not generate PDF: ${errorMessage}`)
     }
   }
 

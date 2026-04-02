@@ -40,6 +40,7 @@ export async function POST(request: Request) {
       case 'District Officer':
         // District Officer approves at district level
         // Next step: Zonal Officer (if zone exists) or Regional Manager
+        console.log('[v0] District Officer approving - setting status to district_approved')
         updateData = {
           district_officer_id: userId,
           district_officer_approved_at: now,
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
       case 'Zonal Officer':
         // Zonal Officer approves zone-level requests
         // Next step: Regional Manager
+        console.log('[v0] Zonal Officer approving - setting status to zonal_approved')
         updateData = {
           zonal_officer_id: userId,
           zonal_officer_approved_at: now,
@@ -63,6 +65,7 @@ export async function POST(request: Request) {
       case 'Regional Manager':
         // Regional Manager approves at regional level
         // Next step: HO Executive
+        console.log('[v0] Regional Manager approving - setting status to regional_approved')
         updateData = {
           regional_manager_id: userId,
           regional_manager_approved_at: now,
@@ -86,11 +89,13 @@ export async function POST(request: Request) {
       case 'Head Office Head of Department':
         // HOD approves at department level (HO workflow)
         // Next step: HO Executive (and Account Head also needs to approve)
+        // Set status to 'hod_approved' so HO Executive can see it
         updateData = {
           hod_id: userId,
           hod_approved_at: now,
           hod_remarks: remarks || null,
           hod_approval: 'approved',
+          status: approve ? 'hod_approved' : 'rejected',
         }
         break
 
@@ -131,6 +136,8 @@ export async function POST(request: Request) {
     }
 
     // Update the requisition using service role (bypasses RLS)
+    console.log('[v0] Updating requisition', requisitionId, 'with role:', roleName, 'updateData:', updateData)
+    
     const { data: requisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
@@ -139,8 +146,11 @@ export async function POST(request: Request) {
       .single()
 
     if (updateError) {
+      console.error('[v0] Update error:', updateError)
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
+    
+    console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
     // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
     if (requisition.type === 'HO' || requisition.department === 'Head Office') {
