@@ -810,52 +810,60 @@ export function HOExecutiveApprovals() {
   }
 
   /**
-   * Generate and download requisition report as PDF
-   * Now fetches fresh data with latest approved quantities before generating
+   * Generate and download requisition report as PDF with robust error handling
    */
   const handleDownloadRequisition = async (requisition: any) => {
+    let pdfBlob = null
     try {
-      console.log('[v0] Generating PDF for requisition:', requisition.id)
+      console.log('[v0] Starting PDF download for requisition:', requisition.id, 'number:', requisition.requisition_number)
       
-      // Fetch fresh requisition data with latest approved quantities
-      const supabase = createClient()
-      const { data: freshData, error: fetchError } = await supabase
-        .from('chemical_requisitions')
-        .select(`
-          *,
-          requisition_items (
-            id,
-            chemical_id,
-            quantity,
-            quantity_figures,
-            quantity_words,
-            quantity_issued,
-            approved_at,
-            updated_at
-          )
-        `)
-        .eq('id', requisition.id)
-        .single()
-      
-      if (fetchError) {
-        console.error('[v0] Error fetching fresh requisition data:', fetchError)
-        throw new Error('Could not fetch latest requisition data')
+      if (!requisition || !requisition.id) {
+        throw new Error('Invalid requisition data')
       }
       
-      // Use the freshest data with approved quantities
-      const dataForPDF = freshData || requisition
-      console.log('[v0] Using fresh requisition data with updated quantities:', dataForPDF.requisition_items?.length, 'items')
-      
-      // Import PDF generator on demand
+      // Import PDF utilities
       const { generateRequisitionPDF } = await import('@/lib/pdf-generator')
       
-      const pdf = generateRequisitionPDF(dataForPDF)
-      pdf.save(`Requisition-${dataForPDF.requisition_number || 'document'}.pdf`)
+      // Generate the PDF
+      console.log('[v0] Generating PDF with data')
+      const pdf = generateRequisitionPDF(requisition)
       
-      showModernToast('success', 'Download Complete', `Requisition ${dataForPDF.requisition_number} downloaded with latest approved quantities`)
+      // Convert to blob for download
+      pdfBlob = pdf.output('blob')
+      console.log('[v0] PDF blob created, size:', pdfBlob.size, 'bytes')
+      
+      if (!pdfBlob || pdfBlob.size === 0) {
+        throw new Error('PDF generation resulted in empty file')
+      }
+      
+      // Create download link
+      const url = URL.createObjectURL(pdfBlob)
+      const filename = `Requisition-${requisition.requisition_number || requisition.id}.pdf`
+      
+      // Create and trigger download
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.style.display = 'none'
+      
+      document.body.appendChild(link)
+      console.log('[v0] Clicking download link for:', filename)
+      link.click()
+      
+      // Clean up
+      setTimeout(() => {
+        document.body.removeChild(link)
+        URL.revokeObjectURL(url)
+        console.log('[v0] Download link cleaned up')
+      }, 100)
+      
+      console.log('[v0] PDF download initiated successfully')
+      showModernToast('success', 'Download Started', `${filename}`)
     } catch (error) {
-      console.error('[v0] Download error:', error)
-      showModernToast('error', 'Download Failed', 'Could not generate PDF. Please try again.')
+      console.error('[v0] PDF download error:', error)
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error'
+      console.error('[v0] Error stack:', error instanceof Error ? error.stack : 'No stack')
+      showModernToast('error', 'Download Failed', `Could not generate PDF: ${errorMessage}`)
     }
   }
 
