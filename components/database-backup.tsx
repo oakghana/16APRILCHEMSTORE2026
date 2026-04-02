@@ -505,29 +505,43 @@ export function DatabaseBackup() {
     ]
     
     const resetStats = { deleted: 0, tables: [] as string[] }
+    let hasErrors = false
     
     try {
+      console.log("[v0] Starting chemical data reset...")
       for (const table of chemicalTablesToReset) {
         try {
-          const { data: countData } = await supabase.from(table as any).select("id", { count: "exact" })
-          const rowCount = countData ? countData.length : 0
+          // Get count first
+          const { count } = await supabase.from(table as any).select("id", { count: "exact", head: true })
+          const rowCount = count || 0
+          console.log(`[v0] Table ${table}: ${rowCount} rows`)
           
           if (rowCount > 0) {
-            // Delete all rows in the table
+            // Delete all rows
             const { error: deleteError } = await supabase.from(table as any).delete().neq("id", null)
-            if (deleteError) throw deleteError
-            resetStats.deleted += rowCount
-            resetStats.tables.push(`${table} (${rowCount} rows)`)
-            console.log(`[v0] Deleted ${rowCount} rows from ${table}`)
+            if (deleteError) {
+              console.error(`[v0] Delete error on ${table}:`, deleteError)
+              hasErrors = true
+            } else {
+              resetStats.deleted += rowCount
+              resetStats.tables.push(`${table} (${rowCount} rows)`)
+              console.log(`[v0] Deleted ${rowCount} rows from ${table}`)
+            }
           }
         } catch (err) {
-          console.error(`[v0] Failed to reset ${table}:`, err)
-          // Continue with next table even if one fails
+          console.error(`[v0] Error processing ${table}:`, err)
+          hasErrors = true
         }
       }
       
-      toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records from ${resetStats.tables.length} tables. System is ready for fresh chemical operations.`)
+      console.log(`[v0] Reset complete. Total deleted: ${resetStats.deleted} rows from ${resetStats.tables.length} tables`)
+      if (hasErrors) {
+        toast.warning(`Reset partially complete. Deleted ${resetStats.deleted} rows. Some tables may have failed - check logs.`)
+      } else {
+        toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records.`)
+      }
     } catch (err: any) {
+      console.error("[v0] Reset function error:", err)
       toast.error(`Reset failed: ${err?.message}`)
     } finally {
       setIsResettingChemicals(false)
@@ -998,194 +1012,77 @@ export function DatabaseBackup() {
         </CardContent>
       </Card>
 
-      {/* Reset Chemical Transactions */}
-      <Card className="border-destructive/50 bg-destructive/5 shadow-sm">
+      {/* Reset Chemical Transactions Card */}
+      <Card className="border-destructive/50 bg-destructive/5">
         <CardHeader>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-destructive/20 flex items-center justify-center">
-              <RotateCcw className="h-5 w-5 text-destructive" />
-            </div>
+            <RotateCcw className="h-5 w-5 text-destructive" />
             <div>
-              <CardTitle className="text-base font-semibold text-foreground">Reset Chemical Transactions</CardTitle>
-              <CardDescription className="text-muted-foreground">
-                Permanently delete all chemical transaction data. System and user data will be preserved.
-              </CardDescription>
+              <CardTitle>Reset Chemical Transactions</CardTitle>
+              <CardDescription>Delete all chemical data. System and user data preserved.</CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
-            <p className="text-sm text-foreground mb-3 font-medium">Data that will be DELETED:</p>
-            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
-              <li>Chemical requisitions and items</li>
-              <li>Chemical issuances and receipts</li>
-              <li>Chemical usage logs and approvals</li>
-              <li>Stock and inventory movements</li>
-              <li>Waybills and transfers</li>
-              <li>Material returns and inspections</li>
-              <li>All chemical transaction histories</li>
-            </ul>
-            <p className="text-xs text-foreground mt-3 font-medium">Data that will be PRESERVED:</p>
-            <ul className="text-xs text-primary space-y-1 ml-4 list-disc">
-              <li>User accounts and roles</li>
-              <li>System authentication logs</li>
-              <li>Chemical master data (chemicals, units, categories)</li>
-              <li>Locations, regions, and zones</li>
-              <li>Suppliers and system settings</li>
-            </ul>
+          <div className="p-3 rounded bg-destructive/10 text-sm">
+            <p className="font-medium mb-2">Deletes: Requisitions, issuances, receipts, stock, transfers, inspections</p>
+            <p className="text-muted-foreground">Preserves: Users, roles, chemicals master data, locations</p>
           </div>
-
-          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex gap-3">
-            <ShieldCheck className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-amber-900">
-              <p className="font-medium mb-1">Important: A full backup is required before reset</p>
-              <p className="text-amber-800">Click "Proceed" to backup your database first, then confirm the reset.</p>
-            </div>
-          </div>
-
-          <div className="flex gap-2">
-            <Button
-              variant="destructive"
-              onClick={() => setShowBackupPrompt(true)}
-              disabled={isResettingChemicals || isCleaningData}
-              className="gap-2"
-            >
-              {isResettingChemicals ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="h-4 w-4" />
-              )}
-              {isResettingChemicals ? "Resetting..." : "Reset Chemical Data"}
-            </Button>
-          </div>
+          <Button variant="destructive" onClick={() => setShowBackupPrompt(true)} disabled={isResettingChemicals} className="gap-2">
+            {isResettingChemicals ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+            {isResettingChemicals ? "Resetting..." : "Reset Chemical Data"}
+          </Button>
         </CardContent>
       </Card>
+    </div>
 
-    {/* Backup Prompt Dialog - MUST backup before reset */}
+    {/* Backup Prompt */}
     <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-lg font-semibold">Backup Required Before Reset</DialogTitle>
-          <DialogDescription>
-            You MUST create a backup of your entire database before resetting chemical transactions. This cannot be undone without a backup.
-          </DialogDescription>
+          <DialogTitle>Backup Required</DialogTitle>
+          <DialogDescription>You must backup before resetting chemical data. This action cannot be undone.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
-          <div className="p-4 rounded-lg bg-blue-50 border border-blue-200 flex gap-3">
-            <AlertCircle className="h-5 w-5 text-blue-600 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-blue-900">
-              <p className="font-medium mb-1">⚠️ This action is IRREVERSIBLE</p>
-              <p>Backup your database now. Two files will download:</p>
-              <p className="mt-1 ml-2">• Full database as JSON</p>
-              <p className="ml-2">• All tables as CSV files</p>
-            </div>
-          </div>
-          <div className="flex gap-2 justify-end">
-            <Button variant="outline" onClick={() => setShowBackupPrompt(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={backupBeforeReset}
-              disabled={isCleaningData}
-              className="gap-2"
-            >
-              {isCleaningData ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              {isCleaningData ? "Backing up..." : "Backup & Continue"}
-            </Button>
-          </div>
+          <Button onClick={backupBeforeReset} disabled={isCleaningData} className="w-full gap-2">
+            {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {isCleaningData ? "Backing up..." : "Backup & Continue"}
+          </Button>
+          <Button variant="outline" onClick={() => setShowBackupPrompt(false)} className="w-full">Cancel</Button>
         </div>
       </DialogContent>
     </Dialog>
 
-    {/* Final Confirmation Dialog for Chemical Reset */}
+    {/* Reset Confirmation */}
     <Dialog open={showResetChemicalConfirm} onOpenChange={setShowResetChemicalConfirm}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-destructive text-lg font-semibold">Confirm Chemical Data Reset</DialogTitle>
-          <DialogDescription>
-            This will permanently delete ALL chemical transaction data. System and user data will remain intact.
-          </DialogDescription>
+          <DialogTitle className="text-destructive">Confirm Reset</DialogTitle>
+          <DialogDescription>Backup is complete. Proceed with chemical data reset?</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
-            <p className="text-sm font-medium text-foreground mb-3">Chemical transaction records to be deleted:</p>
-            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
-              <li>Chemical requisitions & items</li>
-              <li>Issuances & receipts</li>
-              <li>Usage logs & approvals</li>
-              <li>Stock & transfers</li>
-              <li>Waybills & material returns</li>
-              <li>Batch inspections & reports</li>
-            </ul>
-          </div>
-          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200">
-            <p className="text-sm text-amber-900 font-medium">
-              ✓ Backup Complete! You can now proceed with the reset.
-            </p>
-          </div>
-          <div className="flex gap-2 justify-end">
-            <Button variant="outline" onClick={() => setShowResetChemicalConfirm(false)}>
-              Cancel Reset
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={resetChemicalTransactions}
-              disabled={isResettingChemicals}
-              className="gap-2"
-            >
-              {isResettingChemicals ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="h-4 w-4" />
-              )}
-              {isResettingChemicals ? "Resetting..." : "Yes, Reset Chemical Data"}
-            </Button>
-          </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowResetChemicalConfirm(false)} className="flex-1">Cancel</Button>
+          <Button variant="destructive" onClick={resetChemicalTransactions} disabled={isResettingChemicals} className="flex-1 gap-2">
+            {isResettingChemicals ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+            {isResettingChemicals ? "Resetting..." : "Reset"}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
 
-    {/* Confirmation Dialog for Cleanup */}
+    {/* Cleanup Confirmation */}
     <Dialog open={showCleanConfirm} onOpenChange={setShowCleanConfirm}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-destructive">Confirm Data Cleanup</DialogTitle>
-          <DialogDescription>
-            This will permanently delete all non-transaction data (logs, sessions, messages, notifications) but preserve all chemical transaction records. This action cannot be undone.
-          </DialogDescription>
+          <DialogTitle className="text-destructive">Confirm Cleanup</DialogTitle>
+          <DialogDescription>Delete all non-transaction data (logs, sessions, messages)? Chemical data preserved.</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4">
-          <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30">
-            <p className="text-sm font-medium text-foreground mb-2">Deleted data includes:</p>
-            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
-              <li>Audit logs and security events</li>
-              <li>Messages and notifications</li>
-              <li>OTP codes and sessions</li>
-              <li>Alerts and analytics</li>
-            </ul>
-          </div>
-          <div className="flex gap-2 justify-end">
-            <Button variant="outline" onClick={() => setShowCleanConfirm(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={cleanNonTransactionData}
-              disabled={isCleaningData}
-              className="gap-2"
-            >
-              {isCleaningData ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="h-4 w-4" />
-              )}
-              Clean & Proceed
-            </Button>
-          </div>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setShowCleanConfirm(false)} className="flex-1">Cancel</Button>
+          <Button variant="destructive" onClick={cleanNonTransactionData} disabled={isCleaningData} className="flex-1 gap-2">
+            {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+            {isCleaningData ? "Cleaning..." : "Clean"}
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
