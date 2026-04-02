@@ -40,6 +40,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
+  const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -325,6 +326,30 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     setSelectedRequisition(requisition)
     setIsIssueDialogOpen(true)
     
+    // Check if this requisition has already been issued to prevent double issuance
+    console.log('[v0] Checking if requisition has been issued:', requisition.id)
+    try {
+      const { data: existingIssuance, error: checkError } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, voucher_number')
+        .eq('requisition_id', requisition.id)
+        .maybeSingle()
+
+      if (checkError && !checkError.message.includes('does not exist')) {
+        console.warn('[v0] Error checking issuance status:', checkError)
+      }
+
+      if (existingIssuance) {
+        console.log('[v0] Requisition already issued - setting isAlreadyIssued flag')
+        setIsAlreadyIssued(true)
+      } else {
+        setIsAlreadyIssued(false)
+      }
+    } catch (err) {
+      console.warn('[v0] Error checking issuance:', err)
+      setIsAlreadyIssued(false)
+    }
+    
     // Fetch unit prices from store_receipt_vouchers for each chemical
     const itemRates: Record<number, number> = {}
     
@@ -373,6 +398,34 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
     try {
       console.log('[v0] Starting voucher generation for requisition:', selectedRequisition.id)
+      
+      // CRITICAL: Check if this requisition has already been issued to prevent duplicates
+      console.log('[v0] Checking for existing issuance records for requisition ID:', selectedRequisition.id)
+      const { data: existingIssuance, error: checkError } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, voucher_number, issued_at')
+        .eq('requisition_id', selectedRequisition.id)
+        .order('issued_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (checkError && !checkError.message.includes('does not exist')) {
+        console.error('[v0] Error checking for existing issuance:', checkError)
+      }
+
+      if (existingIssuance) {
+        console.warn('[v0] DUPLICATE PREVENTION TRIGGERED - Requisition already issued')
+        console.warn('[v0] Existing voucher:', existingIssuance.voucher_number, 'issued at:', existingIssuance.issued_at)
+        systemToasts.warning(
+          'Already Issued',
+          `This requisition (${selectedRequisition.requisition_number}) was already issued as voucher ${existingIssuance.voucher_number}. Double issuance prevented.`
+        )
+        setIsIssueDialogOpen(false)
+        setIsGeneratingPDF(false)
+        return
+      }
+
+      console.log('[v0] No existing issuance found - proceeding with voucher generation')
       
       // Generate voucher number
       const { count, error: countError } = await supabase
@@ -641,9 +694,20 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       link.click()
 
       console.log('[v0] Voucher generation completed successfully')
-      requisitionToasts.issued(selectedRequisition.id, voucherNumber)
+      
+      // Create comprehensive success toast
+      systemToasts.success(
+        'Voucher Generated Successfully',
+        `Voucher ${voucherNumber} created for ${selectedRequisition.requisition_number}. Total: GHC ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`
+      )
+      
+      // Close dialog
       setIsIssueDialogOpen(false)
+      
+      // Refresh requisitions list
       fetchRequisitions()
+      
+      console.log('[v0] Dialog closed and requisitions refreshed')
     } catch (err: any) {
       console.error('[v0] Voucher generation failed with error:', err)
       systemToasts.error('Voucher Generation Failed', err.message || 'Unknown error occurred')
@@ -945,7 +1009,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       </Tabs>
 
       {/* Issue Dialog */}
-      <Dialog open={isIssueDialogOpen} onOpenChange={setIsIssueDialogOpen}>
+      <Dialog open={isIssueDialogOpen} onOpenChange={(open) => {
+        setIsIssueDialogOpen(open)
+        if (!open) {
+          setIsAlreadyIssued(false)
+        }
+      }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Issue Chemical Requisition</DialogTitle>
@@ -1044,14 +1113,22 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
               <Button
                 onClick={handleGenerateVoucher}
-                disabled={isGeneratingPDF}
+                disabled={isGeneratingPDF || isAlreadyIssued}
                 size="lg"
-                className="w-full gap-2"
+                className={`w-full gap-2 ${isAlreadyIssued ? 'opacity-50 cursor-not-allowed' : ''}`}
+                title={isAlreadyIssued ? 'This requisition has already been issued. No duplicate vouchers allowed.' : 'Generate and issue a voucher for this requisition'}
               >
                 {isGeneratingPDF && <Loader2 className="h-4 w-4 animate-spin" />}
                 <Download className="h-4 w-4" />
-                Generate & Issue Voucher
+                {isAlreadyIssued ? 'Already Issued' : 'Generate & Issue Voucher'}
               </Button>
+              {isAlreadyIssued && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <p className="text-sm text-amber-800">
+                    <span className="font-semibold">This requisition has already been issued.</span> A duplicate voucher cannot be created. If you need another issuance, please create a new requisition.
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
