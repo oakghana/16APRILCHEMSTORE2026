@@ -24,9 +24,11 @@ CREATE INDEX IF NOT EXISTS idx_requisitions_executive_approval ON chemical_requi
 CREATE INDEX IF NOT EXISTS idx_requisitions_account_head_approval ON chemical_requisitions(account_head_approval);
 CREATE INDEX IF NOT EXISTS idx_requisitions_status ON chemical_requisitions(status);
 
--- Update status constraint to include new statuses
+-- Update status constraint to include new statuses (drop and recreate)
+BEGIN;
+
 ALTER TABLE chemical_requisitions
-DROP CONSTRAINT IF NOT EXISTS chemical_requisitions_status_check;
+DROP CONSTRAINT IF EXISTS chemical_requisitions_status_check;
 
 ALTER TABLE chemical_requisitions
 ADD CONSTRAINT chemical_requisitions_status_check CHECK (
@@ -36,6 +38,8 @@ ADD CONSTRAINT chemical_requisitions_status_check CHECK (
     'district_approved', 'zonal_approved', 'regional_approved'
   )
 );
+
+COMMIT;
 
 -- Create view for requisitions awaiting specific approvals
 CREATE OR REPLACE VIEW requisitions_awaiting_hod_approval AS
@@ -56,4 +60,3 @@ SELECT * FROM chemical_requisitions
 WHERE hod_approval = 'approved' AND executive_approval = 'approved' AND account_head_approval = 'approved'
 AND status = 'approved';
 
-COMMIT;
