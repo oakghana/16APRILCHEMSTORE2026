@@ -87,7 +87,6 @@ export function RegionalStockTransfer() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [approveDialogOpen, setApproveDialogOpen] = useState(false)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [selectedRequest, setSelectedRequest] = useState<RegionalTransferRequest | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
 
@@ -383,77 +382,57 @@ export function RegionalStockTransfer() {
         return
       }
 
-      // If editing, update the existing request
-      if (selectedRequest) {
-        const { error } = await supabase
-          .from("stock_transfer_requests")
-          .update({
-            chemical_id: parseInt(transferForm.chemical_id),
-            quantity: parseInt(transferForm.quantity),
-            reason: transferForm.reason,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", selectedRequest.id)
+      // Create transfer request — from/to_region_id will be determined by HO Executive during approval
+      const { data, error } = await supabase
+        .from("stock_transfer_requests")
+        .insert({
+          chemical_id: parseInt(transferForm.chemical_id),
+          from_region_id: null, // HO Executive will set source region on approval
+          to_region_id: null,   // HO Executive will set destination region on approval
+          from_district_id: null,
+          to_district_id: null,
+          quantity: parseInt(transferForm.quantity),
+          reason: transferForm.reason,
+          requested_by: user.id,
+          status: "pending",
+          created_at: new Date().toISOString(),
+        })
+        .select()
 
-        if (error) throw error
+      if (error) throw error
 
-        toast.success("Transfer request updated successfully")
-        setEditDialogOpen(false)
-        setSelectedRequest(null)
-      } else {
-        // Create new transfer request
-        const { data, error } = await supabase
-          .from("stock_transfer_requests")
-          .insert({
-            chemical_id: parseInt(transferForm.chemical_id),
-            from_region_id: null, // HO Executive will set source region on approval
-            to_region_id: null,   // HO Executive will set destination region on approval
-            from_district_id: null,
-            to_district_id: null,
-            quantity: parseInt(transferForm.quantity),
-            reason: transferForm.reason,
-            requested_by: user.id,
-            status: "pending",
-            created_at: new Date().toISOString(),
-          })
-          .select()
+      const transferId = data?.[0]?.id
 
-        if (error) throw error
+      // Per spec: notify Regional Manager (source region) first in the approval chain
+      const supabaseNotify = createClient()
+      const { data: rmRole } = await supabaseNotify
+        .from("user_roles")
+        .select("id")
+        .ilike("name", "%Regional Manager%")
+        .maybeSingle()
 
-        const transferId = data?.[0]?.id
-
-        // Per spec: notify Regional Manager (source region) first in the approval chain
-        const supabaseNotify = createClient()
-        const { data: rmRole } = await supabaseNotify
-          .from("user_roles")
+      if (rmRole && transferId) {
+        // Notify all active Regional Managers — HO Executive will assign regions during approval
+        const { data: rmUsers } = await supabaseNotify
+          .from("qcc_users")
           .select("id")
-          .ilike("name", "%Regional Manager%")
-          .maybeSingle()
+          .eq("role_id", rmRole.id)
+          .eq("active", true)
 
-        if (rmRole && transferId) {
-          // Notify all active Regional Managers — HO Executive will assign regions during approval
-          const { data: rmUsers } = await supabaseNotify
-            .from("qcc_users")
-            .select("id")
-            .eq("role_id", rmRole.id)
-            .eq("active", true)
-
-          for (const rm of rmUsers || []) {
-            await supabaseNotify.from("authorization_notifications").insert({
-              user_id: rm.id,
-              type: "regional_transfer_request",
-              title: "Regional Transfer Request Awaiting Review",
-              description: `${user.full_name} has requested a regional chemical transfer of ${transferForm.quantity} units. Review and forward to HO Executive for final approval.`,
-              read: false,
-              related_request_id: transferId,
-            })
-          }
+        for (const rm of rmUsers || []) {
+          await supabaseNotify.from("authorization_notifications").insert({
+            user_id: rm.id,
+            type: "regional_transfer_request",
+            title: "Regional Transfer Request Awaiting Review",
+            description: `${user.full_name} has requested a regional chemical transfer of ${transferForm.quantity} units. Review and forward to HO Executive for final approval.`,
+            read: false,
+            related_request_id: transferId,
+          })
         }
-
-        toast.success("Transfer request created. Regional Manager has been notified for approval.")
-        setCreateDialogOpen(false)
       }
 
+      toast.success("Transfer request created. Regional Manager has been notified for approval.")
+      setCreateDialogOpen(false)
       setTransferForm({
         chemical_id: "",
         quantity: "",
@@ -463,42 +442,8 @@ export function RegionalStockTransfer() {
       // Reload data
       await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadRegionalStocks()])
     } catch (error: any) {
-      console.error("Error saving transfer:", error)
-      toast.error(selectedRequest ? "Failed to update transfer request" : "Failed to create transfer request")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleEditTransfer = (request: RegionalTransferRequest) => {
-    setSelectedRequest(request)
-    setTransferForm({
-      chemical_id: request.chemical_id.toString(),
-      quantity: request.quantity.toString(),
-      reason: request.reason,
-    })
-    setEditDialogOpen(true)
-  }
-
-  const handleDeleteTransfer = async (requestId: number) => {
-    if (!window.confirm("Are you sure you want to delete this transfer request?")) return
-
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .delete()
-        .eq("id", requestId)
-
-      if (error) throw error
-
-      toast.success("Transfer request deleted successfully")
-      await Promise.all([loadTransferRequests(), loadPendingApprovals()])
-    } catch (error: any) {
-      console.error("Error deleting transfer:", error)
-      toast.error("Failed to delete transfer request")
+      console.error("Error creating transfer:", error)
+      toast.error("Failed to create transfer request")
     } finally {
       setLoading(false)
     }
@@ -1215,34 +1160,23 @@ export function RegionalStockTransfer() {
                               </p>
                             </div>
                           </div>
-                          <div className="flex flex-col gap-2 ml-4">
-                            {request.status === "pending" && request.requested_by === user?.id && (
-                              <>
-                                <Button size="sm" variant="outline" className="gap-1" onClick={() => handleEditTransfer(request)} disabled={loading}>
-                                  <Edit2 className="h-4 w-4" />
-                                  Edit
-                                </Button>
-                                <Button size="sm" variant="outline" className="gap-1 text-red-600 hover:text-red-700" onClick={() => handleDeleteTransfer(request.id)} disabled={loading}>
-                                  <Trash2 className="h-4 w-4" />
-                                  Delete
-                                </Button>
-                              </>
-                            )}
-                            {canReceive && (
-                              <Button size="sm" className="bg-green-600 hover:bg-green-700 gap-1" onClick={() => handleConfirmReceipt(request)} disabled={loading}>
+                          {canReceive && (
+                            <div className="mt-3 pt-3 border-t border-green-200 flex items-center justify-between">
+                              <p className="text-xs text-green-700 font-medium">
+                                This transfer is approved and ready to receive into your store.
+                              </p>
+                              <Button
+                                size="sm"
+                                className="bg-green-600 hover:bg-green-700 gap-1"
+                                onClick={() => handleConfirmReceipt(request)}
+                                disabled={loading}
+                              >
                                 <CheckCircle2 className="h-4 w-4" />
-                                Confirm
+                                Confirm Receipt
                               </Button>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
-                        {canReceive && (
-                          <div className="mt-3 pt-3 border-t border-green-200">
-                            <p className="text-xs text-green-700 font-medium">
-                              This transfer is approved and ready to receive into your store.
-                            </p>
-                          </div>
-                        )}
                       </CardContent>
                     </Card>
                   )
@@ -1326,74 +1260,6 @@ export function RegionalStockTransfer() {
               variant="destructive"
             >
               {loading ? "Rejecting..." : "Reject"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Transfer Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Transfer Request</DialogTitle>
-            <DialogDescription>
-              Update the details of your pending transfer request. Changes can only be made to pending requests.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-chemical">Chemical *</Label>
-              <Select value={transferForm.chemical_id} onValueChange={(value) =>
-                setTransferForm({ ...transferForm, chemical_id: value })
-              }>
-                <SelectTrigger id="edit-chemical">
-                  <SelectValue placeholder="Select chemical" />
-                </SelectTrigger>
-                <SelectContent>
-                  {chemicals.map((chem) => (
-                    <SelectItem key={chem.id} value={chem.id.toString()}>
-                      {chem.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-quantity">Quantity *</Label>
-              <Input
-                id="edit-quantity"
-                type="number"
-                value={transferForm.quantity}
-                onChange={(e) => setTransferForm({ ...transferForm, quantity: e.target.value })}
-                placeholder="Enter quantity"
-                min="1"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-reason">Reason for Transfer *</Label>
-              <Textarea
-                id="edit-reason"
-                value={transferForm.reason}
-                onChange={(e) => setTransferForm({ ...transferForm, reason: e.target.value })}
-                placeholder="Explain why this transfer is needed"
-                rows={3}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => {
-              setEditDialogOpen(false)
-              setSelectedRequest(null)
-              setTransferForm({ chemical_id: "", quantity: "", reason: "" })
-            }}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreateTransfer}
-              disabled={loading}
-              className="bg-blue-600 hover:bg-blue-700"
-            >
-              {loading ? "Saving..." : "Save Changes"}
             </Button>
           </DialogFooter>
         </DialogContent>
