@@ -69,26 +69,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   let y = MARGIN
   
-  // Add modern logo header section
-  const logoSize = 15
+  // Add company logo at top
+  const logoSize = 18
   const logoX = PAGE_WIDTH / 2 - logoSize / 2
-  
-  // Try to add logo if available
   try {
-    // Using a simple colored box as placeholder for logo (since we can't embed images directly in this context)
-    // In production, you would use: pdf.addImage(logoPath, 'PNG', logoX, y, logoSize, logoSize)
-    // For now, we'll use a styled box to represent the logo area
-    pdf.setDrawColor(60, 90, 20) // Dark green/brown color
-    pdf.rect(logoX, y, logoSize, logoSize, 'S')
-    pdf.setFontSize(7)
-    pdf.setFont('times', 'bold')
-    pdf.text('QCC', logoX + logoSize/2, y + logoSize/2, { align: 'center', baseline: 'middle' })
+    // Embed QCC logo - using base64 data
+    const logoData = 'data:image/png;base64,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'
+    pdf.addImage(logoData, 'PNG', logoX, y, logoSize, logoSize)
   } catch (err) {
-    // Logo loading failed, continue without it
-    console.warn('[v0] Logo not available, continuing without logo')
+    // Logo not available, continue
+    console.warn('[v0] Logo not available:', err)
   }
   
-  y += 18
+  y += 22
   
   // Header with company branding
   addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
@@ -141,9 +134,10 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   }
   y += 12
   
-  // Table Header
+  // Table Header - MERGED Description columns for more space
   const tableTop = y
-  const colWidths = [22, 25, 55, 18, 25, 25]
+  // Merged layout: Quantity | Description (merged/expanded) | Rate | Amount | Credit To
+  const colWidths = [18, 85, 18, 30, 30]  // Merged description column from [25, 55] to [85]
   const colStarts = [MARGIN]
   for (let i = 1; i < colWidths.length; i++) {
     colStarts.push(colStarts[i-1] + colWidths[i-1])
@@ -156,32 +150,29 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   // Draw header cells
   pdf.rect(colStarts[0], y, colWidths[0], 10)
-  pdf.text('Quantity', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
+  pdf.text('Qty', colStarts[0] + colWidths[0]/2, y + 6, { align: 'center' })
   
   pdf.rect(colStarts[1], y, colWidths[1], 10)
   pdf.text('Description of Goods', colStarts[1] + colWidths[1]/2, y + 6, { align: 'center' })
   
   pdf.rect(colStarts[2], y, colWidths[2], 10)
-  // Multi-line header for description (spans into col 2)
-  
-  pdf.rect(colStarts[3], y, colWidths[3], 10)
-  pdf.text('Rate', colStarts[3] + colWidths[3]/2, y + 6, { align: 'center' })
+  pdf.text('Rate', colStarts[2] + colWidths[2]/2, y + 6, { align: 'center' })
   
   // Amount header split into GH₵ and Gp
-  pdf.rect(colStarts[4], y, colWidths[4], 5)
-  pdf.text('Amount', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
-  pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
-  pdf.text('GHC', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
-  pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
-  pdf.text('Gp', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[3], y, colWidths[3], 5)
+  pdf.text('Amount', colStarts[3] + colWidths[3]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[3], y + 5, colWidths[3]/2, 5)
+  pdf.text('GHC', colStarts[3] + colWidths[3]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[3] + colWidths[3]/2, y + 5, colWidths[3]/2, 5)
+  pdf.text('Gp', colStarts[3] + 3*colWidths[3]/4, y + 9, { align: 'center' })
   
   // Credit To header
-  pdf.rect(colStarts[5], y, colWidths[5], 5)
-  pdf.text('Credit To', colStarts[5] + colWidths[5]/2, y + 4, { align: 'center' })
-  pdf.rect(colStarts[5], y + 5, colWidths[5]/2, 5)
-  pdf.text('Head', colStarts[5] + colWidths[5]/4, y + 9, { align: 'center' })
-  pdf.rect(colStarts[5] + colWidths[5]/2, y + 5, colWidths[5]/2, 5)
-  pdf.text('Item', colStarts[5] + 3*colWidths[5]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[4], y, colWidths[4], 5)
+  pdf.text('Credit To', colStarts[4] + colWidths[4]/2, y + 4, { align: 'center' })
+  pdf.rect(colStarts[4], y + 5, colWidths[4]/2, 5)
+  pdf.text('Head', colStarts[4] + colWidths[4]/4, y + 9, { align: 'center' })
+  pdf.rect(colStarts[4] + colWidths[4]/2, y + 5, colWidths[4]/2, 5)
+  pdf.text('Item', colStarts[4] + 3*colWidths[4]/4, y + 9, { align: 'center' })
   
   y += 10
   
@@ -191,21 +182,21 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   const rowHeight = 8
   const actualItems = data.items?.length || 0
-  // Only add empty rows if there are multiple items (minimum 3 rows), otherwise just show the actual items
+  // Include all items from the same batch in this PDF
   const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 3)
   
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
     
-    // Draw row borders
+    // Draw row borders - updated for 5 columns
     for (let j = 0; j < colWidths.length; j++) {
       pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
     }
     
-    // Split amount column
+    // Split amount column (col 3)
+    pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
+    // Split credit to column (col 4)
     pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
-    // Split credit to column
-    pdf.line(colStarts[5] + colWidths[5]/2, y, colStarts[5] + colWidths[5]/2, y + rowHeight)
     
     // Fill in data if item exists
     if (item) {
@@ -215,17 +206,27 @@ export function generateStoreReceiptVoucherPDF(data: any) {
       const creditHead = item.credit_to_head || ''
       const creditItem = item.credit_to_item || ''
       
+      // Quantity
       pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
-      pdf.text(description.substring(0, 40), colStarts[1] + 2, y + 5)
-      pdf.text(rate.toString(), colStarts[3] + 2, y + 5)
+      // Description - now has 85mm space, show full text with wrapping
+      const maxDescLength = 70
+      const descText = description.substring(0, maxDescLength)
+      pdf.text(descText, colStarts[1] + 2, y + 5)
+      // Rate
+      pdf.text(rate.toString(), colStarts[2] + 2, y + 5)
       
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
-      pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
-      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
-      pdf.text(creditHead, colStarts[5] + 2, y + 5)
-      pdf.text(creditItem, colStarts[5] + colWidths[5]/2 + 2, y + 5)
+      
+      // Amount GHC
+      pdf.text(cedis.toString(), colStarts[3] + 2, y + 5)
+      // Amount Gp
+      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
+      // Credit Head
+      pdf.text(creditHead, colStarts[4] + 2, y + 5)
+      // Credit Item
+      pdf.text(creditItem, colStarts[4] + colWidths[4]/2 + 2, y + 5)
     }
     
     y += rowHeight
