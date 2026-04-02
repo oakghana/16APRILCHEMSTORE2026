@@ -58,6 +58,7 @@ const StockRestockRequest = dynamic(() => import("@/components/stock-restock-req
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
+const ResearchStaffDashboardAdvanced = dynamic(() => import("@/components/research-staff-dashboard-advanced").then(mod => ({ default: mod.ResearchStaffDashboardAdvanced })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -825,11 +826,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               {isResearchStaff && (
                 <>
                   <TabsContent value="research-dashboard" className="mt-0 space-y-4">
-                    <Card>
-                      <CardContent className="pt-6">
-                        <p className="text-muted-foreground">Research dashboard is temporarily unavailable.</p>
-                      </CardContent>
-                    </Card>
+                    <ResearchStaffDashboardAdvanced />
                   </TabsContent>
                 </>
               )}
