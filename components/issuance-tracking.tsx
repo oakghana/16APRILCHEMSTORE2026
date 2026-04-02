@@ -1153,16 +1153,31 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
+                                  // Get ALL receipts with the same batch number
+                                  const batchNumber = r.batch_number || `RCP-${r.id}`
+                                  const batchReceipts = receipts.filter((receipt: any) => 
+                                    (receipt.batch_number || `RCP-${receipt.id}`) === batchNumber
+                                  )
+                                  
+                                  // Combine all items from the batch
+                                  const allItems = batchReceipts.map((receipt: any) => ({
+                                    chemical_name: (receipt.chemicals as any)?.name,
+                                    quantity: receipt.number_of_units,
+                                    unit: receipt.unit || 'units',
+                                    unit_price: receipt.unit_price,
+                                    total: receipt.number_of_units * receipt.unit_price
+                                  }))
+                                  
                                   const receiptData = {
-                                    receipt_number: r.batch_number || `RCP-${r.id}`,
+                                    receipt_number: batchNumber,
                                     receipt_date: r.receipt_date,
                                     location_name: 'Head Office',
                                     supplier_name: r.supplier_name || 'N/A',
-                                    items: [{ chemical_name: (r.chemicals as any)?.name, quantity: r.number_of_units, unit: r.unit || 'units', unit_price: r.unit_price, total: r.number_of_units * r.unit_price }],
+                                    items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
-                                  downloadPDF(pdf, `Chemical-Receipt-${r.batch_number || r.id}.pdf`)
-                                  toast.success('Receipt downloaded')
+                                  downloadPDF(pdf, `Chemical-Receipt-${batchNumber}.pdf`)
+                                  toast.success(`Receipt downloaded with ${allItems.length} item(s)`)
                                 }}
                                 title="Download receipt"
                               >
