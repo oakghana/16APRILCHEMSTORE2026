@@ -73,11 +73,11 @@ export function StockRestockRequest() {
   })
 
   // Check user role
-  const isDistrictOfficer = user?.role?.name?.includes("District Officer")
-  const isZonalOfficer = user?.role?.name?.includes("Zonal Officer")
-  const isRegionalManager = user?.role?.name?.includes("Regional Manager")
-  const isHOExecutive = user?.role?.name?.includes("HO Executive")
-  const isAdmin = user?.role?.name?.includes("Admin")
+  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
+  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
+  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
+  const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const isAdmin = user?.user_roles?.name === "Admin"
 
   const canRequestRestock = isDistrictOfficer || isZonalOfficer || isRegionalManager || isAdmin
   const canApproveAsRegionalManager = isRegionalManager || isAdmin
