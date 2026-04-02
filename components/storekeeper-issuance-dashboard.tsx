@@ -317,31 +317,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     })
   }
 
-    // Check if inspection is required and completed for THIS BATCH
-    if (requisition.inspection_status && requisition.inspection_status !== 'completed') {
-      systemToasts.error('Inspection Pending', `All inspection teams must confirm before this batch can be issued. ${requisition.inspection_status}`)
-      return
-    }
-
-    // Check if requisition is already being worked on (issuance in progress)
-    if (requisition.issuance_status && requisition.issuance_status !== 'completed') {
-      systemToasts.error('Requisition In Progress', `This requisition is already being worked on (${requisition.issuance_status}). An issuance record already exists.`)
-      return
-    }
-
-    if (onStartIssuance) {
-      // Delegate to parent (chemical-dashboard) which will open the full IssuanceTracking form pre-populated
-      onStartIssuance(requisition)
-    } else {
-      // Fallback: open own simple dialog
-      setSelectedRequisition(requisition)
-      setIsIssueDialogOpen(true)
-      const itemRates: Record<number, number> = {}
-      requisition.requisition_items.forEach((item: any) => {
-        itemRates[item.id] = item.unit_price || 0
-      })
-      setIssueFormData({ batch_number: '', ledger_folio: '', itemRates, notes: '' })
-    }
+  // Handle generating and issuing voucher
   }
 
   const handleGenerateVoucher = async () => {
