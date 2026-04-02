@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf'
 import { formatDateToDDMMYYYY, formatCurrency } from '@/lib/date-formatter'
+import { numberToWords } from '@/lib/number-to-words'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
@@ -596,11 +597,18 @@ export function generateStoreRequisitionPDF(data: any) {
   pdf.line(PAGE_WIDTH/2 - 40, y + 1, PAGE_WIDTH/2 + 40, y + 1)
   y += 12
   
-  // TO THE STOREKEEPER line
+  // TO THE STOREKEEPER line — auto-populated with store keeper name
   pdf.setFontSize(9)
   pdf.setFont('times', 'normal')
   pdf.text('TO THE STOREKEEPER', MARGIN, y)
-  drawDottedLine(pdf, MARGIN + 38, y, PAGE_WIDTH - MARGIN - 40, y)
+  
+  // Auto-populate storekeeper name if available
+  const storekeeperName = data.storekeeper_name || data.store_keeper_name || data.to_storekeeper || ''
+  if (storekeeperName) {
+    pdf.text(storekeeperName, MARGIN + 38, y)
+  } else {
+    drawDottedLine(pdf, MARGIN + 38, y, PAGE_WIDTH - MARGIN - 40, y)
+  }
   
   // Date on right
   drawDottedLine(pdf, PAGE_WIDTH - MARGIN - 35, y, PAGE_WIDTH - MARGIN - 15, y)
@@ -683,8 +691,20 @@ export function generateStoreRequisitionPDF(data: any) {
     if (item) {
       pdf.text((i + 1).toString(), colStarts[0] + 2, y + 5)
       pdf.text((item.stock_on_hand || '').toString(), colStarts[1] + 2, y + 5)
-      pdf.text((item.quantity_words || '').toString().substring(0, 25), colStarts[2] + 2, y + 5)
-      pdf.text((item.quantity || item.quantity_figures || '').toString(), colStarts[3] + 2, y + 5)
+      
+      // Auto-generate words from figures if not provided
+      const quantityFigures = item.quantity || item.quantity_figures || ''
+      let quantityWords = item.quantity_words || ''
+      if (!quantityWords && quantityFigures) {
+        // Convert figures to words automatically
+        const figureNum = parseFloat(quantityFigures.toString())
+        if (!isNaN(figureNum)) {
+          quantityWords = numberToWords(figureNum)
+        }
+      }
+      
+      pdf.text(quantityWords.toString().substring(0, 25), colStarts[2] + 2, y + 5)
+      pdf.text(quantityFigures.toString(), colStarts[3] + 2, y + 5)
       pdf.text((item.works_order_no || '').toString(), colStarts[4] + 2, y + 5)
       // Try multiple fallbacks for chemical name
       const chemicalName = item.description || item.chemical_name || item.chemical?.name || ''

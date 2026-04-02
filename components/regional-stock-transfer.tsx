@@ -120,13 +120,9 @@ export function RegionalStockTransfer() {
     }
   }, [user?.id])
 
-  const availableStockForTransfer = transferForm.from_region_id && transferForm.chemical_id
-    ? regionalStocks.find(
-        (s) =>
-          s.region_id === parseInt(transferForm.from_region_id) &&
-          s.chemical_id === parseInt(transferForm.chemical_id)
-      )?.current_stock || 0
-    : 0
+  // Note: availableStockForTransfer is no longer needed since from_region_id is set by HO Executive during approval
+  // Keeping 0 as placeholder for any remaining references
+  const availableStockForTransfer = 0
 
   const loadRegions = async () => {
     if (!user) return
@@ -743,13 +739,7 @@ export function RegionalStockTransfer() {
         {(isRegionalStoreKeeper || isRegionalManager || canApprove) && !isHOViewOnly && (
           <Dialog
             open={createDialogOpen}
-            onOpenChange={(open) => {
-              setCreateDialogOpen(open)
-              // Pre-fill from_region_id for Regional Manager
-              if (open && isRegionalManager && user?.region_id) {
-                setTransferForm(f => ({ ...f, from_region_id: user.region_id!.toString() }))
-              }
-            }}
+            onOpenChange={setCreateDialogOpen}
           >
             <DialogTrigger asChild>
               <Button className="gap-2">
@@ -761,41 +751,10 @@ export function RegionalStockTransfer() {
               <DialogHeader>
                 <DialogTitle>Create Regional Transfer Request</DialogTitle>
                 <DialogDescription>
-                  Request to transfer chemicals between regions. The Head Office Executive will review and approve.
+                  Request to transfer chemicals between regions. The Head Office Executive will review, select the source region, and approve.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label>From Region *</Label>
-                  {isRegionalManager && user?.region_id ? (
-                    // Regional Manager's source is locked to their own region
-                    <div className="flex h-10 items-center rounded-md border bg-muted px-3 text-sm text-muted-foreground">
-                      {regions.find(r => r.id === user.region_id)?.name || "Your Region"}
-                    </div>
-                  ) : (
-                    <Select
-                      value={transferForm.from_region_id}
-                      onValueChange={(value) =>
-                        setTransferForm({ ...transferForm, from_region_id: value })
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select source region" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {regions.map((region) => (
-                          <SelectItem
-                            key={region.id}
-                            value={region.id.toString()}
-                          >
-                            {region.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
-
                 <div className="space-y-2">
                   <Label>To Region *</Label>
                   <Select
@@ -808,9 +767,7 @@ export function RegionalStockTransfer() {
                       <SelectValue placeholder="Select destination region" />
                     </SelectTrigger>
                     <SelectContent>
-                      {regions
-                        .filter((r) => r.id.toString() !== transferForm.from_region_id)
-                        .map((region) => (
+                      {regions.map((region) => (
                           <SelectItem
                             key={region.id}
                             value={region.id.toString()}
@@ -834,30 +791,16 @@ export function RegionalStockTransfer() {
                       <SelectValue placeholder="Select chemical" />
                     </SelectTrigger>
                     <SelectContent>
-                      {chemicals.map((chemical) => {
-                        const stock = regionalStocks.find(
-                          (s) =>
-                            s.region_id === parseInt(transferForm.from_region_id) &&
-                            s.chemical_id === chemical.id
-                        )
-                        return (
-                          <SelectItem
-                            key={chemical.id}
-                            value={chemical.id.toString()}
-                            disabled={!stock || stock.current_stock <= 0}
-                          >
-                            <div className="flex flex-col">
-                              <span>{chemical.name}</span>
-                              {/* Only show available stock to HO users */}
-                              {(isHOExecutive || isAdmin) && (
-                                <span className="text-xs text-muted-foreground">
-                                  Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                                </span>
-                              )}
-                            </div>
-                          </SelectItem>
-                        )
-                      })}
+                      {chemicals.map((chemical) => (
+                        <SelectItem
+                          key={chemical.id}
+                          value={chemical.id.toString()}
+                        >
+                          <div className="flex flex-col">
+                            <span>{chemical.name}</span>
+                          </div>
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -871,13 +814,7 @@ export function RegionalStockTransfer() {
                       setTransferForm({ ...transferForm, quantity: e.target.value })
                     }
                     placeholder="Enter quantity"
-                    max={availableStockForTransfer}
                   />
-                  {transferForm.from_region_id && transferForm.chemical_id && (
-                    <p className="text-xs text-muted-foreground">
-                      Available: {availableStockForTransfer}
-                    </p>
-                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -909,7 +846,6 @@ export function RegionalStockTransfer() {
                   onClick={handleCreateTransfer}
                   disabled={
                     loading ||
-                    !transferForm.from_region_id ||
                     !transferForm.to_region_id ||
                     !transferForm.chemical_id ||
                     !transferForm.quantity ||
@@ -1141,37 +1077,7 @@ export function RegionalStockTransfer() {
           </TabsContent>
         )}
 
-        <TabsContent value="stocks" className="mt-4">
-          <ScrollArea className="h-[500px]">
-            {regionalStocks.length === 0 ? (
-              <Card>
-                <CardContent className="p-8 text-center">
-                  <Package className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                  <p className="text-muted-foreground">No regional stock data available</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-2 pr-4">
-                {regionalStocks.map((stock, idx) => (
-                  <Card key={`${stock.region_id}_${stock.chemical_id}_${idx}`}>
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="font-semibold">{stock.chemical_name}</p>
-                          <p className="text-sm text-muted-foreground">{stock.region_name}</p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-lg font-bold">{stock.current_stock}</p>
-                          <p className="text-sm text-muted-foreground">{stock.unit}</p>
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </ScrollArea>
-        </TabsContent>
+        {/* Stocks tab removed - regional stocks display no longer shown */}
       </Tabs>
 
       {/* Approve Dialog */}
