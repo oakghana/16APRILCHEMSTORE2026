@@ -1340,6 +1340,8 @@ export function StockTransfer() {
             </CardContent>
           </Card>
         </TabsContent>
+      </Tabs>
+      </TabsContent>
 
       {/* Approve Dialog */}
       <Dialog open={approveDialogOpen} onOpenChange={setApproveDialogOpen}>
