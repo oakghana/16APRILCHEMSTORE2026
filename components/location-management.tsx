@@ -34,12 +34,16 @@ interface Location {
   email: string
   contact_person: string
   region_id: number
+  zone_id?: number
   active: boolean
   created_at: string
   updated_at: string
   qcc_regions?: {
     name: string
     code: string
+  }
+  zones?: {
+    name: string
   }
 }
 
@@ -118,7 +122,7 @@ export function LocationManagement() {
 
       const { data: locationsData, error: locationsError } = await supabase
         .from("qcc_locations")
-        .select("*")
+        .select("*, zones(name)")
         .order("created_at", { ascending: false })
 
       if (locationsError) {
@@ -627,6 +631,7 @@ export function LocationManagement() {
               { key: "name", label: "Name", sortable: true, filterable: true },
               { key: "type", label: "Type", sortable: true, render: (v) => <Badge variant="outline">{v}</Badge> },
               { key: "qcc_regions" as any, label: "Region", sortable: true, render: (v) => v?.name || "N/A" },
+              { key: "zones" as any, label: "Zone", sortable: true, render: (v) => v?.name || "N/A" },
               { key: "contact_person", label: "Contact Person", sortable: true, filterable: true },
               { key: "phone", label: "Phone", sortable: true },
               { key: "active", label: "Status", sortable: true, render: (v) => <Badge variant={v ? "default" : "secondary"}>{v ? "Active" : "Inactive"}</Badge> },
@@ -681,6 +686,7 @@ export function LocationManagement() {
                       <TableHead>Name</TableHead>
                       <TableHead>Type</TableHead>
                       <TableHead>Region</TableHead>
+                      <TableHead>Zone</TableHead>
                       <TableHead>Contact Person</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -691,6 +697,7 @@ export function LocationManagement() {
                         <TableCell className="font-medium">{location.name}</TableCell>
                         <TableCell><Badge variant="outline">{location.type}</Badge></TableCell>
                         <TableCell>{location.qcc_regions?.name || "N/A"}</TableCell>
+                        <TableCell>{location.zones?.name || "N/A"}</TableCell>
                         <TableCell>{location.contact_person || "N/A"}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
@@ -749,10 +756,8 @@ export function LocationManagement() {
                   <div className="text-muted-foreground">{viewingLocation.qcc_regions?.name || "N/A"}</div>
                 </div>
                 <div>
-                  <strong>Status:</strong>
-                  <Badge variant={viewingLocation.active ? "default" : "secondary"}>
-                    {viewingLocation.active ? "Active" : "Inactive"}
-                  </Badge>
+                  <strong>Zone:</strong>
+                  <div className="text-muted-foreground">{viewingLocation.zones?.name || "N/A"}</div>
                 </div>
                 <div>
                   <strong>Contact Person:</strong>

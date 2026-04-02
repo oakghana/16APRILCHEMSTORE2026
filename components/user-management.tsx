@@ -57,6 +57,10 @@ interface Location {
   id: number
   name: string
   type: string
+  zone_id?: number
+  zones?: {
+    name: string
+  }
 }
 
 export function UserManagement() {
@@ -222,7 +226,11 @@ export function UserManagement() {
   const loadLocations = async () => {
     try {
       const supabase = createClient()
-      const { data, error } = await supabase.from("qcc_locations").select("*").eq("active", true)
+      const { data, error } = await supabase
+        .from("qcc_locations")
+        .select("id, name, type, zone_id, zones(name)")
+        .eq("active", true)
+        .order("name", { ascending: true })
 
       if (error) throw error
       setLocations(data || [])
@@ -694,7 +702,10 @@ export function UserManagement() {
                     Location *
                   </Label>
                   <SearchableSelect
-                    options={locations.map((l) => ({ value: l.id.toString(), label: l.name }))}
+                    options={locations.map((l) => ({
+                      value: l.id.toString(),
+                      label: l.zones?.name ? `${l.name} (${l.zones.name})` : l.name,
+                    }))}
                     value={formData.location_id}
                     onValueChange={(value) => setFormData({ ...formData, location_id: value })}
                     placeholder="Select location"
