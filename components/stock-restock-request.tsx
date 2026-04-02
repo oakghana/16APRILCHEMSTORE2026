@@ -66,6 +66,18 @@ export function StockRestockRequest() {
   const [selectedSourceLocation, setSelectedSourceLocation] = useState("")
   const [rejectionReason, setRejectionReason] = useState("")
 
+  // Line items state for multiple chemicals in one request
+  interface LineItem {
+    id: string
+    chemical_id: string
+    quantity_requested: string
+  }
+
+  const [lineItems, setLineItems] = useState<LineItem[]>([
+    { id: "1", chemical_id: "", quantity_requested: "" }
+  ])
+  const [requestReason, setRequestReason] = useState("")
+
   const [restockForm, setRestockForm] = useState({
     chemical_id: "",
     quantity_requested: "",
@@ -227,8 +239,14 @@ export function StockRestockRequest() {
       setLoading(true)
       const supabase = createClient()
 
-      if (!restockForm.chemical_id || !restockForm.quantity_requested || !restockForm.reason) {
-        toast.error("Please fill in all required fields")
+      // Validate at least one item is added
+      if (lineItems.length === 0 || lineItems.some(item => !item.chemical_id || !item.quantity_requested)) {
+        toast.error("Please add at least one chemical to the request")
+        return
+      }
+
+      if (!requestReason) {
+        toast.error("Please provide a reason for the restock request")
         return
       }
 
@@ -244,24 +262,30 @@ export function StockRestockRequest() {
         return
       }
 
-      const { data, error } = await supabase
-        .from("stock_restock_requests")
-        .insert({
-          chemical_id: parseInt(restockForm.chemical_id),
-          requesting_location_id: userData.location_id,
-          quantity_requested: parseInt(restockForm.quantity_requested),
-          reason: restockForm.reason,
-          requested_by: user.id,
-          status: isRegionalManager ? "pending_ho_executive" : "pending_regional",
-          created_at: new Date().toISOString(),
-        })
-        .select()
+      // Create restock request for each line item
+      const createdRequests: any[] = []
+      for (const item of lineItems) {
+        const { data, error } = await supabase
+          .from("stock_restock_requests")
+          .insert({
+            chemical_id: parseInt(item.chemical_id),
+            requesting_location_id: userData.location_id,
+            quantity_requested: parseInt(item.quantity_requested),
+            reason: requestReason,
+            requested_by: user.id,
+            status: isRegionalManager ? "pending_ho_executive" : "pending_regional",
+            created_at: new Date().toISOString(),
+          })
+          .select()
 
-      if (error) throw error
+        if (error) throw error
+        createdRequests.push(data)
+      }
 
-      toast.success("Restock request created successfully")
+      toast.success(`Restock request created successfully with ${lineItems.length} item(s)`)
       setCreateDialogOpen(false)
-      setRestockForm({ chemical_id: "", quantity_requested: "", reason: "" })
+      setLineItems([{ id: "1", chemical_id: "", quantity_requested: "" }])
+      setRequestReason("")
       await Promise.all([loadRestockRequests(), loadPendingApprovals()])
     } catch (error: any) {
       console.error("Error creating restock request:", error)
@@ -269,6 +293,25 @@ export function StockRestockRequest() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const addLineItem = () => {
+    const newId = Math.max(0, ...lineItems.map(item => parseInt(item.id))) + 1
+    setLineItems([...lineItems, { id: newId.toString(), chemical_id: "", quantity_requested: "" }])
+  }
+
+  const removeLineItem = (id: string) => {
+    if (lineItems.length > 1) {
+      setLineItems(lineItems.filter(item => item.id !== id))
+    } else {
+      toast.error("At least one item must remain in the request")
+    }
+  }
+
+  const updateLineItem = (id: string, field: "chemical_id" | "quantity_requested", value: string) => {
+    setLineItems(lineItems.map(item =>
+      item.id === id ? { ...item, [field]: value } : item
+    ))
   }
 
   const handleApproveAsRegionalManager = async (requestId: number) => {
@@ -486,42 +529,71 @@ export function StockRestockRequest() {
                     Request chemicals that you don't currently have in stock. Your request will be reviewed and approved by the appropriate management level.
                   </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <Label>Chemical *</Label>
-                    <Select value={restockForm.chemical_id} onValueChange={(value) =>
-                      setRestockForm({ ...restockForm, chemical_id: value })
-                    }>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select chemical" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {chemicals.map((chem) => (
-                          <SelectItem key={chem.id} value={chem.id.toString()}>
-                            {chem.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="space-y-4 max-h-[400px] overflow-y-auto">
+                  <div className="space-y-3 border rounded-lg p-3 bg-muted/50">
+                    <div className="flex items-center justify-between">
+                      <Label className="font-semibold">Items to Request</Label>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={addLineItem}
+                        className="gap-1"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add Item
+                      </Button>
+                    </div>
 
-                  <div className="space-y-2">
-                    <Label>Quantity Requested *</Label>
-                    <Input
-                      type="number"
-                      value={restockForm.quantity_requested}
-                      onChange={(e) => setRestockForm({ ...restockForm, quantity_requested: e.target.value })}
-                      placeholder="Enter quantity"
-                      min="1"
-                    />
+                    {lineItems.map((item, index) => (
+                      <div key={item.id} className="flex gap-2 items-end bg-white p-2 rounded border">
+                        <div className="flex-1 space-y-1">
+                          <Label className="text-xs">Chemical</Label>
+                          <Select
+                            value={item.chemical_id}
+                            onValueChange={(value) => updateLineItem(item.id, "chemical_id", value)}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select chemical" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {chemicals.map((chem) => (
+                                <SelectItem key={chem.id} value={chem.id.toString()}>
+                                  {chem.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="w-24 space-y-1">
+                          <Label className="text-xs">Qty</Label>
+                          <Input
+                            type="number"
+                            value={item.quantity_requested}
+                            onChange={(e) => updateLineItem(item.id, "quantity_requested", e.target.value)}
+                            placeholder="Qty"
+                            min="1"
+                          />
+                        </div>
+                        {lineItems.length > 1 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-red-600 hover:text-red-700"
+                            onClick={() => removeLineItem(item.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    ))}
                   </div>
 
                   <div className="space-y-2">
                     <Label>Reason for Request *</Label>
                     <Textarea
-                      value={restockForm.reason}
-                      onChange={(e) => setRestockForm({ ...restockForm, reason: e.target.value })}
-                      placeholder="Explain why you need this chemical"
+                      value={requestReason}
+                      onChange={(e) => setRequestReason(e.target.value)}
+                      placeholder="Explain why you need these chemicals"
                       rows={3}
                     />
                   </div>
