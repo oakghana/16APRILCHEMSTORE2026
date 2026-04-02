@@ -1,6 +1,5 @@
 'use client'
 
-// Build cache buster: dept-dropdown-actions-fix-20260331-v10
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -23,6 +22,7 @@ import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { normalizeStoreIssueVoucherData, preparePDFData } from '@/lib/store-issue-voucher-data-mapper'
 import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 
 interface StorekeeperIssuanceDashboardProps {
@@ -72,20 +72,46 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   const handleDownloadVoucher = async (requisition: any) => {
     try {
-      const voucherData = {
+      setIsGeneratingPDF(true)
+      
+      // Normalize and prepare PDF data with all fields properly mapped
+      const normalizedData = await normalizeStoreIssueVoucherData({
         voucherNumber: requisition.voucher_number || `QCC-${requisition.id}`,
+        voucher_number: requisition.voucher_number || `QCC-${requisition.id}`,
         department: requisition.department,
-        officer_rank: requisition.officer_rank,
+        requisition_number: requisition.requisition_number,
+        issue_to: requisition.officer_name,
         officer_name: requisition.officer_name,
+        officer_rank: requisition.officer_rank,
         date_issued: requisition.updated_at,
-        items: requisition.items || [],
-      }
-      const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
-      downloadPDF(pdf, `Chemical-Issuance-${requisition.requisition_number}.pdf`)
+        receiving_location_id: user?.location_id || 1,
+        items: (requisition.items || requisition.requisition_items || []).map((item: any) => ({
+          quantity: item.quantity || item.quantity_figures || 0,
+          unit: item.unit || item.measurement_unit || '',
+          description: item.description || item.chemical_name || '',
+          article: item.article || item.chemical_name || '',
+          rate: item.unit_price || item.rate || 0,
+          unit_price: item.unit_price || 0,
+          current_stock: item.current_stock || 0,
+          credit_to_head: item.credit_to_head || '',
+          credit_to_item: item.credit_to_item || '',
+        })),
+      })
+      
+      // Prepare final PDF data with calculations
+      const pdfData = preparePDFData(normalizedData)
+      
+      // Generate PDF using enhanced function
+      const pdf = generateChemicalIssuanceVoucherPDF(pdfData)
+      
+      // Download
+      downloadPDF(pdf, `Chemical-Issuance-${requisition.requisition_number || requisition.id}.pdf`)
       systemToasts.success('Downloaded', `Voucher ${requisition.requisition_number} downloaded successfully`)
     } catch (error) {
       systemToasts.error('Download Failed', 'Failed to generate voucher PDF')
       console.error('PDF generation error:', error)
+    } finally {
+      setIsGeneratingPDF(false)
     }
   }
 
