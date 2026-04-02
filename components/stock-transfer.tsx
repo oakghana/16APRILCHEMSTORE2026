@@ -1118,10 +1118,6 @@ export function StockTransfer() {
                   All Transfers
                 </TabsTrigger>
               )}
-              <TabsTrigger value="stocks">
-                <Building2 className="h-4 w-4 mr-2" />
-                District Stocks
-              </TabsTrigger>
               {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
                 <TabsTrigger value="request-chemical">
                   <Package className="h-4 w-4 mr-2" />
@@ -1412,53 +1408,6 @@ export function StockTransfer() {
             </ScrollArea>
           </TabsContent>
         )}
-
-        <TabsContent value="stocks" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>District Stock Levels</CardTitle>
-              <CardDescription>
-                Current stock levels across districts in your region
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ScrollArea className="h-[400px]">
-                <div className="space-y-4">
-                  {districts.map((district) => {
-                    const stocks = districtStocks.filter(
-                      (s) => s.location_id === district.id
-                    )
-                    return (
-                      <div key={district.id} className="border rounded-lg p-4">
-                        <div className="flex items-center gap-2 mb-3">
-                          <Building2 className="h-4 w-4 text-primary" />
-                          <h4 className="font-semibold">{district.name}</h4>
-                        </div>
-                        {stocks.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">No stock</p>
-                        ) : (
-                          <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                            {stocks.map((stock, idx) => (
-                              <div
-                                key={idx}
-                                className="p-2 bg-muted rounded text-sm"
-                              >
-                                <div className="font-medium">{stock.chemical_name}</div>
-                                <div className="text-muted-foreground">
-                                  {stock.current_stock} {stock.unit}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              </ScrollArea>
-            </CardContent>
-          </Card>
-        </TabsContent>
 
         {/* Request Chemical Tab — for District/Zonal Officers and Regional Managers */}
         {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
