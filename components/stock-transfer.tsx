@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
@@ -771,10 +771,12 @@ export function StockTransfer() {
     }
   }
 
-  const availableStockForTransfer = districtStocks.filter(
-    s => s.location_id === parseInt(transferForm.from_district_id) &&
-         s.chemical_id === parseInt(transferForm.chemical_id)
-  )[0]?.current_stock || 0
+  const availableStockForTransfer = useMemo(() => {
+    return districtStocks.filter(
+      s => s.location_id === parseInt(transferForm.from_district_id) &&
+           s.chemical_id === parseInt(transferForm.chemical_id)
+    )[0]?.current_stock || 0
+  }, [districtStocks, transferForm.from_district_id, transferForm.chemical_id])
 
   // Access check: Allow Regional Store Keepers, District Officers, Zonal Officers, Regional Managers, HO roles, and Admin
   // DSK role removed - District Officer now handles all district operations
@@ -1334,9 +1336,6 @@ export function StockTransfer() {
                         )}
                       </div>
                     )
-                  })}
-                </div>
-              </ScrollArea>
             </CardContent>
           </Card>
         </TabsContent>
