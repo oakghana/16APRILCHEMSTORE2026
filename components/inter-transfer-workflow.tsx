@@ -864,7 +864,7 @@ export function InterTransferWorkflow() {
               <div>
                 <p className="font-medium">District Level</p>
                 <p className="text-muted-foreground">
-                  District Officer initiates → Regional Manager approves → District SK executes
+                  District Officer initiates → Zonal Officer approves → District Officer executes
                 </p>
               </div>
             </div>
