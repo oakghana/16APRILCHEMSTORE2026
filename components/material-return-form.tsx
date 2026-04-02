@@ -15,15 +15,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Label } from '@/components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { processStockTransaction, transferStock } from '@/lib/stock-transaction-processor';
@@ -83,7 +74,7 @@ interface MaterialReturnForm {
   officer_in_charge: string;
   officer_in_charge_id: number | null;
   items: ReturnItem[];
-  status: 'draft' | 'submitted' | 'pending_zonal' | 'pending_regional_manager' | 'approved' | 'rejected';
+  status: 'draft' | 'submitted' | 'approved' | 'rejected';
   created_by: string;
 }
 
@@ -114,15 +105,6 @@ export function MaterialReturnFormComponent() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [accountsHead, setAccountsHead] = useState<User | null>(null);
   const [locationChemicalStock, setLocationChemicalStock] = useState<ChemicalStock[]>([]);
-  const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
-  const [approvalRemarks, setApprovalRemarks] = useState('');
-  const [approvalAction, setApprovalAction] = useState<'approve' | 'reject'>('approve');
-  const [selectedReturn, setSelectedReturn] = useState<any>(null);
-
-  const roleName = user?.user_roles?.name || '';
-  const isZonalOfficer = roleName === 'Zonal Officer';
-  const isRegionalManager = roleName === 'Regional Manager';
-  const isHOStorKeeper = roleName === 'Head Office Central Stores Keeper';
 
   useEffect(() => {
     loadLocations();
@@ -248,7 +230,9 @@ export function MaterialReturnFormComponent() {
       }));
 
       setLocationChemicalStock(transformedData);
+      console.log('[v0] Loaded chemicals for location:', locationId, transformedData);
     } catch (error) {
+      console.error('[v0] Error loading location chemicals:', error);
       toast({ title: 'Error', description: 'Failed to load chemicals for location', variant: 'destructive' });
     }
   };
@@ -292,109 +276,12 @@ export function MaterialReturnFormComponent() {
         return <Badge className="bg-green-100 text-green-800 gap-1"><CheckCircle2 className="h-3 w-3" />Approved</Badge>;
       case 'submitted':
         return <Badge className="bg-blue-100 text-blue-800 gap-1"><Clock className="h-3 w-3" />Submitted</Badge>;
-      case 'pending_zonal':
-        return <Badge className="bg-yellow-100 text-yellow-800 gap-1"><Clock className="h-3 w-3" />Pending Zonal</Badge>;
-      case 'pending_regional_manager':
-        return <Badge className="bg-orange-100 text-orange-800 gap-1"><Clock className="h-3 w-3" />Pending Reg. Manager</Badge>;
-      case 'zonal_approved':
-        return <Badge className="bg-teal-100 text-teal-800 gap-1"><CheckCircle2 className="h-3 w-3" />Zonal Approved</Badge>;
       case 'processed':
         return <Badge className="bg-purple-100 text-purple-800 gap-1"><CheckCircle2 className="h-3 w-3" />Processed</Badge>;
       case 'rejected':
         return <Badge className="bg-red-100 text-red-800 gap-1"><XCircle className="h-3 w-3" />Rejected</Badge>;
-      case 'draft':
-        return <Badge variant="outline" className="gap-1"><Clock className="h-3 w-3" />Draft</Badge>;
       default:
         return <Badge variant="outline">{status}</Badge>;
-    }
-  };
-
-  const openApprovalDialog = (ret: any, action: 'approve' | 'reject') => {
-    setSelectedReturn(ret);
-    setApprovalAction(action);
-    setApprovalRemarks('');
-    setApprovalDialogOpen(true);
-  };
-
-  const handleApprovalAction = async () => {
-    if (!selectedReturn) return;
-    setLoading(true);
-    try {
-      const userId = user?.id;
-      const approving = approvalAction === 'approve';
-
-      // Determine next status
-      let nextStatus: string;
-      if (!approving) {
-        nextStatus = 'rejected';
-      } else if (selectedReturn.status === 'pending_zonal') {
-        // Zonal Officer approves → goes to Regional Manager
-        nextStatus = 'pending_regional_manager';
-      } else if (selectedReturn.status === 'pending_regional_manager') {
-        // Regional Manager approves → approved (RSK will receive/process)
-        nextStatus = 'approved';
-      } else if (selectedReturn.status === 'approved') {
-        // HO Storekeeper processes (confirms receipt + transfers stock)
-        nextStatus = 'processed';
-      } else {
-        nextStatus = approving ? 'approved' : 'rejected';
-      }
-
-      // Update the material_returns status
-      const { error: updateError } = await supabase
-        .from('material_returns')
-        .update({ status: nextStatus, updated_at: new Date().toISOString() })
-        .eq('id', selectedReturn.id);
-
-      if (updateError) throw updateError;
-
-      // Log in goods_return_approvals
-      await supabase.from('goods_return_approvals').insert({
-        return_request_id: selectedReturn.id,
-        approver_id: userId,
-        approver_role: roleName,
-        status: approving ? 'approved' : 'rejected',
-        comments: approvalRemarks || null,
-        created_at: new Date().toISOString(),
-      });
-
-      // If final approval (approved → processed), transfer stock
-      if (approving && (selectedReturn.status === 'approved' || nextStatus === 'processed')) {
-        const { data: items } = await supabase
-          .from('material_return_items')
-          .select('chemical_id, quantity')
-          .eq('return_id', selectedReturn.id);
-
-        if (items && items.length > 0) {
-          const headOffice = locations.find((l) => l.type === 'head_office' || l.name.toLowerCase().includes('head office'));
-          if (headOffice) {
-            for (const item of items) {
-              await transferStock(
-                item.chemical_id.toString(),
-                selectedReturn.from_location_id.toString(),
-                headOffice.id.toString(),
-                item.quantity,
-                userId,
-                selectedReturn.id.toString()
-              );
-            }
-          }
-        }
-      }
-
-      const actionLabel = approving ? 'approved' : 'rejected';
-      toast({
-        title: 'Success',
-        description: `Return ${selectedReturn.return_number} has been ${actionLabel}.`,
-      });
-
-      setApprovalDialogOpen(false);
-      setSelectedReturn(null);
-      loadReturns();
-    } catch (error: any) {
-      toast({ title: 'Error', description: error.message || 'Action failed.', variant: 'destructive' });
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -476,18 +363,11 @@ export function MaterialReturnFormComponent() {
       const user = stored ? JSON.parse(stored) : null
       if (!user) throw new Error('User not found');
 
-      // Determine initial status based on submitter role and whether it's a draft
-      let submitStatus: string = formData.status;
-      if (formData.status !== 'draft') {
-        const submitterRole = user?.user_roles?.name || '';
-        if (submitterRole === 'District Officer') {
-          submitStatus = 'pending_zonal';
-        } else if (submitterRole === 'Regional Store Keeper') {
-          submitStatus = 'pending_regional_manager';
-        } else {
-          submitStatus = 'submitted';
-        }
-      }
+      // Get selected location name
+      const selectedLocation = locations.find(loc => loc.id === formData.from_location_id);
+      const locationName = selectedLocation?.name || 'Unknown Location';
+
+      console.log('[v0] Submitting material return:', { formNumber: formData.form_number, status: formData.status });
 
       // Insert main form
       const { data: insertedForm, error: formError } = await supabase
@@ -500,7 +380,7 @@ export function MaterialReturnFormComponent() {
           officer_in_charge_id: formData.officer_in_charge_id,
           receiving_officer_signature: formData.receiving_officer,
           officer_in_charge_signature: formData.officer_in_charge,
-          status: submitStatus,
+          status: formData.status,
           from_user_id: user.user.id,
           created_at: new Date().toISOString(),
         })
@@ -510,8 +390,9 @@ export function MaterialReturnFormComponent() {
       if (!insertedForm || insertedForm.length === 0) throw new Error('Failed to create material return');
 
       const returnId = insertedForm[0].id;
+      console.log('[v0] Created material return with id:', returnId);
 
-      // Insert items
+      // Insert items with chemical details
       const validItems = formData.items.filter((item) => item.chemical_id);
       
       if (validItems.length > 0) {
@@ -532,13 +413,39 @@ export function MaterialReturnFormComponent() {
           .insert(itemsToInsert);
 
         if (itemsError) throw itemsError;
-      }
 
-      // NOTE: Stock transfer happens only when the receiving storekeeper approves (not on submit)
+        console.log('[v0] Inserted material return items:', itemsToInsert.length);
+
+        // Process stock transfer: deduct from location, add to Head Office
+        for (const item of validItems) {
+          try {
+            // Find Head Office location
+            const headOffice = locations.find((l) => l.type === 'head_office' || l.name.toLowerCase().includes('head office'));
+            
+            if (headOffice && item.chemical_id) {
+              // Use stock transaction processor to transfer stock
+              const transferResult = await transferStock(
+                item.chemical_id.toString(),
+                formData.from_location_id!.toString(),
+                headOffice.id.toString(),
+                item.quantity,
+                user.user.id,
+                formData.id
+              );
+              
+              if (!transferResult.success) {
+                console.warn('[v0] Warning: Stock transfer failed', transferResult.error);
+              }
+            }
+          } catch (txError) {
+            console.warn('[v0] Stock transfer error:', txError);
+          }
+        }
+      }
 
       toast({
         title: 'Success',
-        description: `Material Return ${formData.form_number} ${submitStatus === 'draft' ? 'saved as draft' : 'submitted for approval'} successfully!`,
+        description: `Material Return ${formData.form_number} ${formData.status === 'draft' ? 'saved as draft' : 'submitted'} successfully!`,
       });
 
       // Reset form
@@ -573,6 +480,8 @@ export function MaterialReturnFormComponent() {
 
   const handleDownloadReturn = async (returnId: string, returnNumber: string) => {
     try {
+      console.log('[v0] Downloading return:', returnNumber);
+      
       const { data: returnData, error: fetchError } = await supabase
         .from('material_returns')
         .select('*')
@@ -670,11 +579,13 @@ export function MaterialReturnFormComponent() {
 
       sonnerToast.success(`Downloaded Material Return ${returnNumber}`)
     } catch (error) {
+      console.error('[v0] Error downloading return:', error);
       sonnerToast.error('Failed to download return document')
     }
   };
 
   const handleEditReturn = (ret: any) => {
+    console.log('[v0] Editing return:', ret.return_number);
     // Pre-fill form with existing data
     setFormData({
       id: ret.id,
@@ -759,14 +670,11 @@ export function MaterialReturnFormComponent() {
               </Card>
             ) : (
               returnsList.map((ret) => {
-                const canProcess = ret.status === 'approved' && isHOStorKeeper;
-                const canApproveZonal = ret.status === 'pending_zonal' && isZonalOfficer;
-                const canApproveRegional = ret.status === 'pending_regional_manager' && isRegionalManager;
-                const isEditable = !['approved', 'processed', 'rejected'].includes(ret.status);
+                const canProcess = ret.status === 'approved';
                 return (
                   <Card
                     key={ret.id}
-                    className={`mb-3 transition-shadow ${canProcess ? 'border-green-300 shadow-sm hover:shadow-md' : canApproveZonal || canApproveRegional ? 'border-yellow-300 shadow-sm' : ''}`}
+                    className={`mb-3 transition-shadow ${canProcess ? 'border-green-300 shadow-sm hover:shadow-md' : ''}`}
                   >
                     <CardContent className="p-4">
                       <div className="flex items-start justify-between gap-4">
@@ -781,14 +689,14 @@ export function MaterialReturnFormComponent() {
                             {ret.receiving_officer_signature && <p>Receiving Officer: {ret.receiving_officer_signature}</p>}
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-2 shrink-0 justify-end">
+                        <div className="flex gap-2 shrink-0">
                           {/* Edit Button */}
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => handleEditReturn(ret)}
-                            disabled={loading || !isEditable}
-                            title={!isEditable ? 'Cannot edit this return' : 'Edit this return'}
+                            disabled={loading || ret.status === 'approved'}
+                            title={ret.status === 'approved' ? 'Cannot edit approved returns' : 'Edit this return'}
                           >
                             <Edit2 className="h-4 w-4 mr-1" />
                             Edit
@@ -806,66 +714,16 @@ export function MaterialReturnFormComponent() {
                             Download
                           </Button>
                           
-                          {/* Approval Buttons for Zonal Officer */}
-                          {canApproveZonal && (
-                            <>
-                              <Button
-                                size="sm"
-                                className="bg-green-600 hover:bg-green-700 gap-1"
-                                onClick={() => openApprovalDialog(ret, 'approve')}
-                                disabled={loading}
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-red-300 text-red-600 hover:bg-red-50 gap-1"
-                                onClick={() => openApprovalDialog(ret, 'reject')}
-                                disabled={loading}
-                              >
-                                <XCircle className="h-4 w-4" />
-                                Reject
-                              </Button>
-                            </>
-                          )}
-
-                          {/* Approval Buttons for Regional Manager */}
-                          {canApproveRegional && (
-                            <>
-                              <Button
-                                size="sm"
-                                className="bg-green-600 hover:bg-green-700 gap-1"
-                                onClick={() => openApprovalDialog(ret, 'approve')}
-                                disabled={loading}
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                                Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="border-red-300 text-red-600 hover:bg-red-50 gap-1"
-                                onClick={() => openApprovalDialog(ret, 'reject')}
-                                disabled={loading}
-                              >
-                                <XCircle className="h-4 w-4" />
-                                Reject
-                              </Button>
-                            </>
-                          )}
-
-                          {/* Process Button for HO Storekeeper — triggers stock transfer */}
+                          {/* Process Button */}
                           {canProcess && (
                             <Button
                               size="sm"
                               className="bg-green-600 hover:bg-green-700 gap-1"
-                              onClick={() => openApprovalDialog(ret, 'approve')}
+                              onClick={() => handleProcessReturn(ret)}
                               disabled={loading}
                             >
                               <CheckCircle2 className="h-4 w-4" />
-                              Confirm Receipt
+                              Process
                             </Button>
                           )}
                         </div>
@@ -1172,55 +1030,6 @@ export function MaterialReturnFormComponent() {
           </Card>
         </TabsContent>
       </Tabs>
-
-      {/* Approval / Rejection Dialog */}
-      <Dialog open={approvalDialogOpen} onOpenChange={setApprovalDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {approvalAction === 'approve'
-                ? selectedReturn?.status === 'approved'
-                  ? 'Confirm Receipt'
-                  : 'Approve Material Return'
-                : 'Reject Material Return'}
-            </DialogTitle>
-            <DialogDescription>
-              {selectedReturn?.return_number} — {approvalAction === 'approve'
-                ? selectedReturn?.status === 'approved'
-                  ? 'Confirm receipt and transfer stock to this location.'
-                  : 'Approve this material return to proceed to the next stage.'
-                : 'Reject this material return and notify the submitter.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="py-2">
-            <Label htmlFor="approval-remarks" className="text-sm font-medium">
-              Remarks {approvalAction === 'reject' && <span className="text-red-500">*</span>}
-            </Label>
-            <Textarea
-              id="approval-remarks"
-              className="mt-1"
-              placeholder={approvalAction === 'approve' ? 'Optional remarks...' : 'Reason for rejection (required)'}
-              value={approvalRemarks}
-              onChange={(e) => setApprovalRemarks(e.target.value)}
-              rows={3}
-            />
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setApprovalDialogOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleApprovalAction}
-              disabled={loading || (approvalAction === 'reject' && !approvalRemarks.trim())}
-              className={approvalAction === 'approve' ? 'bg-green-600 hover:bg-green-700' : 'bg-red-600 hover:bg-red-700'}
-            >
-              {loading ? 'Processing...' : approvalAction === 'approve' ? 'Confirm Approval' : 'Confirm Rejection'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

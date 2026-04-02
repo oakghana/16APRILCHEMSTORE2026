@@ -136,6 +136,8 @@ export function RoleManagement() {
         countMap[u.role_id] = (countMap[u.role_id] || 0) + 1
       })
 
+      console.log("[v0] Loaded roles:", rolesData)
+
       setRoles(
         (rolesData || []).map((r) => ({
           ...r,
@@ -169,6 +171,7 @@ export function RoleManagement() {
       active: role.active,
       permissions: role.permissions && Object.keys(role.permissions).length > 0 ? role.permissions : {},
     })
+    console.log("[v0] Opening edit dialog for role:", role.name, "permissions:", role.permissions)
     setShowDialog(true)
   }
 
@@ -202,6 +205,8 @@ export function RoleManagement() {
         permissions: formData.permissions,
         updated_at: new Date().toISOString(),
       }
+
+      console.log("[v0] Saving role with payload:", payload)
 
       if (editingRole) {
         const { error } = await supabase.from("user_roles").update(payload).eq("id", editingRole.id)

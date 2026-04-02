@@ -739,8 +739,8 @@ export function RegionalStockTransfer() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-md">
-                  <p className="text-sm text-blue-900">
+                <div className="p-3 bg-red-600 rounded-md">
+                  <p className="text-sm text-white">
                     <strong>Note:</strong> The Head Office Executive will determine the source and destination regions during review and approval.
                   </p>
                 </div>
@@ -795,7 +795,7 @@ export function RegionalStockTransfer() {
                   />
                 </div>
 
-                <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-800">
+                <div className="p-3 bg-red-600 rounded-lg text-sm text-white">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4" />
                     <span>

@@ -83,7 +83,9 @@ export function AuditTrailViewer() {
         offset: (currentPage - 1) * pageSize,
       }
 
+      console.log("[v0] Searching audit logs with filters:", searchFilters)
       const { data, count } = await auditLogger.searchAuditLogs(searchFilters)
+      console.log("[v0] Audit logs loaded:", { count, dataLength: data?.length })
 
       setAuditLogs(data)
       setTotalCount(count)

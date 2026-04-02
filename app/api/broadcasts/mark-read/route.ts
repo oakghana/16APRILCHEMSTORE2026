@@ -48,6 +48,12 @@ export async function POST(request: NextRequest) {
 
     if (error) throw error
 
+    console.log("[v0] Marked broadcasts as read:", {
+      recipient_id: actualRecipientId,
+      message_count: messageIds.length,
+      timestamp: new Date().toISOString(),
+    })
+
     return NextResponse.json({
       success: true,
       message: `${messageIds.length} message(s) marked as read`,

@@ -424,9 +424,9 @@ export function BatchInspectionRequest() {
           </DialogHeader>
 
           {/* Info banner about auto-population and removal */}
-          <Alert className="bg-blue-50 border-blue-200">
-            <AlertTriangle className="h-4 w-4 text-blue-600" />
-            <AlertDescription className="text-blue-800 text-sm">
+          <Alert className="bg-red-600 border-red-700">
+            <AlertTriangle className="h-4 w-4 text-white" />
+            <AlertDescription className="text-white text-sm">
               <strong>Auto-Population:</strong> All uninspected batches are pre-selected. Inspected batches are automatically removed from this list to prevent duplicate inspections. You can deselect specific batches if needed.
             </AlertDescription>
           </Alert>

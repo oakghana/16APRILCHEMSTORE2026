@@ -24,6 +24,8 @@ export async function POST(request: NextRequest) {
 
     const payload: BroadcastPayload = await request.json()
 
+    console.log("[v0] Broadcast payload received:", payload)
+
     // Validate required fields
     if (!payload.title || !payload.content || !payload.broadcast_type) {
       return NextResponse.json({ 
@@ -51,8 +53,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (!currentUser) {
+      console.log("[v0] User not found")
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
+
+    console.log("[v0] Current user found:", currentUser.full_name, currentUser.user_roles?.name)
 
     // Check permissions
     const roleName = currentUser.user_roles?.name?.toLowerCase() || ""
@@ -61,6 +66,8 @@ export async function POST(request: NextRequest) {
       roleName.includes("regional store keeper") ||
       roleName.includes("district store keeper") ||
       roleName.includes("head office central stores keeper")
+
+    console.log("[v0] Role name:", roleName, "Can broadcast:", canBroadcast)
 
     if (!canBroadcast) {
       return NextResponse.json({ 
@@ -89,8 +96,11 @@ export async function POST(request: NextRequest) {
       .single()
 
     if (broadcastError || !broadcast) {
+      console.log("[v0] Broadcast insert error:", broadcastError)
       throw broadcastError
     }
+
+    console.log("[v0] Broadcast created:", broadcast.id)
 
     // Get recipient list based on broadcast type
     let recipientIds: number[] = []
@@ -101,7 +111,9 @@ export async function POST(request: NextRequest) {
         .select("id")
         .eq("status", "active")
 
-      if (!recipientError && recipients) {
+      if (recipientError) {
+        console.log("[v0] Error fetching recipients:", recipientError)
+      } else if (recipients) {
         recipientIds = recipients
           .filter((u: any) => u.id !== currentUser.id)
           .map((u: any) => u.id)
@@ -113,7 +125,9 @@ export async function POST(request: NextRequest) {
         .in("location_id", payload.target_location_ids)
         .eq("status", "active")
 
-      if (!recipientError && recipients) {
+      if (recipientError) {
+        console.log("[v0] Error fetching location recipients:", recipientError)
+      } else if (recipients) {
         recipientIds = recipients
           .filter((u: any) => u.id !== currentUser.id)
           .map((u: any) => u.id)
@@ -125,12 +139,16 @@ export async function POST(request: NextRequest) {
         .in("region_id", payload.target_region_ids)
         .eq("status", "active")
 
-      if (!recipientError && recipients) {
+      if (recipientError) {
+        console.log("[v0] Error fetching region recipients:", recipientError)
+      } else if (recipients) {
         recipientIds = recipients
           .filter((u: any) => u.id !== currentUser.id)
           .map((u: any) => u.id)
       }
     }
+
+    console.log("[v0] Found", recipientIds.length, "recipients")
 
     // Create broadcast_recipients entries
     if (recipientIds.length > 0) {
@@ -145,9 +163,12 @@ export async function POST(request: NextRequest) {
         .insert(recipientEntries)
 
       if (recipientInsertError) {
+        console.log("[v0] Error inserting recipients:", recipientInsertError)
         throw recipientInsertError
       }
     }
+
+    console.log("[v0] Broadcast sent successfully")
 
     return NextResponse.json({
       success: true,

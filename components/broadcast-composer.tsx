@@ -127,6 +127,17 @@ export function BroadcastComposer({
 
     setLoading(true)
     try {
+      console.log("[v0] Sending broadcast with payload:", {
+        title: formData.title,
+        content: formData.content,
+        priority,
+        broadcast_type: broadcastType,
+        target_location_ids: selectedLocations,
+        target_region_ids: selectedRegions,
+        sender_id: currentUser?.id,
+        sender_email: currentUser?.email,
+      })
+
       const response = await fetch("/api/broadcasts/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -143,8 +154,10 @@ export function BroadcastComposer({
       })
 
       const data = await response.json()
+      console.log("[v0] API response:", response.status, data)
 
       if (!response.ok) {
+        console.error("[v0] API error:", data.error)
         throw new Error(data.error || "Failed to send broadcast")
       }
 

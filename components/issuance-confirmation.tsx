@@ -124,6 +124,8 @@ export function IssuanceConfirmation() {
       const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
 
+      console.log("[v0] Pending issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
+
       if (error) throw error
 
       // Fetch related data
@@ -202,6 +204,8 @@ export function IssuanceConfirmation() {
       
       const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
+
+      console.log("[v0] Sent issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
 
       if (error) throw error
 
@@ -349,6 +353,8 @@ export function IssuanceConfirmation() {
       setLoading(true)
       const supabase = createClient()
 
+      console.log("[v0] Confirming issuance:", selectedIssuance.id)
+
       // Update issuance confirmation status
       const { error: updateError } = await supabase
         .from("chemical_issuances")
@@ -357,18 +363,28 @@ export function IssuanceConfirmation() {
         })
         .eq("id", selectedIssuance.id)
 
-      if (updateError) throw updateError
+      if (updateError) {
+        console.error("[v0] Update error:", updateError)
+        throw updateError
+      }
+
+      console.log("[v0] Issuance updated to confirmed")
 
       // Now deduct from sender's stock and add to receiver's stock
+      // Get chemical and location info
       const { data: issuanceData, error: fetchError } = await supabase
         .from("chemical_issuances")
         .select("chemical_id, from_location_id, to_location_id, number_of_units")
         .eq("id", selectedIssuance.id)
         .single()
 
-      if (!fetchError && issuanceData) {
+      if (fetchError) {
+        console.error("[v0] Fetch error:", fetchError)
+      }
+
+      if (issuanceData) {
         // Transfer stock from sender to receiver using stock transaction processor
-        await transferStock(
+        const result = await transferStock(
           issuanceData.chemical_id.toString(),
           issuanceData.from_location_id.toString(),
           issuanceData.to_location_id.toString(),
@@ -376,15 +392,26 @@ export function IssuanceConfirmation() {
           user.user.id,
           selectedIssuance.id.toString()
         )
+        
+        if (!result.success) {
+          console.error("[v0] Stock transfer failed:", result.error)
+        } else {
+          console.log("[v0] Stock transferred successfully. Previous:", result.previous_stock, "New:", result.new_stock)
+        }
       }
 
       // Mark the chemical_requisition as fully 'inactive' now that receipt is confirmed.
+      // Find the requisition by requisition_number from the issuance record.
       if (selectedIssuance.requisition_number) {
-        await supabase
+        const { error: reqStatusError } = await supabase
           .from("chemical_requisitions")
           .update({ status: "inactive", updated_at: new Date().toISOString() })
           .eq("requisition_number", selectedIssuance.requisition_number)
-          .eq("status", "issued")
+          .eq("status", "issued") // only update if still in 'issued' state
+
+        if (reqStatusError) {
+          console.error("[v0] Error finalizing requisition status:", reqStatusError)
+        }
       }
 
       // Create notification for the issuer
@@ -395,7 +422,9 @@ export function IssuanceConfirmation() {
         .single()
 
       if (issuance?.issued_by) {
-        await supabase.from("notifications").insert({
+        console.log("[v0] Sending confirmation notification to issuer:", issuance.issued_by)
+        
+        const { error: notifError } = await supabase.from("notifications").insert({
           recipient_id: issuance.issued_by,
           notification_type_id: "issuance_confirmed",
           title: "Issuance Confirmed",
@@ -403,7 +432,11 @@ export function IssuanceConfirmation() {
           severity: "INFO",
           data: { issuance_id: selectedIssuance.id },
         })
+        
+        if (notifError) console.error("[v0] Notification error:", notifError)
       }
+
+      console.log("[v0] Issuance confirmation complete")
 
       toast.success("Issuance confirmed successfully!", {
         description: `Stock has been updated for ${selectedIssuance.chemical_name}`,

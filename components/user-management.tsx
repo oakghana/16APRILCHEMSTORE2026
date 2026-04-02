@@ -68,6 +68,7 @@ export function UserManagement() {
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([])
+  const [zones, setZones] = useState<{ id: number; name: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [viewDialogOpen, setViewDialogOpen] = useState(false)
@@ -85,6 +86,7 @@ export function UserManagement() {
     employee_id: "",
     role_id: "",
     location_id: "",
+    zone_id: "",
     department: "",
     password: "",
   })
@@ -99,6 +101,7 @@ export function UserManagement() {
     loadRoles()
     loadLocations()
     loadDepartments()
+    loadZones()
     const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
     if (savedTheme) { setTheme(savedTheme); applyTheme(savedTheme) }
   }, [])
@@ -192,6 +195,7 @@ export function UserManagement() {
         qcc_locations: locationsMap.get(user.location_id) || null,
       }))
 
+      console.log("[v0] Users loaded successfully:", enrichedUsers.length)
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)
@@ -242,6 +246,21 @@ export function UserManagement() {
     }
   }
 
+  const loadZones = async () => {
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("zones")
+        .select("id, name")
+        .eq("active", true)
+        .order("name", { ascending: true })
+      if (error) throw error
+      setZones(data || [])
+    } catch (error) {
+      console.error("Error loading zones:", error)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -249,17 +268,25 @@ export function UserManagement() {
       const supabase = createClient()
 
       if (editingUser) {
+        const updateData: any = {
+          full_name: formData.full_name,
+          email: formData.email,
+          employee_id: formData.employee_id,
+          role_id: Number.parseInt(formData.role_id),
+          location_id: Number.parseInt(formData.location_id),
+          department: formData.department,
+          updated_at: new Date().toISOString(),
+        }
+        
+        // Add zone_id if the selected role is "Zonal Officer"
+        const selectedRole = roles.find(r => r.id.toString() === formData.role_id)
+        if (selectedRole?.name === "Zonal Officer" && formData.zone_id) {
+          updateData.zone_id = Number.parseInt(formData.zone_id)
+        }
+        
         const { error } = await supabase
           .from("qcc_users")
-          .update({
-            full_name: formData.full_name,
-            email: formData.email,
-            employee_id: formData.employee_id,
-            role_id: Number.parseInt(formData.role_id),
-            location_id: Number.parseInt(formData.location_id),
-            department: formData.department,
-            updated_at: new Date().toISOString(),
-          })
+          .update(updateData)
           .eq("id", editingUser.id)
 
         if (error) throw error
@@ -268,7 +295,7 @@ export function UserManagement() {
           position: "bottom-left",
         })
       } else {
-        const { error } = await supabase.from("qcc_users").insert({
+        const insertData: any = {
           full_name: formData.full_name,
           email: formData.email,
           employee_id: formData.employee_id,
@@ -277,7 +304,15 @@ export function UserManagement() {
           department: formData.department,
           password_hash: formData.password, // In production, hash this
           status: "active",
-        })
+        }
+        
+        // Add zone_id if the selected role is "Zonal Officer"
+        const selectedRole = roles.find(r => r.id.toString() === formData.role_id)
+        if (selectedRole?.name === "Zonal Officer" && formData.zone_id) {
+          insertData.zone_id = Number.parseInt(formData.zone_id)
+        }
+        
+        const { error } = await supabase.from("qcc_users").insert(insertData)
 
         if (error) throw error
 
@@ -667,6 +702,27 @@ export function UserManagement() {
                     emptyMessage="No locations found."
                   />
                 </div>
+
+                {/* Show Zone field only for Zonal Officer role */}
+                {(() => {
+                  const selectedRole = roles.find(r => r.id.toString() === formData.role_id)
+                  return selectedRole?.name === "Zonal Officer" ? (
+                    <div className="space-y-2">
+                      <Label htmlFor="zone" className="text-sm font-medium flex items-center gap-2">
+                        <MapPin className="h-4 w-4 text-muted-foreground" />
+                        Zone *
+                      </Label>
+                      <SearchableSelect
+                        options={zones.map((z) => ({ value: z.id.toString(), label: z.name }))}
+                        value={formData.zone_id}
+                        onValueChange={(value) => setFormData({ ...formData, zone_id: value })}
+                        placeholder="Select zone"
+                        searchPlaceholder="Search zones..."
+                        emptyMessage="No zones found."
+                      />
+                    </div>
+                  ) : null
+                })()
                 <div className="space-y-2">
                   <Label htmlFor="department" className="text-sm font-medium">
                     Department *
