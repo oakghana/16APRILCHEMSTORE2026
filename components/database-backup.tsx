@@ -997,70 +997,70 @@ export function DatabaseBackup() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Reset Chemical Transactions */}
+      <Card className="border-destructive/50 bg-destructive/5 shadow-sm">
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-lg bg-destructive/20 flex items-center justify-center">
+              <RotateCcw className="h-5 w-5 text-destructive" />
+            </div>
+            <div>
+              <CardTitle className="text-base font-semibold text-foreground">Reset Chemical Transactions</CardTitle>
+              <CardDescription className="text-muted-foreground">
+                Permanently delete all chemical transaction data. System and user data will be preserved.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
+            <p className="text-sm text-foreground mb-3 font-medium">Data that will be DELETED:</p>
+            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
+              <li>Chemical requisitions and items</li>
+              <li>Chemical issuances and receipts</li>
+              <li>Chemical usage logs and approvals</li>
+              <li>Stock and inventory movements</li>
+              <li>Waybills and transfers</li>
+              <li>Material returns and inspections</li>
+              <li>All chemical transaction histories</li>
+            </ul>
+            <p className="text-xs text-foreground mt-3 font-medium">Data that will be PRESERVED:</p>
+            <ul className="text-xs text-primary space-y-1 ml-4 list-disc">
+              <li>User accounts and roles</li>
+              <li>System authentication logs</li>
+              <li>Chemical master data (chemicals, units, categories)</li>
+              <li>Locations, regions, and zones</li>
+              <li>Suppliers and system settings</li>
+            </ul>
+          </div>
+
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex gap-3">
+            <ShieldCheck className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="text-sm text-amber-900">
+              <p className="font-medium mb-1">Important: A full backup is required before reset</p>
+              <p className="text-amber-800">Click "Proceed" to backup your database first, then confirm the reset.</p>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              variant="destructive"
+              onClick={() => setShowBackupPrompt(true)}
+              disabled={isResettingChemicals || isCleaningData}
+              className="gap-2"
+            >
+              {isResettingChemicals ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RotateCcw className="h-4 w-4" />
+              )}
+              {isResettingChemicals ? "Resetting..." : "Reset Chemical Data"}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
     </div>
-
-    {/* Reset Chemical Transactions */}
-    <Card className="border-destructive/50 bg-destructive/5 shadow-sm">
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-destructive/20 flex items-center justify-center">
-            <RotateCcw className="h-5 w-5 text-destructive" />
-          </div>
-          <div>
-            <CardTitle className="text-base font-semibold text-foreground">Reset Chemical Transactions</CardTitle>
-            <CardDescription className="text-muted-foreground">
-              Permanently delete all chemical transaction data. System and user data will be preserved.
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
-          <p className="text-sm text-foreground mb-3 font-medium">Data that will be DELETED:</p>
-          <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
-            <li>Chemical requisitions and items</li>
-            <li>Chemical issuances and receipts</li>
-            <li>Chemical usage logs and approvals</li>
-            <li>Stock and inventory movements</li>
-            <li>Waybills and transfers</li>
-            <li>Material returns and inspections</li>
-            <li>All chemical transaction histories</li>
-          </ul>
-          <p className="text-xs text-foreground mt-3 font-medium">Data that will be PRESERVED:</p>
-          <ul className="text-xs text-primary space-y-1 ml-4 list-disc">
-            <li>User accounts and roles</li>
-            <li>System authentication logs</li>
-            <li>Chemical master data (chemicals, units, categories)</li>
-            <li>Locations, regions, and zones</li>
-            <li>Suppliers and system settings</li>
-          </ul>
-        </div>
-
-        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 flex gap-3">
-          <ShieldCheck className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="text-sm text-amber-900">
-            <p className="font-medium mb-1">Important: A full backup is required before reset</p>
-            <p className="text-amber-800">Click "Proceed" to backup your database first, then confirm the reset.</p>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <Button
-            variant="destructive"
-            onClick={() => setShowBackupPrompt(true)}
-            disabled={isResettingChemicals || isCleaningData}
-            className="gap-2"
-          >
-            {isResettingChemicals ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RotateCcw className="h-4 w-4" />
-            )}
-            {isResettingChemicals ? "Resetting..." : "Reset Chemical Data"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
 
     {/* Backup Prompt Dialog - MUST backup before reset */}
     <Dialog open={showBackupPrompt} onOpenChange={setShowBackupPrompt}>
