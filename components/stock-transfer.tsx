@@ -1471,3 +1471,4 @@ export function StockTransfer() {
     </Tabs>
   )
 }
+
