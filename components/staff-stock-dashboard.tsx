@@ -55,28 +55,42 @@ export function StaffStockDashboard() {
   // Determine the scope description
   const getScopeDescription = () => {
     if (isHeadOfficeUser) return "All locations nationwide"
-    if (isRegionalManager && user?.region_id) return `All locations in your region`
-    if (isZonalOfficer && user?.zone_id) return `All locations in your zone`
-    if (isDistrictOfficer && user?.location_id) return `Your district location`
-    if (user?.location_id) return `Your location`
+    if (isRegionalManager) return "All district stocks in your region"
+    if (isZonalOfficer) return "All district stocks in your zone"
+    if (isDistrictOfficer && user?.location_id) return "Your district location"
+    if (user?.location_id) return "Your assigned location"
     return "Your assigned location"
   }
 
   const loadLocationsForScope = useCallback(async () => {
+    if (!user) return
     const supabase = createClient()
     try {
       let query = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
 
-      // Scope locations based on user role
       if (isHeadOfficeUser) {
         // HO users see all locations
-      } else if (isRegionalManager && user?.region_id) {
-        query = query.eq("region_id", user.region_id)
-      } else if (isZonalOfficer && user?.zone_id) {
-        query = query.eq("zone_id", user.zone_id)
-      } else if (isDistrictOfficer && user?.location_id) {
-        query = query.eq("id", user.location_id)
-      } else if (user?.location_id) {
+      } else if (isRegionalManager) {
+        // Derive region_id from location if not directly set
+        let regionId = user.region_id
+        if (!regionId && user.location_id) {
+          const { data: locData } = await supabase
+            .from("qcc_locations").select("region_id").eq("id", user.location_id).maybeSingle()
+          regionId = locData?.region_id ?? null
+        }
+        if (regionId) query = query.eq("region_id", regionId)
+        else if (user.location_id) query = query.eq("id", user.location_id)
+      } else if (isZonalOfficer) {
+        // Derive zone_id from location if not directly set
+        let zoneId = (user as any).zone_id
+        if (!zoneId && user.location_id) {
+          const { data: locData } = await supabase
+            .from("qcc_locations").select("zone_id").eq("id", user.location_id).maybeSingle()
+          zoneId = locData?.zone_id ?? null
+        }
+        if (zoneId) query = query.eq("zone_id", zoneId)
+        else if (user.location_id) query = query.eq("id", user.location_id)
+      } else if (user.location_id) {
         query = query.eq("id", user.location_id)
       }
 
@@ -100,39 +114,69 @@ export function StaffStockDashboard() {
 
       if (isHeadOfficeUser) {
         // HO users see all stock nationwide
-      } else if (isRegionalManager && user.region_id) {
-        // Regional managers see stock for all locations in their region
-        const { data: regionLocations } = await supabase
-          .from("qcc_locations")
-          .select("id")
-          .eq("region_id", user.region_id)
-          .eq("active", true)
-
-        const locationIds = regionLocations?.map(l => l.id) || []
-        if (locationIds.length > 0) {
-          stockQuery = stockQuery.in("location_id", locationIds)
-        } else {
-          setStockLevels([])
-          setFilteredStockLevels([])
-          setLoading(false)
-          return
+      } else if (isRegionalManager) {
+        // Regional managers see stock for all locations in their region.
+        // region_id may be directly on the user or must be derived from their location.
+        let regionId = user.region_id
+        if (!regionId && user.location_id) {
+          const { data: locData } = await supabase
+            .from("qcc_locations")
+            .select("region_id")
+            .eq("id", user.location_id)
+            .maybeSingle()
+          regionId = locData?.region_id ?? null
         }
-      } else if (isZonalOfficer && user.zone_id) {
-        // Zonal officers see stock for all locations in their zone
-        const { data: zoneLocations } = await supabase
-          .from("qcc_locations")
-          .select("id")
-          .eq("zone_id", user.zone_id)
-          .eq("active", true)
 
-        const locationIds = zoneLocations?.map(l => l.id) || []
-        if (locationIds.length > 0) {
-          stockQuery = stockQuery.in("location_id", locationIds)
-        } else {
-          setStockLevels([])
-          setFilteredStockLevels([])
-          setLoading(false)
-          return
+        if (regionId) {
+          const { data: regionLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("region_id", regionId)
+            .eq("active", true)
+
+          const locationIds = regionLocations?.map((l: any) => l.id) || []
+          if (locationIds.length > 0) {
+            stockQuery = stockQuery.in("location_id", locationIds)
+          } else {
+            setStockLevels([])
+            setFilteredStockLevels([])
+            setLoading(false)
+            return
+          }
+        } else if (user.location_id) {
+          stockQuery = stockQuery.eq("location_id", user.location_id)
+        }
+      } else if (isZonalOfficer) {
+        // Zonal officers see stock for all locations in their zone.
+        // zone_id may be directly on the user or derived from their location.
+        let zoneId = (user as any).zone_id
+        if (!zoneId && user.location_id) {
+          const { data: locData } = await supabase
+            .from("qcc_locations")
+            .select("zone_id")
+            .eq("id", user.location_id)
+            .maybeSingle()
+          zoneId = locData?.zone_id ?? null
+        }
+
+        if (zoneId) {
+          const { data: zoneLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("zone_id", zoneId)
+            .eq("active", true)
+
+          const locationIds = zoneLocations?.map((l: any) => l.id) || []
+          if (locationIds.length > 0) {
+            stockQuery = stockQuery.in("location_id", locationIds)
+          } else {
+            setStockLevels([])
+            setFilteredStockLevels([])
+            setLoading(false)
+            return
+          }
+        } else if (user.location_id) {
+          stockQuery = stockQuery.eq("location_id", user.location_id)
         }
       } else if (user.location_id) {
         // District officers and staff see only their location
