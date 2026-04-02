@@ -678,58 +678,6 @@ export function StockTransfer() {
     }
   }
 
-  const handleEditTransfer = (request: TransferRequest) => {
-    // Pre-fill the form with existing data
-    setTransferForm({
-      from_district_id: request.from_district_id.toString(),
-      chemical_id: request.chemical_id.toString(),
-      quantity: request.quantity.toString(),
-      reason: request.reason || "",
-    })
-    setSelectedRequest(request)
-    setCreateDialogOpen(true)
-  }
-
-  const handleUpdateTransfer = async () => {
-    if (!selectedRequest || !transferForm.from_district_id || !transferForm.chemical_id || !transferForm.quantity) {
-      toast.error("Please fill in all required fields")
-      return
-    }
-
-    try {
-      setLoading(true)
-      const supabase = createClient()
-
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .update({
-          from_district_id: parseInt(transferForm.from_district_id),
-          chemical_id: parseInt(transferForm.chemical_id),
-          quantity: parseInt(transferForm.quantity),
-          reason: transferForm.reason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", selectedRequest.id)
-
-      if (error) throw error
-
-      toast.success("Transfer request updated successfully")
-      setCreateDialogOpen(false)
-      setSelectedRequest(null)
-      setTransferForm({
-        from_district_id: "",
-        chemical_id: "",
-        quantity: "",
-        reason: "",
-      })
-      loadTransferRequests()
-    } catch (error: any) {
-      toast.error("Failed to update transfer request", { description: error.message })
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const handleRejectTransfer = async () => {
     if (!selectedRequest || !user || !rejectionReason.trim()) {
       toast.error("Please provide a reason for rejection")
