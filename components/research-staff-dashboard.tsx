@@ -222,17 +222,6 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
     })
     setSelectedInspection(null)
   }
-        })
-      }
-
-      toast({
-        title: "Success",
-        description: "Preparation rate submitted successfully"
-      })
-
-      setShowRateDialog(false)
-      resetForm()
-      loadData()
     } catch (error) {
       console.error("Error submitting rate:", error)
       toast({
