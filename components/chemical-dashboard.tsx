@@ -1145,9 +1145,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                             </CardTitle>
                             <CardDescription>Manage system users and their roles</CardDescription>
                           </CardHeader>
-<CardContent>
-  <UserManagement />
-</CardContent>
+                          <CardContent>
+                            <UserManagement />
+                          </CardContent>
                         </Card>
                       </TabsContent>
 
