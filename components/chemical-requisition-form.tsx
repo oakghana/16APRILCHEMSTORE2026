@@ -580,61 +580,86 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           <Card>
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Chemical Items *</CardTitle>
-              <CardDescription>Stock shown is current level at {user?.qcc_locations?.name}</CardDescription>
+              <CardDescription>Stock shown is current level at {user?.qcc_locations?.name}. Only chemicals with available stock can be selected.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {items.map((item, idx) => (
-                <div key={idx} className="flex gap-4 items-end border-b pb-4 last:border-0">
-                  <div className="flex-1">
-                    <Label htmlFor={`chem-${idx}`} className="text-sm mb-1 block">Chemical</Label>
-                    <Select value={item.chemical_id} onValueChange={v => handleItemChange(idx, 'chemical_id', v)}>
-                      <SelectTrigger id={`chem-${idx}`}>
-                        <SelectValue placeholder="Select chemical" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {chemicals.map(chem => (
-                          <SelectItem key={chem.id} value={String(chem.id)}>
-                            {chem.name} (Stock: {chem.stock} {chem.measurement_unit})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+              {items.map((item, idx) => {
+                // Get the selected chemical to show current stock
+                const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
+                // Filter to only show chemicals with stock > 0
+                const availableChemicals = chemicals.filter(c => c.stock > 0)
+                const unavailableCount = chemicals.length - availableChemicals.length
+                
+                return (
+                  <div key={idx} className="flex gap-4 items-end border-b pb-4 last:border-0">
+                    <div className="flex-1">
+                      <Label htmlFor={`chem-${idx}`} className="text-sm mb-1 block">Chemical</Label>
+                      <Select value={item.chemical_id} onValueChange={v => handleItemChange(idx, 'chemical_id', v)}>
+                        <SelectTrigger id={`chem-${idx}`}>
+                          <SelectValue placeholder="Select chemical" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {availableChemicals.length > 0 ? (
+                            availableChemicals.map(chem => (
+                              <SelectItem key={chem.id} value={String(chem.id)}>
+                                {chem.name} (Stock: {chem.stock} {chem.measurement_unit})
+                              </SelectItem>
+                            ))
+                          ) : (
+                            <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                              No chemicals with available stock
+                            </div>
+                          )}
+                        </SelectContent>
+                      </Select>
+                      {unavailableCount > 0 && (
+                        <p className="text-xs text-amber-600 mt-1">
+                          {unavailableCount} chemical{unavailableCount !== 1 ? 's' : ''} with zero stock hidden
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="w-24">
-                    <Label htmlFor={`qty-${idx}`} className="text-sm mb-1 block">Qty</Label>
-                    <Input
-                      id={`qty-${idx}`}
-                      type="number"
-                      min="1"
-                      value={item.quantity}
-                      onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
-                      placeholder="Qty"
-                    />
-                  </div>
+                    <div className="w-24">
+                      <Label htmlFor={`qty-${idx}`} className="text-sm mb-1 block">Qty</Label>
+                      <Input
+                        id={`qty-${idx}`}
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
+                        placeholder="Qty"
+                        max={selectedChem ? selectedChem.stock : undefined}
+                      />
+                      {selectedChem && item.quantity && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Available: {selectedChem.stock}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="w-32">
-                    <Label htmlFor={`wono-${idx}`} className="text-sm mb-1 block">Works Order #</Label>
-                    <Input
-                      id={`wono-${idx}`}
-                      value={item.works_order_no}
-                      onChange={e => handleItemChange(idx, 'works_order_no', e.target.value)}
-                      placeholder="Optional"
-                    />
-                  </div>
+                    <div className="w-32">
+                      <Label htmlFor={`wono-${idx}`} className="text-sm mb-1 block">Works Order #</Label>
+                      <Input
+                        id={`wono-${idx}`}
+                        value={item.works_order_no}
+                        onChange={e => handleItemChange(idx, 'works_order_no', e.target.value)}
+                        placeholder="Optional"
+                      />
+                    </div>
 
-                  {items.length > 1 && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemoveItem(idx)}
-                      className="h-9 w-9 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-              ))}
+                    {items.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveItem(idx)}
+                        className="h-9 w-9 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                )
+              })}
 
               <Button variant="outline" size="sm" onClick={handleAddItem} className="gap-2">
                 <Plus className="h-4 w-4" />
