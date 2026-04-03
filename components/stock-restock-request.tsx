@@ -291,8 +291,9 @@ export function StockRestockRequest() {
             reason: requestReason,
             requesting_officer_id: user.id,
             requesting_officer_role: user?.user_roles?.name || "Unknown",
-            status: isRegionalManager ? "pending_ho" : "pending_regional",
+            status: "pending", // Always start as pending, let workflow handle approvals
             regional_status: isRegionalManager ? "approved" : "pending",
+            zonal_status: "pending",
             created_at: new Date().toISOString(),
           })
           .select()
@@ -349,7 +350,7 @@ export function StockRestockRequest() {
       const { error } = await supabase
         .from("stock_restock_requests")
         .update({
-          status: "pending_ho",
+          status: "pending", // Keep as pending while other statuses track sub-approvals
           regional_status: "approved",
           regional_manager_id: user.id,
           regional_approved_at: new Date().toISOString(),
