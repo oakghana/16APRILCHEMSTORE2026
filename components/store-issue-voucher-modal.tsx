@@ -67,7 +67,7 @@ export function StoreIssueVoucherModal({
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0])
   const [department, setDepartment] = useState('')
   const [issueTo, setIssueTo] = useState('')
-  const [issuingLocation, setIssuingLocation] = useState('')
+  const [issuingLocation, setIssuingLocation] = useState('Head Office - Nsawam Store')
   const [requisitionNo, setRequisitionNo] = useState('')
   const [batchNumber, setBatchNumber] = useState('')
   const [additionalNotes, setAdditionalNotes] = useState('')
@@ -87,7 +87,9 @@ export function StoreIssueVoucherModal({
       // Populate header from requisition
       const officer = requisition.officer_name || requisition.users?.full_name || requisition.officer || ''
       const dept = requisition.department || requisition.department_name || ''
-      const loc = requisition.location_name || requisition.location || 'Head Office'
+      
+      // Issuing location is always Head Office - Nsawam Store
+      const loc = 'Head Office - Nsawam Store'
 
       setDepartment(dept)
       setIssueTo(officer)
@@ -224,6 +226,8 @@ export function StoreIssueVoucherModal({
 
       setItems([item])
       setBatchNumber(batchNo)
+      // Issuing location is always Head Office - Nsawam Store
+      setIssuingLocation('Head Office - Nsawam Store')
     } catch (err) {
       console.error('Error populating chemical:', err)
     } finally {
