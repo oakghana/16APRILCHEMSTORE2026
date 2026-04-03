@@ -61,8 +61,8 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
     key: "submitted",
     role: "Requester",
     label: "Request Submitted",
-    status: status === "submitted" || status === "pending" ? "done" : "done", // Always show as done since it's completed
-    actorName: r.officer_name || null,
+    status: "done", // Submission is always complete
+    actorName: r.officer_name || r.requester?.full_name || null,
     actedAt: r.requested_at || r.created_at,
   })
 
@@ -102,7 +102,7 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
       key: "regional_manager",
       role: "Regional Manager",
       label: "Regional Manager Approval",
-      status: approvalStatus(r.regional_manager_approval || (r.regional_manager_id ? "approved" : null), r.regional_manager_approved_at, status),
+      status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
       actorName: r.regional_manager?.full_name ?? null,
       actedAt: r.regional_manager_approved_at,
       remarks: r.regional_manager_remarks,
@@ -133,7 +133,7 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
       key: "regional_manager",
       role: "Regional Manager",
       label: "Regional Manager Approval",
-      status: approvalStatus(r.regional_manager_approval || (r.regional_manager_id ? "approved" : null), r.regional_manager_approved_at, status),
+      status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
       actorName: null,
       actedAt: r.regional_manager_approved_at,
       remarks: r.regional_manager_remarks,

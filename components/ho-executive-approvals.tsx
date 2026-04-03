@@ -12,6 +12,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { QuantityEditModal, type QuantityEditItem } from "@/components/quantity-edit-modal"
 import { 
   CheckCircle2, 
   XCircle, 
@@ -146,6 +147,10 @@ export function HOExecutiveApprovals() {
   const [viewDetailRequest, setViewDetailRequest] = useState<any | null>(null)
   // Approved quantities per requisition item (itemId -> approvedQty) for HO Executive & Account Head
   const [approvedQuantities, setApprovedQuantities] = useState<Record<number, string>>({})
+
+  // Quantity edit modal state
+  const [editQuantityOpen, setEditQuantityOpen] = useState(false)
+  const [editingRequestId, setEditingRequestId] = useState<bigint | null>(null)
 
   // Stats
   const [stats, setStats] = useState({
@@ -576,6 +581,51 @@ export function HOExecutiveApprovals() {
   const handleRefresh = () => {
     setIsRefreshing(true)
     loadAllRequests()
+  }
+
+  const handleSaveEditedQuantities = async (updatedItems: QuantityEditItem[], remarks: string) => {
+    if (!editingRequestId || !user) throw new Error("Missing requisition or user context")
+
+    const response = await fetch('/api/requisitions/update-quantities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requisitionId: editingRequestId,
+        updatedItems,
+        remarks,
+        approverRole: user?.user_roles?.name,
+        approverId: user?.id,
+      }),
+    })
+
+    if (!response.ok) {
+      const error = await response.json()
+      throw new Error(error.error || 'Failed to update quantities')
+    }
+
+    // Refresh the selected request to show updated quantities
+    if (selectedRequest && "id" in selectedRequest) {
+      const supabase = createClient()
+      const { data: updated } = await supabase
+        .from('chemical_requisitions')
+        .select(`
+          *,
+          requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
+          location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, zone_id, qcc_regions(name)),
+          requisition_items(
+            id, item_number, description, quantity_figures, quantity_words,
+            unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+            chemical_id,
+            chemical:chemicals!requisition_items_chemical_id_fkey(id, name, measurement_unit)
+          )
+        `)
+        .eq('id', editingRequestId)
+        .single()
+
+      if (updated) {
+        setSelectedRequest(updated)
+      }
+    }
   }
 
   const handleAction = async () => {
@@ -1102,15 +1152,23 @@ export function HOExecutiveApprovals() {
                 const userRole = user?.user_roles?.name
                 const isHOExecutive = userRole === "Head Office Executive"
                 const isHOAccountHead = userRole === "Head Office Account Head"
+                const isRegionalManager = userRole === "Regional Manager"
+                const isRegionalSK = userRole === "Regional Store Keeper"
+                const isDistrictOfficer = userRole === "District Officer"
+                const isHOHOD = userRole === "Head Office Head of Department"
                 const userLocationId = user?.location_id
                 
-                // Filter workflow requests by location for non-HO users
-                const locationFilteredWorkflows = !isHOExecutive && !isHOAccountHead && userLocationId 
+                // Regional Manager and Regional SK should see requests from their regional location
+                // These roles already have pre-filtered data from the API, so don't apply additional filtering
+                const shouldSkipLocationFilter = isHOExecutive || isHOAccountHead || isRegionalManager || isRegionalSK || isDistrictOfficer || isHOHOD
+                
+                // Filter workflow requests by location for non-HO users (except RM who gets pre-filtered data)
+                const locationFilteredWorkflows = !shouldSkipLocationFilter && userLocationId 
                   ? filteredWorkflows.filter(w => w.requester_location_id === userLocationId)
                   : filteredWorkflows
                 
-                // Filter direct requisitions by location for non-HO users
-                const locationFilteredDirect = !isHOExecutive && !isHOAccountHead && userLocationId 
+                // Filter direct requisitions by location for non-HO users (except RM who gets pre-filtered data)
+                const locationFilteredDirect = !shouldSkipLocationFilter && userLocationId 
                   ? directFiltered.filter(d => (d as any).location_id === userLocationId)
                   : directFiltered
                 
@@ -2092,6 +2150,18 @@ export function HOExecutiveApprovals() {
             >
               Cancel
             </Button>
+            {actionType === "approve" && (selectedRequest as any)?.requisition_items?.length > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setEditingRequestId((selectedRequest as any).id)
+                  setEditQuantityOpen(true)
+                }}
+              >
+                <Edit2 className="h-4 w-4 mr-2" />
+                Edit Quantities
+              </Button>
+            )}
             <Button
               onClick={handleAction}
               disabled={isProcessing || (actionType === "reject" && !actionNotes)}
