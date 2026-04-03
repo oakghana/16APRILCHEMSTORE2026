@@ -43,9 +43,11 @@ function approvalStatus(
   actedAt: string | null | undefined,
   overallStatus: string
 ): "done" | "current" | "pending" | "rejected" {
-  if (approvalField === "approved" || approvalField === "issued" || (!!actedAt && approvalField !== "rejected"))
-    return "done"
+  // Only mark as done if explicitly approved or issued
+  if (approvalField === "approved" || approvalField === "issued") return "done"
+  // Mark as rejected only if explicitly rejected
   if (approvalField === "rejected") return "rejected"
+  // All other cases are pending (null, undefined, or any other value)
   return "pending"
 }
 
