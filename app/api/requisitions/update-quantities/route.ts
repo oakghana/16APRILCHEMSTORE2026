@@ -35,13 +35,6 @@ export async function POST(req: NextRequest) {
 
     // Begin transaction - update all requisition_items
     for (const item of updatedItems) {
-      console.log('[v0] Updating item:', {
-        itemId: item.id,
-        newQuantity: item.current_quantity,
-        chemicalName: item.chemical_name,
-        itemKeys: Object.keys(item),
-      })
-
       // Validate the item has required fields
       if (!item.id) {
         console.error('[v0] Item missing id:', item)
@@ -55,7 +48,6 @@ export async function POST(req: NextRequest) {
         .from('requisition_items')
         .update({
           quantity_figures: parseFloat(String(item.current_quantity)) || 0,
-          updated_at: new Date().toISOString(),
         })
         .eq('id', item.id)
         .select()
@@ -65,18 +57,12 @@ export async function POST(req: NextRequest) {
           itemId: item.id,
           errorCode: updateError.code,
           errorMessage: updateError.message,
-          errorDetails: updateError,
         })
         return NextResponse.json(
           { error: `Failed to update item ${item.item_number || item.id}: ${updateError.message}` },
           { status: 400 }
         )
       }
-
-      console.log('[v0] Item updated successfully:', {
-        itemId: item.id,
-        rowsAffected: updateData?.length,
-      })
     }
 
     // Update the requisition with a note about the quantity adjustment
@@ -91,11 +77,6 @@ export async function POST(req: NextRequest) {
     const adjustmentNote = `[${timestamp}] ${approverRole} adjusted quantities before approval${remarks ? ': ' + remarks : ''}`
     const updatedNotes =
       existingNotes + (existingNotes ? '\n' : '') + adjustmentNote
-
-    console.log('[v0] Updating requisition notes:', {
-      requisitionId,
-      adjustmentNote,
-    })
 
     const { error: requisitionError } = await supabaseAdmin
       .from('chemical_requisitions')
@@ -128,10 +109,6 @@ export async function POST(req: NextRequest) {
         },
         created_at: new Date().toISOString(),
       })
-      .catch((err) => {
-        console.log('[v0] Audit log not available or insert failed:', err.message)
-      })
-
     console.log('[v0] Quantities updated successfully for requisition:', requisitionId)
 
     return NextResponse.json({
