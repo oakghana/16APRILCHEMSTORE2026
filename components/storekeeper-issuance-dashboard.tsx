@@ -326,7 +326,27 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     }
     
     setSelectedRequisition(requisition)
-    setIsIssueDialogOpen(true)
+    
+    // Extract first chemical from requisition to pass to modal
+    if (requisition.requisition_items && requisition.requisition_items.length > 0) {
+      const firstItem = requisition.requisition_items[0]
+      const chem = firstItem.chemical || firstItem.chemicals
+      
+      // Prepare chemical data for the modal
+      setSelectedChemical({
+        id: chem.id,
+        name: chem.name,
+        measurement_unit: chem.measurement_unit || 'units',
+        current_stock: firstItem.stock_on_hand || 0,
+        safety_notes: chem.safety_notes,
+      })
+      
+      // Open the Store Issue Voucher Modal instead of the old dialog
+      setStoreIssueVoucherOpen(true)
+    } else {
+      systemToasts.error('No items found in requisition')
+      return
+    }
     
     // Check if this requisition has already been issued to prevent double issuance
     console.log('[v0] Checking if requisition has been issued:', requisition.id)
@@ -1131,8 +1151,11 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         open={storeIssueVoucherOpen}
         onOpenChange={setStoreIssueVoucherOpen}
         chemical={selectedChemical}
+        requisition={selectedRequisition}
         onIssuanceComplete={() => {
           setStoreIssueVoucherOpen(false)
+          setSelectedChemical(null)
+          setSelectedRequisition(null)
           fetchRequisitions()
         }}
       />

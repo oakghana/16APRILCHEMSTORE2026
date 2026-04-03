@@ -32,6 +32,7 @@ interface StoreIssueVoucherModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   chemical?: ChemicalData | null
+  requisition?: any
   onIssuanceComplete?: () => void
 }
 
@@ -39,13 +40,14 @@ export function StoreIssueVoucherModal({
   open,
   onOpenChange,
   chemical,
+  requisition,
   onIssuanceComplete
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
   const [loading, setLoading] = useState(false)
   const [enrichedChemical, setEnrichedChemical] = useState<ChemicalData | null>(chemical)
   const [formData, setFormData] = useState({
-    batch_number: '',
+    batch_number: requisition?.requisition_number || '',
     quantity: 0,
     purpose: '',
     notes: '',
