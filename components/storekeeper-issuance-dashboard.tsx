@@ -24,6 +24,7 @@ import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 import { normalizeStoreIssueVoucherData, preparePDFData } from '@/lib/store-issue-voucher-data-mapper'
 import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
+import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
@@ -41,6 +42,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isLoading, setIsLoading] = useState(false)
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
   const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
+  const [storeIssueVoucherOpen, setStoreIssueVoucherOpen] = useState(false)
+  const [selectedChemical, setSelectedChemical] = useState<any>(null)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -1122,6 +1125,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Store Issue Voucher Modal - for direct chemical issuance */}
+      <StoreIssueVoucherModal
+        open={storeIssueVoucherOpen}
+        onOpenChange={setStoreIssueVoucherOpen}
+        chemical={selectedChemical}
+        onIssuanceComplete={() => {
+          setStoreIssueVoucherOpen(false)
+          fetchRequisitions()
+        }}
+      />
     </div>
   )
 }

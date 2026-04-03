@@ -234,6 +234,48 @@ export function generateStoreReceiptVoucherPDF(data: any) {
     if (y > PAGE_HEIGHT - 60) break
   }
   
+  // Calculate and add subtotal row if there are items with rates
+  if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate || item.unit_price)) {
+    let subtotalCedis = 0
+    let subtotalPesewas = 0
+    
+    // Sum all amounts
+    data.items.forEach((item: any) => {
+      const quantity = item.quantity || item.quantity_figures || 0
+      const rate = item.rate || item.unit_price || item.preparation_rate || 0
+      const amount = quantity * rate
+      subtotalCedis += Math.floor(amount)
+      subtotalPesewas += Math.round((amount - Math.floor(amount)) * 100)
+    })
+    
+    // Adjust for pesos overflow
+    if (subtotalPesewas >= 100) {
+      subtotalCedis += Math.floor(subtotalPesewas / 100)
+      subtotalPesewas = subtotalPesewas % 100
+    }
+    
+    // Draw subtotal row
+    pdf.setFont('times', 'bold')
+    pdf.setFontSize(8)
+    
+    // Draw cells for subtotal row
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
+    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
+    
+    // Subtotal label
+    pdf.text('SUBTOTAL', colStarts[1] + 2, y + 5)
+    
+    // Subtotal amount GHC
+    pdf.text(subtotalCedis.toString(), colStarts[3] + 2, y + 5)
+    // Subtotal amount Gp
+    pdf.text(subtotalPesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
+    
+    y += rowHeight
+  }
+  
   y += 10
   
   // Footer section
@@ -574,6 +616,47 @@ export function generateStoreIssueVoucherPDF(data: any) {
     y += rowHeight
     
     if (y > PAGE_HEIGHT - 60) break
+  }
+  
+  // Calculate and add subtotal row if there are items with rates
+  if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate || item.unit_price)) {
+    let subtotalCedis = 0
+    let subtotalPesewas = 0
+    
+    // Sum all amounts
+    data.items.forEach((item: any) => {
+      const quantity = item.quantity || item.quantity_figures || 0
+      const rate = item.rate || item.unit_price || item.preparation_rate || 0
+      const amount = quantity * rate
+      subtotalCedis += Math.floor(amount)
+      subtotalPesewas += Math.round((amount - Math.floor(amount)) * 100)
+    })
+    
+    // Adjust for pesos overflow
+    if (subtotalPesewas >= 100) {
+      subtotalCedis += Math.floor(subtotalPesewas / 100)
+      subtotalPesewas = subtotalPesewas % 100
+    }
+    
+    // Draw subtotal row
+    pdf.setFont('times', 'bold')
+    pdf.setFontSize(7)
+    
+    // Draw cells for subtotal row
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
+    
+    // Subtotal label
+    pdf.text('SUBTOTAL', colStarts[2] + 2, y + 5)
+    
+    // Subtotal amount GHC
+    pdf.text(subtotalCedis.toString(), colStarts[4] + 2, y + 5)
+    // Subtotal amount Gp
+    pdf.text(subtotalPesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
+    
+    y += rowHeight
   }
   
   y += 10
