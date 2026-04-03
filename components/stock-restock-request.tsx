@@ -22,19 +22,29 @@ interface RestockRequest {
   requesting_location_id: number
   requesting_location_name: string
   requesting_location_type: string
-  quantity_requested: number
+  requested_quantity: number
+  quantity_requested?: number // mapped field
+  measurement_unit: string
   unit: string
   reason: string
-  status: "pending_regional" | "pending_ho_executive" | "approved" | "rejected"
-  requested_by: string
-  requested_by_name: string
-  approved_by_regional_manager?: string
+  status: string
+  regional_status?: string
+  ho_status?: string
+  zonal_status?: string
+  requesting_officer_id: number
+  requesting_officer_role: string
+  requested_by_name?: string
+  regional_manager_id?: number
   approved_by_regional_manager_name?: string
-  approved_by_ho_executive?: string
+  ho_executive_id?: number
   approved_by_ho_executive_name?: string
+  zonal_officer_id?: number
   source_location_id?: number
   source_location_name?: string
   rejection_reason?: string
+  regional_notes?: string
+  ho_notes?: string
+  zonal_notes?: string
   created_at: string
   updated_at: string
 }
@@ -144,11 +154,11 @@ export function StockRestockRequest() {
         .select(`
           *,
           chemicals(name, measurement_unit),
-          requesting_location:qcc_locations(name, location_type),
-          source_location:qcc_locations(name),
-          requested_by_user:qcc_users(full_name),
-          approved_by_rm:qcc_users(full_name),
-          approved_by_hoe:qcc_users(full_name)
+          requesting_location:qcc_locations!requesting_location_id(name, type),
+          source_location:qcc_locations!source_location_id(name),
+          requesting_officer:qcc_users!requesting_officer_id(full_name),
+          regional_manager:qcc_users!regional_manager_id(full_name),
+          ho_executive:qcc_users!ho_executive_id(full_name)
         `)
 
       // Filter by requesting location for non-admin users
@@ -174,13 +184,14 @@ export function StockRestockRequest() {
       const formattedData = data?.map(req => ({
         ...req,
         chemical_name: req.chemicals?.name,
-        unit: req.chemicals?.measurement_unit,
+        unit: req.chemicals?.measurement_unit || req.measurement_unit,
+        quantity_requested: req.requested_quantity,
         requesting_location_name: req.requesting_location?.name,
-        requesting_location_type: req.requesting_location?.location_type,
+        requesting_location_type: req.requesting_location?.type,
         source_location_name: req.source_location?.name,
-        requested_by_name: req.requested_by_user?.full_name,
-        approved_by_regional_manager_name: req.approved_by_rm?.full_name,
-        approved_by_ho_executive_name: req.approved_by_hoe?.full_name,
+        requested_by_name: req.requesting_officer?.full_name,
+        approved_by_regional_manager_name: req.regional_manager?.full_name,
+        approved_by_ho_executive_name: req.ho_executive?.full_name,
       })) || []
 
       setRestockRequests(formattedData)
@@ -194,35 +205,37 @@ export function StockRestockRequest() {
     try {
       const supabase = createClient()
 
-      let status = ""
-      if (canApproveAsRegionalManager && !isHOExecutive) {
-        status = "pending_regional"
-      } else if (canApproveAsHOExecutive) {
-        status = "pending_ho_executive"
-      }
-
-      if (!status) return
-
-      const { data, error } = await supabase
+      // Determine which requests to show based on user role
+      let query = supabase
         .from("stock_restock_requests")
         .select(`
           *,
           chemicals(name, measurement_unit),
-          requesting_location:qcc_locations(name, location_type),
-          requested_by_user:qcc_users(full_name)
+          requesting_location:qcc_locations!requesting_location_id(name, type),
+          requesting_officer:qcc_users!requesting_officer_id(full_name)
         `)
-        .eq("status", status)
-        .order("created_at", { ascending: true })
+
+      // Filter based on role and pending status
+      if (canApproveAsRegionalManager && !isHOExecutive) {
+        query = query.eq("regional_status", "pending")
+      } else if (canApproveAsHOExecutive) {
+        query = query.eq("ho_status", "pending")
+      } else {
+        return
+      }
+
+      const { data, error } = await query.order("created_at", { ascending: true })
 
       if (error) throw error
 
       const formattedData = data?.map(req => ({
         ...req,
         chemical_name: req.chemicals?.name,
-        unit: req.chemicals?.measurement_unit,
+        unit: req.chemicals?.measurement_unit || req.measurement_unit,
+        quantity_requested: req.requested_quantity,
         requesting_location_name: req.requesting_location?.name,
-        requesting_location_type: req.requesting_location?.location_type,
-        requested_by_name: req.requested_by_user?.full_name,
+        requesting_location_type: req.requesting_location?.type,
+        requested_by_name: req.requesting_officer?.full_name,
       })) || []
 
       setPendingApprovals(formattedData)
@@ -261,18 +274,25 @@ export function StockRestockRequest() {
         return
       }
 
+      // Get chemical measurement unit for the first item
+      const chemical = chemicals.find(c => c.id === parseInt(lineItems[0].chemical_id))
+
       // Create restock request for each line item
       const createdRequests: any[] = []
       for (const item of lineItems) {
+        const chemicalForItem = chemicals.find(c => c.id === parseInt(item.chemical_id))
         const { data, error } = await supabase
           .from("stock_restock_requests")
           .insert({
             chemical_id: parseInt(item.chemical_id),
             requesting_location_id: userData.location_id,
-            quantity_requested: parseInt(item.quantity_requested),
+            requested_quantity: parseFloat(item.quantity_requested),
+            measurement_unit: chemicalForItem?.measurement_unit || "unit",
             reason: requestReason,
-            requested_by: user.id,
-            status: isRegionalManager ? "pending_ho_executive" : "pending_regional",
+            requesting_officer_id: user.id,
+            requesting_officer_role: user?.user_roles?.name || "Unknown",
+            status: isRegionalManager ? "pending_ho" : "pending_regional",
+            regional_status: isRegionalManager ? "approved" : "pending",
             created_at: new Date().toISOString(),
           })
           .select()
@@ -323,8 +343,10 @@ export function StockRestockRequest() {
       const { error } = await supabase
         .from("stock_restock_requests")
         .update({
-          status: "pending_ho_executive",
-          approved_by_regional_manager: user.id,
+          status: "pending_ho",
+          regional_status: "approved",
+          regional_manager_id: user.id,
+          regional_approved_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         })
         .eq("id", requestId)
@@ -386,8 +408,10 @@ export function StockRestockRequest() {
         .from("stock_restock_requests")
         .update({
           status: "approved",
+          ho_status: "approved",
           source_location_id: parseInt(selectedSourceLocation),
-          approved_by_ho_executive: user.id,
+          source_assigned_at: new Date().toISOString(),
+          ho_executive_id: user.id,
           updated_at: new Date().toISOString(),
         })
         .eq("id", requestId)
@@ -470,10 +494,13 @@ export function StockRestockRequest() {
 
   const getStatusColor = (status: string) => {
     const colors: { [key: string]: string } = {
+      pending: "bg-yellow-100 text-yellow-800",
       pending_regional: "bg-yellow-100 text-yellow-800",
+      pending_ho: "bg-blue-100 text-blue-800",
       pending_ho_executive: "bg-blue-100 text-blue-800",
       approved: "bg-green-100 text-green-800",
       rejected: "bg-red-100 text-red-800",
+      completed: "bg-green-100 text-green-800",
     }
     return colors[status] || "bg-gray-100 text-gray-800"
   }
