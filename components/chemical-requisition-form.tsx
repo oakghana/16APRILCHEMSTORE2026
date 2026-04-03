@@ -921,14 +921,29 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                         </div>
                         {/* Only show click-to-issue for approved (not yet issued) requisitions */}
                         {isApproved && canIssue && (
-                          <p className="text-xs text-primary font-medium mt-1">
-                            → Click to start chemical issuance
-                          </p>
+                          <Button
+                            size="sm"
+                            className="mt-2 w-full bg-green-600 hover:bg-green-700"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              console.log("[v0] Start Chemical Issuance clicked for requisition:", req.id)
+                              if (onStartIssuance) {
+                                onStartIssuance(req.id)
+                              }
+                            }}
+                          >
+                            Start Chemical Issuance
+                          </Button>
                         )}
                         {isIssued && (
-                          <p className="text-xs text-green-700 font-medium mt-1">
-                            Issuance complete — voucher already generated
-                          </p>
+                          <Button
+                            size="sm"
+                            disabled
+                            className="mt-2 w-full"
+                            variant="outline"
+                          >
+                            ✓ Chemical Issued
+                          </Button>
                         )}
                       </div>
                     )
