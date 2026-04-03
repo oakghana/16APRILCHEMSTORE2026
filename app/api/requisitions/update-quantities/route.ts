@@ -39,23 +39,44 @@ export async function POST(req: NextRequest) {
         itemId: item.id,
         newQuantity: item.current_quantity,
         chemicalName: item.chemical_name,
+        itemKeys: Object.keys(item),
       })
 
-      const { error: updateError } = await supabaseAdmin
-        .from('requisition_items')
-        .update({
-          quantity_figures: item.current_quantity,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', item.id)
-
-      if (updateError) {
-        console.error('[v0] Error updating item:', updateError)
+      // Validate the item has required fields
+      if (!item.id) {
+        console.error('[v0] Item missing id:', item)
         return NextResponse.json(
-          { error: `Failed to update item ${item.item_number}` },
+          { error: 'Item is missing id field' },
           { status: 400 }
         )
       }
+
+      const { error: updateError, data: updateData } = await supabaseAdmin
+        .from('requisition_items')
+        .update({
+          quantity_figures: parseFloat(String(item.current_quantity)) || 0,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', item.id)
+        .select()
+
+      if (updateError) {
+        console.error('[v0] Error updating item:', {
+          itemId: item.id,
+          errorCode: updateError.code,
+          errorMessage: updateError.message,
+          errorDetails: updateError,
+        })
+        return NextResponse.json(
+          { error: `Failed to update item ${item.item_number || item.id}: ${updateError.message}` },
+          { status: 400 }
+        )
+      }
+
+      console.log('[v0] Item updated successfully:', {
+        itemId: item.id,
+        rowsAffected: updateData?.length,
+      })
     }
 
     // Update the requisition with a note about the quantity adjustment
