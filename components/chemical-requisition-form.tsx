@@ -764,28 +764,22 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         </div>
       </div>
 
-      {/* Store Issue Voucher Modal */}
-      {selectedRequisitionForIssuance && (
-        <StoreIssueVoucherModal
-          open={isVoucherModalOpen}
-          onOpenChange={setIsVoucherModalOpen}
-          chemical={{
-            id: selectedRequisitionForIssuance.requisition_items?.[0]?.chemical_id || 0,
-            name: selectedRequisitionForIssuance.requisition_items?.[0]?.chemical?.name || '',
-            measurement_unit: selectedRequisitionForIssuance.requisition_items?.[0]?.chemical?.measurement_unit || 'units',
-            current_stock: selectedRequisitionForIssuance.requisition_items?.[0]?.stock_on_hand || 0,
-          }}
-          requisition={selectedRequisitionForIssuance}
-          onIssuanceComplete={() => {
-            setIsVoucherModalOpen(false)
-            setSelectedRequisitionForIssuance(null)
-            // Refresh requisitions list
-            if (user?.id) {
-              fetchMyRequisitions(user.id, user.user_roles?.name)
-            }
-          }}
-        />
-      )}
+      {/* Store Issue Voucher Modal — opens directly with all requisition data auto-populated */}
+      <StoreIssueVoucherModal
+        open={isVoucherModalOpen}
+        onOpenChange={(open) => {
+          setIsVoucherModalOpen(open)
+          if (!open) setSelectedRequisitionForIssuance(null)
+        }}
+        requisition={selectedRequisitionForIssuance}
+        onIssuanceComplete={() => {
+          setIsVoucherModalOpen(false)
+          setSelectedRequisitionForIssuance(null)
+          if (user?.id) {
+            fetchMyRequisitions(user.id, user.user_roles?.name)
+          }
+        }}
+      />
     </div>
   )
 }

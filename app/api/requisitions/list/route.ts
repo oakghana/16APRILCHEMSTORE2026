@@ -18,7 +18,31 @@ export async function GET(req: NextRequest) {
 
     let query = supabaseAdmin
       .from('chemical_requisitions')
-      .select('id, requisition_number, status, created_at, department, officer_name, location_id, requested_by')
+      .select(`
+        id,
+        requisition_number,
+        status,
+        requisition_status,
+        created_at,
+        department,
+        officer_name,
+        location_id,
+        requested_by,
+        requisition_items (
+          id,
+          chemical_id,
+          quantity_figures,
+          quantity,
+          stock_on_hand,
+          unit,
+          chemical:chemical_id (
+            id,
+            name,
+            measurement_unit,
+            safety_notes
+          )
+        )
+      `)
       .order('created_at', { ascending: false })
       .limit(roleHOTracker ? 100 : 20)
 

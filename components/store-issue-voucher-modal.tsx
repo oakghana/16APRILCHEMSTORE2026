@@ -1,16 +1,14 @@
 'use client'
 
 import React, { useState, useEffect } from 'react'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Badge } from '@/components/ui/badge'
 import { createClient } from '@/lib/supabase/client'
-import { formatCurrency } from '@/lib/utils/currency'
 import { toast } from 'sonner'
-import { Download, AlertCircle } from 'lucide-react'
+import { Download, AlertCircle, Loader2, Maximize2 } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 
 interface ChemicalData {
@@ -26,6 +24,22 @@ interface ChemicalData {
   batch_number?: string
   current_stock?: number
   safety_notes?: string
+}
+
+interface IssuanceItem {
+  chemical_id: number
+  chemical_name: string
+  unit: string
+  quantity: number       // approved quantity from requisition
+  issued_qty: number     // editable by storekeeper
+  rate_ghc: number       // editable
+  amt_ghc: number        // computed
+  amt_gp: number         // computed pesewas
+  current_stock: number
+  batch_number: string
+  expiry_date: string
+  supplier_name: string
+  safety_notes: string
 }
 
 interface StoreIssueVoucherModalProps {
@@ -45,164 +59,276 @@ export function StoreIssueVoucherModal({
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
   const [loading, setLoading] = useState(false)
-  const [enrichedChemical, setEnrichedChemical] = useState<ChemicalData | null>(chemical)
-  const [formData, setFormData] = useState({
-    batch_number: requisition?.requisition_number || '',
-    quantity: 0,
-    purpose: '',
-    notes: '',
-    itemRates: {} as Record<number, number>,
-  })
+  const [enriching, setEnriching] = useState(false)
+  const [items, setItems] = useState<IssuanceItem[]>([])
 
-  // Enrich chemical data when it changes
+  // Header fields — all editable
+  const [sivNumber, setSivNumber] = useState('')
+  const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0])
+  const [department, setDepartment] = useState('')
+  const [issueTo, setIssueTo] = useState('')
+  const [issuingLocation, setIssuingLocation] = useState('')
+  const [requisitionNo, setRequisitionNo] = useState('')
+  const [batchNumber, setBatchNumber] = useState('')
+  const [additionalNotes, setAdditionalNotes] = useState('')
+
+  // Build items and populate header whenever the requisition/chemical changes
   useEffect(() => {
-    if (chemical && open) {
-      enrichChemicalData()
+    if (open && requisition) {
+      populateFromRequisition()
+    } else if (open && chemical) {
+      populateFromChemical()
     }
-  }, [chemical, open])
+  }, [open, requisition, chemical])
 
-  // Function to fetch enriched chemical data from database
-  const enrichChemicalData = async () => {
-    if (!chemical?.id) return
-
+  const populateFromRequisition = async () => {
+    setEnriching(true)
     try {
-      setLoading(true)
+      // Populate header from requisition
+      const officer = requisition.officer_name || requisition.users?.full_name || requisition.officer || ''
+      const dept = requisition.department || requisition.department_name || ''
+      const loc = requisition.location_name || requisition.location || 'Head Office'
 
-      // Fetch chemical details with latest receipt info
-      const { data: chemicalData, error: chemError } = await supabase
-        .from('chemicals')
-        .select(
-          `
-          id,
-          name,
-          measurement_unit,
-          safety_notes,
-          chemical_stock (
-            unit_price,
-            current_stock
-          ),
-          chemical_receipts (
-            id,
-            batch_number,
-            expiry_date,
-            unit_price,
-            suppliers (name)
-          )
-        `
-        )
-        .eq('id', chemical.id)
-        .single()
+      setDepartment(dept)
+      setIssueTo(officer)
+      setIssuingLocation(loc)
+      setRequisitionNo(requisition.requisition_number || '')
 
-      if (chemError) {
-        console.error('Error fetching chemical:', chemError)
-        setEnrichedChemical(chemical)
+      const reqItems = requisition.requisition_items || []
+
+      if (reqItems.length === 0 && chemical) {
+        await populateFromChemical()
         return
       }
 
-      if (chemicalData) {
-        // Get latest receipt info
-        const latestReceipt = chemicalData.chemical_receipts?.[0]
-        const stockInfo = chemicalData.chemical_stock?.[0]
+      // For each requisition item, enrich with DB data
+      const enriched: IssuanceItem[] = await Promise.all(
+        reqItems.map(async (item: any) => {
+          const chem = item.chemical || item.chemicals || {}
+          const chemId = item.chemical_id || chem.id
+          const approvedQty = item.quantity_figures || item.quantity || 0
+          const unit = chem.measurement_unit || item.unit || 'units'
+          let rate = 0
+          let stock = item.stock_on_hand || 0
+          let batchNo = ''
+          let expiry = ''
+          let supplier = ''
+          let safetyNotes = chem.safety_notes || ''
 
-        const enriched: ChemicalData = {
-          id: chemicalData.id,
-          name: chemicalData.name,
-          measurement_unit: chemicalData.measurement_unit,
-          safety_notes: chemicalData.safety_notes,
-          unit_price: latestReceipt?.unit_price || stockInfo?.unit_price || chemical.rate || 0,
-          supplier_name: latestReceipt?.suppliers?.name || chemical.supplier_name,
-          batch_number: latestReceipt?.batch_number || chemical.batch_number,
-          expiry_date: latestReceipt?.expiry_date || chemical.expiry_date,
-          current_stock: stockInfo?.current_stock || chemical.current_stock || 0,
-        }
+          // Fetch latest receipt for rate/batch/expiry/supplier
+          if (chemId) {
+            const { data: rcpt } = await supabase
+              .from('chemical_receipts')
+              .select('unit_price, batch_number, expiry_date, suppliers(name)')
+              .eq('chemical_id', chemId)
+              .order('receipt_date', { ascending: false })
+              .limit(1)
+              .maybeSingle()
 
-        setEnrichedChemical(enriched)
-        setFormData(prev => ({
-          ...prev,
-          batch_number: enriched.batch_number || '',
-        }))
+            if (rcpt) {
+              rate = rcpt.unit_price || 0
+              batchNo = rcpt.batch_number || ''
+              expiry = rcpt.expiry_date || ''
+              supplier = (rcpt.suppliers as any)?.name || ''
+            }
+
+            // Also fetch stock
+            const { data: stockRow } = await supabase
+              .from('chemical_stock')
+              .select('current_stock')
+              .eq('chemical_id', chemId)
+              .maybeSingle()
+
+            if (stockRow) stock = stockRow.current_stock || 0
+          }
+
+          const total = approvedQty * rate
+          return {
+            chemical_id: chemId,
+            chemical_name: chem.name || item.chemical_name || 'Unknown',
+            unit,
+            quantity: approvedQty,
+            issued_qty: approvedQty, // default to approved qty, user can change
+            rate_ghc: rate,
+            amt_ghc: Math.floor(total),
+            amt_gp: Math.round((total - Math.floor(total)) * 100),
+            current_stock: stock,
+            batch_number: batchNo,
+            expiry_date: expiry,
+            supplier_name: supplier,
+            safety_notes: safetyNotes,
+          }
+        })
+      )
+
+      setItems(enriched)
+      if (enriched.length > 0) {
+        setBatchNumber(enriched[0].batch_number)
       }
-    } catch (error) {
-      console.error('Error enriching chemical data:', error)
-      setEnrichedChemical(chemical)
+    } catch (err) {
+      console.error('Error populating requisition:', err)
+      toast.error('Failed to load chemical details')
     } finally {
-      setLoading(false)
+      setEnriching(false)
     }
   }
 
-  // Handle generate and issue voucher
+  const populateFromChemical = async () => {
+    if (!chemical?.id) return
+    setEnriching(true)
+    try {
+      let rate = chemical.unit_price || chemical.rate || 0
+      let batchNo = chemical.batch_number || ''
+      let expiry = chemical.expiry_date || ''
+      let supplier = chemical.supplier_name || ''
+      let stock = chemical.current_stock || 0
+
+      const { data: rcpt } = await supabase
+        .from('chemical_receipts')
+        .select('unit_price, batch_number, expiry_date, suppliers(name)')
+        .eq('chemical_id', chemical.id)
+        .order('receipt_date', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (rcpt) {
+        rate = rcpt.unit_price || rate
+        batchNo = rcpt.batch_number || batchNo
+        expiry = rcpt.expiry_date || expiry
+        supplier = (rcpt.suppliers as any)?.name || supplier
+      }
+
+      const { data: stockRow } = await supabase
+        .from('chemical_stock')
+        .select('current_stock')
+        .eq('chemical_id', chemical.id)
+        .maybeSingle()
+
+      if (stockRow) stock = stockRow.current_stock || 0
+
+      const item: IssuanceItem = {
+        chemical_id: chemical.id,
+        chemical_name: chemical.name,
+        unit: chemical.measurement_unit || chemical.unit || 'units',
+        quantity: 0,
+        issued_qty: 0,
+        rate_ghc: rate,
+        amt_ghc: 0,
+        amt_gp: 0,
+        current_stock: stock,
+        batch_number: batchNo,
+        expiry_date: expiry,
+        supplier_name: supplier,
+        safety_notes: chemical.safety_notes || '',
+      }
+
+      setItems([item])
+      setBatchNumber(batchNo)
+    } catch (err) {
+      console.error('Error populating chemical:', err)
+    } finally {
+      setEnriching(false)
+    }
+  }
+
+  // Recalculate amounts when qty or rate changes
+  const updateItem = (index: number, field: 'issued_qty' | 'rate_ghc', value: number) => {
+    setItems(prev => prev.map((item, i) => {
+      if (i !== index) return item
+      const updated = { ...item, [field]: value }
+      const total = updated.issued_qty * updated.rate_ghc
+      updated.amt_ghc = Math.floor(total)
+      updated.amt_gp = Math.round((total - Math.floor(total)) * 100)
+      if (updated.amt_gp >= 100) {
+        updated.amt_ghc += Math.floor(updated.amt_gp / 100)
+        updated.amt_gp = updated.amt_gp % 100
+      }
+      return updated
+    }))
+  }
+
+  // Subtotal
+  const totalAmt = items.reduce((sum, it) => sum + it.issued_qty * it.rate_ghc, 0)
+  const totalGhc = Math.floor(totalAmt)
+  const totalGp = Math.round((totalAmt - totalGhc) * 100)
+
   const handleGenerateVoucher = async () => {
-    if (!enrichedChemical || !formData.batch_number) {
-      toast.error('Please fill in batch number')
+    if (items.length === 0) {
+      toast.error('No chemicals to issue')
       return
     }
-
-    if (formData.quantity <= 0) {
-      toast.error('Please enter quantity')
+    const invalid = items.find(it => it.issued_qty <= 0)
+    if (invalid) {
+      toast.error(`Please enter quantity for ${invalid.chemical_name}`)
       return
     }
 
     try {
       setLoading(true)
+      const { data: { user: currentUser } } = await supabase.auth.getUser()
 
-      // Create issuance record
-      const { error: issueError } = await supabase.from('chemical_issuances').insert([
-        {
-          chemical_id: enrichedChemical.id,
-          issued_to: (await supabase.auth.getUser()).data.user?.id,
-          issued_by: (await supabase.auth.getUser()).data.user?.id,
-          number_of_units: formData.quantity,
-          unit_type: enrichedChemical.measurement_unit,
-          unit_price: enrichedChemical.unit_price,
-          total_cost: formData.quantity * (enrichedChemical.unit_price || 0),
-          purpose: formData.purpose,
-          batch_number: formData.batch_number,
-          issuance_date: new Date().toISOString().split('T')[0],
-          notes: formData.notes,
+      // Create issuance records for all items
+      for (const item of items) {
+        await supabase.from('chemical_issuances').insert([{
+          chemical_id: item.chemical_id,
+          issued_to: currentUser?.id,
+          issued_by: currentUser?.id,
+          number_of_units: item.issued_qty,
+          unit_type: item.unit,
+          unit_price: item.rate_ghc,
+          total_cost: item.issued_qty * item.rate_ghc,
+          purpose: additionalNotes,
+          batch_number: batchNumber || item.batch_number,
+          issuance_date: issueDate,
+          notes: additionalNotes,
           status: 'issued',
-        },
-      ])
-
-      if (issueError) {
-        console.error('Error creating issuance:', issueError)
-        toast.error('Failed to create issuance')
-        return
+          requisition_id: requisition?.id || null,
+        }])
       }
 
-      // Generate PDF
+      // Mark requisition as issued if we have one
+      if (requisition?.id) {
+        await supabase
+          .from('chemical_requisitions')
+          .update({ requisition_status: 'issued' })
+          .eq('id', requisition.id)
+      }
+
+      // Build PDF data matching the COCOBOD voucher format
       const pdfData = {
-        voucher_number: formData.batch_number,
-        department: 'Issuance',
-        issue_to: 'Staff',
-        requisition_number: formData.batch_number,
-        items: [
-          {
-            quantity: formData.quantity,
-            unit: enrichedChemical.measurement_unit,
-            description: enrichedChemical.name,
-            article: enrichedChemical.name,
-            rate: enrichedChemical.unit_price,
-            unit_price: enrichedChemical.unit_price,
-            current_stock: enrichedChemical.current_stock,
-          },
-        ],
+        voucher_number: sivNumber || requisitionNo,
+        issue_date: issueDate,
+        department,
+        issue_to: issueTo,
+        issuing_location: issuingLocation,
+        requisition_number: requisitionNo,
+        batch_number: batchNumber,
+        additional_notes: additionalNotes,
+        items: items.map(it => ({
+          article: it.chemical_name,
+          description: it.chemical_name,
+          quantity: it.issued_qty,
+          unit: it.unit,
+          rate: it.rate_ghc,
+          unit_price: it.rate_ghc,
+          current_stock: it.current_stock,
+          amt_ghc: it.amt_ghc,
+          amt_gp: it.amt_gp,
+        })),
       }
 
       const pdf = generateStoreIssueVoucherPDF(pdfData)
-      downloadPDF(pdf, `Store-Issue-${formData.batch_number}.pdf`)
+      downloadPDF(pdf, `Store-Issue-${requisitionNo || sivNumber || 'Voucher'}.pdf`)
 
-      toast.success('Chemical issuance completed and PDF generated')
+      toast.success('Chemical issuance completed and voucher generated')
       onOpenChange(false)
       onIssuanceComplete?.()
 
-      // Reset form
-      setFormData({
-        batch_number: '',
-        quantity: 0,
-        purpose: '',
-        notes: '',
-        itemRates: {},
-      })
+      // Reset
+      setItems([])
+      setSivNumber('')
+      setAdditionalNotes('')
+      setBatchNumber('')
     } catch (error) {
       console.error('Error in issuance:', error)
       toast.error('Error completing issuance')
@@ -211,134 +337,281 @@ export function StoreIssueVoucherModal({
     }
   }
 
+  const hasSafetyNotes = items.some(it => it.safety_notes)
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Store Issue Voucher</DialogTitle>
-          <DialogDescription>Complete chemical issuance and generate voucher</DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-6">
-          {/* Chemical Details */}
-          {enrichedChemical && (
-            <div className="bg-muted/50 p-4 rounded-lg space-y-2">
-              <h3 className="font-semibold">{enrichedChemical.name}</h3>
-
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <span className="text-muted-foreground">Unit:</span>
-                  <p>{enrichedChemical.measurement_unit || 'units'}</p>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Current Stock:</span>
-                  <p>{enrichedChemical.current_stock || 0}</p>
-                </div>
-                {enrichedChemical.unit_price ? (
-                  <div>
-                    <span className="text-muted-foreground">Unit Rate:</span>
-                    <p className="font-mono">{formatCurrency(enrichedChemical.unit_price)}</p>
-                  </div>
-                ) : null}
-                {enrichedChemical.supplier_name && (
-                  <div>
-                    <span className="text-muted-foreground">Supplier:</span>
-                    <p>{enrichedChemical.supplier_name}</p>
-                  </div>
-                )}
-                {enrichedChemical.expiry_date && (
-                  <div>
-                    <span className="text-muted-foreground">Expiry Date:</span>
-                    <p>{enrichedChemical.expiry_date}</p>
-                  </div>
-                )}
-                {enrichedChemical.batch_number && (
-                  <div>
-                    <span className="text-muted-foreground">Batch Number:</span>
-                    <p>{enrichedChemical.batch_number}</p>
-                  </div>
-                )}
-              </div>
-
-              {enrichedChemical.safety_notes && (
-                <div className="mt-3 pt-3 border-t">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 mt-0.5 text-yellow-600 flex-shrink-0" />
-                    <div>
-                      <p className="text-xs font-semibold text-yellow-800">Safety Notes:</p>
-                      <p className="text-xs text-yellow-700">{enrichedChemical.safety_notes}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
+      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0">
+        {/* COCOBOD Header */}
+        <div className="text-center py-4 px-6 border-b bg-white sticky top-0 z-10">
+          <div className="flex items-start justify-between">
+            <div className="flex-1">
+              <p className="text-[11px] font-bold tracking-wide text-foreground leading-tight">
+                QUALITY CONTROL COMPANY LTD (COCOBOD)
+              </p>
+              <p className="text-[10px] font-bold tracking-widest text-foreground mt-0.5">
+                STORE ISSUE VOUCHER (ALLOCATED STORE)
+              </p>
             </div>
-          )}
-
-          {/* Form Fields */}
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="batch_number">Batch Number *</Label>
-              <Input
-                id="batch_number"
-                value={formData.batch_number}
-                onChange={(e) => setFormData({ ...formData, batch_number: e.target.value })}
-                placeholder="e.g., REC-01"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="quantity">Quantity *</Label>
-              <Input
-                id="quantity"
-                type="number"
-                min="1"
-                value={formData.quantity}
-                onChange={(e) => setFormData({ ...formData, quantity: parseInt(e.target.value) || 0 })}
-                placeholder="0"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="purpose">Purpose</Label>
-              <Input
-                id="purpose"
-                value={formData.purpose}
-                onChange={(e) => setFormData({ ...formData, purpose: e.target.value })}
-                placeholder="Purpose of issuance"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="notes">Additional Notes</Label>
-              <Textarea
-                id="notes"
-                value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Any additional notes"
-                rows={3}
-              />
-            </div>
-
-            {enrichedChemical && formData.quantity > 0 && (
-              <div className="p-3 bg-blue-50 rounded text-sm">
-                <p className="text-blue-900">
-                  <span className="font-semibold">Total Cost:</span>{' '}
-                  {formatCurrency(formData.quantity * (enrichedChemical.unit_price || 0))}
-                </p>
-              </div>
-            )}
+            <button
+              className="ml-2 p-1 rounded hover:bg-muted"
+              onClick={() => onOpenChange(false)}
+              aria-label="Expand"
+            >
+              <Maximize2 className="h-4 w-4 text-muted-foreground" />
+            </button>
           </div>
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-            Cancel
-          </Button>
-          <Button onClick={handleGenerateVoucher} disabled={loading} className="gap-2">
-            <Download className="h-4 w-4" />
-            Generate & Issue Voucher
-          </Button>
-        </DialogFooter>
+        <div className="px-6 pb-6 pt-4 space-y-4">
+          {/* Header Grid — editable fields */}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs">
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                QCC SL NO. (SIV NUMBER)
+              </Label>
+              <Input
+                value={sivNumber}
+                onChange={e => setSivNumber(e.target.value)}
+                placeholder="e.g. 0011001"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                ISSUE DATE
+              </Label>
+              <Input
+                type="date"
+                value={issueDate}
+                onChange={e => setIssueDate(e.target.value)}
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                DEPARTMENT
+              </Label>
+              <Input
+                value={department}
+                onChange={e => setDepartment(e.target.value)}
+                placeholder="Department"
+                className="h-8 text-xs bg-muted/50"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                ISSUE TO
+              </Label>
+              <Input
+                value={issueTo}
+                onChange={e => setIssueTo(e.target.value)}
+                placeholder="Officer name"
+                className="h-8 text-xs bg-muted/50"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                ISSUING LOCATION (FROM)
+              </Label>
+              <Input
+                value={issuingLocation}
+                onChange={e => setIssuingLocation(e.target.value)}
+                placeholder="Head Office"
+                className="h-8 text-xs bg-muted/50"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                REQUISITION NO.
+              </Label>
+              <Input
+                value={requisitionNo}
+                onChange={e => setRequisitionNo(e.target.value)}
+                placeholder="QC-REQ-00001"
+                className="h-8 text-xs bg-muted/50"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                BATCH NUMBER
+              </Label>
+              <Input
+                value={batchNumber}
+                onChange={e => setBatchNumber(e.target.value)}
+                placeholder="Enter batch number"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                ADDITIONAL NOTES
+              </Label>
+              <Input
+                value={additionalNotes}
+                onChange={e => setAdditionalNotes(e.target.value)}
+                placeholder="Any notes for this issuance"
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Safety notes banner */}
+          {hasSafetyNotes && (
+            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded p-2">
+              <AlertCircle className="h-4 w-4 mt-0.5 text-amber-600 flex-shrink-0" />
+              <div>
+                <p className="text-xs font-semibold text-amber-800">Safety Notes</p>
+                {items.filter(it => it.safety_notes).map((it, i) => (
+                  <p key={i} className="text-xs text-amber-700">{it.chemical_name}: {it.safety_notes}</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Articles Table */}
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
+              THE FOLLOWING ARTICLES:
+            </p>
+
+            {enriching ? (
+              <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span className="text-sm">Loading chemical details...</span>
+              </div>
+            ) : (
+              <div className="border rounded overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-muted/60 border-b">
+                      <th className="text-left px-3 py-2 font-semibold text-muted-foreground w-[30%]">
+                        Article (Chemical)
+                      </th>
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[14%]">
+                        Qty Approved
+                      </th>
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[14%]">
+                        Qty Issued
+                      </th>
+                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[10%]">
+                        Unit
+                      </th>
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[16%]">
+                        Rate (GHC)
+                      </th>
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[8%]">
+                        Amt GHC
+                      </th>
+                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[8%]">
+                        Gp
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((item, index) => (
+                      <tr key={index} className="border-b last:border-0 hover:bg-muted/20">
+                        <td className="px-3 py-2">
+                          <p className="font-medium text-foreground">{item.chemical_name}</p>
+                          <p className="text-muted-foreground text-[10px] mt-0.5">
+                            Stock: {item.current_stock} {item.unit}
+                            {item.expiry_date && ` • Exp: ${item.expiry_date}`}
+                          </p>
+                          {item.supplier_name && (
+                            <p className="text-muted-foreground text-[10px]">{item.supplier_name}</p>
+                          )}
+                        </td>
+                        {/* Approved qty — read-only display */}
+                        <td className="px-2 py-2 text-center">
+                          <span className="inline-block px-2 py-1 rounded bg-muted text-muted-foreground font-mono text-xs">
+                            {item.quantity}
+                          </span>
+                        </td>
+                        {/* Issued qty — editable */}
+                        <td className="px-2 py-2 text-center">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.issued_qty === 0 ? '' : item.issued_qty}
+                            onChange={e => updateItem(index, 'issued_qty', parseFloat(e.target.value) || 0)}
+                            className="h-7 text-xs text-center w-full font-mono"
+                            placeholder={String(item.quantity)}
+                          />
+                        </td>
+                        {/* Unit — read-only */}
+                        <td className="px-2 py-2 text-center text-muted-foreground">{item.unit}</td>
+                        {/* Rate — editable */}
+                        <td className="px-2 py-2">
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.rate_ghc === 0 ? '' : item.rate_ghc}
+                            onChange={e => updateItem(index, 'rate_ghc', parseFloat(e.target.value) || 0)}
+                            className="h-7 text-xs text-right w-full font-mono"
+                            placeholder="0.00"
+                          />
+                        </td>
+                        {/* Amt GHC — computed */}
+                        <td className="px-2 py-2 text-right font-mono tabular-nums">
+                          {item.amt_ghc.toLocaleString()}
+                        </td>
+                        {/* Gp — computed */}
+                        <td className="px-2 py-2 text-right font-mono tabular-nums">
+                          {String(item.amt_gp).padStart(2, '0')}
+                        </td>
+                      </tr>
+                    ))}
+
+                    {/* Subtotal row */}
+                    {items.length > 0 && (
+                      <tr className="bg-muted/40 border-t-2 border-border">
+                        <td colSpan={5} className="px-3 py-2 text-right font-bold text-xs">
+                          SUBTOTAL
+                        </td>
+                        <td className="px-2 py-2 text-right font-bold font-mono tabular-nums text-xs">
+                          {totalGhc.toLocaleString()}
+                        </td>
+                        <td className="px-2 py-2 text-right font-bold font-mono tabular-nums text-xs">
+                          {String(totalGp).padStart(2, '0')}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center justify-between pt-2 border-t">
+            <Button
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={loading}
+              size="sm"
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleGenerateVoucher}
+              disabled={loading || enriching || items.length === 0}
+              className="gap-2 bg-primary hover:bg-primary/90"
+              size="sm"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Generate & Issue Voucher
+            </Button>
+          </div>
+        </div>
       </DialogContent>
     </Dialog>
   )
