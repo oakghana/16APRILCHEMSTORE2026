@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download } from "lucide-react"
+import { PaginationControls } from "@/components/pagination-controls"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
 import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
@@ -169,6 +170,12 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+
+  // Pagination state
+  const [issuancePage, setIssuancePage] = useState(1)
+  const [receiptPage, setReceiptPage] = useState(1)
+  const [returnPage, setReturnPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   // Dialogs
   const [showIssueDialog, setShowIssueDialog] = useState(false)

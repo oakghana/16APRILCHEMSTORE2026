@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2, CheckCircle2, FileText, Download, RefreshCw } from 'lucide-react'
+import { PaginationControls } from '@/components/pagination-controls'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
@@ -45,6 +46,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
   const [storeIssueVoucherOpen, setStoreIssueVoucherOpen] = useState(false)
   const [selectedChemical, setSelectedChemical] = useState<any>(null)
+  
+  // Pagination state
+  const [pendingPage, setPendingPage] = useState(1)
+  const [inProgressPage, setInProgressPage] = useState(1)
+  const [issuedPage, setIssuedPage] = useState(1)
+  const [allApprovedPage, setAllApprovedPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -813,8 +821,18 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No pending requisitions to issue</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {pendingRequisitions.map(req => (
+            <div className="space-y-4">
+              {/* Calculate pagination for pending */}
+              {(() => {
+                const totalPages = Math.ceil(pendingRequisitions.length / itemsPerPage)
+                const startIdx = (pendingPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = pendingRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
                 <Card key={req.id}>
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -947,7 +965,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </Button>
                   </CardContent>
                 </Card>
-              ))}
+                      ))}
+                    </div>
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={pendingPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={pendingRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setPendingPage}
+                        onItemsPerPageChange={setItemsPerPage}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
@@ -959,8 +995,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No requisitions currently in progress</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {inProgressRequisitions.map(req => (
+            <div className="space-y-4">
+              {(() => {
+                const totalPages = Math.ceil(inProgressRequisitions.length / itemsPerPage)
+                const startIdx = (inProgressPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = inProgressRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
                 <Card key={req.id} className="border-amber-200 bg-amber-50/30">
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -987,7 +1032,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </div>
                   </CardContent>
                 </Card>
-              ))}
+                      ))}
+                    </div>
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={inProgressPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={inProgressRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setInProgressPage}
+                        onItemsPerPageChange={setItemsPerPage}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
@@ -999,9 +1062,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No issued requisitions yet</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {issuedRequisitions.map(req => (
-                <Card key={req.id} className="opacity-75">
+            <div className="space-y-4">
+              {(() => {
+                const totalPages = Math.ceil(issuedRequisitions.length / itemsPerPage)
+                const startIdx = (issuedPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = issuedRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <div>
@@ -1033,7 +1104,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </p>
                   </CardContent>
                 </Card>
-              ))}
+                      ))}
+                    </div>
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={issuedPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={issuedRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setIssuedPage}
+                        onItemsPerPageChange={setItemsPerPage}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
