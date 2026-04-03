@@ -314,5 +314,6 @@ export function StorekeeperReceiptCompletion() {
         setSelectedChemicalForPrep(null)
       }}
     />
+    </div>
   )
 }
