@@ -299,9 +299,8 @@ export function StorekeeperReceiptCompletion() {
           </CardContent>
         </Card>
       </div>
-      )}
-    </div>
-
+    )}
+    
     {/* Chemical Preparation Modal */}
     <ChemicalPreparationModal
       open={isPrepModalOpen}
@@ -315,4 +314,6 @@ export function StorekeeperReceiptCompletion() {
         setSelectedChemicalForPrep(null)
       }}
     />
-    
+    </div>
+  )
+}

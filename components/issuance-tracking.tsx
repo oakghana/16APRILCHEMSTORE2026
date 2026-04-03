@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download } from "lucide-react"
+import { PaginationControls } from "@/components/pagination-controls"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
 import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
@@ -169,6 +170,12 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+
+  // Pagination state
+  const [issuancePage, setIssuancePage] = useState(1)
+  const [receiptPage, setReceiptPage] = useState(1)
+  const [returnPage, setReturnPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   // Dialogs
   const [showIssueDialog, setShowIssueDialog] = useState(false)
@@ -667,22 +674,48 @@ setVoucherRows([emptyRow()])
       }
 
       if (editingReceiptId) {
-        // ── UPDATE existing receipt ──
-        const firstRow = activeRows[0]
-        const updates = {
-          chemical_id: firstRow.chemical_id,
+        // ── UPDATE existing receipt - now support multiple items ──
+        console.log('[v0] Updating receipt', editingReceiptId, 'with', activeRows.length, 'items')
+        
+        // First, delete old receipt entries for this receipt
+        const { error: deleteError } = await supabase
+          .from("chemical_receipts")
+          .delete()
+          .eq("batch_number", receiptBatchNumber)
+          .eq("receipt_date", receiptDate)
+        
+        if (deleteError) {
+          console.error('[v0] Error deleting old receipt entries:', deleteError)
+          throw deleteError
+        }
+        
+        // Then insert all updated rows
+        const updates = activeRows.map((r) => ({
+          chemical_id: r.chemical_id,
           location_id: receiptLocationId,
           supplier_id: receiptSupplierId,
-          number_of_units: firstRow.quantity,
-          unit_price: firstRow.rate,
+          number_of_units: r.quantity,
+          unit_price: r.rate,
           batch_number: receiptBatchNumber,
           expiry_date: receiptExpiryDate || null,
           receipt_date: receiptDate,
           notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
+          is_deactivated: false,
+          received_by: user.id,
+          // Mark as updated for tracking
+          updated_at: new Date().toISOString(),
+        }))
+        
+        console.log('[v0] Inserting', updates.length, 'updated receipt entries')
+        const { error: insertError } = await supabase.from("chemical_receipts").insert(updates)
+        if (insertError) {
+          console.error('[v0] Error inserting updated receipts:', insertError)
+          throw insertError
         }
-        const { error } = await supabase.from("chemical_receipts").update(updates).eq("id", editingReceiptId)
-        if (error) throw error
-        toast.success("Receipt updated successfully")
+        
+        console.log('[v0] Receipt updated successfully with all items')
+        toast.success(`Receipt updated successfully with ${activeRows.length} item${activeRows.length !== 1 ? 's' : ''}`)
+        setEditingReceiptId(null)
       } else {
         // ── INSERT new receipts ──
         const inserts = activeRows.map((r) => ({

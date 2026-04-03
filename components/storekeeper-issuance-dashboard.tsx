@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2, CheckCircle2, FileText, Download, RefreshCw } from 'lucide-react'
+import { PaginationControls } from '@/components/pagination-controls'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
@@ -45,6 +46,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
   const [storeIssueVoucherOpen, setStoreIssueVoucherOpen] = useState(false)
   const [selectedChemical, setSelectedChemical] = useState<any>(null)
+  
+  // Pagination state
+  const [pendingPage, setPendingPage] = useState(1)
+  const [inProgressPage, setInProgressPage] = useState(1)
+  const [issuedPage, setIssuedPage] = useState(1)
+  const [allApprovedPage, setAllApprovedPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -813,141 +821,169 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No pending requisitions to issue</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {pendingRequisitions.map(req => (
-                <Card key={req.id}>
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
-                        <CardDescription>
-                          Officer: {req.officer_name} • Department: {req.department}
-                        </CardDescription>
-                      </div>
-                      <Badge>Approved</Badge>
+            <div className="space-y-4">
+              {/* Calculate pagination for pending */}
+              {(() => {
+                const totalPages = Math.ceil(pendingRequisitions.length / itemsPerPage)
+                const startIdx = (pendingPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = pendingRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
+                        <Card key={req.id}>
+                          <CardHeader>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                                <CardDescription>
+                                  Officer: {req.officer_name} • Department: {req.department}
+                                </CardDescription>
+                              </div>
+                              <Badge>Approved</Badge>
+                            </div>
+                          </CardHeader>
+                          <CardContent className="space-y-4">
+                            {/* Stock Level Information */}
+                            {req.requisition_items?.length > 0 && (
+                              <StockLevelInfoPanel
+                                chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                                locationId={user?.location_id}
+                                showAggregated={true}
+                                className="mb-3"
+                              />
+                            )}
+
+                            {/* Items List — chemical alias from fetch API join */}
+                            <div className="space-y-2">
+                              <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
+                              {req.requisition_items?.length > 0 ? (
+                                <div className="border rounded-lg divide-y">
+                                  {req.requisition_items.map((item: any, idx: number) => {
+                                    const chem = item.chemical || item.chemicals
+                                    // Use approved quantity (quantity_figures) or fall back to issued quantity
+                                    const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
+                                    console.log('[v0] Displaying requisition item:', { 
+                                      name: chem?.name, 
+                                      quantity_figures: item.quantity_figures,
+                                      quantity_issued: item.quantity_issued,
+                                      quantity: item.quantity,
+                                      displayQty
+                                    })
+                                    return (
+                                      <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
+                                        <div className="flex-1 min-w-0">
+                                          <p className="font-medium text-sm text-foreground">{chem?.name || item.description || 'Unknown Chemical'}</p>
+                                          {item.description && chem?.name && item.description !== chem.name && (
+                                            <p className="text-xs text-muted-foreground">{item.description}</p>
+                                          )}
+                                          {item.works_order_no && (
+                                            <p className="text-xs text-muted-foreground">Works Order: {item.works_order_no}</p>
+                                          )}
+                                        </div>
+                                        <div className="text-right shrink-0 ml-3">
+                                          <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
+                                          {item.unit_rate > 0 && (
+                                            <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground italic p-2">No item details available</p>
+                              )}
+                            </div>
+
+                            {req.notes && (
+                              <div className="text-sm p-2 bg-blue-50 border border-blue-200 rounded">
+                                <p className="font-medium">Notes:</p>
+                                <p>{req.notes}</p>
+                              </div>
+                            )}
+
+                            {/* Inspection status indicator */}
+                            {req.inspection_status && (
+                              <div className={`text-sm p-2 border rounded ${
+                                req.inspection_status === 'completed' 
+                                  ? 'bg-green-50 border-green-200' 
+                                  : 'bg-amber-50 border-amber-200'
+                              }`}>
+                                <p className="font-medium">
+                                  {req.inspection_status === 'completed' 
+                                    ? '✓ Batch Inspection Completed' 
+                                    : `⚠ Batch Inspection ${req.inspection_status}`}
+                                </p>
+                                {req.inspection_status !== 'completed' && (
+                                  <p className="text-xs">Waiting for all inspection teams to confirm</p>
+                                )}
+                              </div>
+                            )}
+
+                            {/* Issuance status indicator — in progress */}
+                            {req.issuance_status && req.issuance_status !== 'completed' && (
+                              <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
+                                <p className="font-medium text-blue-900">
+                                  Issuance In Progress
+                                </p>
+                                <p className="text-xs text-blue-700">This requisition is already being processed (status: {req.issuance_status})</p>
+                              </div>
+                            )}
+
+                            {/* Issued/Locked indicator — completed */}
+                            {(req.status === 'inactive' || req.issuance_status === 'completed') && (
+                              <div className="text-sm p-2 border rounded bg-green-50 border-green-300">
+                                <p className="font-medium text-green-900 flex items-center gap-2">
+                                  <CheckCircle2 className="h-4 w-4" />
+                                  Issuance Complete — Voucher Already Generated
+                                </p>
+                                <p className="text-xs text-green-700">
+                                  {req.issuance_status === 'completed'
+                                    ? `Voucher: ${req.issuance_record?.issue_voucher_number || 'Generated'}`
+                                    : 'This requisition has been issued and locked to prevent double issuance.'}
+                                </p>
+                              </div>
+                            )}
+
+                            <Button
+                              onClick={() => handleIssueClick(req)}
+                              className="w-full gap-2"
+                              disabled={
+                                req.status === 'inactive' ||
+                                req.issuance_status === 'completed' ||
+                                (req.inspection_status && req.inspection_status !== 'completed') ||
+                                (req.issuance_status && req.issuance_status !== 'completed')
+                              }
+                            >
+                              <FileText className="h-4 w-4" />
+                              {req.status === 'inactive' || req.issuance_status === 'completed'
+                                ? 'Voucher Already Issued'
+                                : 'Issue & Generate Voucher'}
+                            </Button>
+                          </CardContent>
+                        </Card>
+                      ))}
                     </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {/* Stock Level Information */}
-                    {req.requisition_items?.length > 0 && (
-                      <StockLevelInfoPanel
-                        chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
-                        locationId={user?.location_id}
-                        showAggregated={true}
-                        className="mb-3"
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={pendingPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={pendingRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setPendingPage}
+                        onItemsPerPageChange={setItemsPerPage}
                       />
                     )}
-
-                    {/* Items List — chemical alias from fetch API join */}
-                    <div className="space-y-2">
-                      <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
-                      {req.requisition_items?.length > 0 ? (
-                        <div className="border rounded-lg divide-y">
-                          {req.requisition_items.map((item: any, idx: number) => {
-                            const chem = item.chemical || item.chemicals
-                            // Use approved quantity (quantity_figures) or fall back to issued quantity
-                            const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
-                            console.log('[v0] Displaying requisition item:', { 
-                              name: chem?.name, 
-                              quantity_figures: item.quantity_figures,
-                              quantity_issued: item.quantity_issued,
-                              quantity: item.quantity,
-                              displayQty
-                            })
-                            return (
-                              <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
-                                <div className="flex-1 min-w-0">
-                                  <p className="font-medium text-sm text-foreground">{chem?.name || item.description || 'Unknown Chemical'}</p>
-                                  {item.description && chem?.name && item.description !== chem.name && (
-                                    <p className="text-xs text-muted-foreground">{item.description}</p>
-                                  )}
-                                  {item.works_order_no && (
-                                    <p className="text-xs text-muted-foreground">Works Order: {item.works_order_no}</p>
-                                  )}
-                                </div>
-                                <div className="text-right shrink-0 ml-3">
-                                  <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
-                                  {item.unit_rate > 0 && (
-                                    <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
-                                  )}
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground italic p-2">No item details available</p>
-                      )}
-                    </div>
-
-                    {req.notes && (
-                      <div className="text-sm p-2 bg-blue-50 border border-blue-200 rounded">
-                        <p className="font-medium">Notes:</p>
-                        <p>{req.notes}</p>
-                      </div>
-                    )}
-
-                    {/* Inspection status indicator */}
-                    {req.inspection_status && (
-                      <div className={`text-sm p-2 border rounded ${
-                        req.inspection_status === 'completed' 
-                          ? 'bg-green-50 border-green-200' 
-                          : 'bg-amber-50 border-amber-200'
-                      }`}>
-                        <p className="font-medium">
-                          {req.inspection_status === 'completed' 
-                            ? '✓ Batch Inspection Completed' 
-                            : `⚠ Batch Inspection ${req.inspection_status}`}
-                        </p>
-                        {req.inspection_status !== 'completed' && (
-                          <p className="text-xs">Waiting for all inspection teams to confirm</p>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Issuance status indicator — in progress */}
-                    {req.issuance_status && req.issuance_status !== 'completed' && (
-                      <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
-                        <p className="font-medium text-blue-900">
-                          Issuance In Progress
-                        </p>
-                        <p className="text-xs text-blue-700">This requisition is already being processed (status: {req.issuance_status})</p>
-                      </div>
-                    )}
-
-                    {/* Issued/Locked indicator — completed */}
-                    {(req.status === 'inactive' || req.issuance_status === 'completed') && (
-                      <div className="text-sm p-2 border rounded bg-green-50 border-green-300">
-                        <p className="font-medium text-green-900 flex items-center gap-2">
-                          <CheckCircle2 className="h-4 w-4" />
-                          Issuance Complete — Voucher Already Generated
-                        </p>
-                        <p className="text-xs text-green-700">
-                          {req.issuance_status === 'completed'
-                            ? `Voucher: ${req.issuance_record?.issue_voucher_number || 'Generated'}`
-                            : 'This requisition has been issued and locked to prevent double issuance.'}
-                        </p>
-                      </div>
-                    )}
-
-                    <Button
-                      onClick={() => handleIssueClick(req)}
-                      className="w-full gap-2"
-                      disabled={
-                        req.status === 'inactive' ||
-                        req.issuance_status === 'completed' ||
-                        (req.inspection_status && req.inspection_status !== 'completed') ||
-                        (req.issuance_status && req.issuance_status !== 'completed')
-                      }
-                    >
-                      <FileText className="h-4 w-4" />
-                      {req.status === 'inactive' || req.issuance_status === 'completed'
-                        ? 'Voucher Already Issued'
-                        : 'Issue & Generate Voucher'}
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
@@ -959,8 +995,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No requisitions currently in progress</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {inProgressRequisitions.map(req => (
+            <div className="space-y-4">
+              {(() => {
+                const totalPages = Math.ceil(inProgressRequisitions.length / itemsPerPage)
+                const startIdx = (inProgressPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = inProgressRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
                 <Card key={req.id} className="border-amber-200 bg-amber-50/30">
                   <CardHeader>
                     <div className="flex items-center justify-between">
@@ -987,7 +1032,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     </div>
                   </CardContent>
                 </Card>
-              ))}
+                      ))}
+                    </div>
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={inProgressPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={inProgressRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setInProgressPage}
+                        onItemsPerPageChange={setItemsPerPage}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
@@ -999,41 +1062,68 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               <AlertDescription>No issued requisitions yet</AlertDescription>
             </Alert>
           ) : (
-            <div className="grid gap-4">
-              {issuedRequisitions.map(req => (
-                <Card key={req.id} className="opacity-75">
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
-                        <CardDescription>
-                          Officer: {req.officer_name} • Department: {req.department}
-                        </CardDescription>
+            <div className="space-y-4">
+              {(() => {
+                const totalPages = Math.ceil(issuedRequisitions.length / itemsPerPage)
+                const startIdx = (issuedPage - 1) * itemsPerPage
+                const endIdx = startIdx + itemsPerPage
+                const paginatedItems = issuedRequisitions.slice(startIdx, endIdx)
+                
+                return (
+                  <>
+                    <div className="grid gap-4">
+                      {paginatedItems.map(req => (
+                        <Card key={req.id} className="opacity-75">
+                          <CardHeader>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                                <CardDescription>
+                                  Officer: {req.officer_name} • Department: {req.department}
+                                </CardDescription>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDownloadVoucher(req)}
+                                  className="gap-1"
+                                >
+                                  <Download className="h-4 w-4" />
+                                  Download
+                                </Button>
+                                <Badge className="gap-1">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Issued
+                                </Badge>
+                              </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent>
+                          <p className="text-sm text-muted-foreground">
+                            Issued: {formatDateToDDMMYYYY(req.updated_at)}
+                          </p>
+                        </CardContent>
+                      </Card>
+                        ))}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleDownloadVoucher(req)}
-                          className="gap-1"
-                        >
-                          <Download className="h-4 w-4" />
-                          Download
-                        </Button>
-                        <Badge className="gap-1">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Issued
-                        </Badge>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                      Issued: {formatDateToDDMMYYYY(req.updated_at)}
-                    </p>
-                  </CardContent>
-                </Card>
-              ))}
+                    
+                    {/* Pagination Controls */}
+                    {totalPages > 1 && (
+                      <PaginationControls
+                        currentPage={issuedPage}
+                        totalPages={totalPages}
+                        itemsPerPage={itemsPerPage}
+                        totalItems={issuedRequisitions.length}
+                        startIdx={startIdx}
+                        endIdx={endIdx}
+                        onPageChange={setIssuedPage}
+                        onItemsPerPageChange={setItemsPerPage}
+                      />
+                    )}
+                  </>
+                )
+              })()}
             </div>
           )}
         </TabsContent>
