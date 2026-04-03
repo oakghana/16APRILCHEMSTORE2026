@@ -245,15 +245,24 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       }))
 
       // Exclude requisitions already issued/inactive from pending and in-progress buckets
-      // Accept all approved status variants: Approved, approved, account_approved, ho_approved
-      const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+      // Accept all approved status variants including regional_approved for RSK to issue
+      const approvedStatuses = [
+        'Approved', 
+        'approved', 
+        'account_approved', 
+        'ho_approved',
+        'regional_approved',  // RSK can issue after Regional Manager approval
+        'district_approved',  // For district-level issuance
+        'zonal_approved',     // For zonal-level issuance
+        'hod_approved',       // For HO department-level issuance
+      ]
       const notYetIssued = enrichedApproved.filter(req => 
         req.status !== 'issued' && 
         req.status !== 'inactive' && 
         req.status !== 'rejected'
       )
       
-      // Pending Issuances: status = 'approved' or one of the approved variants (ready to issue)
+      // Pending Issuances: status is one of the approved variants (ready to issue)
       const pending = notYetIssued.filter(req => 
         approvedStatuses.includes(req.status)
       )
