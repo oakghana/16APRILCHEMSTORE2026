@@ -155,94 +155,89 @@ export function StoreIssueVoucherModal({
 
   const loadLocationStaff = async (locationId: number, role: string) => {
     setLoadingStaff(true)
-    console.log('[v0] loadLocationStaff called:', { role, locationId, isRegionalSK: role === 'Regional Store Keeper' })
+    console.log('[v0] loadLocationStaff called:', { role, locationId, currentLocationId: currentQccUser?.location_id })
     try {
       const isRegionalSK = role === 'Regional Store Keeper' || role === 'Regional Manager'
       const isZonalUser = role === 'Zonal Head' || role === 'Zonal Officer'
 
-      // For Regional SK: fetch all staff from locations sharing the same region_id
       if (isRegionalSK) {
-        const regionId = currentQccUser?.qcc_locations?.region_id || currentQccUser?.region_id
-        console.log('[v0] Regional SK - loading staff for regionId:', regionId)
+        // Regional SK: Get all staff from their regional location + all child locations (districts)
+        console.log('[v0] Regional SK - loading staff for all districts in region')
+        
+        // Get all locations that are children of the regional location (districts)
+        const { data: childLocs, error: locErr } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('parent_location_id', locationId)
+        
+        console.log('[v0] Child locations found:', childLocs?.length, 'error:', locErr?.message)
+        
+        // Combine regional location ID with child location IDs
+        const allLocIds = [locationId, ...(childLocs || []).map((l: any) => l.id)]
+        console.log('[v0] All location IDs for query:', allLocIds)
+        
+        if (allLocIds.length > 0) {
+          const { data: staff, error: staffErr } = await supabase
+            .from('qcc_users')
+            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+            .in('location_id', allLocIds)
+            .eq('is_deactivated', false)
+            .order('full_name')
 
-        if (regionId) {
-          const { data: regionLocs, error: locErr } = await supabase
-            .from('qcc_locations')
-            .select('id')
-            .eq('region_id', regionId)
-
-          const regionLocIds = (regionLocs || []).map((l: any) => l.id)
-          console.log('[v0] Region locations found:', regionLocIds)
-
-          if (regionLocIds.length > 0) {
-            const { data: staff, error: staffErr } = await supabase
-              .from('qcc_users')
-              .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-              .in('location_id', regionLocIds)
-              .eq('is_deactivated', false)
-              .order('full_name')
-
-            console.log('[v0] Regional staff query result:', { count: staff?.length, error: staffErr?.message })
-            setLocationStaff(staff || [])
-            return
-          }
+          console.log('[v0] Regional staff loaded:', staff?.length, 'error:', staffErr?.message)
+          setLocationStaff(staff || [])
+          return
         }
-        // Fallback
-        const { data: staff } = await supabase
-          .from('qcc_users')
-          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-          .eq('location_id', locationId)
-          .eq('is_deactivated', false)
-          .order('full_name')
-        console.log('[v0] Regional SK fallback staff:', staff?.length)
-        setLocationStaff(staff || [])
 
       } else if (isZonalUser) {
-        // Zonal: get all staff from locations in the same zone
-        const zoneId = currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id
-        console.log('[v0] Zonal user - loading staff for zoneId:', zoneId)
+        // Zonal: Get all staff from locations in the same zone
+        console.log('[v0] Zonal user - loading staff for all locations in zone')
+        
+        const { data: zoneLocs } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('zone_id', currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id)
+        
+        const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
+        console.log('[v0] Zone location IDs:', zoneLocIds)
 
-        if (zoneId) {
-          const { data: zoneLocs } = await supabase
-            .from('qcc_locations')
-            .select('id')
-            .eq('zone_id', zoneId)
-          const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
-
-          if (zoneLocIds.length > 0) {
-            const { data: staff } = await supabase
-              .from('qcc_users')
-              .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-              .in('location_id', zoneLocIds)
-              .eq('is_deactivated', false)
-              .order('full_name')
-            console.log('[v0] Zonal staff query result:', staff?.length)
-            setLocationStaff(staff || [])
-            return
-          }
+        if (zoneLocIds.length > 0) {
+          const { data: staff } = await supabase
+            .from('qcc_users')
+            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+            .in('location_id', zoneLocIds)
+            .eq('is_deactivated', false)
+            .order('full_name')
+          console.log('[v0] Zonal staff loaded:', staff?.length)
+          setLocationStaff(staff || [])
+          return
         }
-        // Fallback
-        const { data: staff } = await supabase
-          .from('qcc_users')
-          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-          .eq('location_id', locationId)
-          .eq('is_deactivated', false)
-          .order('full_name')
-        console.log('[v0] Zonal fallback staff:', staff?.length)
-        setLocationStaff(staff || [])
 
       } else {
         // District Officer / District SK: same location only
-        console.log('[v0] District/other role - loading staff for locationId:', locationId)
-        const { data: staff, error: staffErr } = await supabase
+        console.log('[v0] District user - loading staff for location:', locationId)
+        const { data: staff } = await supabase
           .from('qcc_users')
           .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
           .eq('location_id', locationId)
           .eq('is_deactivated', false)
           .order('full_name')
-        console.log('[v0] District staff query result:', { count: staff?.length, error: staffErr?.message })
+        console.log('[v0] District staff loaded:', staff?.length)
         setLocationStaff(staff || [])
+        return
       }
+      
+      // Fallback: load just own location
+      console.log('[v0] Fallback - loading staff for own location:', locationId)
+      const { data: staff } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+        .eq('location_id', locationId)
+        .eq('is_deactivated', false)
+        .order('full_name')
+      console.log('[v0] Fallback staff loaded:', staff?.length)
+      setLocationStaff(staff || [])
+
     } catch (err) {
       console.error('[v0] Error loading location staff:', err)
     } finally {
