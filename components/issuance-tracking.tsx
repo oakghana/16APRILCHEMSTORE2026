@@ -200,8 +200,9 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [supervisingSig, setSupervisingSig] = useState("")
   const [receivedBy, setReceivedBy] = useState("")
   const [dateReceived, setDateReceived] = useState("")
-const [fromLocationId, setFromLocationId] = useState<number | null>(null)
+  const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   const [toLocationId, setToLocationId] = useState<number | null>(null)
+  const [station, setStation] = useState("")
   
   // ── Digital Waybill state (for Regional Store Keeper destinations) ──
   const [showWaybillDialog, setShowWaybillDialog] = useState(false)
@@ -476,6 +477,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       // Set basic fields
       setRequisitionNo(prePopulateRequisition.requisition_number)
       setDepartment(prePopulateRequisition.department || "")
+      setStation(prePopulateRequisition.station || prePopulateRequisition.department || "")
       
       // Pre-fill voucher rows from requisition items
       const filledRows = prePopulateRequisition.requisition_items.map((item: any) => {
@@ -666,7 +668,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
 const resetIssueForm = () => {
 setSivNumber(""); setDepartment(""); setIssueTo(""); setRequisitionNo("")
 setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
-setFromLocationId(null); setToLocationId(null)
+setStation(""); setFromLocationId(null); setToLocationId(null)
 setIsPrePopulated(false) // Unlock fields when form is reset
 setVoucherRows([emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
@@ -723,8 +725,6 @@ setVoucherRows([emptyRow()])
           notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
           is_deactivated: false,
           received_by: user.id,
-          // Mark as updated for tracking
-          updated_at: new Date().toISOString(),
         }))
         
         console.log('[v0] Inserting', updates.length, 'updated receipt entries')
@@ -1420,6 +1420,10 @@ setVoucherRows([emptyRow()])
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
                 <Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
+              </div>
+              <div>
+                <Label className="text-xs font-semibold uppercase tracking-wide">Station / Location</Label>
+                <Input placeholder="e.g. Head Office" value={station} onChange={(e) => setStation(e.target.value)} className="mt-1" />
               </div>
             </div>
 

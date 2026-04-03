@@ -539,7 +539,7 @@ export function StoreReceiptVoucherFormComponent() {
             </table>
 
             <div className="text-right mb-8">
-              <p className="font-semibold">Total: GHC {formatCurrency(calculateTotal(), false)}</p>
+              <p className="font-semibold">Total: GHS {calculateTotal().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
             </div>
 
             <div className="mt-8 pt-8 border-t">
@@ -712,7 +712,7 @@ export function StoreReceiptVoucherFormComponent() {
                 ))}
                 <tr className="font-semibold bg-gray-50">
                   <td colSpan={3} className="border border-gray-300 p-2 text-right">Total:</td>
-                  <td className="border border-gray-300 p-2">{formatCurrency(calculateTotal(), false)}</td>
+                  <td className="border border-gray-300 p-2">GHS {calculateTotal().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   <td colSpan={2} className="border border-gray-300 p-2"></td>
                 </tr>
               </tbody>
