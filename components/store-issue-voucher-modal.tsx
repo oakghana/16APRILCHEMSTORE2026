@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { Download, AlertCircle, Loader2, Maximize2 } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { recordIssuanceInTally } from '@/lib/tally-card-helper'
 
 interface ChemicalData {
   id: number
@@ -474,6 +475,24 @@ export function StoreIssueVoucherModal({
               console.error('[v0] Error creating issuance confirmation:', confirmationError)
             } else {
               console.log('[v0] Issuance confirmation entry created successfully')
+            }
+            
+            // AUTO-CREATE TALLY ENTRY: Record the issuance in the tally card system
+            // This DEDUCTS from the FROM location's tally (Head Office-Nsawam Stores = location 1)
+            console.log('[v0] Creating tally entry for issuance - DEDUCTION from location 1')
+            const tallyResult = await recordIssuanceInTally(
+              item.chemical_id,
+              1, // Head Office-Nsawam Stores location ID
+              item.issued_qty,
+              sivNumber || requisitionNo || `ISS-${Date.now()}`,
+              currentQccUser?.id || 0,
+              `Issued to ${issueTo} (${department}) - ${item.chemical_name}`
+            )
+            
+            if (tallyResult.success) {
+              console.log('[v0] Tally entry created:', tallyResult.message)
+            } else {
+              console.error('[v0] Failed to create tally entry:', tallyResult.error)
             }
           }
         }
