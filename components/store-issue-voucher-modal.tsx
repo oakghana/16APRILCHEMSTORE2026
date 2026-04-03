@@ -310,23 +310,32 @@ export function StoreIssueVoucherModal({
         .eq('email', currentUser?.email)
         .maybeSingle()
 
-      // Create issuance records for all items
+      // Create issuance records for all items in chemical_issuances table
+      console.log('[v0] Creating issuance records for', items.length, 'items')
       for (const item of items) {
-        await supabase.from('chemical_issuances').insert([{
+        const { error: issuanceError } = await supabase.from('chemical_issuances').insert([{
           chemical_id: item.chemical_id,
-          issued_to: currentUser?.id,
-          issued_by: currentUser?.id,
+          issued_to: currentQccUser?.id,
+          issued_by: currentQccUser?.id,
+          from_location_id: 1, // Head Office location
           number_of_units: item.issued_qty,
           unit_type: item.unit,
           unit_price: item.rate_ghc,
           total_cost: item.issued_qty * item.rate_ghc,
           purpose: additionalNotes,
-          batch_number: batchNumber || item.batch_number,
           issuance_date: issueDate,
           notes: additionalNotes,
-          status: 'issued',
-          requisition_id: requisition?.id || null,
+          confirmed: false,
+          authorization_status: 'approved',
+          requisition_number: requisitionNo || requisition?.requisition_number,
         }])
+
+        if (issuanceError) {
+          console.error('[v0] Error creating issuance record for', item.chemical_name, ':', issuanceError)
+          toast.error(`Failed to create issuance record for ${item.chemical_name}`)
+        } else {
+          console.log('[v0] Issuance record created for:', item.chemical_name)
+        }
       }
 
       // If quantity was changed, notify the approvers
@@ -341,38 +350,20 @@ export function StoreIssueVoucherModal({
 
       // Mark requisition as in_progress (waiting for requester confirmation)
       if (requisition?.id) {
-        await supabase
+        console.log('[v0] Updating requisition', requisition.id, 'status to in_progress')
+        const { error: statusError } = await supabase
           .from('chemical_requisitions')
           .update({ requisition_status: 'in_progress' })
           .eq('id', requisition.id)
+        
+        if (statusError) {
+          console.error('[v0] Error updating requisition status:', statusError)
+        } else {
+          console.log('[v0] Requisition status updated to in_progress for:', requisition.id)
+        }
       }
 
-      // Create store issue voucher record for tracking
-      const { error: voucherError } = await supabase
-        .from('store_issue_vouchers_new')
-        .insert([{
-          siv_number: sivNumber || requisitionNo,
-          requisition_id: requisition?.id || null,
-          issue_date: issueDate,
-          department,
-          issued_to: issueTo,
-          issued_by: currentQccUser?.id,
-          total_amount_ghc: items.reduce((sum, item) => sum + item.amt_ghc, 0),
-          total_amount_gp: items.reduce((sum, item) => sum + item.amt_gp, 0),
-          notes: additionalNotes,
-          status: 'in_progress', // Will be updated to 'confirmed' when requester acknowledges receipt
-          location: issuingLocation,
-          batch_number: batchNumber,
-        }])
-
-      if (voucherError) {
-        console.error('[v0] Error creating voucher record:', voucherError)
-        // Don't fail issuance if voucher record creation fails
-      } else {
-        console.log('[v0] Store issue voucher record created successfully')
-      }
-
-      // Build PDF data matching the COCOBOD voucher format
+      // PDF generation and download
       const pdfData = {
         voucher_number: sivNumber || requisitionNo,
         issue_date: issueDate,
