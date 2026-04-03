@@ -212,14 +212,22 @@ export function StockRestockRequest() {
           *,
           chemicals(name, measurement_unit),
           requesting_location:qcc_locations!requesting_location_id(name, type),
-          requesting_officer:qcc_users!requesting_officer_id(full_name)
+          requesting_officer:qcc_users!requesting_officer_id(full_name),
+          regional_manager:qcc_users!regional_manager_id(full_name)
         `)
 
       // Filter based on role and pending status
       if (canApproveAsRegionalManager && !isHOExecutive) {
-        query = query.eq("regional_status", "pending")
+        // Regional Manager: Show only requests assigned to them with pending regional status
+        console.log("[v0] RM loading approvals - user.id:", user?.id)
+        query = query
+          .eq("regional_status", "pending")
+          .eq("regional_manager_id", user?.id || 0) // CRITICAL: Filter by assigned RM
       } else if (canApproveAsHOExecutive) {
-        query = query.eq("ho_status", "pending")
+        // HO Executive: Show only requests assigned to them with pending HO status
+        query = query
+          .eq("ho_status", "pending")
+          .eq("ho_executive_id", user?.id || 0) // Filter by assigned HO Executive
       } else {
         return
       }
@@ -227,6 +235,8 @@ export function StockRestockRequest() {
       const { data, error } = await query.order("created_at", { ascending: true })
 
       if (error) throw error
+
+      console.log("[v0] Pending approvals loaded:", data?.length, "requests")
 
       const formattedData = data?.map(req => ({
         ...req,
@@ -240,7 +250,7 @@ export function StockRestockRequest() {
 
       setPendingApprovals(formattedData)
     } catch (error: any) {
-      console.error("Error loading pending approvals:", error)
+      console.error("[v0] Error loading pending approvals:", error)
     }
   }
 
@@ -274,6 +284,48 @@ export function StockRestockRequest() {
         return
       }
 
+      // Get the regional manager for this district/location
+      const { data: locationData } = await supabase
+        .from("qcc_locations")
+        .select("region_id, parent_location_id")
+        .eq("id", userData.location_id)
+        .single()
+
+      let regionId = locationData?.region_id
+      let regionalManagerId: number | null = null
+
+      // If location doesn't have region_id, try to find region via parent
+      if (!regionId && locationData?.parent_location_id) {
+        const { data: parentLoc } = await supabase
+          .from("qcc_locations")
+          .select("region_id, id")
+          .eq("id", locationData.parent_location_id)
+          .single()
+        regionId = parentLoc?.region_id
+      }
+
+      // Find the regional manager for this region
+      if (regionId) {
+        const { data: rmUser } = await supabase
+          .from("qcc_users")
+          .select("id")
+          .eq("region_id", regionId)
+          .in("role_id", [
+            // Get IDs of Regional Manager role
+            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Manager%").single()).data?.id,
+            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Store Keeper%").single()).data?.id,
+          ].filter(Boolean))
+          .eq("is_deactivated", false)
+          .single()
+        
+        if (rmUser) {
+          regionalManagerId = rmUser.id
+          console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+        }
+      }
+
+      console.log("[v0] Creating restock request with:", { regionId, regionalManagerId, locationId: userData.location_id })
+
       // Get chemical measurement unit for the first item
       const chemical = chemicals.find(c => c.id === parseInt(lineItems[0].chemical_id))
 
@@ -291,8 +343,9 @@ export function StockRestockRequest() {
             reason: requestReason,
             requesting_officer_id: user.id,
             requesting_officer_role: user?.user_roles?.name || "Unknown",
-            status: "pending", // Always start as pending, let workflow handle approvals
-            regional_status: isRegionalManager ? "approved" : "pending",
+            status: "pending",
+            regional_manager_id: regionalManagerId, // CRITICAL: Assign to RM so they see it
+            regional_status: "pending", // RM needs to approve it
             zonal_status: "pending",
             created_at: new Date().toISOString(),
           })
