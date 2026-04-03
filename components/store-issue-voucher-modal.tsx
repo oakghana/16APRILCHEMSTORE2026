@@ -155,28 +155,55 @@ export function StoreIssueVoucherModal({
   const loadLocationStaff = async (locationId: number, role: string) => {
     setLoadingStaff(true)
     try {
-      const isRegional = role === 'Regional Store Keeper' || role === 'Regional Manager'
+      const isRegionalSK = role === 'Regional Store Keeper' || role === 'Regional Manager'
+      const isZonalUser = role === 'Zonal Head' || role === 'Zonal Officer'
+      const isDistrictUser = role === 'District Officer' || role === 'District Store Keeper'
 
       let query = supabase
         .from('qcc_users')
-        .select('id, full_name, location_id, department, qcc_locations(name), user_roles(name)')
+        .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
         .eq('status', 'active')
         .eq('is_deactivated', false)
 
-      if (isRegional) {
-        // For regional: get all staff whose location has the same region_id
-        const { data: regionLocs } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('region_id', currentQccUser?.qcc_locations?.region_id || currentQccUser?.region_id)
-        const regionLocIds = (regionLocs || []).map((l: any) => l.id)
-        if (regionLocIds.length > 0) {
-          query = query.in('location_id', regionLocIds)
+      if (isRegionalSK) {
+        // Regional SK: get all staff from locations in the same region
+        const regionId = currentQccUser?.qcc_locations?.region_id || currentQccUser?.region_id
+        if (regionId) {
+          const { data: regionLocs } = await supabase
+            .from('qcc_locations')
+            .select('id')
+            .eq('region_id', regionId)
+          const regionLocIds = (regionLocs || []).map((l: any) => l.id)
+          if (regionLocIds.length > 0) {
+            query = query.in('location_id', regionLocIds)
+          } else {
+            query = query.eq('location_id', locationId)
+          }
         } else {
           query = query.eq('location_id', locationId)
         }
+      } else if (isZonalUser) {
+        // Zonal: get all staff from locations in the same zone
+        const zoneId = currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id
+        if (zoneId) {
+          const { data: zoneLocs } = await supabase
+            .from('qcc_locations')
+            .select('id')
+            .eq('zone_id', zoneId)
+          const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
+          if (zoneLocIds.length > 0) {
+            query = query.in('location_id', zoneLocIds)
+          } else {
+            query = query.eq('location_id', locationId)
+          }
+        } else {
+          query = query.eq('location_id', locationId)
+        }
+      } else if (isDistrictUser) {
+        // District / District Officer: only same location
+        query = query.eq('location_id', locationId)
       } else {
-        // District / Zonal: only same location
+        // Default: only same location
         query = query.eq('location_id', locationId)
       }
 
@@ -771,12 +798,16 @@ export function StoreIssueVoucherModal({
               {isNonHOUser && locationStaff.length > 0 ? (
                 <Select
                   value={issueTo}
-                  onValueChange={(val) => {
-                    setIssueTo(val)
-                    // Auto-populate issuing location from selected staff's location
-                    const selectedStaff = locationStaff.find((s: any) => s.full_name === val)
-                    if (selectedStaff?.qcc_locations?.name) {
-                      setIssuingLocation(selectedStaff.qcc_locations.name)
+                  onValueChange={(selectedStaffId) => {
+                    // Find the selected staff member
+                    const selectedStaff = locationStaff.find((s: any) => String(s.id) === selectedStaffId)
+                    if (selectedStaff) {
+                      // Set the issue to name
+                      setIssueTo(selectedStaff.full_name)
+                      // Auto-populate issuing location from selected staff's location
+                      if (selectedStaff.qcc_locations?.name) {
+                        setIssuingLocation(selectedStaff.qcc_locations.name)
+                      }
                     }
                   }}
                 >
@@ -785,7 +816,7 @@ export function StoreIssueVoucherModal({
                   </SelectTrigger>
                   <SelectContent>
                     {locationStaff.map((staff: any) => (
-                      <SelectItem key={staff.id} value={staff.full_name}>
+                      <SelectItem key={staff.id} value={String(staff.id)}>
                         <span className="font-medium">{staff.full_name}</span>
                         {staff.qcc_locations?.name && (
                           <span className="text-muted-foreground text-[10px] ml-1">({staff.qcc_locations.name})</span>
