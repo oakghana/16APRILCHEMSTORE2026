@@ -222,34 +222,6 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
     })
     setSelectedInspection(null)
   }
-    } catch (error) {
-      console.error("Error submitting rate:", error)
-      toast({
-        title: "Error",
-        description: "Failed to submit preparation rate",
-        variant: "destructive"
-      })
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  const resetForm = () => {
-    setRateForm({
-      chemical_id: "",
-      batch_number: "",
-      preparation_rate: "",
-      rate_unit: "g/L",
-      concentration_percentage: "",
-      dilution_ratio: "",
-      recommended_volume_per_hectare: "",
-      application_method: "",
-      consulted_with_storekeeper_id: "",
-      research_notes: "",
-      remarks: ""
-    })
-    setSelectedInspection(null)
-  }
 
   const getStatusBadge = (status: string, confirmed: boolean) => {
     if (confirmed) {
