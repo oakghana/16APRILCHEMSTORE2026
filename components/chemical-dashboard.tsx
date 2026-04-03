@@ -939,9 +939,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab && (
-<TabsContent value="transfers" className="mt-0 space-y-4">
-<InterTransferWorkflow />
-</TabsContent>
+                    <TabsContent value="transfers" className="mt-0 space-y-4">
+                      <InterTransferWorkflow />
+                    </TabsContent>
                   )}
 
                   {/* Inventory Management — Merged Stock + Reports & Allocations into single tab with nested tabs */}
