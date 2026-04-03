@@ -167,9 +167,10 @@ export function IssuanceConfirmation() {
 
       setPendingConfirmations(enrichedIssuances)
     } catch (error: any) {
-      console.error("Error loading pending confirmations:", error)
-      toast.error("Failed to load pending confirmations")
-    } finally {
+      console.error("[v0] Confirmation error:", error)
+      console.error("[v0] Error message:", error.message)
+      console.error("[v0] Error stack:", error.stack)
+      toast.error("Failed to confirm issuance", error.message || "An unexpected error occurred")
       setLoading(false)
     }
   }
@@ -347,13 +348,17 @@ export function IssuanceConfirmation() {
   }
 
   const handleConfirmIssuance = async () => {
-    if (!selectedIssuance || !user) return
+    if (!selectedIssuance || !user) {
+      console.error("[v0] Cannot confirm - selectedIssuance:", selectedIssuance, "user:", user)
+      toast.error("Error", "Missing required data for confirmation. Please try again.")
+      return
+    }
 
     try {
       setLoading(true)
       const supabase = createClient()
 
-      console.log("[v0] Confirming issuance:", selectedIssuance.id)
+      console.log("[v0] Confirming issuance:", selectedIssuance.id, "selected issuance:", selectedIssuance)
 
       // Update issuance confirmation status
       const { error: updateError } = await supabase
@@ -384,12 +389,20 @@ export function IssuanceConfirmation() {
 
       if (issuanceData) {
         // Transfer stock from sender to receiver using stock transaction processor
+        console.log('[v0] Stock transfer params:', {
+          chemical_id: issuanceData.chemical_id,
+          from_location_id: issuanceData.from_location_id,
+          to_location_id: issuanceData.to_location_id,
+          units: issuanceData.number_of_units,
+          user_id: user?.id
+        })
+        
         const result = await transferStock(
           issuanceData.chemical_id.toString(),
           issuanceData.from_location_id.toString(),
           issuanceData.to_location_id.toString(),
           issuanceData.number_of_units,
-          user.user.id,
+          user?.id?.toString() || "",
           selectedIssuance.id.toString()
         )
         
@@ -415,11 +428,15 @@ export function IssuanceConfirmation() {
       }
 
       // Create notification for the issuer
-      const { data: issuance } = await supabase
+      const { data: issuance, error: fetchIssuerError } = await supabase
         .from("chemical_issuances")
         .select("issued_by")
         .eq("id", selectedIssuance.id)
         .single()
+
+      if (fetchIssuerError) {
+        console.warn("[v0] Error fetching issuer info:", fetchIssuerError)
+      }
 
       if (issuance?.issued_by) {
         console.log("[v0] Sending confirmation notification to issuer:", issuance.issued_by)
@@ -434,6 +451,8 @@ export function IssuanceConfirmation() {
         })
         
         if (notifError) console.error("[v0] Notification error:", notifError)
+      } else {
+        console.log("[v0] No issuer found for this issuance - skipping notification")
       }
 
       console.log("[v0] Issuance confirmation complete")

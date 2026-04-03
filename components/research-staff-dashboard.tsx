@@ -10,29 +10,17 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
-import { ScrollArea } from "@/components/ui/scroll-area"
-import { Separator } from "@/components/ui/separator"
 import { useToast } from "@/hooks/use-toast"
 import { 
   FlaskConical, 
   ClipboardCheck, 
   FileText, 
   Plus, 
-  Search,
-  Calendar,
-  User,
-  Building2,
   CheckCircle2,
-  Clock,
-  AlertCircle,
   Loader2,
-  Beaker,
-  Calculator,
-  FileSpreadsheet
+  Beaker
 } from "lucide-react"
-import { format } from "date-fns"
 
 interface User {
   id: number
@@ -81,11 +69,8 @@ interface ResearchStaffDashboardProps {
 }
 
 export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
-  const [activeTab, setActiveTab] = useState("pending-inspections")
+  const [activeTab, setActiveTab] = useState("batch-inspection")
   const [inspections, setInspections] = useState<Inspection[]>([])
-  const [preparationRates, setPreparationRates] = useState<PreparationRate[]>([])
-  const [chemicals, setChemicals] = useState<Chemical[]>([])
-  const [storekeepers, setStorekeepers] = useState<User[]>([])
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null)
@@ -94,28 +79,22 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
   const { toast } = useToast()
   const supabase = createClient()
 
-  // Form state for preparation rate
-  const [rateForm, setRateForm] = useState({
+  // Form state for batch inspection with chemical rate
+  const [inspectionForm, setInspectionForm] = useState({
     chemical_id: "",
     batch_number: "",
-    preparation_rate: "",
+    chemical_rate: "",
     rate_unit: "g/L",
+    preparation_method: "",
+    usage_notes: "",
+    safety_notes: "",
     concentration_percentage: "",
     dilution_ratio: "",
     recommended_volume_per_hectare: "",
     application_method: "",
-    consulted_with_storekeeper_id: "",
-    research_notes: "",
-    remarks: ""
   })
 
-  // Stats
-  const [stats, setStats] = useState({
-    pendingInspections: 0,
-    ratesProvided: 0,
-    confirmedRates: 0,
-    pendingConfirmation: 0
-  })
+  // Stats state removed - no longer needed with single tab view
 
   useEffect(() => {
     loadData()
@@ -124,18 +103,12 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
   const loadData = async () => {
     setLoading(true)
     try {
-      await Promise.all([
-        loadInspections(),
-        loadPreparationRates(),
-        loadChemicals(),
-        loadStorekeepers()
-      ])
-      await loadStats()
+      await loadInspections()
     } catch (error) {
-      console.error("Error loading data:", error)
+      console.error("[v0] Error loading inspection data:", error)
       toast({
         title: "Error",
-        description: "Failed to load data",
+        description: "Failed to load batch inspection data",
         variant: "destructive"
       })
     } finally {
@@ -144,86 +117,37 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
   }
 
   const loadInspections = async () => {
-    // Get inspections that need preparation rates
+    console.log("[v0] Loading batch inspections for research staff")
+    // Get batch inspections that need research approval
     const { data, error } = await supabase
-      .from("inspection_requests")
+      .from("inspection_batches")
       .select(`
         id,
-        request_number,
+        batch_number,
+        chemical_id,
+        chemicals(id, name),
+        inspection_status,
         scheduled_date,
-        status,
-        location:qcc_locations(name)
+        research_approval_status
       `)
-      .in("status", ["scheduled", "in_progress", "pending_rates"])
+      .eq("research_approval_status", "pending")
       .order("scheduled_date", { ascending: true })
 
-    if (error) throw error
+    if (error) {
+      console.error("[v0] Error loading inspections:", error)
+      throw error
+    }
+
+    console.log("[v0] Loaded", data?.length || 0, "pending batch inspections")
     setInspections(data || [])
   }
 
-  const loadPreparationRates = async () => {
-    const { data, error } = await supabase
-      .from("preparation_rates_executive_report")
-      .select("*")
-      .order("created_at", { ascending: false })
-
-    if (error) throw error
-    setPreparationRates(data || [])
-  }
-
-  const loadChemicals = async () => {
-    const { data, error } = await supabase
-      .from("chemicals")
-      .select("id, name, chemical_type")
-      .eq("status", "active")
-      .order("name")
-
-    if (error) throw error
-    setChemicals(data || [])
-  }
-
-  const loadStorekeepers = async () => {
-    // Get HO Central Store Keepers for consultation
-    const { data: roleData } = await supabase
-      .from("user_roles")
-      .select("id")
-      .eq("name", "Head Office Central Stores Keeper")
-      .single()
-
-    if (roleData) {
-      const { data, error } = await supabase
-        .from("qcc_users")
-        .select("id, full_name, email")
-        .eq("role_id", roleData.id)
-        .eq("status", "active")
-
-      if (!error) {
-        setStorekeepers(data || [])
-      }
-    }
-  }
-
-  const loadStats = async () => {
-    const { data: rates } = await supabase
-      .from("preparation_rates")
-      .select("id, status, storekeeper_confirmation")
-      .eq("provided_by_user_id", user.id)
-
-    const ratesData = rates || []
-    
-    setStats({
-      pendingInspections: inspections.length,
-      ratesProvided: ratesData.length,
-      confirmedRates: ratesData.filter(r => r.storekeeper_confirmation).length,
-      pendingConfirmation: ratesData.filter(r => !r.storekeeper_confirmation && r.status === "pending").length
-    })
-  }
-
-  const handleSubmitRate = async () => {
-    if (!selectedInspection || !rateForm.chemical_id || !rateForm.preparation_rate) {
+  const handleBatchInspectionSubmit = async () => {
+    if (!selectedInspection || !inspectionForm.chemical_rate) {
+      console.error("[v0] Validation error - missing required fields")
       toast({
         title: "Validation Error",
-        description: "Please fill in all required fields",
+        description: "Please fill in all required fields, especially the chemical rate",
         variant: "destructive"
       })
       return
@@ -231,35 +155,73 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
 
     setSubmitting(true)
     try {
+      console.log("[v0] Submitting batch inspection with chemical rate:", inspectionForm.chemical_rate)
+      
+      // Update inspection_batches with research approval and chemical rate
       const { error } = await supabase
-        .from("preparation_rates")
-        .insert({
-          inspection_id: selectedInspection.id,
-          chemical_id: parseInt(rateForm.chemical_id),
-          batch_number: rateForm.batch_number,
-          preparation_rate: parseFloat(rateForm.preparation_rate),
-          rate_unit: rateForm.rate_unit,
-          concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
-          dilution_ratio: rateForm.dilution_ratio || null,
-          recommended_volume_per_hectare: rateForm.recommended_volume_per_hectare ? parseFloat(rateForm.recommended_volume_per_hectare) : null,
-          application_method: rateForm.application_method || null,
-          provided_by_user_id: user.id,
-          consulted_with_storekeeper_id: rateForm.consulted_with_storekeeper_id ? parseInt(rateForm.consulted_with_storekeeper_id) : null,
-          research_notes: rateForm.research_notes || null,
-          remarks: rateForm.remarks || null,
-          status: "pending"
+        .from("inspection_batches")
+        .update({
+          research_approval_status: "approved",
+          research_approved_by: user?.id,
+          research_approved_at: new Date().toISOString(),
+          chemical_rate: parseFloat(inspectionForm.chemical_rate),
+          rate_unit: inspectionForm.rate_unit,
+          preparation_method: inspectionForm.preparation_method,
+          usage_notes: inspectionForm.usage_notes,
+          safety_notes: inspectionForm.safety_notes,
+          concentration_percentage: inspectionForm.concentration_percentage ? parseFloat(inspectionForm.concentration_percentage) : null,
+          dilution_ratio: inspectionForm.dilution_ratio,
+          recommended_volume_per_hectare: inspectionForm.recommended_volume_per_hectare ? parseFloat(inspectionForm.recommended_volume_per_hectare) : null,
+          application_method: inspectionForm.application_method,
         })
+        .eq("id", selectedInspection.id)
 
-      if (error) throw error
+      if (error) {
+        console.error("[v0] Batch inspection update error:", error)
+        throw error
+      }
 
-      // Notify the storekeeper
-      if (rateForm.consulted_with_storekeeper_id) {
-        await supabase.from("authorization_notifications").insert({
-          user_id: parseInt(rateForm.consulted_with_storekeeper_id),
-          type: "preparation_rate_submitted",
-          title: "Preparation Rate Submitted",
-          description: `Research Staff ${user.full_name} has submitted a preparation rate for inspection ${selectedInspection.request_number}. Please review and confirm.`,
-          action_url: `/batch-inspection?confirm_rate=true`
+      console.log("[v0] Batch inspection submitted successfully")
+      toast({
+        title: "Success",
+        description: `Batch inspection approved with chemical rate ${inspectionForm.chemical_rate} ${inspectionForm.rate_unit}`,
+        variant: "default"
+      })
+
+      // Reset form and close dialog
+      setShowRateDialog(false)
+      resetForm()
+      
+      // Reload inspections
+      await loadInspections()
+    } catch (error) {
+      console.error("[v0] Error submitting batch inspection:", error)
+      toast({
+        title: "Error",
+        description: "Failed to submit batch inspection",
+        variant: "destructive"
+      })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const resetForm = () => {
+    setInspectionForm({
+      chemical_id: "",
+      batch_number: "",
+      chemical_rate: "",
+      rate_unit: "g/L",
+      preparation_method: "",
+      usage_notes: "",
+      safety_notes: "",
+      concentration_percentage: "",
+      dilution_ratio: "",
+      recommended_volume_per_hectare: "",
+      application_method: "",
+    })
+    setSelectedInspection(null)
+  }
         })
       }
 
@@ -346,211 +308,237 @@ export function ResearchStaffDashboard({ user }: ResearchStaffDashboardProps) {
         </Badge>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Inspections</CardTitle>
-            <ClipboardCheck className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.pendingInspections}</div>
-            <p className="text-xs text-muted-foreground">Awaiting preparation rates</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Rates Provided</CardTitle>
-            <Calculator className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.ratesProvided}</div>
-            <p className="text-xs text-muted-foreground">Total rates submitted</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Confirmed</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">{stats.confirmedRates}</div>
-            <p className="text-xs text-muted-foreground">Confirmed by storekeeper</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Confirmation</CardTitle>
-            <Clock className="h-4 w-4 text-yellow-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-yellow-600">{stats.pendingConfirmation}</div>
-            <p className="text-xs text-muted-foreground">Awaiting storekeeper</p>
-          </CardContent>
-        </Card>
-      </div>
+      {/* Stats Cards removed - single tab view only */}
 
-      {/* Main Content */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList>
-          <TabsTrigger value="pending-inspections">
-            <ClipboardCheck className="h-4 w-4 mr-2" />
-            Pending Inspections
-          </TabsTrigger>
-          <TabsTrigger value="my-rates">
-            <Beaker className="h-4 w-4 mr-2" />
-            My Preparation Rates
-          </TabsTrigger>
-          <TabsTrigger value="reports">
-            <FileSpreadsheet className="h-4 w-4 mr-2" />
-            Reports
-          </TabsTrigger>
-        </TabsList>
+      {/* Main Content - Batch Inspection Only */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ClipboardCheck className="h-5 w-5" />
+            Batch Inspection & Chemical Rate
+          </CardTitle>
+          <CardDescription>
+            Review pending batch inspections and set the chemical rate for each batch
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            </div>
+          ) : inspections.length === 0 ? (
+            <div className="text-center py-12">
+              <CheckCircle2 className="h-12 w-12 mx-auto text-green-500 mb-4" />
+              <p className="text-lg font-medium text-muted-foreground">All Done!</p>
+              <p className="text-sm text-muted-foreground">No pending batch inspections at this time</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {inspections.map((inspection) => (
+                <Card key={inspection.id} className="border-l-4 border-l-blue-500">
+                  <CardContent className="pt-6">
+                    <div className="space-y-4">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <h3 className="font-semibold text-lg">
+                            {inspection.chemicals?.name || "Unknown Chemical"}
+                          </h3>
+                          <p className="text-sm text-muted-foreground">
+                            Batch: {inspection.batch_number}
+                          </p>
+                        </div>
+                        <Badge variant="outline">
+                          {inspection.research_approval_status || "Pending"}
+                        </Badge>
+                      </div>
 
-        {/* Pending Inspections Tab */}
-        <TabsContent value="pending-inspections" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Inspections Requiring Preparation Rates</CardTitle>
-              <CardDescription>
-                Select an inspection to provide the Research Department preparation rate
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {inspections.length === 0 ? (
-                <div className="text-center py-8">
-                  <ClipboardCheck className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                  <p className="text-muted-foreground">No pending inspections at this time</p>
-                </div>
-              ) : (
-                <ScrollArea className="h-[400px]">
-                  <div className="space-y-3">
-                    {inspections.map((inspection) => (
-                      <Card key={inspection.id} className="cursor-pointer hover:bg-accent/50 transition-colors">
-                        <CardContent className="p-4">
-                          <div className="flex items-center justify-between">
-                            <div className="space-y-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold">{inspection.request_number}</span>
-                                <Badge variant="outline">{inspection.status}</Badge>
-                              </div>
-                              <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                                <span className="flex items-center gap-1">
-                                  <Calendar className="h-3 w-3" />
-                                  {format(new Date(inspection.scheduled_date), "PPP")}
-                                </span>
-                                <span className="flex items-center gap-1">
-                                  <Building2 className="h-3 w-3" />
-                                  {inspection.location?.name || "N/A"}
-                                </span>
+                      <Dialog open={showRateDialog && selectedInspection?.id === inspection.id} onOpenChange={(open) => {
+                        if (!open) {
+                          setShowRateDialog(false)
+                          resetForm()
+                        }
+                      }}>
+                        <DialogTrigger asChild>
+                          <Button 
+                            onClick={() => {
+                              setSelectedInspection(inspection)
+                              setShowRateDialog(true)
+                            }}
+                            className="w-full"
+                          >
+                            <Plus className="h-4 w-4 mr-2" />
+                            Set Chemical Rate
+                          </Button>
+                        </DialogTrigger>
+                        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+                          <DialogHeader>
+                            <DialogTitle>Set Chemical Rate for Batch</DialogTitle>
+                            <DialogDescription>
+                              Enter the chemical preparation rate for {inspection.chemicals?.name} (Batch: {inspection.batch_number})
+                            </DialogDescription>
+                          </DialogHeader>
+                          
+                          <div className="grid gap-4 py-4">
+                            {/* Chemical Rate Section */}
+                            <div className="space-y-4 border-b pb-4">
+                              <h4 className="font-semibold flex items-center gap-2">
+                                <Beaker className="h-4 w-4" />
+                                Chemical Rate *
+                              </h4>
+                              <div className="grid grid-cols-3 gap-4">
+                                <div className="space-y-2">
+                                  <Label htmlFor="chemical_rate">Rate Value *</Label>
+                                  <Input
+                                    id="chemical_rate"
+                                    type="number"
+                                    step="0.0001"
+                                    value={inspectionForm.chemical_rate}
+                                    onChange={(e) => setInspectionForm({ ...inspectionForm, chemical_rate: e.target.value })}
+                                    placeholder="e.g., 2.5"
+                                    required
+                                  />
+                                </div>
+                                <div className="space-y-2">
+                                  <Label htmlFor="rate_unit">Unit *</Label>
+                                  <Select
+                                    value={inspectionForm.rate_unit}
+                                    onValueChange={(value) => setInspectionForm({ ...inspectionForm, rate_unit: value })}
+                                  >
+                                    <SelectTrigger>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="g/L">g/L</SelectItem>
+                                      <SelectItem value="ml/L">ml/L</SelectItem>
+                                      <SelectItem value="kg/ha">kg/ha</SelectItem>
+                                      <SelectItem value="L/ha">L/ha</SelectItem>
+                                      <SelectItem value="%">%</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <div className="space-y-2">
+                                  <Label htmlFor="concentration">Concentration (%)</Label>
+                                  <Input
+                                    id="concentration"
+                                    type="number"
+                                    step="0.01"
+                                    value={inspectionForm.concentration_percentage}
+                                    onChange={(e) => setInspectionForm({ ...inspectionForm, concentration_percentage: e.target.value })}
+                                    placeholder="e.g., 25"
+                                  />
+                                </div>
                               </div>
                             </div>
-                            <Dialog open={showRateDialog && selectedInspection?.id === inspection.id} onOpenChange={(open) => {
-                              if (!open) {
-                                setShowRateDialog(false)
-                                resetForm()
-                              }
-                            }}>
-                              <DialogTrigger asChild>
-                                <Button 
-                                  size="sm"
-                                  onClick={() => {
-                                    setSelectedInspection(inspection)
-                                    setShowRateDialog(true)
-                                  }}
+
+                            {/* Additional Details */}
+                            <div className="space-y-4">
+                              <h4 className="font-semibold flex items-center gap-2">
+                                <FileText className="h-4 w-4" />
+                                Additional Details
+                              </h4>
+                              <div className="grid grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                  <Label htmlFor="dilution_ratio">Dilution Ratio</Label>
+                                  <Input
+                                    id="dilution_ratio"
+                                    value={inspectionForm.dilution_ratio}
+                                    onChange={(e) => setInspectionForm({ ...inspectionForm, dilution_ratio: e.target.value })}
+                                    placeholder="e.g., 1:100"
+                                  />
+                                </div>
+                                <div className="space-y-2">
+                                  <Label htmlFor="volume_per_hectare">Volume per Hectare (L)</Label>
+                                  <Input
+                                    id="volume_per_hectare"
+                                    type="number"
+                                    step="0.01"
+                                    value={inspectionForm.recommended_volume_per_hectare}
+                                    onChange={(e) => setInspectionForm({ ...inspectionForm, recommended_volume_per_hectare: e.target.value })}
+                                    placeholder="e.g., 200"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <Label htmlFor="application_method">Application Method</Label>
+                                <Select
+                                  value={inspectionForm.application_method}
+                                  onValueChange={(value) => setInspectionForm({ ...inspectionForm, application_method: value })}
                                 >
-                                  <Plus className="h-4 w-4 mr-1" />
-                                  Add Rate
-                                </Button>
-                              </DialogTrigger>
-                              <DialogContent className="max-w-2xl">
-                                <DialogHeader>
-                                  <DialogTitle>Submit Preparation Rate</DialogTitle>
-                                  <DialogDescription>
-                                    Provide the Research Department preparation rate for inspection {inspection.request_number}
-                                  </DialogDescription>
-                                </DialogHeader>
-                                <div className="grid gap-4 py-4">
-                                  <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                      <Label htmlFor="chemical">Chemical *</Label>
-                                      <Select
-                                        value={rateForm.chemical_id}
-                                        onValueChange={(value) => setRateForm({ ...rateForm, chemical_id: value })}
-                                      >
-                                        <SelectTrigger>
-                                          <SelectValue placeholder="Select chemical" />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          {chemicals.map((chem) => (
-                                            <SelectItem key={chem.id} value={chem.id.toString()}>
-                                              {chem.name}
-                                            </SelectItem>
-                                          ))}
-                                        </SelectContent>
-                                      </Select>
-                                    </div>
-                                    <div className="space-y-2">
-                                      <Label htmlFor="batch_number">Batch Number</Label>
-                                      <Input
-                                        id="batch_number"
-                                        value={rateForm.batch_number}
-                                        onChange={(e) => setRateForm({ ...rateForm, batch_number: e.target.value })}
-                                        placeholder="e.g., BATCH-2026-001"
-                                      />
-                                    </div>
-                                  </div>
+                                  <SelectTrigger>
+                                    <SelectValue placeholder="Select method" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="Spray">Spray</SelectItem>
+                                    <SelectItem value="Drench">Drench</SelectItem>
+                                    <SelectItem value="Dusting">Dusting</SelectItem>
+                                    <SelectItem value="Fumigation">Fumigation</SelectItem>
+                                    <SelectItem value="Injection">Injection</SelectItem>
+                                    <SelectItem value="Fogging">Fogging</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
 
-                                  <Separator />
+                              <div className="space-y-2">
+                                <Label htmlFor="preparation_method">Preparation Method</Label>
+                                <Input
+                                  id="preparation_method"
+                                  value={inspectionForm.preparation_method}
+                                  onChange={(e) => setInspectionForm({ ...inspectionForm, preparation_method: e.target.value })}
+                                  placeholder="e.g., Mix with water before use"
+                                />
+                              </div>
 
-                                  <div className="grid grid-cols-3 gap-4">
-                                    <div className="space-y-2">
-                                      <Label htmlFor="preparation_rate">Preparation Rate *</Label>
-                                      <Input
-                                        id="preparation_rate"
-                                        type="number"
-                                        step="0.0001"
-                                        value={rateForm.preparation_rate}
-                                        onChange={(e) => setRateForm({ ...rateForm, preparation_rate: e.target.value })}
-                                        placeholder="e.g., 2.5"
-                                      />
-                                    </div>
-                                    <div className="space-y-2">
-                                      <Label htmlFor="rate_unit">Unit</Label>
-                                      <Select
-                                        value={rateForm.rate_unit}
-                                        onValueChange={(value) => setRateForm({ ...rateForm, rate_unit: value })}
-                                      >
-                                        <SelectTrigger>
-                                          <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                          <SelectItem value="g/L">g/L</SelectItem>
-                                          <SelectItem value="ml/L">ml/L</SelectItem>
-                                          <SelectItem value="kg/ha">kg/ha</SelectItem>
-                                          <SelectItem value="L/ha">L/ha</SelectItem>
-                                          <SelectItem value="%">%</SelectItem>
-                                        </SelectContent>
-                                      </Select>
-                                    </div>
-                                    <div className="space-y-2">
-                                      <Label htmlFor="concentration">Concentration (%)</Label>
-                                      <Input
-                                        id="concentration"
-                                        type="number"
-                                        step="0.01"
-                                        value={rateForm.concentration_percentage}
-                                        onChange={(e) => setRateForm({ ...rateForm, concentration_percentage: e.target.value })}
-                                        placeholder="e.g., 25"
-                                      />
-                                    </div>
-                                  </div>
+                              <div className="space-y-2">
+                                <Label htmlFor="usage_notes">Usage Notes</Label>
+                                <Textarea
+                                  id="usage_notes"
+                                  value={inspectionForm.usage_notes}
+                                  onChange={(e) => setInspectionForm({ ...inspectionForm, usage_notes: e.target.value })}
+                                  placeholder="Additional usage instructions..."
+                                  rows={3}
+                                />
+                              </div>
 
-                                  <div className="grid grid-cols-2 gap-4">
-                                    <div className="space-y-2">
-                                      <Label htmlFor="dilution_ratio">Dilution Ratio</Label>
-                                      <Input
-                                        id="dilution_ratio"
+                              <div className="space-y-2">
+                                <Label htmlFor="safety_notes">Safety Notes</Label>
+                                <Textarea
+                                  id="safety_notes"
+                                  value={inspectionForm.safety_notes}
+                                  onChange={(e) => setInspectionForm({ ...inspectionForm, safety_notes: e.target.value })}
+                                  placeholder="Safety precautions and handling instructions..."
+                                  rows={3}
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          <DialogFooter>
+                            <Button variant="outline" onClick={() => {
+                              setShowRateDialog(false)
+                              resetForm()
+                            }}>
+                              Cancel
+                            </Button>
+                            <Button 
+                              onClick={handleBatchInspectionSubmit} 
+                              disabled={submitting}
+                            >
+                              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                              Save & Approve
+                            </Button>
+                          </DialogFooter>
+                        </DialogContent>
+                      </Dialog>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
                                         value={rateForm.dilution_ratio}
                                         onChange={(e) => setRateForm({ ...rateForm, dilution_ratio: e.target.value })}
                                         placeholder="e.g., 1:100"

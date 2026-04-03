@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Loader2, CheckCircle2, FileText, Download } from 'lucide-react'
+import { Loader2, CheckCircle2, FileText, Download, RefreshCw } from 'lucide-react'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
@@ -40,6 +40,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
+  const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -53,6 +54,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   useEffect(() => {
     fetchUser()
     fetchRequisitions()
+    
+    // Auto-refresh every 30 seconds to catch quantity updates from approvals
+    const refreshInterval = setInterval(() => {
+      console.log('[v0] Auto-refreshing storekeeper dashboard for quantity updates')
+      fetchRequisitions()
+    }, 30000)
+    
+    return () => clearInterval(refreshInterval)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -317,6 +326,30 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     setSelectedRequisition(requisition)
     setIsIssueDialogOpen(true)
     
+    // Check if this requisition has already been issued to prevent double issuance
+    console.log('[v0] Checking if requisition has been issued:', requisition.id)
+    try {
+      const { data: existingIssuance, error: checkError } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, voucher_number')
+        .eq('requisition_id', requisition.id)
+        .maybeSingle()
+
+      if (checkError && !checkError.message.includes('does not exist')) {
+        console.warn('[v0] Error checking issuance status:', checkError)
+      }
+
+      if (existingIssuance) {
+        console.log('[v0] Requisition already issued - setting isAlreadyIssued flag')
+        setIsAlreadyIssued(true)
+      } else {
+        setIsAlreadyIssued(false)
+      }
+    } catch (err) {
+      console.warn('[v0] Error checking issuance:', err)
+      setIsAlreadyIssued(false)
+    }
+    
     // Fetch unit prices from store_receipt_vouchers for each chemical
     const itemRates: Record<number, number> = {}
     
@@ -364,12 +397,47 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     setIsGeneratingPDF(true)
 
     try {
+      console.log('[v0] Starting voucher generation for requisition:', selectedRequisition.id)
+      
+      // CRITICAL: Check if this requisition has already been issued to prevent duplicates
+      console.log('[v0] Checking for existing issuance records for requisition ID:', selectedRequisition.id)
+      const { data: existingIssuance, error: checkError } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, voucher_number, issued_at')
+        .eq('requisition_id', selectedRequisition.id)
+        .order('issued_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (checkError && !checkError.message.includes('does not exist')) {
+        console.error('[v0] Error checking for existing issuance:', checkError)
+      }
+
+      if (existingIssuance) {
+        console.warn('[v0] DUPLICATE PREVENTION TRIGGERED - Requisition already issued')
+        console.warn('[v0] Existing voucher:', existingIssuance.voucher_number, 'issued at:', existingIssuance.issued_at)
+        systemToasts.warning(
+          'Already Issued',
+          `This requisition (${selectedRequisition.requisition_number}) was already issued as voucher ${existingIssuance.voucher_number}. Double issuance prevented.`
+        )
+        setIsIssueDialogOpen(false)
+        setIsGeneratingPDF(false)
+        return
+      }
+
+      console.log('[v0] No existing issuance found - proceeding with voucher generation')
+      
       // Generate voucher number
-      const { count } = await supabase
+      const { count, error: countError } = await supabase
         .from('store_issue_vouchers_new')
         .select('id', { count: 'exact' })
 
+      if (countError && !countError.message.includes('does not exist')) {
+        console.error('[v0] Error getting voucher count:', countError)
+      }
+
       const voucherNumber = `QCC-SL-${String((count || 0) + 1).padStart(7, '0')}`
+      console.log('[v0] Generated voucher number:', voucherNumber)
 
       // Calculate totals using per-item rates
       let totalAmountGhc = 0
@@ -382,7 +450,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         totalAmountGp += (itemTotal % 1) * 100
       })
 
+      console.log('[v0] Calculated totals - GHC:', totalAmountGhc, 'GP:', totalAmountGp)
+
       // Create voucher in database
+      console.log('[v0] Inserting voucher record into store_issue_vouchers_new')
       const { data: voucher, error: vError } = await supabase
         .from('store_issue_vouchers_new')
         .insert([
@@ -401,9 +472,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .select()
         .single()
 
-      if (vError) throw vError
+      if (vError) {
+        console.error('[v0] Voucher insert error:', vError)
+        throw new Error(`Failed to create voucher: ${vError.message}`)
+      }
+
+      console.log('[v0] Voucher record created successfully:', voucher.id)
 
       // Generate PDF
+      console.log('[v0] Generating PDF for voucher:', voucherNumber)
       const pdf = new jsPDF()
       const pageWidth = pdf.internal.pageSize.getWidth()
       const pageHeight = pdf.internal.pageSize.getHeight()
@@ -475,16 +552,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       // Save PDF and update record
       const pdfBlob = pdf.output('blob')
       const fileName = `${voucherNumber}.pdf`
+      console.log('[v0] PDF generated successfully, size:', pdfBlob.size, 'bytes')
 
-      // In a real app, upload to storage
-      // For now, just mark as generated
-      await supabase
+      // Update voucher with PDF URL
+      console.log('[v0] Updating voucher with PDF URL')
+      const { error: pdfUpdateError } = await supabase
         .from('store_issue_vouchers_new')
         .update({ pdf_url: `vouchers/${fileName}` })
         .eq('id', voucher.id)
+      
+      if (pdfUpdateError) {
+        console.error('[v0] Error updating PDF URL:', pdfUpdateError)
+      }
 
       // Create issuance record to prevent double issuance
-      // Column names match the issuance_records schema: issued_by_id, issue_voucher_number, issued_date
+      console.log('[v0] Creating issuance record for audit trail')
       const { error: issuanceError } = await supabase
         .from('issuance_records')
         .insert([
@@ -499,12 +581,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         ])
 
       if (issuanceError) {
+        console.error('[v0] Warning - issuance record creation failed:', issuanceError)
         // Continue anyway - voucher is created, this is just a safety record
+      } else {
+        console.log('[v0] Issuance record created successfully')
       }
 
-      // Update requisition status to 'issued' — awaiting recipient confirmation.
-      // This prevents double issuance while keeping it visible to the DSK/RSK for confirmation.
-      // Status will move to 'inactive' only after the recipient confirms receipt.
+      // Update requisition status to 'issued'
+      console.log('[v0] Updating requisition status to issued')
       const { error: statusError } = await supabase
         .from('chemical_requisitions')
         .update({ 
@@ -514,27 +598,34 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .eq('id', selectedRequisition.id)
 
       if (statusError) {
-        console.error('[storekeeper] Error updating requisition status:', statusError)
+        console.error('[v0] Error updating requisition status:', statusError)
+        throw new Error(`Failed to update requisition status: ${statusError.message}`)
       }
 
+      console.log('[v0] Requisition status updated to issued')
+
       // Create a chemical_issuances record so the destination DSK/RSK can see it
-      // in their Confirmations tab. to_location_id = requisition's location, issued_to = requester.
-      // CHECK: If this requisition already has an issuance record, UPDATE it instead of INSERT
       const firstItem = selectedRequisition.requisition_items?.[0]
       const chemicalId = firstItem?.chemical_id || firstItem?.chemical?.id || null
       const quantityIssued = firstItem?.quantity_figures || firstItem?.quantity_issued || 0
       
+      console.log('[v0] Creating chemical_issuances record - chemical:', chemicalId, 'qty:', quantityIssued)
+      
       if (chemicalId) {
         // First, check if an issuance record already exists for this requisition
-        const { data: existingIssuance } = await supabase
+        const { data: existingIssuance, error: checkError } = await supabase
           .from('chemical_issuances')
           .select('id')
           .eq('requisition_number', selectedRequisition.requisition_number)
-          .single()
-          .catch(() => ({ data: null }))
+          .maybeSingle()
+
+        if (checkError && !checkError.message.includes('does not exist')) {
+          console.warn('[v0] Error checking existing issuance:', checkError)
+        }
         
         if (existingIssuance?.id) {
           // UPDATE existing record instead of creating a duplicate
+          console.log('[v0] Updating existing chemical_issuances record:', existingIssuance.id)
           const { error: ciError } = await supabase
             .from('chemical_issuances')
             .update({
@@ -546,10 +637,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
             })
             .eq('id', existingIssuance.id)
           if (ciError) {
-            console.error('[storekeeper] Error updating chemical_issuances record:', ciError)
+            console.error('[v0] Error updating chemical_issuances record:', ciError)
+          } else {
+            console.log('[v0] Chemical issuances record updated successfully')
           }
         } else {
           // CREATE new record if none exists
+          console.log('[v0] Creating new chemical_issuances record')
           const { error: ciError } = await supabase
             .from('chemical_issuances')
             .insert([{
@@ -566,12 +660,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               notes: `Voucher: ${voucherNumber}. Batch: ${issueFormData.batch_number}`,
             }])
           if (ciError) {
-            console.error('[storekeeper] Error creating chemical_issuances record:', ciError)
+            console.error('[v0] Error creating chemical_issuances record:', ciError)
+          } else {
+            console.log('[v0] Chemical issuances record created successfully')
           }
         }
       }
 
       // Insert in-app notification for the requester about issuance
+      console.log('[v0] Sending notification to requester')
       if (selectedRequisition.requested_by || selectedRequisition.requester?.id) {
         const requesterId = selectedRequisition.requested_by || selectedRequisition.requester?.id
         await supabase.from('authorization_notifications' as any).insert({
@@ -582,21 +679,38 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           related_request_id: selectedRequisition.id,
           action_url: '/dashboard?tab=my-approved',
           read: false,
-        }).catch(() => null)
+        }).catch((err) => {
+          console.warn('[v0] Error sending notification:', err)
+          return null
+        })
       }
 
       // Download PDF
+      console.log('[v0] Triggering PDF download for:', fileName)
       const url = window.URL.createObjectURL(pdfBlob)
       const link = document.createElement('a')
       link.href = url
       link.download = fileName
       link.click()
 
-      requisitionToasts.issued(selectedRequisition.id, voucherNumber)
+      console.log('[v0] Voucher generation completed successfully')
+      
+      // Create comprehensive success toast
+      systemToasts.success(
+        'Voucher Generated Successfully',
+        `Voucher ${voucherNumber} created for ${selectedRequisition.requisition_number}. Total: GHC ${totalAmountGhc}.${totalAmountGp.toString().padStart(2, '0')}`
+      )
+      
+      // Close dialog
       setIsIssueDialogOpen(false)
+      
+      // Refresh requisitions list
       fetchRequisitions()
+      
+      console.log('[v0] Dialog closed and requisitions refreshed')
     } catch (err: any) {
-      systemToasts.error('Voucher Generation Failed', err.message)
+      console.error('[v0] Voucher generation failed with error:', err)
+      systemToasts.error('Voucher Generation Failed', err.message || 'Unknown error occurred')
     } finally {
       setIsGeneratingPDF(false)
     }
@@ -605,8 +719,25 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   return (
     <div className="space-y-6">
       <div className="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-lg p-4">
-        <h2 className="text-2xl font-bold text-green-900">Storekeeper Issuance Dashboard</h2>
-        <p className="text-sm text-green-700 mt-1">Issue approved chemical requisitions and generate vouchers</p>
+        <div className="flex items-center justify-between mb-2">
+          <div>
+            <h2 className="text-2xl font-bold text-green-900">Storekeeper Issuance Dashboard</h2>
+            <p className="text-sm text-green-700 mt-1">Issue approved chemical requisitions and generate vouchers</p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              console.log('[v0] Manual refresh triggered by storekeeper')
+              fetchRequisitions()
+            }}
+            disabled={isLoading}
+            className="gap-2"
+          >
+            <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+            {isLoading ? 'Refreshing...' : 'Refresh'}
+          </Button>
+        </div>
         {user?.location_id && (
           <div className="mt-3 flex items-center gap-2">
             <span className="text-xs font-medium bg-green-200 text-green-900 px-3 py-1 rounded-full">
@@ -683,6 +814,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                         <div className="border rounded-lg divide-y">
                           {req.requisition_items.map((item: any, idx: number) => {
                             const chem = item.chemical || item.chemicals
+                            // Use approved quantity (quantity_figures) or fall back to issued quantity
+                            const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
+                            console.log('[v0] Displaying requisition item:', { 
+                              name: chem?.name, 
+                              quantity_figures: item.quantity_figures,
+                              quantity_issued: item.quantity_issued,
+                              quantity: item.quantity,
+                              displayQty
+                            })
                             return (
                               <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
                                 <div className="flex-1 min-w-0">
@@ -695,7 +835,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                                   )}
                                 </div>
                                 <div className="text-right shrink-0 ml-3">
-                                  <p className="font-semibold text-sm">{item.quantity_figures} {chem?.measurement_unit || 'units'}</p>
+                                  <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
                                   {item.unit_rate > 0 && (
                                     <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
                                   )}
@@ -869,7 +1009,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       </Tabs>
 
       {/* Issue Dialog */}
-      <Dialog open={isIssueDialogOpen} onOpenChange={setIsIssueDialogOpen}>
+      <Dialog open={isIssueDialogOpen} onOpenChange={(open) => {
+        setIsIssueDialogOpen(open)
+        if (!open) {
+          setIsAlreadyIssued(false)
+        }
+      }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Issue Chemical Requisition</DialogTitle>
@@ -968,14 +1113,22 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
               <Button
                 onClick={handleGenerateVoucher}
-                disabled={isGeneratingPDF}
+                disabled={isGeneratingPDF || isAlreadyIssued}
                 size="lg"
-                className="w-full gap-2"
+                className={`w-full gap-2 ${isAlreadyIssued ? 'opacity-50 cursor-not-allowed' : ''}`}
+                title={isAlreadyIssued ? 'This requisition has already been issued. No duplicate vouchers allowed.' : 'Generate and issue a voucher for this requisition'}
               >
                 {isGeneratingPDF && <Loader2 className="h-4 w-4 animate-spin" />}
                 <Download className="h-4 w-4" />
-                Generate & Issue Voucher
+                {isAlreadyIssued ? 'Already Issued' : 'Generate & Issue Voucher'}
               </Button>
+              {isAlreadyIssued && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                  <p className="text-sm text-amber-800">
+                    <span className="font-semibold">This requisition has already been issued.</span> A duplicate voucher cannot be created. If you need another issuance, please create a new requisition.
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </DialogContent>
