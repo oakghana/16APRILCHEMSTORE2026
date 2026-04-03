@@ -244,14 +244,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         req.status !== 'rejected'
       )
       
-      // Pending Issuances: Has approved status AND no issuance_status yet (voucher not generated)
+      // Pending Issuances: requisition_status = 'approved' (ready to issue)
       const pending = notYetIssued.filter(req => 
-        !req.issuance_status && approvedStatuses.includes(req.status)
+        req.requisition_status === 'approved' || req.requisition_status === null
       )
       
-      // In Progress: Has approved status AND issuance_status exists but not 'completed'
+      // In Progress: requisition_status = 'in_progress' (issued, waiting for requester confirmation)
       const inProgress = notYetIssued.filter(req => 
-        req.issuance_status && req.issuance_status !== 'completed'
+        req.requisition_status === 'in_progress'
       )
       
       setPendingRequisitions(pending)

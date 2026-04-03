@@ -19,9 +19,10 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList, Download } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
+import { ConfirmChemicalReceiptModal } from '@/components/confirm-chemical-receipt-modal'
 
 interface StockEntry {
   chemical_id: number
@@ -51,6 +52,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [requisitions, setRequisitions] = useState<any[]>([])
   const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false)
   const [selectedRequisitionForIssuance, setSelectedRequisitionForIssuance] = useState<any>(null)
+  const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false)
+  const [selectedRequisitionForConfirm, setSelectedRequisitionForConfirm] = useState<any>(null)
 
   const [formData, setFormData] = useState({
     department: '',
@@ -682,6 +685,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                   {requisitions.slice(0, 20).map((req: any) => {
                     const isApproved = req.requisition_status === 'approved'
                     const isIssued = req.requisition_status === 'issued'
+                    const isInProgress = req.requisition_status === 'in_progress'
+                    const isConfirmed = req.requisition_status === 'confirmed'
                     const canIssue =
                       req.requisition_status === 'approved' && req.requisition_status !== 'issued'
 
@@ -742,6 +747,20 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             Start Chemical Issuance
                           </Button>
                         )}
+                        {isInProgress && (
+                          <Button
+                            size="sm"
+                            className="mt-2 w-full bg-blue-600 hover:bg-blue-700"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedRequisitionForConfirm(req)
+                              setIsConfirmModalOpen(true)
+                            }}
+                          >
+                            <CheckCircle className="h-4 w-4 mr-2" />
+                            Confirm Receipt
+                          </Button>
+                        )}
                         {isIssued && (
                           <Button
                             size="sm"
@@ -750,6 +769,16 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             variant="outline"
                           >
                             ✓ Chemical Issued
+                          </Button>
+                        )}
+                        {isConfirmed && (
+                          <Button
+                            size="sm"
+                            disabled
+                            className="mt-2 w-full bg-green-100"
+                            variant="outline"
+                          >
+                            ✓ Receipt Confirmed
                           </Button>
                         )}
                       </div>
@@ -775,6 +804,23 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         onIssuanceComplete={() => {
           setIsVoucherModalOpen(false)
           setSelectedRequisitionForIssuance(null)
+          if (user?.id) {
+            fetchMyRequisitions(user.id, user.user_roles?.name)
+          }
+        }}
+      />
+
+      {/* Confirm Chemical Receipt Modal */}
+      <ConfirmChemicalReceiptModal
+        open={isConfirmModalOpen}
+        onOpenChange={(open) => {
+          setIsConfirmModalOpen(open)
+          if (!open) setSelectedRequisitionForConfirm(null)
+        }}
+        requisition={selectedRequisitionForConfirm}
+        onConfirmationComplete={() => {
+          setIsConfirmModalOpen(false)
+          setSelectedRequisitionForConfirm(null)
           if (user?.id) {
             fetchMyRequisitions(user.id, user.user_roles?.name)
           }
