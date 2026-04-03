@@ -307,8 +307,14 @@ export function StockRestockRequest() {
       setRequestReason("")
       await Promise.all([loadRestockRequests(), loadPendingApprovals()])
     } catch (error: any) {
-      console.error("Error creating restock request:", error)
-      toast.error("Failed to create restock request")
+      console.error("[v0] Error creating restock request:", {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+        fullError: error,
+      })
+      toast.error(error.message || "Failed to create restock request")
     } finally {
       setLoading(false)
     }

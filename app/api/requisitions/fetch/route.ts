@@ -119,11 +119,11 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Regional Store Keeper':
-        // Regional SK now forwards to HO Executive instead of issuing
-        // They see regional_approved requisitions
+        // Regional SK sees regional_approved requisitions at their location to issue
+        // After RM approval, status = 'regional_approved', RSK can then issue chemicals
+        console.log('[v0] Regional Store Keeper fetch - looking for regional_approved requisitions at locationId:', locationId)
         query = query
           .eq('location_id', locationId)
-          .not('regional_manager_id', 'is', null)
           .eq('status', 'regional_approved')
         break
 
