@@ -216,9 +216,7 @@ export function LoginForm() {
         
         // Role-based redirect
         const userRole = user.user_roles?.name
-        if (userRole === "Research Lab Staff") {
-          router.push("/research-lab")
-        } else if (userRole === "Research Supervisor") {
+        if (userRole === "Research Supervisor") {
           router.push("/supervisor/dashboard")
         } else {
           router.push("/")
@@ -271,9 +269,7 @@ export function LoginForm() {
         
         // Role-based redirect
         const userRole = userData.user_roles?.name
-        if (userRole === "Research Lab Staff") {
-          router.push("/research-lab")
-        } else if (userRole === "Research Supervisor") {
+        if (userRole === "Research Supervisor") {
           router.push("/supervisor/dashboard")
         } else {
           router.push("/")
