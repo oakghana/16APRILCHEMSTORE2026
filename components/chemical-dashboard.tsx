@@ -58,6 +58,7 @@ const StockRestockRequest = dynamic(() => import("@/components/stock-restock-req
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
+const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -726,6 +727,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* Tally Card — Head Office Central Storekeeper only */}
+                    {isHOCentralKeeper && (
+                      <TabsTrigger value="tally-cards" className="text-xs md:text-sm py-2">
+                        Tally Cards
+                      </TabsTrigger>
+                    )}
+
 
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
@@ -970,6 +978,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
                     <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                       <BatchInspectionRequest />
+                    </TabsContent>
+                  )}
+
+                  {/* Tally Card System — Head Office Central Storekeeper only */}
+                  {isHOCentralKeeper && (
+                    <TabsContent value="tally-cards" className="mt-0 space-y-4">
+                      <TallyCardSystem />
                     </TabsContent>
                   )}
 
