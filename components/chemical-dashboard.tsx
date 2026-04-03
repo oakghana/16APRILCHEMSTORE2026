@@ -1133,8 +1133,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsContent>
                     </>
                   )}
+                </>
+              )}
 
-                  {isAdmin && (
+              {isAdmin && (
                     <>
                       <TabsContent value="users" className="mt-0 space-y-4">
                         <Card className="shadow-sm border-gray-200">
