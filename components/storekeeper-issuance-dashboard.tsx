@@ -24,6 +24,7 @@ import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 import { normalizeStoreIssueVoucherData, preparePDFData } from '@/lib/store-issue-voucher-data-mapper'
 import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
+import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
 
 interface StorekeeperIssuanceDashboardProps {
   preselectedRequisitionId?: number
@@ -41,6 +42,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [isLoading, setIsLoading] = useState(false)
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false)
   const [isAlreadyIssued, setIsAlreadyIssued] = useState(false)
+  const [storeIssueVoucherOpen, setStoreIssueVoucherOpen] = useState(false)
+  const [selectedChemical, setSelectedChemical] = useState<any>(null)
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
@@ -323,7 +326,27 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     }
     
     setSelectedRequisition(requisition)
-    setIsIssueDialogOpen(true)
+    
+    // Extract first chemical from requisition to pass to modal
+    if (requisition.requisition_items && requisition.requisition_items.length > 0) {
+      const firstItem = requisition.requisition_items[0]
+      const chem = firstItem.chemical || firstItem.chemicals
+      
+      // Prepare chemical data for the modal
+      setSelectedChemical({
+        id: chem.id,
+        name: chem.name,
+        measurement_unit: chem.measurement_unit || 'units',
+        current_stock: firstItem.stock_on_hand || 0,
+        safety_notes: chem.safety_notes,
+      })
+      
+      // Open the Store Issue Voucher Modal instead of the old dialog
+      setStoreIssueVoucherOpen(true)
+    } else {
+      systemToasts.error('No items found in requisition')
+      return
+    }
     
     // Check if this requisition has already been issued to prevent double issuance
     console.log('[v0] Checking if requisition has been issued:', requisition.id)
@@ -379,7 +402,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     
     setIssueFormData({ 
       batch_number: '', 
-      ledger_folio: '', 
       itemRates, 
       notes: '',
       date_received: new Date().toISOString().split('T')[0], // Auto-populate today's date
@@ -1123,6 +1145,20 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           )}
         </DialogContent>
       </Dialog>
+
+      {/* Store Issue Voucher Modal - for direct chemical issuance */}
+      <StoreIssueVoucherModal
+        open={storeIssueVoucherOpen}
+        onOpenChange={setStoreIssueVoucherOpen}
+        chemical={selectedChemical}
+        requisition={selectedRequisition}
+        onIssuanceComplete={() => {
+          setStoreIssueVoucherOpen(false)
+          setSelectedChemical(null)
+          setSelectedRequisition(null)
+          fetchRequisitions()
+        }}
+      />
     </div>
   )
 }

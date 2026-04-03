@@ -1183,7 +1183,6 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  // Prepare all items from the group for PDF
                                   const allItems = group.items.map((receipt: any) => ({
                                     chemical_name: group.chemical_name,
                                     quantity: receipt.number_of_units,

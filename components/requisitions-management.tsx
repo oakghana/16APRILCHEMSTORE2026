@@ -1,5 +1,6 @@
 "use client"
 
+import { useState, useEffect } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Package, FileText } from "lucide-react"
 import { StorekeeperIssuanceDashboard } from "@/components/storekeeper-issuance-dashboard"
@@ -8,7 +9,7 @@ import { ChemicalRequisitionForm } from "@/components/chemical-requisition-form"
 interface RequisitionsManagementProps {
   isHOD?: boolean
   onStartIssuance?: (requisitionId: string) => void
-  preselectedRequisitionId?: string
+  preselectedRequisitionId?: number
 }
 
 export function RequisitionsManagement({ 
@@ -16,8 +17,17 @@ export function RequisitionsManagement({
   onStartIssuance,
   preselectedRequisitionId 
 }: RequisitionsManagementProps) {
+  const [activeTab, setActiveTab] = useState<string>("issue-chemicals")
+
+  // Auto-switch to issue-chemicals tab when preselectedRequisitionId changes
+  useEffect(() => {
+    if (preselectedRequisitionId) {
+      setActiveTab("issue-chemicals")
+    }
+  }, [preselectedRequisitionId])
+
   return (
-    <Tabs defaultValue="issue-chemicals" className="w-full">
+    <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
       <TabsList className="grid w-full grid-cols-2 bg-muted/50">
         <TabsTrigger value="issue-chemicals" className="text-sm">
           <Package className="h-4 w-4 mr-2" />
@@ -39,7 +49,10 @@ export function RequisitionsManagement({
 
         <TabsContent value="requisitions" className="mt-0">
           <ChemicalRequisitionForm
-            onStartIssuance={onStartIssuance || (() => {})}
+            onStartIssuance={(reqId) => {
+              setActiveTab("issue-chemicals")
+              onStartIssuance?.(reqId?.toString())
+            }}
             isHOD={isHOD}
           />
         </TabsContent>
