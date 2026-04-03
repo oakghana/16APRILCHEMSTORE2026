@@ -146,6 +146,25 @@ export async function normalizeStoreIssueVoucherData(
                 item.rate = stock.unit_price || item.rate
                 item.current_stock = stock.current_stock || 0
               }
+              
+              // Fetch supplier information from the latest receipt for this chemical
+              if (!normalized.from_source) {
+                try {
+                  const { data: latestReceipt } = await supabase
+                    .from('chemical_receipts')
+                    .select('suppliers(name)')
+                    .eq('chemical_id', chemical.id)
+                    .order('created_at', { ascending: false })
+                    .limit(1)
+                    .single()
+                  
+                  if (latestReceipt?.suppliers?.name) {
+                    normalized.from_source = latestReceipt.suppliers.name
+                  }
+                } catch (err) {
+                  console.warn(`Could not fetch supplier for ${item.description}:`, err)
+                }
+              }
             }
           } catch (err) {
             console.warn(`Could not fetch rate for ${item.description}:`, err)

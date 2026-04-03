@@ -379,7 +379,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     
     setIssueFormData({ 
       batch_number: '', 
-      ledger_folio: '', 
       itemRates, 
       notes: '',
       date_received: new Date().toISOString().split('T')[0], // Auto-populate today's date

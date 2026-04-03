@@ -1023,7 +1023,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsContent value="requisitions-management" className="mt-0 space-y-4">
                       <RequisitionsManagement
                         isHOD={isHOHeadOfDepartment}
-                        onStartIssuance={() => {}}
+                        onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
+                        preselectedRequisitionId={preselectedRequisitionId}
                       />
                     </TabsContent>
                   )}
