@@ -110,7 +110,7 @@ export class PermissionChecker {
       case "analytics":
         return ["Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "reports":
-        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Regional Manager", "Research Staff"].includes(this.user.user_roles.name)
+        return ["Regional Store Keeper", "District Officer", "Zonal Officer", "Head Office Central Stores Keeper", "Head Office Executive", "Head Office Authority", "Security Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "approvals":
         return ["Head Office Executive", "Head Office Authority", "Security Officer", "Zonal Officer", "Regional Manager"].includes(this.user.user_roles.name)
       case "issuance":
@@ -122,9 +122,9 @@ export class PermissionChecker {
       case "audit-logs":
         return ["Admin", "Security Officer"].includes(this.user.user_roles.name)
       case "batch-inspection":
-        return ["Head Office Central Stores Keeper", "Security Officer", "Research Staff"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Security Officer"].includes(this.user.user_roles.name)
       case "preparation-rates":
-        return ["Head Office Central Stores Keeper", "Head Office Executive", "Research Staff", "Admin"].includes(this.user.user_roles.name)
+        return ["Head Office Central Stores Keeper", "Head Office Executive", "Admin"].includes(this.user.user_roles.name)
       case "requisitions":
         return !["Admin"].includes(this.user.user_roles.name) || this.user.user_roles.name === "Security Officer"
       default:
@@ -342,37 +342,8 @@ export class PermissionChecker {
   canAccessStockDashboard(): boolean {
     return this.user?.user_roles?.name === "Admin"
   }
-
-  // Check if user is Research Lab Staff
-  isResearchLabStaff(): boolean {
-    return this.user?.user_roles?.name === "Research Lab Staff"
-  }
-
-  // Check if user can access research lab dashboard
-  canAccessResearchLabDashboard(): boolean {
-    if (!this.user) return false
-    return ["Research Lab Staff", "Admin"].includes(this.user.user_roles.name)
-  }
-
-  // Check if user can allocate chemicals to research lab staff
-  canAllocateChemicals(): boolean {
-    if (!this.user) return false
-    return ["Admin", "Head Office Central Stores Keeper"].includes(this.user.user_roles.name)
-  }
-
-  // Check if user can approve chemical usage
-  canApproveUsage(): boolean {
-    if (!this.user) return false
-    return ["Admin", "Head Office Executive"].includes(this.user.user_roles.name)
-  }
-
-  // Check if user can track their own chemical usage
-  canTrackChemicalUsage(): boolean {
-    if (!this.user) return false
-    return ["Research Lab Staff", "Admin"].includes(this.user.user_roles.name)
-  }
-
-  // Regional Manager: can approve district/regional requests
+  
+  // Check if user is Regional Store Keeper
   // "Head Office Authority" is treated as an alias for "Head Office Executive"
   canApproveRegionalRequests(): boolean {
     if (!this.user) return false
@@ -388,7 +359,7 @@ export class PermissionChecker {
   // All staff/officer roles can create requests
   canCreateRequests(): boolean {
     if (!this.user) return false
-    const creatorRoles = ["District Staff", "Regional Staff", "Head Office Staff", "District Officer", "Admin", "Research Lab Staff"]
+    const creatorRoles = ["District Staff", "Regional Staff", "Head Office Staff", "District Officer", "Admin"]
     return creatorRoles.includes(this.user.user_roles.name)
   }
 
@@ -580,17 +551,6 @@ export class PermissionChecker {
     return ["District Officer", "Admin"].includes(this.user.user_roles.name)
   }
 
-  // Research Staff permissions
-  isResearchStaff(): boolean {
-    return this.user?.user_roles?.name === "Research Staff"
-  }
-
-  canSubmitPreparationRates(): boolean {
-    if (!this.user) return false
-    // Research Staff submits preparation rates during batch inspections
-    return ["Research Staff", "Admin"].includes(this.user.user_roles.name)
-  }
-
   canConfirmPreparationRates(): boolean {
     if (!this.user) return false
     // HO Central Store Keeper confirms preparation rates
@@ -599,13 +559,8 @@ export class PermissionChecker {
 
   canViewPreparationRateReports(): boolean {
     if (!this.user) return false
-    // Executive roles and Research Staff can view preparation rate reports
-    return ["Head Office Executive", "Head Office Central Stores Keeper", "Research Staff", "Admin"].includes(this.user.user_roles.name)
-  }
-
-  canAccessResearchDashboard(): boolean {
-    if (!this.user) return false
-    return ["Research Staff", "Admin"].includes(this.user.user_roles.name)
+    // Executive roles can view preparation rate reports
+    return ["Head Office Executive", "Head Office Central Stores Keeper", "Admin"].includes(this.user.user_roles.name)
   }
 }
 
@@ -828,14 +783,9 @@ export function usePermissions() {
     isKeeper: () => permissionChecker.isKeeper(),
     isStaff: () => permissionChecker.isStaff(),
     isAdmin: () => permissionChecker.isAdmin(),
-    isResearchLabStaff: () => permissionChecker.isResearchLabStaff(),
-    isResearchSupervisor: () => permissionChecker.isResearchSupervisor(),
     canAccessAssignedChemicals: () => permissionChecker.canAccessAssignedChemicals(),
     canAccessStockLevels: () => permissionChecker.canAccessStockLevels(),
-    canAccessResearchLabDashboard: () => permissionChecker.canAccessResearchLabDashboard(),
-    canAllocateChemicals: () => permissionChecker.canAllocateChemicals(),
     canApproveUsage: () => permissionChecker.canApproveUsage(),
-    canTrackChemicalUsage: () => permissionChecker.canTrackChemicalUsage(),
     canManageLookupData: () => permissionChecker.canManageLookupData(),
     canAccessAuditTrail: () => permissionChecker.canAccessAuditTrail(),
     canAccessExpiryDashboard: () => permissionChecker.canAccessExpiryDashboard(),
@@ -858,5 +808,7 @@ export function usePermissions() {
     canProcessAsStorekeep: () => permissionChecker.canProcessAsStorekeep(),
     canViewRequestStatus: () => permissionChecker.canViewRequestStatus(),
     canPerformInspection: () => permissionChecker.canPerformInspection(),
+    canConfirmPreparationRates: () => permissionChecker.canConfirmPreparationRates(),
+    canViewPreparationRateReports: () => permissionChecker.canViewPreparationRateReports(),
   }
 }
