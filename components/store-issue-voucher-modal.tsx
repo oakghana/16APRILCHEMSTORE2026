@@ -58,6 +58,12 @@ export function StoreIssueVoucherModal({
   onIssuanceComplete
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
+  
+  // Quantity change reason state
+  const [showQuantityChangeDialog, setShowQuantityChangeDialog] = useState(false)
+  const [quantityChangeReason, setQuantityChangeReason] = useState('')
+  const [quantityChanges, setQuantityChanges] = useState<Array<{chemical_name: string, approved: number, issued: number}>>([])
+  const [pendingSubmit, setPendingSubmit] = useState(false)
   const [loading, setLoading] = useState(false)
   const [enriching, setEnriching] = useState(false)
   const [items, setItems] = useState<IssuanceItem[]>([])
@@ -256,6 +262,18 @@ export function StoreIssueVoucherModal({
   const totalGhc = Math.floor(totalAmt)
   const totalGp = Math.round((totalAmt - totalGhc) * 100)
 
+  // Check if any quantities differ from approved amounts
+  const checkQuantityChanges = () => {
+    const changes = items
+      .filter(it => it.issued_qty !== it.quantity && it.quantity > 0)
+      .map(it => ({
+        chemical_name: it.chemical_name,
+        approved: it.quantity,
+        issued: it.issued_qty
+      }))
+    return changes
+  }
+
   const handleGenerateVoucher = async () => {
     if (items.length === 0) {
       toast.error('No chemicals to issue')
@@ -267,9 +285,30 @@ export function StoreIssueVoucherModal({
       return
     }
 
+    // Check if issued quantity differs from approved quantity
+    const changes = checkQuantityChanges()
+    if (changes.length > 0 && !pendingSubmit) {
+      // Show the quantity change reason dialog
+      setQuantityChanges(changes)
+      setShowQuantityChangeDialog(true)
+      return
+    }
+
+    await processIssuance()
+  }
+
+  // Process the actual issuance after validation/reason provided
+  const processIssuance = async () => {
     try {
       setLoading(true)
       const { data: { user: currentUser } } = await supabase.auth.getUser()
+
+      // Get current user's QCC user ID
+      const { data: currentQccUser } = await supabase
+        .from('qcc_users')
+        .select('id, full_name')
+        .eq('email', currentUser?.email)
+        .maybeSingle()
 
       // Create issuance records for all items
       for (const item of items) {
@@ -288,6 +327,16 @@ export function StoreIssueVoucherModal({
           status: 'issued',
           requisition_id: requisition?.id || null,
         }])
+      }
+
+      // If quantity was changed, notify the approvers
+      const changes = checkQuantityChanges()
+      if (changes.length > 0 && quantityChangeReason) {
+        await notifyApproversOfQuantityChange(
+          currentQccUser?.full_name || currentUser?.email || 'Storekeeper',
+          changes,
+          quantityChangeReason
+        )
       }
 
       // Mark requisition as issued if we have one
@@ -333,12 +382,84 @@ export function StoreIssueVoucherModal({
       setSivNumber('')
       setAdditionalNotes('')
       setBatchNumber('')
+      setQuantityChangeReason('')
+      setPendingSubmit(false)
     } catch (error) {
       console.error('Error in issuance:', error)
       toast.error('Error completing issuance')
     } finally {
       setLoading(false)
     }
+  }
+
+  // Notify HO Executive and Accounts Head about quantity changes
+  const notifyApproversOfQuantityChange = async (
+    storekeeperName: string,
+    changes: Array<{chemical_name: string, approved: number, issued: number}>,
+    reason: string
+  ) => {
+    try {
+      // Find HO Executive and Accounts Head users
+      const { data: hoExecutiveRole } = await supabase
+        .from('user_roles')
+        .select('id')
+        .ilike('name', '%Executive%')
+        .maybeSingle()
+
+      const { data: accountsHeadRole } = await supabase
+        .from('user_roles')
+        .select('id')
+        .ilike('name', '%Account%Head%')
+        .maybeSingle()
+
+      const approverRoleIds = [hoExecutiveRole?.id, accountsHeadRole?.id].filter(Boolean)
+
+      if (approverRoleIds.length === 0) return
+
+      const { data: approvers } = await supabase
+        .from('qcc_users')
+        .select('id')
+        .in('role_id', approverRoleIds)
+        .eq('status', 'active')
+
+      if (!approvers || approvers.length === 0) return
+
+      // Build notification message
+      const changesList = changes.map(c => 
+        `• ${c.chemical_name}: Approved ${c.approved} → Issued ${c.issued}`
+      ).join('\n')
+
+      const notificationMessage = `Storekeeper ${storekeeperName} issued a different quantity than approved for requisition ${requisitionNo}.\n\nChanges:\n${changesList}\n\nReason: ${reason}`
+
+      // Create notifications for each approver
+      for (const approver of approvers) {
+        await supabase.from('authorization_notifications').insert({
+          user_id: approver.id,
+          title: 'Quantity Change in Chemical Issuance',
+          description: notificationMessage,
+          type: 'quantity_change_alert',
+          related_request_id: requisition?.id || null,
+          read: false,
+          action_url: `/requisitions/${requisition?.id}`,
+        })
+      }
+
+      toast.info('Approvers have been notified of the quantity change')
+    } catch (error) {
+      console.error('Error notifying approvers:', error)
+      // Don't block issuance if notification fails
+    }
+  }
+
+  // Handle quantity change reason submission
+  const handleQuantityChangeReasonSubmit = () => {
+    if (!quantityChangeReason.trim()) {
+      toast.error('Please provide a reason for the quantity change')
+      return
+    }
+    setShowQuantityChangeDialog(false)
+    setPendingSubmit(true)
+    processIssuance()
   }
 
   const hasSafetyNotes = items.some(it => it.safety_notes)
@@ -617,6 +738,74 @@ export function StoreIssueVoucherModal({
           </div>
         </div>
       </DialogContent>
+
+      {/* Quantity Change Reason Dialog */}
+      <Dialog open={showQuantityChangeDialog} onOpenChange={setShowQuantityChangeDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700">
+              <AlertCircle className="h-5 w-5" />
+              Quantity Change Detected
+            </DialogTitle>
+          </DialogHeader>
+          
+          <div className="space-y-4">
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+              <p className="text-sm text-amber-800 font-medium mb-2">
+                The following items have different quantities than approved:
+              </p>
+              <ul className="space-y-1">
+                {quantityChanges.map((change, i) => (
+                  <li key={i} className="text-xs text-amber-700 flex justify-between">
+                    <span className="font-medium">{change.chemical_name}</span>
+                    <span>
+                      Approved: <strong>{change.approved}</strong> → Issuing: <strong>{change.issued}</strong>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="quantity-change-reason" className="text-sm font-semibold">
+                Reason for Change <span className="text-destructive">*</span>
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                The Head Office Executive and Accounts Head will be notified of this change.
+              </p>
+              <Textarea
+                id="quantity-change-reason"
+                value={quantityChangeReason}
+                onChange={(e) => setQuantityChangeReason(e.target.value)}
+                placeholder="Please provide a detailed reason for issuing a different quantity than approved (e.g., insufficient stock, damaged units, measurement adjustment, etc.)"
+                rows={4}
+                className="resize-none"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowQuantityChangeDialog(false)
+                  setQuantityChangeReason('')
+                }}
+                size="sm"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleQuantityChangeReasonSubmit}
+                disabled={!quantityChangeReason.trim()}
+                className="bg-amber-600 hover:bg-amber-700"
+                size="sm"
+              >
+                Confirm & Notify Approvers
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   )
 }
