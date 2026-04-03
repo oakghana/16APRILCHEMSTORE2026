@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
-import { useToast } from "@/hooks/use-toast"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -53,7 +53,6 @@ interface Location {
 
 export function StockRestockRequest() {
   const { user } = useAuth()
-  const { toast } = useToast()
   const [loading, setLoading] = useState(false)
   const [restockRequests, setRestockRequests] = useState<RestockRequest[]>([])
   const [pendingApprovals, setPendingApprovals] = useState<RestockRequest[]>([])

@@ -170,7 +170,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "District Store Keeper" ||
     isHeadOfficeExecutive ||
     isHOCentralKeeper ||
-    isHeadOfficeAccountHead
+    isHeadOfficeAccountHead ||
+    isRegionalManager ||
+    isDistrictOfficer ||
+    isZonalOfficer
 
   const canSeeInventoryTab = isHeadOfficeExecutive || isHeadOfficeAccountHead
 
