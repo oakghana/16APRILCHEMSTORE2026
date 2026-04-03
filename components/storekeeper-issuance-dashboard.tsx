@@ -152,14 +152,17 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
       // Determine the correct role name to fetch for based on the user's actual role
       const userRole: string = currentUser?.role_name || currentUser?.user_roles?.name || ''
-      const isRegionalSK = userRole === 'Regional Store Keeper' || userRole.toLowerCase().includes('regional store')
-      const isDistrictSK = userRole === 'District Store Keeper' || userRole.toLowerCase().includes('district store')
+      const isRegionalSK = userRole === 'Regional Store Keeper' || userRole === 'Regional Manager' || userRole.toLowerCase().includes('regional store')
+      const isDistrictSK = userRole === 'District Store Keeper' || userRole === 'District Officer' || userRole.toLowerCase().includes('district store')
+      const isZonalUser = userRole === 'Zonal Head' || userRole === 'Zonal Officer' || userRole.toLowerCase().includes('zonal')
 
       let fetchRole: string
       if (isRegionalSK) {
         fetchRole = 'Regional Store Keeper'
       } else if (isDistrictSK) {
         fetchRole = 'District Store Keeper'
+      } else if (isZonalUser) {
+        fetchRole = 'District Store Keeper' // Zonal users fetch the same scope as district
       } else {
         fetchRole = 'Head Office Central Stores Keeper'
       }
@@ -292,8 +295,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         .order('created_at', { ascending: false })
         .limit(100)
 
-      // Scope issued history to the SK's own location (Regional SK and District SK)
-      if ((isRegionalSK || isDistrictSK) && currentUser.location_id) {
+      // Scope issued history to the SK's own location (Regional, District, and Zonal users)
+      if ((isRegionalSK || isDistrictSK || isZonalUser) && currentUser.location_id) {
         issuedQuery = issuedQuery.eq('location_id', currentUser.location_id)
       }
 

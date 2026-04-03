@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Download, AlertCircle, Loader2, Maximize2 } from 'lucide-react'
+import { Download, AlertCircle, Loader2, Maximize2, Plus } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 import { recordIssuanceInTally } from '@/lib/tally-card-helper'
 
@@ -64,8 +65,26 @@ export function StoreIssueVoucherModal({
   const [currentQccUser, setCurrentQccUser] = useState<any>(null)
   const [userRole, setUserRole] = useState<string>('')
   
-  // Check if user is a storekeeper who can issue chemicals
-  const isStorekeeper = ['Head Office Central Stores Keeper', 'Regional Store Keeper', 'District Store Keeper'].includes(userRole)
+  // Staff list for "Issue To" dropdown
+  const [locationStaff, setLocationStaff] = useState<any[]>([])
+  const [loadingStaff, setLoadingStaff] = useState(false)
+
+  // Roles that can issue chemicals at non-HO locations
+  const ISSUER_ROLES = [
+    'Head Office Central Stores Keeper',
+    'Regional Store Keeper',
+    'District Store Keeper',
+    'District Officer',
+    'Zonal Head',
+    'Zonal Officer',
+    'Regional Manager',
+  ]
+  
+  // Check if user can issue chemicals (storekeeper or authorized officer)
+  const isStorekeeper = ISSUER_ROLES.includes(userRole)
+  
+  // Check if the user is at a non-HO location (regional, district, or zonal)
+  const isNonHOUser = ['Regional Store Keeper', 'District Store Keeper', 'District Officer', 'Zonal Head', 'Zonal Officer', 'Regional Manager'].includes(userRole)
   
   // Track issuance status
   const [issuanceStatus, setIssuanceStatus] = useState<'pending' | 'issued' | 'loading'>('loading')
@@ -93,7 +112,7 @@ export function StoreIssueVoucherModal({
   const [preparationNotes, setPreparationNotes] = useState('')
   const [showPreparationModal, setShowPreparationModal] = useState(false)
 
-  // Fetch current user's role on mount
+  // Fetch current user's role and location on mount
   useEffect(() => {
     const fetchUserRole = async () => {
       try {
@@ -101,7 +120,7 @@ export function StoreIssueVoucherModal({
         if (user?.email) {
           const { data: qccUser } = await supabase
             .from('qcc_users')
-            .select('*, user_roles(name)')
+            .select('*, user_roles(name), qcc_locations(id, name, type, region_id, zone_id)')
             .eq('email', user.email)
             .single()
           
@@ -109,7 +128,7 @@ export function StoreIssueVoucherModal({
             setCurrentQccUser(qccUser)
             const roleName = qccUser.user_roles?.name || ''
             setUserRole(roleName)
-            console.log('[v0] User role loaded:', roleName, 'Is storekeeper:', ['Head Office Central Stores Keeper', 'Regional Store Keeper', 'District Store Keeper'].includes(roleName))
+            console.log('[v0] StoreIssueVoucherModal - User role loaded:', { roleName, locationId: qccUser.location_id, locationName: qccUser.qcc_locations?.name })
           }
         }
       } catch (err) {
@@ -120,6 +139,111 @@ export function StoreIssueVoucherModal({
       fetchUserRole()
     }
   }, [open])
+
+  // When user's location is known, auto-populate issuing location and load staff
+  useEffect(() => {
+    if (!currentQccUser?.location_id || !open) return
+
+    const userLocation = currentQccUser.qcc_locations
+    if (userLocation?.name) {
+      setIssuingLocation(userLocation.name)
+    }
+
+    // Load staff at this location (and child locations for regional users)
+    loadLocationStaff(currentQccUser.location_id, userRole)
+  }, [currentQccUser?.location_id, open, userRole])
+
+  const loadLocationStaff = async (locationId: number, role: string) => {
+    setLoadingStaff(true)
+    console.log('[v0] loadLocationStaff called:', { role, locationId, currentLocationId: currentQccUser?.location_id })
+    try {
+      const isRegionalSK = role === 'Regional Store Keeper' || role === 'Regional Manager'
+      const isZonalUser = role === 'Zonal Head' || role === 'Zonal Officer'
+
+      if (isRegionalSK) {
+        // Regional SK: Get all staff from their regional location + all child locations (districts)
+        console.log('[v0] Regional SK - loading staff for all districts in region')
+        
+        // Get all locations that are children of the regional location (districts)
+        const { data: childLocs, error: locErr } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('parent_location_id', locationId)
+        
+        console.log('[v0] Child locations found:', childLocs?.length, 'error:', locErr?.message)
+        
+        // Combine regional location ID with child location IDs
+        const allLocIds = [locationId, ...(childLocs || []).map((l: any) => l.id)]
+        console.log('[v0] All location IDs for query:', allLocIds)
+        
+        if (allLocIds.length > 0) {
+          const { data: staff, error: staffErr } = await supabase
+            .from('qcc_users')
+            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+            .in('location_id', allLocIds)
+            .eq('is_deactivated', false)
+            .order('full_name')
+
+          console.log('[v0] Regional staff loaded:', staff?.length, 'error:', staffErr?.message)
+          setLocationStaff(staff || [])
+          return
+        }
+
+      } else if (isZonalUser) {
+        // Zonal: Get all staff from locations in the same zone
+        console.log('[v0] Zonal user - loading staff for all locations in zone')
+        
+        const { data: zoneLocs } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('zone_id', currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id)
+        
+        const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
+        console.log('[v0] Zone location IDs:', zoneLocIds)
+
+        if (zoneLocIds.length > 0) {
+          const { data: staff } = await supabase
+            .from('qcc_users')
+            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+            .in('location_id', zoneLocIds)
+            .eq('is_deactivated', false)
+            .order('full_name')
+          console.log('[v0] Zonal staff loaded:', staff?.length)
+          setLocationStaff(staff || [])
+          return
+        }
+
+      } else {
+        // District Officer / District SK: same location only
+        console.log('[v0] District user - loading staff for location:', locationId)
+        const { data: staff } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+          .eq('location_id', locationId)
+          .eq('is_deactivated', false)
+          .order('full_name')
+        console.log('[v0] District staff loaded:', staff?.length)
+        setLocationStaff(staff || [])
+        return
+      }
+      
+      // Fallback: load just own location
+      console.log('[v0] Fallback - loading staff for own location:', locationId)
+      const { data: staff } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+        .eq('location_id', locationId)
+        .eq('is_deactivated', false)
+        .order('full_name')
+      console.log('[v0] Fallback staff loaded:', staff?.length)
+      setLocationStaff(staff || [])
+
+    } catch (err) {
+      console.error('[v0] Error loading location staff:', err)
+    } finally {
+      setLoadingStaff(false)
+    }
+  }
   
   // Build items and populate header whenever the requisition/chemical changes
   useEffect(() => {
@@ -165,12 +289,12 @@ export function StoreIssueVoucherModal({
       const officer = requisition.officer_name || requisition.users?.full_name || requisition.officer || ''
       const dept = requisition.department || requisition.department_name || ''
       
-      // Issuing location is always Head Office - Nsawam Store
-      const loc = 'Head Office - Nsawam Store'
+      // Issuing location: use the current user's own location, fallback to Head Office
+      const userLocationName = currentQccUser?.qcc_locations?.name || 'Head Office - Nsawam Store'
 
       setDepartment(dept)
       setIssueTo(officer)
-      setIssuingLocation(loc)
+      setIssuingLocation(userLocationName)
       setRequisitionNo(requisition.requisition_number || '')
 
       const reqItems = requisition.requisition_items || []
@@ -303,8 +427,9 @@ export function StoreIssueVoucherModal({
 
       setItems([item])
       setBatchNumber(batchNo)
-      // Issuing location is always Head Office - Nsawam Store
-      setIssuingLocation('Head Office - Nsawam Store')
+      // Issuing location: use the current user's own location
+      const userLocationName = currentQccUser?.qcc_locations?.name || 'Head Office - Nsawam Store'
+      setIssuingLocation(userLocationName)
     } catch (err) {
       console.error('Error populating chemical:', err)
     } finally {
@@ -346,6 +471,12 @@ export function StoreIssueVoucherModal({
   }
 
   const handleGenerateVoucher = async () => {
+    // Guard: block if this requisition was already issued
+    if (issuanceStatus === 'issued') {
+      toast.error(`This requisition was already issued as voucher ${issuedVoucherNumber}. Duplicate issuance is not allowed.`)
+      return
+    }
+
     if (items.length === 0) {
       toast.error('No chemicals to issue')
       return
@@ -388,6 +519,9 @@ export function StoreIssueVoucherModal({
       const totalGhcAmount = items.reduce((sum, it) => sum + it.amt_ghc, 0)
       const totalGpAmount = items.reduce((sum, it) => sum + it.amt_gp, 0)
       
+      // Use the issuing user's location (not hardcoded HO)
+      const issuingLocationId = currentQccUser?.location_id || 1
+
       // 1. Create Store Issue Voucher record in database
       console.log('[v0] Creating store_issue_vouchers_new record...')
       const { data: voucherRecord, error: voucherError } = await supabase
@@ -400,7 +534,7 @@ export function StoreIssueVoucherModal({
           station: issuingLocation,
           issued_by: currentQccUser?.id || null,
           issued_at: new Date().toISOString(),
-          location_id: 1, // Head Office location ID
+          location_id: issuingLocationId,
           total_amount_ghc: totalGhcAmount,
           total_amount_gp: totalGpAmount,
           stock_deducted: false,
@@ -438,7 +572,7 @@ export function StoreIssueVoucherModal({
           chemical_id: item.chemical_id,
           issued_to: currentQccUser?.id,
           issued_by: currentQccUser?.id,
-          from_location_id: 1, // Head Office location
+          from_location_id: issuingLocationId,
           number_of_units: item.issued_qty,
           unit_type: item.unit,
           unit_price: item.rate_ghc,
@@ -466,7 +600,7 @@ export function StoreIssueVoucherModal({
               .insert({
                 issuance_id: createdIssuanceId,
                 receiver_id: currentQccUser?.id, // Recipient who needs to confirm
-                delivery_location_id: 1, // Head Office delivery location
+                delivery_location_id: issuingLocationId,
                 notes: `Pending confirmation - ${item.chemical_name} (${item.issued_qty} ${item.unit})` + (preparationNotes ? `\nPrep Notes: ${preparationNotes}` : ''),
                 created_at: new Date().toISOString()
               })
@@ -482,7 +616,7 @@ export function StoreIssueVoucherModal({
             console.log('[v0] Creating tally entry for issuance - DEDUCTION from location 1')
             const tallyResult = await recordIssuanceInTally(
               item.chemical_id,
-              1, // Head Office-Nsawam Stores location ID
+              issuingLocationId,
               item.issued_qty,
               sivNumber || requisitionNo || `ISS-${Date.now()}`,
               currentQccUser?.id || 0,
@@ -690,12 +824,45 @@ export function StoreIssueVoucherModal({
               <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 ISSUE TO
               </Label>
-              <Input
-                value={issueTo}
-                onChange={e => setIssueTo(e.target.value)}
-                placeholder="Officer name"
-                className="h-8 text-xs bg-muted/50"
-              />
+              {/* Debug log for troubleshooting */}
+              {process.env.NODE_ENV === 'development' && (
+                <div className="text-[8px] text-gray-500 mb-1">
+                  Role: {userRole} | NonHO: {isNonHOUser ? 'true' : 'false'} | Staff Count: {locationStaff.length}
+                </div>
+              )}
+              {isNonHOUser ? (
+                <Select
+                  value={locationStaff.find((s: any) => s.full_name === issueTo) ? String(locationStaff.find((s: any) => s.full_name === issueTo)?.id) : ''}
+                  onValueChange={(selectedStaffId) => {
+                    const selectedStaff = locationStaff.find((s: any) => String(s.id) === selectedStaffId)
+                    if (selectedStaff) {
+                      setIssueTo(selectedStaff.full_name)
+                      if (selectedStaff.qcc_locations?.name) {
+                        setIssuingLocation(selectedStaff.qcc_locations.name)
+                      }
+                    }
+                  }}
+                  disabled={loadingStaff}
+                >
+                  <SelectTrigger className="h-8 text-xs border border-green-300 bg-green-50">
+                    <SelectValue placeholder={loadingStaff ? 'Loading staff...' : locationStaff.length === 0 ? 'No staff in database' : 'Select staff member'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locationStaff.map((staff: any) => (
+                      <SelectItem key={staff.id} value={String(staff.id)}>
+                        {staff.full_name} {staff.qcc_locations?.name && `(${staff.qcc_locations.name})`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  value={issueTo}
+                  onChange={e => setIssueTo(e.target.value)}
+                  placeholder="Officer name (HO only)"
+                  className="h-8 text-xs bg-muted/50"
+                />
+              )}
             </div>
 
             <div className="space-y-1">
@@ -892,16 +1059,18 @@ export function StoreIssueVoucherModal({
             )}
           </div>
 
-          {/* Status indicator - if already issued */}
+          {/* Status indicator - if already issued (duplicate issuance guard) */}
           {issuanceStatus === 'issued' && (
-            <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-green-700 flex-shrink-0 mt-0.5" />
+            <div className="mb-4 p-3 bg-red-50 border border-red-300 rounded-lg flex items-start gap-2">
+              <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm text-green-900">Already Issued</p>
-                <p className="text-xs text-green-800 mt-1">
-                  Voucher: <strong>{issuedVoucherNumber}</strong>
+                <p className="font-semibold text-sm text-red-900">Duplicate Issuance Prevented</p>
+                <p className="text-xs text-red-800 mt-1">
+                  This requisition was already issued as voucher <strong>{issuedVoucherNumber}</strong>.
                 </p>
-                <p className="text-xs text-green-700 mt-1">This requisition has already been issued and confirmed.</p>
+                <p className="text-xs text-red-700 mt-1">
+                  You cannot issue the same request twice. If you believe this is an error, please contact the Head Office.
+                </p>
               </div>
             </div>
           )}
@@ -966,42 +1135,19 @@ export function StoreIssueVoucherModal({
                 Generate & Issue Voucher
               </Button>
             ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground">View Only</span>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const pdfData = {
-                      sivNumber: sivNumber || 'PREVIEW',
-                      issueDate: issueDate,
-                      department: department,
-                      issueTo: issueTo,
-                      station: issuingLocation,
-                      requisitionNo: requisitionNo,
-                      items: items.map(item => ({
-                        description: item.chemical_name,
-                        quantity: item.issued_qty,
-                        unit: item.unit,
-                        ledgerFolio: '-',
-                        rateGHC: item.rate_ghc,
-                        amountGHC: item.amt_ghc,
-                        amountGP: item.amt_gp
-                      })),
-                      totalGHC: items.reduce((sum, i) => sum + i.amt_ghc, 0),
-                      totalGP: items.reduce((sum, i) => sum + i.amt_gp, 0)
-                    }
-                    const pdf = generateStoreIssueVoucherPDF(pdfData)
-                    downloadPDF(pdf, `SIV-Preview-${requisitionNo || 'draft'}.pdf`)
-                    toast.info('PDF preview downloaded (View Only mode)')
-                  }}
-                  disabled={items.length === 0}
-                  size="sm"
-                  className="gap-2"
-                >
-                  <Download className="h-4 w-4" />
-                  Download Preview
-                </Button>
-              </div>
+              <Button
+                onClick={handleGenerateVoucher}
+                disabled={loading || enriching || items.length === 0}
+                className="gap-2 bg-primary hover:bg-primary/90"
+                size="sm"
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                Add Chemical Issuance
+              </Button>
             )}
           </div>
         </div>
