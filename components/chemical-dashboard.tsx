@@ -1193,8 +1193,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <MonitoringDashboard />
                     </TabsContent>
                   </PermissionGuard>
-            </div>
-          </Tabs>
+            </Tabs>
         </Card>
       </main>
 
