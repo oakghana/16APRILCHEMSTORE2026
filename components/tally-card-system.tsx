@@ -5,16 +5,6 @@ import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Plus, Edit2, FileText, Trash2, Eye, Loader2 } from 'lucide-react'
@@ -57,20 +47,10 @@ export function TallyCardSystem() {
   const [tallyEntries, setTallyEntries] = useState<TallyEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedCard, setSelectedCard] = useState<TallyCard | null>(null)
-  const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [isEditingCard, setIsEditingCard] = useState(false)
   
   // Pagination
   const [page, setPage] = useState(1)
   const [itemsPerPage, setItemsPerPage] = useState(10)
-  
-  // Form state
-  const [cardNumber, setCardNumber] = useState('')
-  const [chemicalId, setChemicalId] = useState('')
-  const [locationId, setLocationId] = useState('')
-  const [openingBalance, setOpeningBalance] = useState(0)
-  const [openingUnit, setOpeningUnit] = useState('')
-  const [notes, setNotes] = useState('')
 
   // Load tally cards
   useEffect(() => {
@@ -130,16 +110,7 @@ export function TallyCardSystem() {
     loadTallyEntries(card.id)
   }
 
-  const handleNewCard = () => {
-    setIsEditingCard(false)
-    setCardNumber(`TALLYCARD-${Date.now()}`)
-    setChemicalId('')
-    setLocationId('')
-    setOpeningBalance(0)
-    setOpeningUnit('')
-    setNotes('')
-    setIsDialogOpen(true)
-  }
+
 
   const handleSaveCard = async () => {
     try {
@@ -187,15 +158,9 @@ export function TallyCardSystem() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold">Tally Card System</h2>
-          <p className="text-sm text-muted-foreground">Track chemical inventory automatically - entries created when issuances and receipts occur</p>
-        </div>
-        <Button onClick={handleNewCard} className="gap-2">
-          <Plus className="h-4 w-4" />
-          New Tally Card
-        </Button>
+      <div>
+        <h2 className="text-2xl font-bold">Tally Card System</h2>
+        <p className="text-sm text-muted-foreground">Track chemical inventory automatically - entries created when issuances and receipts occur</p>
       </div>
 
       <Tabs defaultValue="cards" className="space-y-4">
@@ -213,7 +178,7 @@ export function TallyCardSystem() {
             </div>
           ) : tallyCards.length === 0 ? (
             <Alert>
-              <AlertDescription>No tally cards created yet. Create one to get started.</AlertDescription>
+              <AlertDescription>No tally cards created yet. Tally cards are automatically generated when issuances and receipts are recorded.</AlertDescription>
             </Alert>
           ) : (
             <>
@@ -337,88 +302,7 @@ export function TallyCardSystem() {
           </TabsContent>
         )}
       </Tabs>
-
-      {/* New/Edit Card Dialog */}
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Create New Tally Card</DialogTitle>
-            <DialogDescription>Set up a new tally card for tracking chemical inventory</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div>
-              <Label>Card Number</Label>
-              <Input value={cardNumber} onChange={e => setCardNumber(e.target.value)} disabled className="mt-1" />
-            </div>
-
-            <div>
-              <Label htmlFor="chemical">Chemical ID *</Label>
-              <Input
-                id="chemical"
-                value={chemicalId}
-                onChange={e => setChemicalId(e.target.value)}
-                placeholder="Enter chemical ID"
-                className="mt-1"
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="location">Location ID *</Label>
-              <Input
-                id="location"
-                value={locationId}
-                onChange={e => setLocationId(e.target.value)}
-                placeholder="e.g., Head Office, Regional Store"
-                className="mt-1"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="balance">Opening Balance</Label>
-                <Input
-                  id="balance"
-                  type="number"
-                  value={openingBalance}
-                  onChange={e => setOpeningBalance(parseFloat(e.target.value) || 0)}
-                  placeholder="0"
-                  className="mt-1"
-                />
-              </div>
-
-              <div>
-                <Label htmlFor="unit">Unit *</Label>
-                <Input
-                  id="unit"
-                  value={openingUnit}
-                  onChange={e => setOpeningUnit(e.target.value)}
-                  placeholder="e.g., Kg, Liters"
-                  className="mt-1"
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea
-                id="notes"
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                placeholder="Any additional notes..."
-                className="mt-1 min-h-20"
-              />
-            </div>
-
-            <div className="flex gap-2 justify-end pt-4">
-              <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleSaveCard}>Create Tally Card</Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }
+
