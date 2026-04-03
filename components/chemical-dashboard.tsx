@@ -64,7 +64,7 @@ import { useAuth } from "@/lib/auth"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { ResearchStaffDashboard } from "@/components/research-staff-dashboard"
+
 
 interface DashboardStats {
   totalChemicals: number
@@ -200,12 +200,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Security Role" ||
     user?.user_roles?.name === "User Department" ||
     user?.user_roles?.name === "User Department Inspector"
-
-  // Research staff: can view and manage batch inspection details, add rates, and generate reports
-  const isResearchStaff =
-    user?.user_roles?.name === "Research Staff" ||
-    user?.user_roles?.name === "Research Department" ||
-    user?.department?.toLowerCase().includes("research")
 
   useEffect(() => {
     loadDashboardStats()
@@ -732,13 +726,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Research Staff Dashboard — for research department  */}
-                    {isResearchStaff && (
-                      <TabsTrigger value="research-dashboard" className="text-xs md:text-sm py-2">
-                        <FlaskConical className="h-3 w-3 mr-1" />
-                        Research Dashboard
-                      </TabsTrigger>
-                    )}
+
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
                         Requisitions
@@ -820,14 +808,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {/* Research Staff sees research dashboard */}
-              {isResearchStaff && (
-                <>
-                  <TabsContent value="research-dashboard" className="mt-0 space-y-4">
-                    <ResearchStaffDashboard user={user} />
-                  </TabsContent>
-                </>
-              )}
+
               {/* Security Officer has read-only access */}
               {isSecurityOfficer && (
                 <>
@@ -1212,8 +1193,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <MonitoringDashboard />
                     </TabsContent>
                   </PermissionGuard>
-                </>
-              )}
             </div>
           </Tabs>
         </Card>

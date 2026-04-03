@@ -13,7 +13,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CheckCircle2, AlertTriangle, Loader2, Plus, ClipboardList, FileText, FlaskConical, Calculator, MessageSquare } from 'lucide-react'
-import { ResearchStaffDashboard } from './research-staff-dashboard'
 import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
 import { toast } from 'sonner'
 
@@ -50,7 +49,6 @@ export function BatchInspectionWorkflow() {
   const [activeMainTab, setActiveMainTab] = useState("inspections")
 
   // Role checks
-  const isResearchStaff = user?.user_roles?.name === "Research Staff"
   const isHOCentralSK = user?.user_roles?.name === "Head Office Central Stores Keeper"
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
@@ -171,11 +169,6 @@ export function BatchInspectionWorkflow() {
         </CardContent>
       </Card>
     )
-  }
-
-  // If user is Research Staff, show their specialized dashboard
-  if (isResearchStaff) {
-    return <ResearchStaffDashboard user={user} />
   }
 
   return (

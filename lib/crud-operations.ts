@@ -445,11 +445,6 @@ export async function deactivateSupplier(id: number, reason?: string): Promise<C
     }
   }
 }
-
-/**
- * ALLOCATE CHEMICAL: Allocate chemical to research lab staff
- */
-export async function allocateChemicalToResearchStaff(data: {
   chemical_id: number
   staff_id: number
   quantity: number
