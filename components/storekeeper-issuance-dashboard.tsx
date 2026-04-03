@@ -315,8 +315,9 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         
         const latestBatch = batchInspections?.[0]
         
-        // Check if head office inspection is completed
-        if (!latestBatch?.unlocked_at) {
+        // Only block if a batch exists AND is explicitly locked (not yet inspected)
+        // If no batch record exists, allow issuance to proceed (older chemicals may not have inspection records)
+        if (latestBatch && !latestBatch?.unlocked_at) {
           systemToasts.error(
             'Inspection Pending',
             'Head Office inspection must be completed before issuance. Please contact the inspection team.'
@@ -324,8 +325,8 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           return
         }
         
-        // Check if research approval is completed
-        if (latestBatch.research_approval_status !== 'approved') {
+        // Only block if batch exists and research is explicitly pending (not null)
+        if (latestBatch && latestBatch.research_approval_status && latestBatch.research_approval_status !== 'approved') {
           systemToasts.error(
             'Research Approval Pending',
             'Research department must approve the inspection details before issuance. Please contact Research department.'
