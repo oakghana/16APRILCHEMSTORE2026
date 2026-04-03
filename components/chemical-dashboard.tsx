@@ -1188,11 +1188,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </>
                   )}
 
-                  <PermissionGuard module="system_monitoring" action="read">
-                    <TabsContent value="monitoring" className="mt-0 space-y-4">
-                      <MonitoringDashboard />
-                    </TabsContent>
-                  </PermissionGuard>
             </div>
           </Tabs>
         </Card>
