@@ -30,7 +30,8 @@ import {
   Building2,
   Eye,
   AlertCircle,
-  Download
+  Download,
+  Edit2
 } from "lucide-react"
 import { requisitionToasts, systemToasts, showModernToast } from "@/components/sleek-toast-notifications"
 import { detectApprovalBottleneck, formatBottleneckMessage, getPendingApprovers } from "@/utils/approval-bottleneck"
@@ -2179,6 +2180,14 @@ export function HOExecutiveApprovals() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Quantity Edit Modal */}
+      <QuantityEditModal
+        open={editQuantityOpen}
+        onOpenChange={setEditQuantityOpen}
+        requisition={selectedRequest as any}
+        onSave={handleSaveEditedQuantities}
+      />
     </div>
   )
 }

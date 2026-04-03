@@ -1315,10 +1315,16 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         onOpenChange={setStoreIssueVoucherOpen}
         chemical={selectedChemical}
         requisition={selectedRequisition}
-        onIssuanceComplete={() => {
+        onIssuanceComplete={async () => {
+          console.log('[v0] Issuance complete callback triggered - waiting 1s for DB sync')
           setStoreIssueVoucherOpen(false)
           setSelectedChemical(null)
           setSelectedRequisition(null)
+          
+          // Wait a moment for database to sync before refreshing
+          // This ensures the requisition status update is visible
+          await new Promise(resolve => setTimeout(resolve, 1000))
+          console.log('[v0] Refreshing requisitions after issuance completion')
           fetchRequisitions()
         }}
       />
