@@ -87,22 +87,17 @@ export async function processStockTransaction(transaction: StockTransaction): Pr
       if (insertError) throw insertError
     }
 
-    // 3. Record transaction in audit trail
+    // 3. Record transaction in audit trail (only use columns that exist in the transactions table)
     const { error: auditError } = await supabase
       .from('transactions')
       .insert({
-        chemical_id: transaction.chemical_id,
-        location_id: transaction.location_id,
-        from_location_id: transaction.from_location_id,
-        to_location_id: transaction.to_location_id,
+        chemical_id: parseInt(transaction.chemical_id),
+        location_id: parseInt(transaction.location_id),
+        from_location_id: transaction.from_location_id ? parseInt(transaction.from_location_id) : null,
         quantity: transaction.quantity,
         type: transaction.type,
-        reference_id: transaction.reference_id,
-        remarks: transaction.remarks,
-        user_id: transaction.user_id,
-        previous_stock: previousStock,
-        current_stock: newStock,
-        created_at: new Date().toISOString(),
+        remarks: `${transaction.remarks || ''} | Prev: ${previousStock}, New: ${newStock}`,
+        user_id: parseInt(transaction.user_id),
       })
 
     if (auditError) {
