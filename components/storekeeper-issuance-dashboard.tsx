@@ -833,138 +833,138 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   <>
                     <div className="grid gap-4">
                       {paginatedItems.map(req => (
-                <Card key={req.id}>
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
-                        <CardDescription>
-                          Officer: {req.officer_name} • Department: {req.department}
-                        </CardDescription>
-                      </div>
-                      <Badge>Approved</Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-4">
-                    {/* Stock Level Information */}
-                    {req.requisition_items?.length > 0 && (
-                      <StockLevelInfoPanel
-                        chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
-                        locationId={user?.location_id}
-                        showAggregated={true}
-                        className="mb-3"
-                      />
-                    )}
-
-                    {/* Items List — chemical alias from fetch API join */}
-                    <div className="space-y-2">
-                      <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
-                      {req.requisition_items?.length > 0 ? (
-                        <div className="border rounded-lg divide-y">
-                          {req.requisition_items.map((item: any, idx: number) => {
-                            const chem = item.chemical || item.chemicals
-                            // Use approved quantity (quantity_figures) or fall back to issued quantity
-                            const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
-                            console.log('[v0] Displaying requisition item:', { 
-                              name: chem?.name, 
-                              quantity_figures: item.quantity_figures,
-                              quantity_issued: item.quantity_issued,
-                              quantity: item.quantity,
-                              displayQty
-                            })
-                            return (
-                              <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
-                                <div className="flex-1 min-w-0">
-                                  <p className="font-medium text-sm text-foreground">{chem?.name || item.description || 'Unknown Chemical'}</p>
-                                  {item.description && chem?.name && item.description !== chem.name && (
-                                    <p className="text-xs text-muted-foreground">{item.description}</p>
-                                  )}
-                                  {item.works_order_no && (
-                                    <p className="text-xs text-muted-foreground">Works Order: {item.works_order_no}</p>
-                                  )}
-                                </div>
-                                <div className="text-right shrink-0 ml-3">
-                                  <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
-                                  {item.unit_rate > 0 && (
-                                    <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
-                                  )}
-                                </div>
+                        <Card key={req.id}>
+                          <CardHeader>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                                <CardDescription>
+                                  Officer: {req.officer_name} • Department: {req.department}
+                                </CardDescription>
                               </div>
-                            )
-                          })}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-muted-foreground italic p-2">No item details available</p>
-                      )}
-                    </div>
+                              <Badge>Approved</Badge>
+                            </div>
+                          </CardHeader>
+                          <CardContent className="space-y-4">
+                            {/* Stock Level Information */}
+                            {req.requisition_items?.length > 0 && (
+                              <StockLevelInfoPanel
+                                chemicalIds={req.requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                                locationId={user?.location_id}
+                                showAggregated={true}
+                                className="mb-3"
+                              />
+                            )}
 
-                    {req.notes && (
-                      <div className="text-sm p-2 bg-blue-50 border border-blue-200 rounded">
-                        <p className="font-medium">Notes:</p>
-                        <p>{req.notes}</p>
-                      </div>
-                    )}
+                            {/* Items List — chemical alias from fetch API join */}
+                            <div className="space-y-2">
+                              <p className="font-medium text-sm text-muted-foreground">Items ({req.requisition_items?.length || 0}):</p>
+                              {req.requisition_items?.length > 0 ? (
+                                <div className="border rounded-lg divide-y">
+                                  {req.requisition_items.map((item: any, idx: number) => {
+                                    const chem = item.chemical || item.chemicals
+                                    // Use approved quantity (quantity_figures) or fall back to issued quantity
+                                    const displayQty = item.quantity_figures || item.quantity_issued || item.quantity || 0
+                                    console.log('[v0] Displaying requisition item:', { 
+                                      name: chem?.name, 
+                                      quantity_figures: item.quantity_figures,
+                                      quantity_issued: item.quantity_issued,
+                                      quantity: item.quantity,
+                                      displayQty
+                                    })
+                                    return (
+                                      <div key={item.id || idx} className="flex items-start justify-between p-3 hover:bg-slate-50/50">
+                                        <div className="flex-1 min-w-0">
+                                          <p className="font-medium text-sm text-foreground">{chem?.name || item.description || 'Unknown Chemical'}</p>
+                                          {item.description && chem?.name && item.description !== chem.name && (
+                                            <p className="text-xs text-muted-foreground">{item.description}</p>
+                                          )}
+                                          {item.works_order_no && (
+                                            <p className="text-xs text-muted-foreground">Works Order: {item.works_order_no}</p>
+                                          )}
+                                        </div>
+                                        <div className="text-right shrink-0 ml-3">
+                                          <p className="font-semibold text-sm">{displayQty} {chem?.measurement_unit || 'units'}</p>
+                                          {item.unit_rate > 0 && (
+                                            <p className="text-xs text-muted-foreground">Rate: GH₵{item.unit_rate?.toFixed(2)}</p>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground italic p-2">No item details available</p>
+                              )}
+                            </div>
 
-                    {/* Inspection status indicator */}
-                    {req.inspection_status && (
-                      <div className={`text-sm p-2 border rounded ${
-                        req.inspection_status === 'completed' 
-                          ? 'bg-green-50 border-green-200' 
-                          : 'bg-amber-50 border-amber-200'
-                      }`}>
-                        <p className="font-medium">
-                          {req.inspection_status === 'completed' 
-                            ? '✓ Batch Inspection Completed' 
-                            : `⚠ Batch Inspection ${req.inspection_status}`}
-                        </p>
-                        {req.inspection_status !== 'completed' && (
-                          <p className="text-xs">Waiting for all inspection teams to confirm</p>
-                        )}
-                      </div>
-                    )}
+                            {req.notes && (
+                              <div className="text-sm p-2 bg-blue-50 border border-blue-200 rounded">
+                                <p className="font-medium">Notes:</p>
+                                <p>{req.notes}</p>
+                              </div>
+                            )}
 
-                    {/* Issuance status indicator — in progress */}
-                    {req.issuance_status && req.issuance_status !== 'completed' && (
-                      <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
-                        <p className="font-medium text-blue-900">
-                          Issuance In Progress
-                        </p>
-                        <p className="text-xs text-blue-700">This requisition is already being processed (status: {req.issuance_status})</p>
-                      </div>
-                    )}
+                            {/* Inspection status indicator */}
+                            {req.inspection_status && (
+                              <div className={`text-sm p-2 border rounded ${
+                                req.inspection_status === 'completed' 
+                                  ? 'bg-green-50 border-green-200' 
+                                  : 'bg-amber-50 border-amber-200'
+                              }`}>
+                                <p className="font-medium">
+                                  {req.inspection_status === 'completed' 
+                                    ? '✓ Batch Inspection Completed' 
+                                    : `⚠ Batch Inspection ${req.inspection_status}`}
+                                </p>
+                                {req.inspection_status !== 'completed' && (
+                                  <p className="text-xs">Waiting for all inspection teams to confirm</p>
+                                )}
+                              </div>
+                            )}
 
-                    {/* Issued/Locked indicator — completed */}
-                    {(req.status === 'inactive' || req.issuance_status === 'completed') && (
-                      <div className="text-sm p-2 border rounded bg-green-50 border-green-300">
-                        <p className="font-medium text-green-900 flex items-center gap-2">
-                          <CheckCircle2 className="h-4 w-4" />
-                          Issuance Complete — Voucher Already Generated
-                        </p>
-                        <p className="text-xs text-green-700">
-                          {req.issuance_status === 'completed'
-                            ? `Voucher: ${req.issuance_record?.issue_voucher_number || 'Generated'}`
-                            : 'This requisition has been issued and locked to prevent double issuance.'}
-                        </p>
-                      </div>
-                    )}
+                            {/* Issuance status indicator — in progress */}
+                            {req.issuance_status && req.issuance_status !== 'completed' && (
+                              <div className="text-sm p-2 border rounded bg-blue-50 border-blue-200">
+                                <p className="font-medium text-blue-900">
+                                  Issuance In Progress
+                                </p>
+                                <p className="text-xs text-blue-700">This requisition is already being processed (status: {req.issuance_status})</p>
+                              </div>
+                            )}
 
-                    <Button
-                      onClick={() => handleIssueClick(req)}
-                      className="w-full gap-2"
-                      disabled={
-                        req.status === 'inactive' ||
-                        req.issuance_status === 'completed' ||
-                        (req.inspection_status && req.inspection_status !== 'completed') ||
-                        (req.issuance_status && req.issuance_status !== 'completed')
-                      }
-                    >
-                      <FileText className="h-4 w-4" />
-                      {req.status === 'inactive' || req.issuance_status === 'completed'
-                        ? 'Voucher Already Issued'
-                        : 'Issue & Generate Voucher'}
-                    </Button>
-                  </CardContent>
-                </Card>
+                            {/* Issued/Locked indicator — completed */}
+                            {(req.status === 'inactive' || req.issuance_status === 'completed') && (
+                              <div className="text-sm p-2 border rounded bg-green-50 border-green-300">
+                                <p className="font-medium text-green-900 flex items-center gap-2">
+                                  <CheckCircle2 className="h-4 w-4" />
+                                  Issuance Complete — Voucher Already Generated
+                                </p>
+                                <p className="text-xs text-green-700">
+                                  {req.issuance_status === 'completed'
+                                    ? `Voucher: ${req.issuance_record?.issue_voucher_number || 'Generated'}`
+                                    : 'This requisition has been issued and locked to prevent double issuance.'}
+                                </p>
+                              </div>
+                            )}
+
+                            <Button
+                              onClick={() => handleIssueClick(req)}
+                              className="w-full gap-2"
+                              disabled={
+                                req.status === 'inactive' ||
+                                req.issuance_status === 'completed' ||
+                                (req.inspection_status && req.inspection_status !== 'completed') ||
+                                (req.issuance_status && req.issuance_status !== 'completed')
+                              }
+                            >
+                              <FileText className="h-4 w-4" />
+                              {req.status === 'inactive' || req.issuance_status === 'completed'
+                                ? 'Voucher Already Issued'
+                                : 'Issue & Generate Voucher'}
+                            </Button>
+                          </CardContent>
+                        </Card>
                       ))}
                     </div>
                     
