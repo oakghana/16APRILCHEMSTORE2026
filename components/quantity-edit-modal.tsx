@@ -87,10 +87,21 @@ export function QuantityEditModal({
 
     setIsSaving(true)
     try {
+      console.log('[v0] QuantityEditModal - Saving changes:', {
+        itemCount: editedItems.length,
+        items: editedItems.map(item => ({
+          id: item.id,
+          quantity: item.current_quantity,
+          chemicalName: item.chemical_name,
+        })),
+        requisitionId: requisition?.id,
+      })
+      
       await onSave(editedItems, remarks)
       toast.success("Quantities updated successfully")
       onOpenChange(false)
     } catch (error) {
+      console.error('[v0] QuantityEditModal - Save error:', error)
       toast.error(
         error instanceof Error ? error.message : "Failed to save changes"
       )

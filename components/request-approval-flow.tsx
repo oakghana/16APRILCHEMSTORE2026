@@ -325,6 +325,16 @@ function connectorClass(status: ApprovalStep["status"]) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function RequestApprovalFlow({ type, record, compact = false }: RequestApprovalFlowProps) {
+  console.log("[v0] RequestApprovalFlow - record approvals:", {
+    regional_manager_approval: record.regional_manager_approval,
+    district_officer_approval: record.district_officer_approval,
+    zonal_officer_approval: record.zonal_officer_approval,
+    hod_approval: record.hod_approval,
+    executive_approval: record.executive_approval,
+    account_head_approval: record.account_head_approval,
+    location_type: record.location_type,
+  })
+  
   const steps = type === "requisition"
     ? buildRequisitionSteps(record)
     : buildTransferSteps(record)
@@ -333,6 +343,12 @@ export function RequestApprovalFlow({ type, record, compact = false }: RequestAp
   const rejectedStep = steps.find(s => s.status === "rejected")
   const allDone = steps.every(s => s.status === "done" || s.status === "skipped")
   const overallStatus = record.status || "pending"
+
+  console.log("[v0] RequestApprovalFlow - steps status:", {
+    stepCount: steps.length,
+    stepStatuses: steps.map(s => ({ key: s.key, status: s.status })),
+    allDone,
+  })
 
   return (
     <div className="space-y-4">
