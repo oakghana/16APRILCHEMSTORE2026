@@ -939,9 +939,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab && (
-<TabsContent value="transfers" className="mt-0 space-y-4">
-<InterTransferWorkflow />
-</TabsContent>
+                    <TabsContent value="transfers" className="mt-0 space-y-4">
+                      <InterTransferWorkflow />
+                    </TabsContent>
                   )}
 
                   {/* Inventory Management — Merged Stock + Reports & Allocations into single tab with nested tabs */}
@@ -1133,8 +1133,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsContent>
                     </>
                   )}
+                </>
+              )}
 
-                  {isAdmin && (
+              {isAdmin && (
                     <>
                       <TabsContent value="users" className="mt-0 space-y-4">
                         <Card className="shadow-sm border-gray-200">
@@ -1145,9 +1147,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                             </CardTitle>
                             <CardDescription>Manage system users and their roles</CardDescription>
                           </CardHeader>
-<CardContent>
-  <UserManagement />
-</CardContent>
+                          <CardContent>
+                            <UserManagement />
+                          </CardContent>
                         </Card>
                       </TabsContent>
 
@@ -1188,11 +1190,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </>
                   )}
 
-                  <PermissionGuard module="system_monitoring" action="read">
-                    <TabsContent value="monitoring" className="mt-0 space-y-4">
-                      <MonitoringDashboard />
-                    </TabsContent>
-                  </PermissionGuard>
             </div>
           </Tabs>
         </Card>

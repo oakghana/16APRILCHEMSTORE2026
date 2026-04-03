@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatDateToDDMMYYYY, formatDateTimeToDDMMYYYY } from '@/lib/date-formatter'
+import { StorekeeperRateEntry } from '@/components/storekeeper-rate-entry'
 import {
   CheckCircle2,
   Clock,
@@ -196,10 +197,11 @@ export default function BatchInspectionDetailPage() {
       </div>
 
       <Tabs defaultValue="details" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="confirmations">Confirmations</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          <TabsTrigger value="rates" disabled={!allConfirmed}>Rate Entry</TabsTrigger>
         </TabsList>
 
         {/* Details Tab */}
@@ -494,6 +496,31 @@ export default function BatchInspectionDetailPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* Rate Entry Tab */}
+        <TabsContent value="rates" className="space-y-4">
+          {inspection.inspection_batches && inspection.inspection_batches.length > 0 ? (
+            <div className="space-y-4">
+              {inspection.inspection_batches.map((batch: any) => (
+                <StorekeeperRateEntry
+                  key={batch.id}
+                  inspectionId={inspectionId}
+                  batchId={batch.batch_number}
+                  isInspectionConfirmed={allConfirmed}
+                  onRatesSaved={() => {
+                    loadInspectionDetails()
+                  }}
+                />
+              ))}
+            </div>
+          ) : (
+            <Card>
+              <CardContent className="pt-6">
+                <p className="text-sm text-muted-foreground">No batches found for this inspection.</p>
+              </CardContent>
+            </Card>
+          )}
         </TabsContent>
       </Tabs>
     </div>
