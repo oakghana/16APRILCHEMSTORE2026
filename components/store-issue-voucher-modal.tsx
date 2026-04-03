@@ -88,22 +88,30 @@ export function StoreIssueVoucherModal({
   // Fetch current user's role on mount
   useEffect(() => {
     const fetchUserRole = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user?.email) {
-        const { data: qccUser } = await supabase
-          .from('qcc_users')
-          .select('*, user_roles(name)')
-          .eq('email', user.email)
-          .single()
-        
-        if (qccUser) {
-          setCurrentQccUser(qccUser)
-          setUserRole(qccUser.user_roles?.name || '')
+      try {
+        const { data: { user } } = await supabase.auth.getUser()
+        if (user?.email) {
+          const { data: qccUser } = await supabase
+            .from('qcc_users')
+            .select('*, user_roles(name)')
+            .eq('email', user.email)
+            .single()
+          
+          if (qccUser) {
+            setCurrentQccUser(qccUser)
+            const roleName = qccUser.user_roles?.name || ''
+            setUserRole(roleName)
+            console.log('[v0] User role loaded:', roleName, 'Is storekeeper:', ['Head Office Central Stores Keeper', 'Regional Store Keeper', 'District Store Keeper'].includes(roleName))
+          }
         }
+      } catch (err) {
+        console.error('[v0] Error fetching user role:', err)
       }
     }
-    fetchUserRole()
-  }, [])
+    if (open) {
+      fetchUserRole()
+    }
+  }, [open])
   
   // Build items and populate header whenever the requisition/chemical changes
   useEffect(() => {
