@@ -1,19 +1,5 @@
--- Add indexes to improve query performance for confirmation operations
+-- Add indexes to improve query performance for confirmation and issuance operations
 -- These indexes speed up common queries that are used in the confirmation workflow
-
--- Index on chemical_issuance_approval_status for batch lookups
-CREATE INDEX IF NOT EXISTS idx_chemical_issuance_approval_status_batch_id 
-ON public.chemical_issuance_approval_status(batch_id);
-
-CREATE INDEX IF NOT EXISTS idx_chemical_issuance_approval_status_chemical_id 
-ON public.chemical_issuance_approval_status(chemical_id);
-
-CREATE INDEX IF NOT EXISTS idx_chemical_issuance_approval_status_location_id 
-ON public.chemical_issuance_approval_status(location_id);
-
--- Composite index for common filter combinations
-CREATE INDEX IF NOT EXISTS idx_chemical_issuance_approval_status_lookup 
-ON public.chemical_issuance_approval_status(batch_id, chemical_id, location_id);
 
 -- Index on inspection_batches for faster lookups
 CREATE INDEX IF NOT EXISTS idx_inspection_batches_batch_number 
@@ -42,26 +28,35 @@ ON public.chemical_issuances(requisition_number);
 CREATE INDEX IF NOT EXISTS idx_chemical_issuances_confirmed 
 ON public.chemical_issuances(confirmed);
 
+CREATE INDEX IF NOT EXISTS idx_chemical_issuances_waybill_number 
+ON public.chemical_issuances(waybill_number);
+
 -- Index on chemical_receipts for faster lookups
 CREATE INDEX IF NOT EXISTS idx_chemical_receipts_chemical_id 
 ON public.chemical_receipts(chemical_id);
 
-CREATE INDEX IF NOT EXISTS idx_chemical_receipts_batch_number 
-ON public.chemical_receipts(batch_number);
-
 CREATE INDEX IF NOT EXISTS idx_chemical_receipts_siv_number 
 ON public.chemical_receipts(siv_number);
 
--- Index on inspection_entries for faster lookups during confirmations
-CREATE INDEX IF NOT EXISTS idx_inspection_entries_batch_id 
-ON public.inspection_entries(batch_id);
+CREATE INDEX IF NOT EXISTS idx_chemical_receipts_location_id 
+ON public.chemical_receipts(location_id);
 
-CREATE INDEX IF NOT EXISTS idx_inspection_entries_inspection_id 
-ON public.inspection_entries(inspection_id);
+-- Index on store_receipt_vouchers for faster lookups
+CREATE INDEX IF NOT EXISTS idx_store_receipt_vouchers_voucher_number 
+ON public.store_receipt_vouchers(voucher_number);
 
--- Index on inspection_requests for status tracking
-CREATE INDEX IF NOT EXISTS idx_inspection_requests_status 
-ON public.inspection_requests(status);
+CREATE INDEX IF NOT EXISTS idx_store_receipt_vouchers_location_id 
+ON public.store_receipt_vouchers(location_id);
 
-CREATE INDEX IF NOT EXISTS idx_inspection_requests_created_at 
-ON public.inspection_requests(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_store_receipt_vouchers_status 
+ON public.store_receipt_vouchers(status);
+
+-- Index on store_issue_vouchers_new for faster lookups
+CREATE INDEX IF NOT EXISTS idx_store_issue_vouchers_new_requisition_id 
+ON public.store_issue_vouchers_new(requisition_id);
+
+CREATE INDEX IF NOT EXISTS idx_store_issue_vouchers_new_stock_deducted 
+ON public.store_issue_vouchers_new(stock_deducted);
+
+CREATE INDEX IF NOT EXISTS idx_store_issue_vouchers_new_location 
+ON public.store_issue_vouchers_new(location_id);
