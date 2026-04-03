@@ -138,11 +138,6 @@ export async function POST(request: Request) {
     // Update the requisition using service role (bypasses RLS)
     console.log('[v0] Updating requisition', requisitionId, 'with role:', roleName, 'updateData:', updateData)
     
-    // If status is being set to 'approved' or 'account_approved', also set requisition_status
-    if (updateData.status === 'approved' || updateData.status === 'account_approved') {
-      updateData.requisition_status = 'approved'
-    }
-    
     const { data: requisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
@@ -155,7 +150,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
     
-    console.log('[v0] Updated requisition status:', requisition?.status, 'requisition_status:', requisition?.requisition_status, 'for role:', roleName)
+    console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
     // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
     if (requisition.type === 'HO' || requisition.department === 'Head Office') {
@@ -167,7 +162,7 @@ export async function POST(request: Request) {
       if (hodApproved && execApproved && acctApproved) {
         await supabaseAdmin
           .from('chemical_requisitions')
-          .update({ status: 'approved', requisition_status: 'approved' })
+          .update({ status: 'approved' })
           .eq('id', requisitionId)
       } else {
         // Still pending - at least one approver hasn't approved yet

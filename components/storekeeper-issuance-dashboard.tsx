@@ -37,6 +37,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
   const [pendingRequisitions, setPendingRequisitions] = useState<any[]>([])
   const [inProgressRequisitions, setInProgressRequisitions] = useState<any[]>([])
   const [issuedRequisitions, setIssuedRequisitions] = useState<any[]>([])
+  const [allApprovedRequisitions, setAllApprovedRequisitions] = useState<any[]>([]) // All approved requisitions for record keeping
   const [selectedRequisition, setSelectedRequisition] = useState<any>(null)
   const [isIssueDialogOpen, setIsIssueDialogOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
@@ -244,18 +245,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         req.status !== 'rejected'
       )
       
-      // Pending Issuances: requisition_status = 'approved' (ready to issue)
+      // Pending Issuances: status = 'approved' or one of the approved variants (ready to issue)
       const pending = notYetIssued.filter(req => 
-        req.requisition_status === 'approved' || req.requisition_status === null
+        approvedStatuses.includes(req.status)
       )
       
-      // In Progress: requisition_status = 'in_progress' (issued, waiting for requester confirmation)
-      const inProgress = notYetIssued.filter(req => 
-        req.requisition_status === 'in_progress'
-      )
+      // In Progress: Would be set by issuance modal (for future tracking)
+      // For now, requisitions not in pending or already issued are considered "other"
+      const inProgress: any[] = []
       
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
+      
+      // ALL approved requisitions for record keeping (includes pending, in-progress, and issued)
+      // This shows the complete history of all approved requisitions regardless of issuance status
+      setAllApprovedRequisitions(enrichedApproved)
 
       // Fetch issued requisitions — look for status='issued' OR issuance_status='completed' (voucher generated and issued)
       let issuedQuery = supabase
@@ -794,6 +798,12 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
               {issuedRequisitions.length}
             </Badge>
           </TabsTrigger>
+          <TabsTrigger value="all-approved" className="text-xs sm:text-sm py-2">
+            All Approved
+            <Badge variant="outline" className="ml-1 sm:ml-2 bg-blue-50 text-blue-700">
+              {allApprovedRequisitions.length}
+            </Badge>
+          </TabsTrigger>
         </TabsList>
 
         {/* Pending Requisitions */}
@@ -1024,6 +1034,68 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   </CardContent>
                 </Card>
               ))}
+            </div>
+          )}
+        </TabsContent>
+        
+        {/* All Approved Requisitions - Record Keeping */}
+        <TabsContent value="all-approved" className="space-y-4">
+          <Alert className="bg-blue-50 border-blue-200">
+            <AlertDescription className="text-blue-800">
+              Complete record of all approved chemical requisitions for audit and record keeping purposes.
+            </AlertDescription>
+          </Alert>
+          {allApprovedRequisitions.length === 0 ? (
+            <Alert>
+              <AlertDescription>No approved requisitions found</AlertDescription>
+            </Alert>
+          ) : (
+            <div className="space-y-3">
+              {/* Summary Table */}
+              <div className="rounded-md border overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Req No.</th>
+                      <th className="px-3 py-2 text-left font-medium">Officer</th>
+                      <th className="px-3 py-2 text-left font-medium">Department</th>
+                      <th className="px-3 py-2 text-left font-medium">Status</th>
+                      <th className="px-3 py-2 text-left font-medium">Date</th>
+                      <th className="px-3 py-2 text-left font-medium">Items</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {allApprovedRequisitions.map(req => {
+                      const itemCount = req.requisition_items?.length || 0
+                      const isIssued = req.status === 'issued'
+                      return (
+                        <tr key={req.id} className={isIssued ? 'bg-green-50/50' : ''}>
+                          <td className="px-3 py-2 font-mono text-xs">{req.requisition_number}</td>
+                          <td className="px-3 py-2">{req.officer_name || '-'}</td>
+                          <td className="px-3 py-2">{req.department || '-'}</td>
+                          <td className="px-3 py-2">
+                            <Badge 
+                              variant={isIssued ? 'default' : 'secondary'}
+                              className={isIssued ? 'bg-green-600' : ''}
+                            >
+                              {req.status}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-muted-foreground text-xs">
+                            {formatDateToDDMMYYYY(req.created_at)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge variant="outline">{itemCount} item{itemCount !== 1 ? 's' : ''}</Badge>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground text-right">
+                Total: {allApprovedRequisitions.length} approved requisition{allApprovedRequisitions.length !== 1 ? 's' : ''}
+              </p>
             </div>
           )}
         </TabsContent>

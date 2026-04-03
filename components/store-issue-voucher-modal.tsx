@@ -59,6 +59,13 @@ export function StoreIssueVoucherModal({
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
   
+  // User role state for permission checking
+  const [currentQccUser, setCurrentQccUser] = useState<any>(null)
+  const [userRole, setUserRole] = useState<string>('')
+  
+  // Check if user is a storekeeper who can issue chemicals
+  const isStorekeeper = ['Head Office Central Stores Keeper', 'Regional Store Keeper', 'District Store Keeper'].includes(userRole)
+  
   // Quantity change reason state
   const [showQuantityChangeDialog, setShowQuantityChangeDialog] = useState(false)
   const [quantityChangeReason, setQuantityChangeReason] = useState('')
@@ -78,6 +85,26 @@ export function StoreIssueVoucherModal({
   const [batchNumber, setBatchNumber] = useState('')
   const [additionalNotes, setAdditionalNotes] = useState('')
 
+  // Fetch current user's role on mount
+  useEffect(() => {
+    const fetchUserRole = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user?.email) {
+        const { data: qccUser } = await supabase
+          .from('qcc_users')
+          .select('*, user_roles(name)')
+          .eq('email', user.email)
+          .single()
+        
+        if (qccUser) {
+          setCurrentQccUser(qccUser)
+          setUserRole(qccUser.user_roles?.name || '')
+        }
+      }
+    }
+    fetchUserRole()
+  }, [])
+  
   // Build items and populate header whenever the requisition/chemical changes
   useEffect(() => {
     if (open && requisition) {
@@ -310,23 +337,81 @@ export function StoreIssueVoucherModal({
         .eq('email', currentUser?.email)
         .maybeSingle()
 
-      // Create issuance records for all items
+      // Generate voucher number if not provided
+      const voucherNumber = sivNumber || `SIV-${Date.now()}`
+      
+      // Calculate totals
+      const totalGhcAmount = items.reduce((sum, it) => sum + it.amt_ghc, 0)
+      const totalGpAmount = items.reduce((sum, it) => sum + it.amt_gp, 0)
+      
+      // 1. Create Store Issue Voucher record in database
+      console.log('[v0] Creating store_issue_vouchers_new record...')
+      const { data: voucherRecord, error: voucherError } = await supabase
+        .from('store_issue_vouchers_new')
+        .insert({
+          voucher_number: voucherNumber,
+          requisition_id: requisition?.id || null,
+          department: department,
+          issue_to: issueTo,
+          station: issuingLocation,
+          issued_by: currentQccUser?.id || null,
+          issued_at: new Date().toISOString(),
+          location_id: 1, // Head Office location ID
+          total_amount_ghc: totalGhcAmount,
+          total_amount_gp: totalGpAmount,
+          stock_deducted: false,
+        })
+        .select()
+        .single()
+      
+      if (voucherError) {
+        console.error('[v0] Error creating voucher record:', voucherError)
+        toast.error('Failed to save voucher to database: ' + voucherError.message)
+      } else {
+        console.log('[v0] Voucher record created:', voucherRecord)
+      }
+      
+      // 2. Update requisition status to 'issued'
+      if (requisition?.id) {
+        console.log('[v0] Updating requisition status to issued for ID:', requisition.id)
+        const { error: updateError } = await supabase
+          .from('chemical_requisitions')
+          .update({ status: 'issued' })
+          .eq('id', requisition.id)
+        
+        if (updateError) {
+          console.error('[v0] Error updating requisition status:', updateError)
+        } else {
+          console.log('[v0] Requisition status updated to issued')
+        }
+      }
+      
+      // 3. Create issuance records for all items in chemical_issuances table
+      console.log('[v0] Creating issuance records for', items.length, 'items')
       for (const item of items) {
-        await supabase.from('chemical_issuances').insert([{
+        const { error: issuanceError } = await supabase.from('chemical_issuances').insert([{
           chemical_id: item.chemical_id,
-          issued_to: currentUser?.id,
-          issued_by: currentUser?.id,
+          issued_to: currentQccUser?.id,
+          issued_by: currentQccUser?.id,
+          from_location_id: 1, // Head Office location
           number_of_units: item.issued_qty,
           unit_type: item.unit,
           unit_price: item.rate_ghc,
           total_cost: item.issued_qty * item.rate_ghc,
           purpose: additionalNotes,
-          batch_number: batchNumber || item.batch_number,
           issuance_date: issueDate,
           notes: additionalNotes,
-          status: 'issued',
-          requisition_id: requisition?.id || null,
+          confirmed: false,
+          authorization_status: 'approved',
+          requisition_number: requisitionNo || requisition?.requisition_number,
         }])
+
+        if (issuanceError) {
+          console.error('[v0] Error creating issuance record for', item.chemical_name, ':', issuanceError)
+          toast.error(`Failed to create issuance record for ${item.chemical_name}`)
+        } else {
+          console.log('[v0] Issuance record created for:', item.chemical_name)
+        }
       }
 
       // If quantity was changed, notify the approvers
@@ -339,40 +424,7 @@ export function StoreIssueVoucherModal({
         )
       }
 
-      // Mark requisition as in_progress (waiting for requester confirmation)
-      if (requisition?.id) {
-        await supabase
-          .from('chemical_requisitions')
-          .update({ requisition_status: 'in_progress' })
-          .eq('id', requisition.id)
-      }
-
-      // Create store issue voucher record for tracking
-      const { error: voucherError } = await supabase
-        .from('store_issue_vouchers_new')
-        .insert([{
-          siv_number: sivNumber || requisitionNo,
-          requisition_id: requisition?.id || null,
-          issue_date: issueDate,
-          department,
-          issued_to: issueTo,
-          issued_by: currentQccUser?.id,
-          total_amount_ghc: items.reduce((sum, item) => sum + item.amt_ghc, 0),
-          total_amount_gp: items.reduce((sum, item) => sum + item.amt_gp, 0),
-          notes: additionalNotes,
-          status: 'in_progress', // Will be updated to 'confirmed' when requester acknowledges receipt
-          location: issuingLocation,
-          batch_number: batchNumber,
-        }])
-
-      if (voucherError) {
-        console.error('[v0] Error creating voucher record:', voucherError)
-        // Don't fail issuance if voucher record creation fails
-      } else {
-        console.log('[v0] Store issue voucher record created successfully')
-      }
-
-      // Build PDF data matching the COCOBOD voucher format
+      // PDF generation and download
       const pdfData = {
         voucher_number: sivNumber || requisitionNo,
         issue_date: issueDate,
@@ -680,31 +732,39 @@ export function StoreIssueVoucherModal({
                             {item.quantity}
                           </span>
                         </td>
-                        {/* Issued qty — editable */}
+                        {/* Issued qty — editable only for storekeepers */}
                         <td className="px-2 py-2 text-center">
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={item.issued_qty === 0 ? '' : item.issued_qty}
-                            onChange={e => updateItem(index, 'issued_qty', parseFloat(e.target.value) || 0)}
-                            className="h-7 text-xs text-center w-full font-mono"
-                            placeholder={String(item.quantity)}
-                          />
+                          {isStorekeeper ? (
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={item.issued_qty === 0 ? '' : item.issued_qty}
+                              onChange={e => updateItem(index, 'issued_qty', parseFloat(e.target.value) || 0)}
+                              className="h-7 text-xs text-center w-full font-mono"
+                              placeholder={String(item.quantity)}
+                            />
+                          ) : (
+                            <span className="font-mono">{item.issued_qty || item.quantity}</span>
+                          )}
                         </td>
                         {/* Unit — read-only */}
                         <td className="px-2 py-2 text-center text-muted-foreground">{item.unit}</td>
-                        {/* Rate — editable */}
+                        {/* Rate — editable only for storekeepers */}
                         <td className="px-2 py-2">
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={item.rate_ghc === 0 ? '' : item.rate_ghc}
-                            onChange={e => updateItem(index, 'rate_ghc', parseFloat(e.target.value) || 0)}
-                            className="h-7 text-xs text-right w-full font-mono"
-                            placeholder="0.00"
-                          />
+                          {isStorekeeper ? (
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={item.rate_ghc === 0 ? '' : item.rate_ghc}
+                              onChange={e => updateItem(index, 'rate_ghc', parseFloat(e.target.value) || 0)}
+                              className="h-7 text-xs text-right w-full font-mono"
+                              placeholder="0.00"
+                            />
+                          ) : (
+                            <span className="font-mono">{item.rate_ghc.toFixed(2)}</span>
+                          )}
                         </td>
                         {/* Amt GHC — computed */}
                         <td className="px-2 py-2 text-right font-mono tabular-nums">
@@ -747,19 +807,59 @@ export function StoreIssueVoucherModal({
             >
               Cancel
             </Button>
-            <Button
-              onClick={handleGenerateVoucher}
-              disabled={loading || enriching || items.length === 0}
-              className="gap-2 bg-primary hover:bg-primary/90"
-              size="sm"
-            >
-              {loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Download className="h-4 w-4" />
-              )}
-              Generate & Issue Voucher
-            </Button>
+            {isStorekeeper ? (
+              <Button
+                onClick={handleGenerateVoucher}
+                disabled={loading || enriching || items.length === 0}
+                className="gap-2 bg-primary hover:bg-primary/90"
+                size="sm"
+              >
+                {loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
+                Generate & Issue Voucher
+              </Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">View Only</span>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Generate PDF preview only (no database save)
+                    const pdfData = {
+                      sivNumber: sivNumber || 'PREVIEW',
+                      issueDate: issueDate,
+                      department: department,
+                      issueTo: issueTo,
+                      station: issuingLocation,
+                      requisitionNo: requisitionNo,
+                      items: items.map(item => ({
+                        description: item.chemical_name,
+                        quantity: item.issued_qty,
+                        unit: item.unit,
+                        ledgerFolio: '-',
+                        rateGHC: item.rate_ghc,
+                        amountGHC: item.amt_ghc,
+                        amountGP: item.amt_gp
+                      })),
+                      totalGHC: items.reduce((sum, i) => sum + i.amt_ghc, 0),
+                      totalGP: items.reduce((sum, i) => sum + i.amt_gp, 0)
+                    }
+                    const pdf = generateStoreIssueVoucherPDF(pdfData)
+                    downloadPDF(pdf, `SIV-Preview-${requisitionNo || 'draft'}.pdf`)
+                    toast.info('PDF preview downloaded (View Only mode)')
+                  }}
+                  disabled={items.length === 0}
+                  size="sm"
+                  className="gap-2"
+                >
+                  <Download className="h-4 w-4" />
+                  Download Preview
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </DialogContent>

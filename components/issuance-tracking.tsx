@@ -814,31 +814,39 @@ setVoucherRows([emptyRow()])
   }
 
   // ── Edit a Receipt (HO Central Stores Keeper only, before inspection is done) ──
-  const editReceipt = useCallback((receipt: ReceiptRecord) => {
+  // Now accepts ALL items in the group, not just one
+  const editReceipt = useCallback((receipts: ReceiptRecord | ReceiptRecord[]) => {
     if (!isHOCentralKeeper()) {
       toast.error("Only the Head Office Central Stores Keeper can edit receipts")
       return
     }
+    
+    // Handle both single receipt and array of receipts
+    const receiptArray = Array.isArray(receipts) ? receipts : [receipts]
+    const firstReceipt = receiptArray[0]
+    
     // Always use Nsawam Stores location
     const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
-    setEditingReceiptId(receipt.id)
-    setReceiptVoucherNo(receipt.batch_number || "")
-    setReceiptDate(receipt.receipt_date || new Date().toISOString().split("T")[0])
-    setReceiptBatchNumber(receipt.batch_number || "")
-    setReceiptExpiryDate(receipt.expiry_date || "")
-    setReceiptSupplierId(receipt.supplier_id ?? null)
+    setEditingReceiptId(firstReceipt.id)
+    setReceiptVoucherNo(firstReceipt.batch_number || "")
+    setReceiptDate(firstReceipt.receipt_date || new Date().toISOString().split("T")[0])
+    setReceiptBatchNumber(firstReceipt.batch_number || "")
+    setReceiptExpiryDate(firstReceipt.expiry_date || "")
+    setReceiptSupplierId(firstReceipt.supplier_id ?? null)
     setReceiptLocationId(nsawamLocation?.id ?? null)
-    setReceiptRows([
-      {
-        chemical_id: receipt.chemical_id,
-        quantity: receipt.number_of_units,
-        unit_type: receipt.chemicals?.measurement_unit || "",
-        rate: receipt.unit_price || 0,
-        ledger_folio: "",
-        amount_cedis: 0,
-        amount_pesewas: 0,
-      },
-    ])
+    
+    // Create rows for ALL chemicals in this receipt batch
+    const allRows = receiptArray.map((receipt: ReceiptRecord) => ({
+      chemical_id: receipt.chemical_id,
+      quantity: receipt.number_of_units,
+      unit_type: receipt.chemicals?.measurement_unit || "",
+      rate: receipt.unit_price || 0,
+      ledger_folio: "",
+      amount_cedis: 0,
+      amount_pesewas: 0,
+    }))
+    
+    setReceiptRows(allRows)
     setShowReceiptDialog(true)
   }, [isHOCentralKeeper, locations])
 
@@ -1209,7 +1217,7 @@ setVoucherRows([emptyRow()])
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => editReceipt(group.items[0])}
+                                onClick={() => editReceipt(group.items)}
                                 title="Edit receipt"
                               >
                                 <Pencil className="h-4 w-4" />
