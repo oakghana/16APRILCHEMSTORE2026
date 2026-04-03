@@ -57,10 +57,10 @@ export const getCurrentDateTimeStrISO = (): string => {
 /**
  * Format number as currency with commas and decimal places
  * @param amount - The amount to format
- * @param currency - Currency code (default: GHc)
+ * @param currency - Currency code (default: GHS for Ghanaian Cedis)
  * @param decimals - Number of decimal places (default: 2)
  */
-export const formatCurrency = (amount: number | string | null | undefined, currency = 'GHc', decimals = 2): string => {
+export const formatCurrency = (amount: number | string | null | undefined, currency = 'GHS', decimals = 2): string => {
   if (amount === null || amount === undefined) return "—"
   
   try {

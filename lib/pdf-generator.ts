@@ -212,15 +212,17 @@ export function generateStoreReceiptVoucherPDF(data: any) {
       const maxDescLength = 70
       const descText = description.substring(0, maxDescLength)
       pdf.text(descText, colStarts[1] + 2, y + 5)
-      // Rate - formatted as currency
-      pdf.text(formatCurrency(rate, false), colStarts[2] + 2, y + 5)
+      // Rate - formatted as currency with GHS symbol
+      const rateFormatted = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
+      pdf.text(rateFormatted, colStarts[2] + 2, y + 5)
       
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
       
-      // Amount GHC - formatted as currency
-      pdf.text(formatCurrency(cedis, false), colStarts[3] + 2, y + 5)
+      // Amount GHS - formatted as number (GHS symbol shown in header)
+      const amountFormatted = cedis.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+      pdf.text(amountFormatted, colStarts[3] + 2, y + 5)
       // Amount Gp
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
       // Credit Head
@@ -601,13 +603,15 @@ export function generateStoreIssueVoucherPDF(data: any) {
       pdf.text(unit.substring(0, 8), colStarts[1] + 2, y + 5)
       pdf.text(description.substring(0, 35), colStarts[2] + 2, y + 5)
       // Rate - formatted as currency
-      pdf.text(formatCurrency(rate, false), colStarts[3] + 2, y + 5)
+      const rateFormatted2 = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
+      pdf.text(rateFormatted2, colStarts[3] + 2, y + 5)
       
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
-      // Amount GHC - formatted as currency
-      pdf.text(formatCurrency(cedis, false), colStarts[4] + 2, y + 5)
+      // Amount GHS - formatted as number (GHS symbol shown in header)
+      const amountFormatted2 = cedis.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
+      pdf.text(amountFormatted2, colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
       
       // Stock levels
