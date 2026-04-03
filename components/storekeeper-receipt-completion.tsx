@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { CheckCircle, AlertTriangle } from 'lucide-react'
+import { CheckCircle, AlertTriangle, BookOpen } from 'lucide-react'
+import { ChemicalPreparationModal } from '@/components/chemical-preparation-modal'
 
 export function StorekeeperReceiptCompletion() {
   const supabase = createClient()
@@ -24,6 +25,8 @@ export function StorekeeperReceiptCompletion() {
     notes: ''
   })
   const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+  const [isPrepModalOpen, setIsPrepModalOpen] = useState(false)
+  const [selectedChemicalForPrep, setSelectedChemicalForPrep] = useState<any>(null)
 
   useEffect(() => {
     fetchUser()
@@ -210,6 +213,48 @@ export function StorekeeperReceiptCompletion() {
                   </Alert>
                 )}
 
+                {/* Display received chemicals from receipt */}
+                {selectedReceipt?.receipt_items && selectedReceipt.receipt_items.length > 0 && (
+                  <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                    <h4 className="font-semibold text-blue-900 mb-3 flex items-center gap-2">
+                      <BookOpen className="h-4 w-4" />
+                      Received Chemicals - Add Preparation Information
+                    </h4>
+                    <div className="space-y-2">
+                      {selectedReceipt.receipt_items.map((item: any) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between bg-white p-3 rounded border border-blue-100"
+                        >
+                          <div>
+                            <p className="font-medium text-sm">{item.chemical?.name || item.chemical_name}</p>
+                            <p className="text-xs text-gray-600">
+                              Batch: {item.batch_number} • Qty: {item.quantity} {item.unit}
+                            </p>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-blue-600 border-blue-300 hover:bg-blue-100"
+                            onClick={() => {
+                              setSelectedChemicalForPrep({
+                                chemical_id: item.chemical_id,
+                                chemical_name: item.chemical?.name || item.chemical_name,
+                                batch_number: item.batch_number,
+                                receipt_id: selectedReceipt.id,
+                              })
+                              setIsPrepModalOpen(true)
+                            }}
+                          >
+                            <BookOpen className="h-3 w-3 mr-1" />
+                            Add Prep Info
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <label className="text-sm font-medium">Voucher Number</label>
                   <Input
@@ -256,5 +301,18 @@ export function StorekeeperReceiptCompletion() {
       </div>
       )}
     </div>
-  )
-}
+
+    {/* Chemical Preparation Modal */}
+    <ChemicalPreparationModal
+      open={isPrepModalOpen}
+      onOpenChange={(open) => {
+        setIsPrepModalOpen(open)
+        if (!open) setSelectedChemicalForPrep(null)
+      }}
+      chemical={selectedChemicalForPrep}
+      onSave={() => {
+        setIsPrepModalOpen(false)
+        setSelectedChemicalForPrep(null)
+      }}
+    />
+    
