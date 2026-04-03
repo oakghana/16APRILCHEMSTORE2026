@@ -1,0 +1,171 @@
+import { createClient } from '@/lib/supabase/client'
+
+// Types for grouped records
+export interface GroupedReceiptRecord {
+  batch_number: string
+  item_count: number
+  chemical_name: string
+  total_quantity: number
+  unit_price: number
+  total_value: number
+  receipt_date: string
+  expiry_date: string
+  inspection_status: string
+  items: any[]
+}
+
+export interface GroupedIssuanceRecord {
+  requisition_number: string
+  item_count: number
+  issue_date: string
+  total_units: number
+  requisition_items: any[]
+  location_name?: string
+  officer_name?: string
+}
+
+export interface GroupedMaterialReturnRecord {
+  return_number: string
+  item_count: number
+  return_date: string
+  status: string
+  return_items: any[]
+}
+
+/**
+ * Get unit price from chemical_receipts table for a specific chemical
+ * Returns the most recent unit price
+ */
+export async function getChemicalUnitPriceFromReceipts(
+  chemicalId: number,
+  locationId?: number
+): Promise<number> {
+  const supabase = createClient()
+
+  let query = supabase
+    .from('chemical_receipts')
+    .select('unit_price')
+    .eq('chemical_id', chemicalId)
+    .order('receipt_date', { ascending: false })
+    .limit(1)
+
+  if (locationId) {
+    query = query.eq('location_id', locationId)
+  }
+
+  const { data, error } = await query
+
+  if (error) {
+    console.error('[v0] Error fetching unit price from receipts:', error)
+    return 0
+  }
+
+  return data?.[0]?.unit_price || 0
+}
+
+/**
+ * Group receipt records by batch number
+ * Consolidates multiple items from the same batch into a single entry
+ */
+export async function groupReceiptsByBatch(
+  receipts: any[]
+): Promise<GroupedReceiptRecord[]> {
+  const grouped = new Map<string, GroupedReceiptRecord>()
+
+  for (const receipt of receipts) {
+    const batchKey = receipt.batch_number || `batch_${receipt.id}`
+
+    if (!grouped.has(batchKey)) {
+      grouped.set(batchKey, {
+        batch_number: receipt.batch_number || `REC-${String(receipt.id).padStart(5, '0')}`,
+        item_count: 0,
+        chemical_name: receipt.chemicals?.name || 'Unknown',
+        total_quantity: 0,
+        unit_price: receipt.unit_price || 0,
+        total_value: 0,
+        receipt_date: receipt.receipt_date,
+        expiry_date: receipt.expiry_date,
+        inspection_status: receipt.inspection_status || 'Not Inspected',
+        items: [],
+      })
+    }
+
+    const group = grouped.get(batchKey)!
+    group.item_count += 1
+    group.total_quantity += receipt.number_of_units || 0
+    group.total_value += (receipt.unit_price || 0) * (receipt.number_of_units || 0)
+    group.items.push(receipt)
+  }
+
+  return Array.from(grouped.values())
+}
+
+/**
+ * Group issuance records by requisition number
+ * Consolidates multiple items from the same requisition into a single entry
+ */
+export function groupIssuancesByRequisition(
+  issuances: any[]
+): GroupedIssuanceRecord[] {
+  const grouped = new Map<string, GroupedIssuanceRecord>()
+
+  for (const issuance of issuances) {
+    const reqKey = issuance.requisition_number || `req_${issuance.id}`
+
+    if (!grouped.has(reqKey)) {
+      grouped.set(reqKey, {
+        requisition_number: issuance.requisition_number,
+        item_count: 0,
+        issue_date: issuance.issuance_date,
+        total_units: 0,
+        requisition_items: [],
+        location_name: issuance.locations?.name,
+        officer_name: issuance.user_profiles?.full_name,
+      })
+    }
+
+    const group = grouped.get(reqKey)!
+    group.item_count += 1
+    group.total_units += issuance.number_of_units || 0
+    group.requisition_items.push(issuance)
+  }
+
+  return Array.from(grouped.values())
+}
+
+/**
+ * Group material return records by return number
+ * Consolidates multiple items from the same return into a single entry
+ */
+export function groupMaterialReturnsByReturnNumber(
+  returns: any[]
+): GroupedMaterialReturnRecord[] {
+  const grouped = new Map<string, GroupedMaterialReturnRecord>()
+
+  for (const returnRecord of returns) {
+    const returnKey = returnRecord.return_number || `return_${returnRecord.id}`
+
+    if (!grouped.has(returnKey)) {
+      grouped.set(returnKey, {
+        return_number: returnRecord.return_number,
+        item_count: 0,
+        return_date: returnRecord.return_date,
+        status: returnRecord.status,
+        return_items: [],
+      })
+    }
+
+    const group = grouped.get(returnKey)!
+    group.item_count += 1
+    group.return_items.push(returnRecord)
+  }
+
+  return Array.from(grouped.values())
+}
+
+/**
+ * Format unit price for display
+ */
+export function formatUnitPriceDisplay(price: number): string {
+  return `GH₵ ${price.toFixed(2)}`
+}

@@ -44,7 +44,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
   const [issueFormData, setIssueFormData] = useState({
     batch_number: '',
-    ledger_folio: '',
     itemRates: {} as Record<number, number>, // Per-item rates indexed by requisition_item ID
     notes: '',
     date_received: '', // Auto-populated with today's date
@@ -1088,15 +1087,6 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                     value={issueFormData.batch_number}
                     onChange={e => setIssueFormData({ ...issueFormData, batch_number: e.target.value })}
                     placeholder="Enter batch number"
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="ledger_folio">Ledger Folio</Label>
-                  <Input
-                    id="ledger_folio"
-                    value={issueFormData.ledger_folio}
-                    onChange={e => setIssueFormData({ ...issueFormData, ledger_folio: e.target.value })}
-                    placeholder="Enter ledger folio"
                   />
                 </div>
               </div>

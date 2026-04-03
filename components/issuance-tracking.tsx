@@ -19,6 +19,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download } from "lucide-react"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
+import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -160,6 +161,11 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [issuances, setIssuances] = useState<IssuanceRecord[]>([])
   const [receipts, setReceipts] = useState<ReceiptRecord[]>([])
   const [materialReturns, setMaterialReturns] = useState<MaterialReturnRecord[]>([])
+  
+  // Grouped records for display
+  const [groupedReceipts, setGroupedReceipts] = useState<any[]>([])
+  const [groupedIssuances, setGroupedIssuances] = useState<any[]>([])
+  const [groupedReturns, setGroupedReturns] = useState<any[]>([])
 
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
@@ -178,7 +184,6 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [sivNumber, setSivNumber] = useState("")
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split("T")[0])
   const [department, setDepartment] = useState("")
-  const [station, setStation] = useState("")
   const [issueTo, setIssueTo] = useState("")
   const [requisitionNo, setRequisitionNo] = useState("")
   const [isPrePopulated, setIsPrePopulated] = useState(false) // Lock fields when auto-populated from requisition
@@ -423,6 +428,30 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
     loadRecords()
   }, [loadReferenceData, loadRecords])
 
+  // Group records by batch/requisition number whenever data changes
+  useEffect(() => {
+    const groupData = async () => {
+      try {
+        const grouped = await groupReceiptsByBatch(receipts)
+        setGroupedReceipts(grouped)
+      } catch (err) {
+        console.error("[v0] Error grouping receipts:", err)
+        setGroupedReceipts([])
+      }
+    }
+    groupData()
+  }, [receipts])
+
+  useEffect(() => {
+    const grouped = groupIssuancesByRequisition(issuances)
+    setGroupedIssuances(grouped)
+  }, [issuances])
+
+  useEffect(() => {
+    const grouped = groupMaterialReturnsByReturnNumber(materialReturns)
+    setGroupedReturns(grouped)
+  }, [materialReturns])
+
   // ── Auto-populate form from prePopulateRequisition ──
   useEffect(() => {
     if (prePopulateRequisition && chemicals.length > 0) {
@@ -439,7 +468,6 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
       // Set basic fields
       setRequisitionNo(prePopulateRequisition.requisition_number)
       setDepartment(prePopulateRequisition.department || "")
-      setStation(prePopulateRequisition.station || "")
       
       // Pre-fill voucher rows from requisition items
       const filledRows = prePopulateRequisition.requisition_items.map((item: any) => {
@@ -608,7 +636,7 @@ const [fromLocationId, setFromLocationId] = useState<number | null>(null)
   }
 
 const resetIssueForm = () => {
-setSivNumber(""); setDepartment(""); setStation(""); setIssueTo(""); setRequisitionNo("")
+setSivNumber(""); setDepartment(""); setIssueTo(""); setRequisitionNo("")
 setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
 setFromLocationId(null); setToLocationId(null)
 setIsPrePopulated(false) // Unlock fields when form is reset
@@ -763,7 +791,6 @@ setVoucherRows([emptyRow()])
     setEditingIssuanceId(issuance.id)
     setSivNumber(issuance.requisition_number || "")
     setDepartment(issuance.purpose || "")
-    setStation("")
     setIssueTo(String(issuance.issued_to || ""))
     setToLocationId(issuance.to_location_id ?? null)
     setFromLocationId(issuance.from_location_id ?? null)
@@ -1108,39 +1135,42 @@ setVoucherRows([emptyRow()])
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {receipts.map((r: any) => {
-                      const qty = r.number_of_units || 0
-                      const price = r.unit_price || 0
-                      const total = qty * price
+                    {groupedReceipts.map((group: any) => {
+                      const total = group.total_value || 0
                       return (
-                        <TableRow key={r.id}>
-                          <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">{r.batch_number || `#${r.id}`}</TableCell>
-                          <TableCell className="max-w-[120px] truncate">{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                          <TableCell className="whitespace-nowrap">{qty}</TableCell>
-                          <TableCell className="hidden sm:table-cell">{formatCurrency(price)}</TableCell>
+                        <TableRow key={`${group.batch_number}-grouped`}>
+                          <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">
+                            <span>{group.batch_number}</span>
+                            {group.item_count > 1 && (
+                              <Badge className="ml-2 bg-blue-100 text-blue-800">{group.item_count} items</Badge>
+                            )}
+                          </TableCell>
+                          <TableCell className="max-w-[120px] truncate">{group.chemical_name}</TableCell>
+                          <TableCell className="whitespace-nowrap">{group.total_quantity}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{formatCurrency(group.unit_price)}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
-                          <TableCell className="hidden md:table-cell whitespace-nowrap">{r.receipt_date || "—"}</TableCell>
-                          <TableCell className="whitespace-nowrap">{r.expiry_date || "—"}</TableCell>
+                          <TableCell className="hidden md:table-cell whitespace-nowrap">{group.receipt_date || "—"}</TableCell>
+                          <TableCell className="whitespace-nowrap">{group.expiry_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">
-                            {r.inspection_status === 'pending' && (
+                            {group.inspection_status === 'pending' && (
                               <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-yellow-600 mr-1"></span>
                                 Pending
                               </Badge>
                             )}
-                            {r.inspection_status === 'approved' && (
+                            {group.inspection_status === 'approved' && (
                               <Badge className="bg-green-100 text-green-800 border border-green-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-green-600 mr-1"></span>
                                 Approved
                               </Badge>
                             )}
-                            {r.inspection_status === 'rejected' && (
+                            {group.inspection_status === 'rejected' && (
                               <Badge className="bg-red-100 text-red-800 border border-red-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-red-600 mr-1"></span>
                                 Rejected
                               </Badge>
                             )}
-                            {!r.inspection_status && (
+                            {!group.inspection_status && (
                               <Badge className="bg-gray-100 text-gray-800 border border-gray-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-gray-600 mr-1"></span>
                                 Not Inspected
@@ -1153,15 +1183,9 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  // Get ALL receipts with the same batch number
-                                  const batchNumber = r.batch_number || `RCP-${r.id}`
-                                  const batchReceipts = receipts.filter((receipt: any) => 
-                                    (receipt.batch_number || `RCP-${receipt.id}`) === batchNumber
-                                  )
-                                  
-                                  // Combine all items from the batch
-                                  const allItems = batchReceipts.map((receipt: any) => ({
-                                    chemical_name: (receipt.chemicals as any)?.name,
+                                  // Prepare all items from the group for PDF
+                                  const allItems = group.items.map((receipt: any) => ({
+                                    chemical_name: group.chemical_name,
                                     quantity: receipt.number_of_units,
                                     unit: receipt.unit || 'units',
                                     unit_price: receipt.unit_price,
@@ -1169,14 +1193,14 @@ setVoucherRows([emptyRow()])
                                   }))
                                   
                                   const receiptData = {
-                                    receipt_number: batchNumber,
-                                    receipt_date: r.receipt_date,
+                                    receipt_number: group.batch_number,
+                                    receipt_date: group.receipt_date,
                                     location_name: 'Head Office',
-                                    supplier_name: r.supplier_name || 'N/A',
+                                    supplier_name: group.items[0]?.supplier_name || 'N/A',
                                     items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
-                                  downloadPDF(pdf, `Chemical-Receipt-${batchNumber}.pdf`)
+                                  downloadPDF(pdf, `Chemical-Receipt-${group.batch_number}.pdf`)
                                   toast.success(`Receipt downloaded with ${allItems.length} item(s)`)
                                 }}
                                 title="Download receipt"
@@ -1186,7 +1210,7 @@ setVoucherRows([emptyRow()])
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => editReceipt(r)}
+                                onClick={() => editReceipt(group.items[0])}
                                 title="Edit receipt"
                               >
                                 <Pencil className="h-4 w-4" />
@@ -1312,12 +1336,8 @@ setVoucherRows([emptyRow()])
             {/* Row 2: Department + Station */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-<Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
-<Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
-              </div>
-              <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Station</Label>
-                <Input placeholder="Station" value={station} onChange={(e) => setStation(e.target.value)} className="mt-1" />
+                <Label className="text-xs font-semibold uppercase tracking-wide">Department</Label>
+                <Input placeholder="Department name" value={department} onChange={(e) => setDepartment(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
               </div>
             </div>
 
