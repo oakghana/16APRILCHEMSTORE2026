@@ -701,10 +701,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                       <div
                         key={req.requisition_number}
                         className={`py-2 border-b last:border-0 transition-colors rounded
-                          ${isApproved && canIssue ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
+                          ${isApproved && canIssue && shouldRenderButton ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
                           ${isIssued ? 'opacity-60 px-2 -mx-2 bg-green-50 pointer-events-none' : ''}
                         `}
-                        onClick={isApproved && canIssue ? () => {
+                        onClick={isApproved && canIssue && shouldRenderButton ? () => {
                           setSelectedRequisitionForIssuance(req)
                           setIsVoucherModalOpen(true)
                         } : undefined}
