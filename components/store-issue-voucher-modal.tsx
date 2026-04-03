@@ -157,58 +157,88 @@ export function StoreIssueVoucherModal({
     try {
       const isRegionalSK = role === 'Regional Store Keeper' || role === 'Regional Manager'
       const isZonalUser = role === 'Zonal Head' || role === 'Zonal Officer'
-      const isDistrictUser = role === 'District Officer' || role === 'District Store Keeper'
 
-      let query = supabase
-        .from('qcc_users')
-        .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-        .eq('status', 'active')
-        .eq('is_deactivated', false)
-
+      // For Regional SK: fetch all staff from locations sharing the same region_id
       if (isRegionalSK) {
-        // Regional SK: get all staff from locations in the same region
         const regionId = currentQccUser?.qcc_locations?.region_id || currentQccUser?.region_id
+        console.log('[v0] Regional SK staff load - regionId:', regionId, 'locationId:', locationId)
+
         if (regionId) {
-          const { data: regionLocs } = await supabase
+          const { data: regionLocs, error: locErr } = await supabase
             .from('qcc_locations')
             .select('id')
             .eq('region_id', regionId)
+
+          console.log('[v0] Region locations:', regionLocs, 'error:', locErr)
+
           const regionLocIds = (regionLocs || []).map((l: any) => l.id)
+
           if (regionLocIds.length > 0) {
-            query = query.in('location_id', regionLocIds)
-          } else {
-            query = query.eq('location_id', locationId)
+            const { data: staff, error: staffErr } = await supabase
+              .from('qcc_users')
+              .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+              .in('location_id', regionLocIds)
+              .eq('is_deactivated', false)
+              .order('full_name')
+
+            console.log('[v0] Regional staff loaded:', staff?.length, 'error:', staffErr)
+            setLocationStaff(staff || [])
+            return
           }
-        } else {
-          query = query.eq('location_id', locationId)
         }
+        // Fallback: load just own location
+        const { data: staff } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+          .eq('location_id', locationId)
+          .eq('is_deactivated', false)
+          .order('full_name')
+        setLocationStaff(staff || [])
+
       } else if (isZonalUser) {
         // Zonal: get all staff from locations in the same zone
         const zoneId = currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id
+        console.log('[v0] Zonal user staff load - zoneId:', zoneId)
+
         if (zoneId) {
           const { data: zoneLocs } = await supabase
             .from('qcc_locations')
             .select('id')
             .eq('zone_id', zoneId)
           const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
-          if (zoneLocIds.length > 0) {
-            query = query.in('location_id', zoneLocIds)
-          } else {
-            query = query.eq('location_id', locationId)
-          }
-        } else {
-          query = query.eq('location_id', locationId)
-        }
-      } else if (isDistrictUser) {
-        // District / District Officer: only same location
-        query = query.eq('location_id', locationId)
-      } else {
-        // Default: only same location
-        query = query.eq('location_id', locationId)
-      }
 
-      const { data: staff } = await query.order('full_name')
-      setLocationStaff(staff || [])
+          if (zoneLocIds.length > 0) {
+            const { data: staff } = await supabase
+              .from('qcc_users')
+              .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+              .in('location_id', zoneLocIds)
+              .eq('is_deactivated', false)
+              .order('full_name')
+            setLocationStaff(staff || [])
+            return
+          }
+        }
+        // Fallback
+        const { data: staff } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+          .eq('location_id', locationId)
+          .eq('is_deactivated', false)
+          .order('full_name')
+        setLocationStaff(staff || [])
+
+      } else {
+        // District Officer / District SK: same location only
+        console.log('[v0] District user staff load - locationId:', locationId)
+        const { data: staff, error: staffErr } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
+          .eq('location_id', locationId)
+          .eq('is_deactivated', false)
+          .order('full_name')
+        console.log('[v0] District staff loaded:', staff?.length, 'error:', staffErr)
+        setLocationStaff(staff || [])
+      }
     } catch (err) {
       console.error('[v0] Error loading location staff:', err)
     } finally {
@@ -795,36 +825,49 @@ export function StoreIssueVoucherModal({
               <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
                 ISSUE TO
               </Label>
-              {isNonHOUser && locationStaff.length > 0 ? (
-                <Select
-                  value={issueTo}
-                  onValueChange={(selectedStaffId) => {
-                    // Find the selected staff member
-                    const selectedStaff = locationStaff.find((s: any) => String(s.id) === selectedStaffId)
-                    if (selectedStaff) {
-                      // Set the issue to name
-                      setIssueTo(selectedStaff.full_name)
-                      // Auto-populate issuing location from selected staff's location
-                      if (selectedStaff.qcc_locations?.name) {
-                        setIssuingLocation(selectedStaff.qcc_locations.name)
+              {isNonHOUser ? (
+                <>
+                  <Select
+                    value={locationStaff.find((s: any) => s.full_name === issueTo) ? String(locationStaff.find((s: any) => s.full_name === issueTo)?.id) : ''}
+                    onValueChange={(selectedStaffId) => {
+                      const selectedStaff = locationStaff.find((s: any) => String(s.id) === selectedStaffId)
+                      if (selectedStaff) {
+                        setIssueTo(selectedStaff.full_name)
+                        // Auto-populate issuing location from selected staff's location
+                        if (selectedStaff.qcc_locations?.name) {
+                          setIssuingLocation(selectedStaff.qcc_locations.name)
+                        }
                       }
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-8 text-xs">
-                    <SelectValue placeholder={loadingStaff ? 'Loading staff...' : 'Select staff member'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locationStaff.map((staff: any) => (
-                      <SelectItem key={staff.id} value={String(staff.id)}>
-                        <span className="font-medium">{staff.full_name}</span>
-                        {staff.qcc_locations?.name && (
-                          <span className="text-muted-foreground text-[10px] ml-1">({staff.qcc_locations.name})</span>
-                        )}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                    }}
+                    disabled={loadingStaff}
+                  >
+                    <SelectTrigger className="h-8 text-xs">
+                      <SelectValue placeholder={loadingStaff ? 'Loading staff...' : locationStaff.length === 0 ? 'No staff found' : 'Select staff member'} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {locationStaff.length === 0 && !loadingStaff && (
+                        <div className="px-2 py-1.5 text-xs text-muted-foreground">No staff found for this location</div>
+                      )}
+                      {locationStaff.map((staff: any) => (
+                        <SelectItem key={staff.id} value={String(staff.id)}>
+                          <span className="font-medium">{staff.full_name}</span>
+                          {staff.qcc_locations?.name && (
+                            <span className="text-muted-foreground text-[10px] ml-1">({staff.qcc_locations.name})</span>
+                          )}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {/* Allow typing if dropdown is empty */}
+                  {!loadingStaff && locationStaff.length === 0 && (
+                    <Input
+                      value={issueTo}
+                      onChange={e => setIssueTo(e.target.value)}
+                      placeholder="Type officer name manually"
+                      className="h-8 text-xs mt-1"
+                    />
+                  )}
+                </>
               ) : (
                 <Input
                   value={issueTo}
