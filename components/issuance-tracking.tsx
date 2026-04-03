@@ -1105,8 +1105,8 @@ setVoucherRows([emptyRow()])
                   <TableHeader>
                     <TableRow>
                       <TableHead className="whitespace-nowrap">SIV / Req. No.</TableHead>
-                      <TableHead className="whitespace-nowrap">Chemical</TableHead>
-                      <TableHead className="whitespace-nowrap">Qty</TableHead>
+                      <TableHead className="whitespace-nowrap">Chemicals</TableHead>
+                      <TableHead className="whitespace-nowrap">Total Qty</TableHead>
                       <TableHead className="whitespace-nowrap hidden sm:table-cell">From Location</TableHead>
                       <TableHead className="whitespace-nowrap hidden sm:table-cell">Sent To</TableHead>
                       <TableHead className="whitespace-nowrap">Date</TableHead>
@@ -1115,63 +1115,106 @@ setVoucherRows([emptyRow()])
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {issuances.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">{r.waybill_number || r.requisition_number || `#${r.id}`}</TableCell>
-                        <TableCell className="max-w-[120px] truncate">{(r.chemicals as any)?.name ?? `ID:${r.chemical_id}`}</TableCell>
-                        <TableCell className="whitespace-nowrap">{r.number_of_units} {r.unit_type}</TableCell>
-                        <TableCell className="hidden sm:table-cell text-xs truncate">{(r.from_qcc_locations as any)?.name || "—"}</TableCell>
-                        <TableCell className="hidden sm:table-cell text-xs truncate">{(r.to_qcc_locations as any)?.name || "—"}</TableCell>
-                        <TableCell className="whitespace-nowrap">{r.issuance_date}</TableCell>
-                        <TableCell>{statusBadge(r.confirmed)}</TableCell>
+                    {/* Group issuances by SIV/waybill number */}
+                    {Object.entries(
+                      issuances.reduce((acc: any, r) => {
+                        const key = r.waybill_number || r.requisition_number || `#${r.id}`
+                        if (!acc[key]) {
+                          acc[key] = {
+                            key,
+                            items: [],
+                            fromLocation: (r.from_qcc_locations as any)?.name,
+                            toLocation: (r.to_qcc_locations as any)?.name,
+                            date: r.issuance_date,
+                            confirmed: r.confirmed,
+                            issuedBy: r.issued_by,
+                            id: r.id
+                          }
+                        }
+                        acc[key].items.push({
+                          id: r.id,
+                          chemical: (r.chemicals as any)?.name || `ID:${r.chemical_id}`,
+                          qty: r.number_of_units,
+                          unit: r.unit_type,
+                        })
+                        return acc
+                      }, {})
+                    ).map(([key, group]: any) => (
+                      <TableRow key={key}>
+                        <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap font-medium">{key}</TableCell>
+                        <TableCell className="max-w-[200px]">
+                          <div className="space-y-1">
+                            {group.items.map((item: any, idx: number) => (
+                              <div key={idx} className="text-xs">
+                                {item.chemical} ({item.qty} {item.unit})
+                              </div>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap font-medium">
+                          {group.items.reduce((sum: number, item: any) => sum + item.qty, 0)} items
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell text-xs truncate">{group.fromLocation || "—"}</TableCell>
+                        <TableCell className="hidden sm:table-cell text-xs truncate">{group.toLocation || "—"}</TableCell>
+                        <TableCell className="whitespace-nowrap">{group.date}</TableCell>
+                        <TableCell>{statusBadge(group.confirmed)}</TableCell>
                         <TableCell className="text-center flex gap-1 justify-center">
-                          <Button variant="ghost" size="sm" onClick={() => setViewRecord(r)} title="View details">
+                          <Button 
+                            variant="ghost" 
+                            size="sm" 
+                            onClick={() => setViewRecord(issuances.find(r => r.id === group.id))} 
+                            title="View details"
+                          >
                             <Eye className="h-4 w-4" />
                           </Button>
                           <Button 
                             variant="ghost" 
                             size="sm" 
                             onClick={() => {
-                              // Group all issuances with the same SIV/waybill number
-                              const sivNumber = r.waybill_number || r.requisition_number || `QCC-${r.id}`
-                              const groupedItems = issuances
-                                .filter(iss => (iss.waybill_number || iss.requisition_number || `QCC-${iss.id}`) === sivNumber)
-                                .map(iss => ({
-                                  quantity_figures: iss.number_of_units,
-                                  unit: iss.unit_type,
-                                  description: (iss.chemicals as any)?.name,
-                                  ledger_folio: '',
-                                  rate: 0
-                                }))
+                              const groupedItems = group.items.map((item: any) => ({
+                                quantity_figures: item.qty,
+                                unit: item.unit,
+                                description: item.chemical,
+                                ledger_folio: '',
+                                rate: 0
+                              }))
                               
                               const voucherData = {
-                                voucherNumber: sivNumber,
-                                department: r.department || 'N/A',
-                                officer_rank: r.officer_rank || 'N/A',
-                                officer_name: r.officer_name || 'N/A',
-                                date_issued: r.issuance_date,
+                                voucherNumber: key,
+                                department: issuances.find(r => r.id === group.id)?.department || 'N/A',
+                                officer_rank: issuances.find(r => r.id === group.id)?.officer_rank || 'N/A',
+                                officer_name: issuances.find(r => r.id === group.id)?.officer_name || 'N/A',
+                                date_issued: group.date,
                                 items: groupedItems,
                               }
                               const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
-                              downloadPDF(pdf, `Chemical-Issuance-${sivNumber}.pdf`)
+                              downloadPDF(pdf, `Chemical-Issuance-${key}.pdf`)
                               toast.success(`Voucher downloaded with ${groupedItems.length} item(s)`)
                             }}
                             title="Download voucher"
                           >
                             <Download className="h-4 w-4" />
                           </Button>
-                          {!readOnly && !r.confirmed && (user?.id === r.issued_by || isHOUser()) && (
-                            <Button variant="ghost" size="sm" onClick={() => editIssuance(r)} title="Edit issuance">
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                          )}
-                          {!readOnly && (user?.id === r.issued_by || isHOUser()) && (
+                          {!readOnly && !group.confirmed && (user?.id === group.issuedBy || isHOUser()) && (
                             <Button 
                               variant="ghost" 
                               size="sm" 
-                              onClick={() => deleteIssuance(r.id, r.issued_by)}
+                              onClick={() => editIssuance(issuances.find(r => r.id === group.id)!)} 
+                              title="Edit issuance"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {!readOnly && (user?.id === group.issuedBy || isHOUser()) && (
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              onClick={() => {
+                                // Delete all items in this group
+                                group.items.forEach((item: any) => deleteIssuance(item.id, group.issuedBy))
+                              }}
                               className="text-red-500 hover:text-red-700"
-                              title="Delete issuance"
+                              title="Delete group"
                             >
                               <X className="h-4 w-4" />
                             </Button>
