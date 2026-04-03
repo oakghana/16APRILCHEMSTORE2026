@@ -685,28 +685,35 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                   {requisitions.slice(0, 20).map((req: any) => {
                     const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
                     const isApproved = approvedStatuses.includes(req.status)
-                    const isIssued = req.status === 'issued'
-                    const isInProgress = false // Not yet tracked in database
-                    const isConfirmed = false // Not yet tracked in database
-                    const canIssue =
-                      isApproved && !isIssued
+                    const isIssued = req.status === 'issued' || req.status === 'inactive'
+                    const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
+                    // Requester can confirm receipt when status is 'issued' and they are the requester
+                    const isRequester = req.requested_by === user?.id
+                    const canConfirmReceipt = isIssued && !isConfirmed && isRequester
+                    const canIssue = isApproved && !isIssued && !isConfirmed
 
-                    const shouldRenderButton = [
+                    const shouldRenderIssueButton = [
                       'Head Office Central Stores Keeper',
                       'Regional Store Keeper',
                       'District Store Keeper',
+                      'District Officer',
+                      'Zonal Officer',
                     ].includes(user?.user_roles?.name)
 
                     return (
                       <div
                         key={req.requisition_number}
                         className={`py-2 border-b last:border-0 transition-colors rounded
-                          ${isApproved && canIssue && shouldRenderButton ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
-                          ${isIssued ? 'opacity-60 px-2 -mx-2 bg-green-50 pointer-events-none' : ''}
+                          ${isApproved && canIssue && shouldRenderIssueButton ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
+                          ${canConfirmReceipt ? 'hover:bg-blue-50 px-2 -mx-2 cursor-pointer border-blue-200' : ''}
+                          ${isConfirmed ? 'opacity-60 px-2 -mx-2 bg-green-50' : ''}
                         `}
-                        onClick={isApproved && canIssue && shouldRenderButton ? () => {
+                        onClick={isApproved && canIssue && shouldRenderIssueButton ? () => {
                           setSelectedRequisitionForIssuance(req)
                           setIsVoucherModalOpen(true)
+                        } : canConfirmReceipt ? () => {
+                          setSelectedRequisitionForConfirm(req)
+                          setIsConfirmModalOpen(true)
                         } : undefined}
                       >
                         <div className="flex items-center justify-between">
@@ -735,7 +742,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                         </div>
 
                         {/* Only show click-to-issue for approved (not yet issued) requisitions */}
-                        {isApproved && canIssue && shouldRenderButton && (
+                        {isApproved && canIssue && shouldRenderIssueButton && (
                           <Button
                             size="sm"
                             className="mt-2 w-full bg-green-600 hover:bg-green-700"
@@ -748,7 +755,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             Start Chemical Issuance
                           </Button>
                         )}
-                        {isInProgress && (
+                        {/* Requester can confirm receipt when chemicals have been issued */}
+                        {canConfirmReceipt && (
                           <Button
                             size="sm"
                             className="mt-2 w-full bg-blue-600 hover:bg-blue-700"
@@ -762,15 +770,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             Confirm Receipt
                           </Button>
                         )}
-                        {isIssued && (
-                          <Button
-                            size="sm"
-                            disabled
-                            className="mt-2 w-full"
-                            variant="outline"
-                          >
-                            ✓ Chemical Issued
-                          </Button>
+                        {/* Show issued status when waiting for confirmation (not the requester) */}
+                        {isIssued && !isConfirmed && !canConfirmReceipt && (
+                          <Badge className="mt-2" variant="outline">
+                            Issued - Awaiting Confirmation
+                          </Badge>
                         )}
                         {isConfirmed && (
                           <Button

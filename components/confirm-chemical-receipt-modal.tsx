@@ -52,40 +52,57 @@ export function ConfirmChemicalReceiptModal({
       }
 
       setLoading(true)
-      const { data: { user: currentUser } } = await supabase.auth.getUser()
+      
+      // Get current user from localStorage (custom auth)
+      const stored = localStorage.getItem('qcc_user')
+      const currentUser = stored ? JSON.parse(stored) : null
 
-      // Update requisition status if needed (currently the database doesn't have requisition_status field)
-      // This is a placeholder for future enhancements when the schema is updated
-      // const { error: updateError } = await supabase
-      //   .from('chemical_requisitions')
-      //   .update({
-      //     requisition_status: 'confirmed',
-      //   })
-      //   .eq('id', requisition.id)
-
-      // Update associated store issue voucher to 'confirmed' if needed
-      // const { error: voucherError } = await supabase
-      //   .from('store_issue_vouchers_new')
-      //   .update({
-      //     status: 'confirmed',
-      //     received_at: new Date().toISOString(),
-      //     received_by: currentUser?.id,
-      //     receipt_notes: receiptNotes,
-      //   })
-      //   .eq('requisition_id', requisition.id)
-
-      // Create a notification for the storekeeper acknowledging receipt
-      await supabase
-        .from('authorization_notifications')
-        .insert({
-          user_id: requisition.requested_by,
-          title: `Requisition ${requisition.requisition_number} - Receipt Confirmed`,
-          description: `You have confirmed receipt of all chemicals for requisition ${requisition.requisition_number}. Issuance process completed.`,
-          type: 'receipt_confirmed',
-          related_request_id: requisition.id,
-          read: false,
+      // Update requisition status to 'confirmed'
+      const { error: updateError } = await supabase
+        .from('chemical_requisitions')
+        .update({
+          status: 'confirmed',
+          updated_at: new Date().toISOString(),
         })
-        .catch(() => null)
+        .eq('id', requisition.id)
+
+      if (updateError) {
+        console.error('Error updating requisition status:', updateError)
+        toast.error('Failed to update requisition status')
+        return
+      }
+
+      // Update associated store issue voucher to 'confirmed' if exists
+      await supabase
+        .from('store_issue_vouchers_new')
+        .update({
+          received_at: new Date().toISOString(),
+          received_by: currentUser?.id,
+        })
+        .eq('requisition_id', requisition.id)
+        .catch(() => null) // Non-blocking
+
+      // Create a notification for the storekeeper who issued the chemicals
+      // Get the storekeeper from the store_issue_vouchers_new table
+      const { data: voucherData } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('issued_by')
+        .eq('requisition_id', requisition.id)
+        .single()
+      
+      if (voucherData?.issued_by) {
+        await supabase
+          .from('authorization_notifications')
+          .insert({
+            user_id: voucherData.issued_by,
+            title: `Requisition ${requisition.requisition_number} - Receipt Confirmed`,
+            description: `The requester has confirmed receipt of all chemicals for requisition ${requisition.requisition_number}. Issuance process completed.`,
+            type: 'receipt_confirmed',
+            related_request_id: requisition.id,
+            read: false,
+          })
+          .catch(() => null)
+      }
 
       toast.success('Chemical receipt confirmed successfully')
       onOpenChange(false)

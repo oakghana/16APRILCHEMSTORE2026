@@ -1102,15 +1102,23 @@ export function HOExecutiveApprovals() {
                 const userRole = user?.user_roles?.name
                 const isHOExecutive = userRole === "Head Office Executive"
                 const isHOAccountHead = userRole === "Head Office Account Head"
+                const isRegionalManager = userRole === "Regional Manager"
+                const isRegionalSK = userRole === "Regional Store Keeper"
+                const isDistrictOfficer = userRole === "District Officer"
+                const isHOHOD = userRole === "Head Office Head of Department"
                 const userLocationId = user?.location_id
                 
-                // Filter workflow requests by location for non-HO users
-                const locationFilteredWorkflows = !isHOExecutive && !isHOAccountHead && userLocationId 
+                // Regional Manager and Regional SK should see requests from their regional location
+                // These roles already have pre-filtered data from the API, so don't apply additional filtering
+                const shouldSkipLocationFilter = isHOExecutive || isHOAccountHead || isRegionalManager || isRegionalSK || isDistrictOfficer || isHOHOD
+                
+                // Filter workflow requests by location for non-HO users (except RM who gets pre-filtered data)
+                const locationFilteredWorkflows = !shouldSkipLocationFilter && userLocationId 
                   ? filteredWorkflows.filter(w => w.requester_location_id === userLocationId)
                   : filteredWorkflows
                 
-                // Filter direct requisitions by location for non-HO users
-                const locationFilteredDirect = !isHOExecutive && !isHOAccountHead && userLocationId 
+                // Filter direct requisitions by location for non-HO users (except RM who gets pre-filtered data)
+                const locationFilteredDirect = !shouldSkipLocationFilter && userLocationId 
                   ? directFiltered.filter(d => (d as any).location_id === userLocationId)
                   : directFiltered
                 
