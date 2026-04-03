@@ -339,12 +339,37 @@ export function StoreIssueVoucherModal({
         )
       }
 
-      // Mark requisition as issued if we have one
+      // Mark requisition as in_progress (waiting for requester confirmation)
       if (requisition?.id) {
         await supabase
           .from('chemical_requisitions')
-          .update({ requisition_status: 'issued' })
+          .update({ requisition_status: 'in_progress' })
           .eq('id', requisition.id)
+      }
+
+      // Create store issue voucher record for tracking
+      const { error: voucherError } = await supabase
+        .from('store_issue_vouchers_new')
+        .insert([{
+          siv_number: sivNumber || requisitionNo,
+          requisition_id: requisition?.id || null,
+          issue_date: issueDate,
+          department,
+          issued_to: issueTo,
+          issued_by: currentQccUser?.id,
+          total_amount_ghc: items.reduce((sum, item) => sum + item.amt_ghc, 0),
+          total_amount_gp: items.reduce((sum, item) => sum + item.amt_gp, 0),
+          notes: additionalNotes,
+          status: 'in_progress', // Will be updated to 'confirmed' when requester acknowledges receipt
+          location: issuingLocation,
+          batch_number: batchNumber,
+        }])
+
+      if (voucherError) {
+        console.error('[v0] Error creating voucher record:', voucherError)
+        // Don't fail issuance if voucher record creation fails
+      } else {
+        console.log('[v0] Store issue voucher record created successfully')
       }
 
       // Build PDF data matching the COCOBOD voucher format
