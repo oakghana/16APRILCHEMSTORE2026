@@ -166,6 +166,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
 
+  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
+
+  const isSecurityOfficer = user?.user_roles?.name === "Security Officer"
+
+  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
+
+  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
+
   const canSeeTransfersTab = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
     isHeadOfficeExecutive ||
@@ -176,14 +184,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     isZonalOfficer
 
   const canSeeInventoryTab = isHeadOfficeExecutive || isHeadOfficeAccountHead
-
-  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
-
-  const isSecurityOfficer = user?.user_roles?.name === "Security Officer"
-
-  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
-
-  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
 
   const canSeeApprovalTab = isRegionalManager || isHOHeadOfDepartment || isHeadOfficeExecutive || isHeadOfficeAccountHead || isDistrictOfficer || isSecurityOfficer || isZonalOfficer
 
