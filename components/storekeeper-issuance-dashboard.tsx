@@ -1073,39 +1073,40 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   <>
                     <div className="grid gap-4">
                       {paginatedItems.map(req => (
-                  <CardHeader>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
-                        <CardDescription>
-                          Officer: {req.officer_name} • Department: {req.department}
-                        </CardDescription>
+                        <Card key={req.id} className="opacity-75">
+                          <CardHeader>
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <CardTitle className="text-lg">{req.requisition_number}</CardTitle>
+                                <CardDescription>
+                                  Officer: {req.officer_name} • Department: {req.department}
+                                </CardDescription>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => handleDownloadVoucher(req)}
+                                  className="gap-1"
+                                >
+                                  <Download className="h-4 w-4" />
+                                  Download
+                                </Button>
+                                <Badge className="gap-1">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Issued
+                                </Badge>
+                              </div>
+                          </div>
+                        </CardHeader>
+                        <CardContent>
+                          <p className="text-sm text-muted-foreground">
+                            Issued: {formatDateToDDMMYYYY(req.updated_at)}
+                          </p>
+                        </CardContent>
+                      </Card>
+                        ))}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleDownloadVoucher(req)}
-                          className="gap-1"
-                        >
-                          <Download className="h-4 w-4" />
-                          Download
-                        </Button>
-                        <Badge className="gap-1">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Issued
-                        </Badge>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                      Issued: {formatDateToDDMMYYYY(req.updated_at)}
-                    </p>
-                  </CardContent>
-                </Card>
-                      ))}
-                    </div>
                     
                     {/* Pagination Controls */}
                     {totalPages > 1 && (

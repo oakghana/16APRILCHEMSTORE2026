@@ -212,15 +212,15 @@ export function generateStoreReceiptVoucherPDF(data: any) {
       const maxDescLength = 70
       const descText = description.substring(0, maxDescLength)
       pdf.text(descText, colStarts[1] + 2, y + 5)
-      // Rate
-      pdf.text(rate.toString(), colStarts[2] + 2, y + 5)
+      // Rate - formatted as currency
+      pdf.text(formatCurrency(rate, false), colStarts[2] + 2, y + 5)
       
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
       
-      // Amount GHC
-      pdf.text(cedis.toString(), colStarts[3] + 2, y + 5)
+      // Amount GHC - formatted as currency
+      pdf.text(formatCurrency(cedis, false), colStarts[3] + 2, y + 5)
       // Amount Gp
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
       // Credit Head
@@ -600,12 +600,14 @@ export function generateStoreIssueVoucherPDF(data: any) {
       pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
       pdf.text(unit.substring(0, 8), colStarts[1] + 2, y + 5)
       pdf.text(description.substring(0, 35), colStarts[2] + 2, y + 5)
-      pdf.text(rate.toString(), colStarts[3] + 2, y + 5)
+      // Rate - formatted as currency
+      pdf.text(formatCurrency(rate, false), colStarts[3] + 2, y + 5)
       
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
-      pdf.text(cedis.toString(), colStarts[4] + 2, y + 5)
+      // Amount GHC - formatted as currency
+      pdf.text(formatCurrency(cedis, false), colStarts[4] + 2, y + 5)
       pdf.text(pesewas.toString().padStart(2, '0'), colStarts[4] + colWidths[4]/2 + 2, y + 5)
       
       // Stock levels
