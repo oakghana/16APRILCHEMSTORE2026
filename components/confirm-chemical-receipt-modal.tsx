@@ -74,11 +74,6 @@ export function ConfirmChemicalReceiptModal({
       //   })
       //   .eq('requisition_id', requisition.id)
 
-      if (voucherError) {
-        console.error('[v0] Error updating voucher status:', voucherError)
-        // Don't fail confirmation if voucher update fails
-      }
-
       // Create a notification for the storekeeper acknowledging receipt
       await supabase
         .from('authorization_notifications')
@@ -136,11 +131,13 @@ export function ConfirmChemicalReceiptModal({
                       key={index}
                       className="flex items-center gap-3 p-3 border rounded bg-background hover:bg-muted/20 transition-colors"
                     >
-                      <Checkbox
+                      <input
+                        type="checkbox"
                         id={`chemical-${index}`}
                         checked={confirmedItems[index] || false}
-                        onCheckedChange={() => handleItemToggle(index)}
+                        onChange={() => handleItemToggle(index)}
                         disabled={loading}
+                        className="h-4 w-4 rounded border-gray-300 cursor-pointer"
                       />
                       <label
                         htmlFor={`chemical-${index}`}
