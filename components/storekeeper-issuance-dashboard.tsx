@@ -244,15 +244,14 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         req.status !== 'rejected'
       )
       
-      // Pending Issuances: requisition_status = 'approved' (ready to issue)
+      // Pending Issuances: status = 'approved' or one of the approved variants (ready to issue)
       const pending = notYetIssued.filter(req => 
-        req.requisition_status === 'approved' || req.requisition_status === null
+        approvedStatuses.includes(req.status)
       )
       
-      // In Progress: requisition_status = 'in_progress' (issued, waiting for requester confirmation)
-      const inProgress = notYetIssued.filter(req => 
-        req.requisition_status === 'in_progress'
-      )
+      // In Progress: Would be set by issuance modal (for future tracking)
+      // For now, requisitions not in pending or already issued are considered "other"
+      const inProgress: any[] = []
       
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)

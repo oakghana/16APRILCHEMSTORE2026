@@ -22,7 +22,6 @@ export async function GET(req: NextRequest) {
         id,
         requisition_number,
         status,
-        requisition_status,
         created_at,
         department,
         officer_name,

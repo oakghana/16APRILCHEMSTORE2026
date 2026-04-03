@@ -348,21 +348,6 @@ export function StoreIssueVoucherModal({
         )
       }
 
-      // Mark requisition as in_progress (waiting for requester confirmation)
-      if (requisition?.id) {
-        console.log('[v0] Updating requisition', requisition.id, 'status to in_progress')
-        const { error: statusError } = await supabase
-          .from('chemical_requisitions')
-          .update({ requisition_status: 'in_progress' })
-          .eq('id', requisition.id)
-        
-        if (statusError) {
-          console.error('[v0] Error updating requisition status:', statusError)
-        } else {
-          console.log('[v0] Requisition status updated to in_progress for:', requisition.id)
-        }
-      }
-
       // PDF generation and download
       const pdfData = {
         voucher_number: sivNumber || requisitionNo,

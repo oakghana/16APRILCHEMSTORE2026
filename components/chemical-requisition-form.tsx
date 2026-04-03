@@ -683,12 +683,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
               {requisitions && requisitions.length > 0 ? (
                 <div className="space-y-2">
                   {requisitions.slice(0, 20).map((req: any) => {
-                    const isApproved = req.requisition_status === 'approved'
-                    const isIssued = req.requisition_status === 'issued'
-                    const isInProgress = req.requisition_status === 'in_progress'
-                    const isConfirmed = req.requisition_status === 'confirmed'
+                    const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
+                    const isApproved = approvedStatuses.includes(req.status)
+                    const isIssued = req.status === 'issued'
+                    const isInProgress = false // Not yet tracked in database
+                    const isConfirmed = false // Not yet tracked in database
                     const canIssue =
-                      req.requisition_status === 'approved' && req.requisition_status !== 'issued'
+                      isApproved && !isIssued
 
                     const shouldRenderButton = [
                       'Head Office Central Stores Keeper',
@@ -727,8 +728,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             >
                               <Download className="h-3 w-3" />
                             </Button>
-                            <Badge variant={statusVariant(req.requisition_status)}>
-                              {req.requisition_status}
+                            <Badge variant={statusVariant(req.status)}>
+                              {req.status}
                             </Badge>
                           </div>
                         </div>

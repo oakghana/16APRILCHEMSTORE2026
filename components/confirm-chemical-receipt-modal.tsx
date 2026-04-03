@@ -54,29 +54,25 @@ export function ConfirmChemicalReceiptModal({
       setLoading(true)
       const { data: { user: currentUser } } = await supabase.auth.getUser()
 
-      // Update requisition status to 'confirmed'
-      const { error: updateError } = await supabase
-        .from('chemical_requisitions')
-        .update({
-          requisition_status: 'confirmed',
-          received_by: currentUser?.id,
-          received_at: new Date().toISOString(),
-          receipt_notes: receiptNotes,
-        })
-        .eq('id', requisition.id)
+      // Update requisition status if needed (currently the database doesn't have requisition_status field)
+      // This is a placeholder for future enhancements when the schema is updated
+      // const { error: updateError } = await supabase
+      //   .from('chemical_requisitions')
+      //   .update({
+      //     requisition_status: 'confirmed',
+      //   })
+      //   .eq('id', requisition.id)
 
-      if (updateError) throw updateError
-
-      // Update associated store issue voucher to 'confirmed'
-      const { error: voucherError } = await supabase
-        .from('store_issue_vouchers_new')
-        .update({
-          status: 'confirmed',
-          received_at: new Date().toISOString(),
-          received_by: currentUser?.id,
-          receipt_notes: receiptNotes,
-        })
-        .eq('requisition_id', requisition.id)
+      // Update associated store issue voucher to 'confirmed' if needed
+      // const { error: voucherError } = await supabase
+      //   .from('store_issue_vouchers_new')
+      //   .update({
+      //     status: 'confirmed',
+      //     received_at: new Date().toISOString(),
+      //     received_by: currentUser?.id,
+      //     receipt_notes: receiptNotes,
+      //   })
+      //   .eq('requisition_id', requisition.id)
 
       if (voucherError) {
         console.error('[v0] Error updating voucher status:', voucherError)
