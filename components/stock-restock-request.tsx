@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
-import { AlertTriangle, Plus, CheckCircle2, XCircle, Clock, RefreshCw, Edit2, Trash2 } from "lucide-react"
+import { AlertTriangle, Plus, CheckCircle2, XCircle, Clock, RefreshCw, Edit2, Trash2, ChevronDown } from "lucide-react"
+import { RestockRequestWorkflowTimeline } from "./restock-request-workflow-display"
 
 interface RestockRequest {
   id: number
@@ -74,6 +75,7 @@ export function StockRestockRequest() {
   const [selectedRequest, setSelectedRequest] = useState<RestockRequest | null>(null)
   const [selectedSourceLocation, setSelectedSourceLocation] = useState("")
   const [rejectionReason, setRejectionReason] = useState("")
+  const [expandedRequestId, setExpandedRequestId] = useState<number | null>(null)
 
   // Line items state for multiple chemicals in one request
   interface LineItem {
@@ -759,7 +761,29 @@ export function StockRestockRequest() {
                             <p className="text-xs">{new Date(request.created_at).toLocaleDateString()}</p>
                           </div>
                         </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                          className="ml-2"
+                        >
+                          <ChevronDown className={`h-4 w-4 transition-transform ${expandedRequestId === request.id ? 'rotate-180' : ''}`} />
+                        </Button>
                       </div>
+                      
+                      {/* Workflow Timeline */}
+                      {expandedRequestId === request.id && (
+                        <div className="mt-4 pt-4 border-t">
+                          <RestockRequestWorkflowTimeline
+                            request={request}
+                            requestingOfficerName={request.requested_by_name}
+                            regionalManagerName={request.approved_by_regional_manager_name}
+                            hoExecutiveName={request.approved_by_ho_executive_name}
+                            zonalOfficerName={request.requested_by_name}
+                            requestingLocationName={request.requesting_location_name}
+                          />
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
                 ))}
