@@ -66,6 +66,11 @@ export function StoreIssueVoucherModal({
   // Check if user is a storekeeper who can issue chemicals
   const isStorekeeper = ['Head Office Central Stores Keeper', 'Regional Store Keeper', 'District Store Keeper'].includes(userRole)
   
+  // Track issuance status
+  const [issuanceStatus, setIssuanceStatus] = useState<'pending' | 'issued' | 'loading'>('loading')
+  const [existingIssuanceRecord, setExistingIssuanceRecord] = useState<any>(null)
+  const [issuedVoucherNumber, setIssuedVoucherNumber] = useState<string>('')
+  
   // Quantity change reason state
   const [showQuantityChangeDialog, setShowQuantityChangeDialog] = useState(false)
   const [quantityChangeReason, setQuantityChangeReason] = useState('')
@@ -84,6 +89,8 @@ export function StoreIssueVoucherModal({
   const [requisitionNo, setRequisitionNo] = useState('')
   const [batchNumber, setBatchNumber] = useState('')
   const [additionalNotes, setAdditionalNotes] = useState('')
+  const [preparationNotes, setPreparationNotes] = useState('')
+  const [showPreparationModal, setShowPreparationModal] = useState(false)
 
   // Fetch current user's role on mount
   useEffect(() => {
@@ -116,11 +123,39 @@ export function StoreIssueVoucherModal({
   // Build items and populate header whenever the requisition/chemical changes
   useEffect(() => {
     if (open && requisition) {
+      checkIssuanceStatus()
       populateFromRequisition()
     } else if (open && chemical) {
       populateFromChemical()
     }
   }, [open, requisition, chemical])
+
+  const checkIssuanceStatus = async () => {
+    if (!requisition?.id) return
+    
+    setIssuanceStatus('loading')
+    try {
+      const { data: issuanceRecord } = await supabase
+        .from('issuance_records')
+        .select('*, issue_voucher_number, status')
+        .eq('requisition_id', requisition.id)
+        .maybeSingle()
+      
+      if (issuanceRecord) {
+        console.log('[v0] Existing issuance found:', issuanceRecord)
+        setExistingIssuanceRecord(issuanceRecord)
+        setIssuedVoucherNumber(issuanceRecord.issue_voucher_number || '')
+        setIssuanceStatus('issued')
+      } else {
+        console.log('[v0] No issuance record found - requisition pending')
+        setIssuanceStatus('pending')
+        setExistingIssuanceRecord(null)
+      }
+    } catch (err) {
+      console.error('[v0] Error checking issuance status:', err)
+      setIssuanceStatus('pending')
+    }
+  }
 
   const populateFromRequisition = async () => {
     setEnriching(true)
@@ -396,8 +431,9 @@ export function StoreIssueVoucherModal({
       
       // 3. Create issuance records for all items in chemical_issuances table
       console.log('[v0] Creating issuance records for', items.length, 'items')
+      let createdIssuanceId: number | null = null
       for (const item of items) {
-        const { error: issuanceError } = await supabase.from('chemical_issuances').insert([{
+        const { data: issuanceData, error: issuanceError } = await supabase.from('chemical_issuances').insert([{
           chemical_id: item.chemical_id,
           issued_to: currentQccUser?.id,
           issued_by: currentQccUser?.id,
@@ -408,17 +444,38 @@ export function StoreIssueVoucherModal({
           total_cost: item.issued_qty * item.rate_ghc,
           purpose: additionalNotes,
           issuance_date: issueDate,
-          notes: additionalNotes,
+          notes: additionalNotes + (preparationNotes ? `\n\nPreparation Notes: ${preparationNotes}` : ''),
           confirmed: false,
           authorization_status: 'approved',
           requisition_number: requisitionNo || requisition?.requisition_number,
-        }])
+        }]).select().maybeSingle()
 
         if (issuanceError) {
           console.error('[v0] Error creating issuance record for', item.chemical_name, ':', issuanceError)
           toast.error(`Failed to create issuance record for ${item.chemical_name}`)
         } else {
           console.log('[v0] Issuance record created for:', item.chemical_name)
+          if (issuanceData?.id) {
+            createdIssuanceId = issuanceData.id
+            
+            // Create corresponding issuance confirmation entry so the recipient can see it in their Confirmations tab
+            console.log('[v0] Creating issuance confirmation entry for issuance ID:', createdIssuanceId)
+            const { error: confirmationError } = await supabase
+              .from('issuance_confirmations')
+              .insert({
+                issuance_id: createdIssuanceId,
+                receiver_id: currentQccUser?.id, // Recipient who needs to confirm
+                delivery_location_id: 1, // Head Office delivery location
+                notes: `Pending confirmation - ${item.chemical_name} (${item.issued_qty} ${item.unit})` + (preparationNotes ? `\nPrep Notes: ${preparationNotes}` : ''),
+                created_at: new Date().toISOString()
+              })
+            
+            if (confirmationError) {
+              console.error('[v0] Error creating issuance confirmation:', confirmationError)
+            } else {
+              console.log('[v0] Issuance confirmation entry created successfully')
+            }
+          }
         }
       }
 
@@ -667,6 +724,17 @@ export function StoreIssueVoucherModal({
                 className="h-8 text-xs"
               />
             </div>
+            <div className="space-y-1">
+              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                PREPARATION NOTES <span className="text-xs text-muted-foreground">(Research Dept)</span>
+              </Label>
+              <Textarea
+                value={preparationNotes}
+                onChange={e => setPreparationNotes(e.target.value)}
+                placeholder="Enter preparation notes from Research Department (concentration, dilution ratio, application method, etc.)"
+                className="h-16 text-xs resize-none"
+              />
+            </div>
           </div>
 
           {/* Safety notes banner */}
@@ -805,6 +873,20 @@ export function StoreIssueVoucherModal({
             )}
           </div>
 
+          {/* Status indicator - if already issued */}
+          {issuanceStatus === 'issued' && (
+            <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg flex items-start gap-2">
+              <AlertCircle className="h-5 w-5 text-green-700 flex-shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-sm text-green-900">Already Issued</p>
+                <p className="text-xs text-green-800 mt-1">
+                  Voucher: <strong>{issuedVoucherNumber}</strong>
+                </p>
+                <p className="text-xs text-green-700 mt-1">This requisition has already been issued and confirmed.</p>
+              </div>
+            </div>
+          )}
+
           {/* Actions */}
           <div className="flex items-center justify-between pt-2 border-t">
             <Button
@@ -815,7 +897,42 @@ export function StoreIssueVoucherModal({
             >
               Cancel
             </Button>
-            {isStorekeeper ? (
+            {issuanceStatus === 'issued' ? (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const pdfData = {
+                      sivNumber: issuedVoucherNumber,
+                      issueDate: issueDate,
+                      department: department,
+                      issueTo: issueTo,
+                      station: issuingLocation,
+                      requisitionNo: requisitionNo,
+                      items: items.map(item => ({
+                        description: item.chemical_name,
+                        quantity: item.issued_qty,
+                        unit: item.unit,
+                        ledgerFolio: '-',
+                        rateGHC: item.rate_ghc,
+                        amountGHC: item.amt_ghc,
+                        amountGP: item.amt_gp
+                      })),
+                      totalGHC: items.reduce((sum, i) => sum + i.amt_ghc, 0),
+                      totalGP: items.reduce((sum, i) => sum + i.amt_gp, 0)
+                    }
+                    const pdf = generateStoreIssueVoucherPDF(pdfData)
+                    downloadPDF(pdf, `SIV-${issuedVoucherNumber}.pdf`)
+                    toast.success('Issued voucher PDF downloaded')
+                  }}
+                  size="sm"
+                  className="gap-2"
+                >
+                  <Download className="h-4 w-4" />
+                  Download Issued Voucher
+                </Button>
+              </div>
+            ) : isStorekeeper ? (
               <Button
                 onClick={handleGenerateVoucher}
                 disabled={loading || enriching || items.length === 0}
@@ -835,7 +952,6 @@ export function StoreIssueVoucherModal({
                 <Button
                   variant="outline"
                   onClick={() => {
-                    // Generate PDF preview only (no database save)
                     const pdfData = {
                       sivNumber: sivNumber || 'PREVIEW',
                       issueDate: issueDate,
