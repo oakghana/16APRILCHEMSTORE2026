@@ -76,12 +76,6 @@ export function StockRestockRequest() {
   const [selectedSourceLocation, setSelectedSourceLocation] = useState("")
   const [rejectionReason, setRejectionReason] = useState("")
   const [expandedRequestId, setExpandedRequestId] = useState<number | null>(null)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [editingRequest, setEditingRequest] = useState<RestockRequest | null>(null)
-  const [editQuantity, setEditQuantity] = useState("")
-  const [editReason, setEditReason] = useState("")
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [deletingRequest, setDeletingRequest] = useState<RestockRequest | null>(null)
 
   // Line items state for multiple chemicals in one request
   interface LineItem {
@@ -227,9 +221,10 @@ export function StockRestockRequest() {
       // Filter based on role and pending status
       if (canApproveAsRegionalManager && !isHOExecutive) {
         // Regional Manager: Show only requests assigned to them with pending regional status
+        console.log("[v0] RM loading approvals - user.id:", user?.id)
         query = query
           .eq("regional_status", "pending")
-          .eq("regional_manager_id", user?.id || 0)
+          .eq("regional_manager_id", user?.id || 0) // CRITICAL: Filter by assigned RM
       } else if (canApproveAsHOExecutive) {
         // HO Executive: Show only requests assigned to them with pending HO status
         query = query
@@ -242,6 +237,8 @@ export function StockRestockRequest() {
       const { data, error } = await query.order("created_at", { ascending: true })
 
       if (error) throw error
+
+      console.log("[v0] Pending approvals loaded:", data?.length, "requests")
 
       const formattedData = data?.map(req => ({
         ...req,
@@ -310,54 +307,38 @@ export function StockRestockRequest() {
       }
 
       // Find the regional manager for this region
-      // Strategy: look up RM by region_id on the user record first,
-      // then fall back to matching via RM's location.region_id
       if (regionId) {
+        // First, get the Regional Manager role ID
         const { data: rmRole } = await supabase
           .from("user_roles")
           .select("id")
           .eq("name", "Regional Manager")
           .single()
-
+        
         const rmRoleId = rmRole?.id
-
+        
         if (rmRoleId) {
-          // Primary: RM whose own region_id matches
-          const { data: rmByRegion } = await supabase
+          // Now find a Regional Manager in this region
+          const { data: rmUser } = await supabase
             .from("qcc_users")
             .select("id")
             .eq("region_id", regionId)
             .eq("role_id", rmRoleId)
             .eq("is_deactivated", false)
-            .maybeSingle()
-
-          if (rmByRegion) {
-            regionalManagerId = rmByRegion.id
+            .single()
+          
+          if (rmUser) {
+            regionalManagerId = rmUser.id
+            console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
           } else {
-            // Fallback: RM whose assigned location belongs to this region
-            const { data: locationRMs } = await supabase
-              .from("qcc_users")
-              .select("id, location_id")
-              .eq("role_id", rmRoleId)
-              .eq("is_deactivated", false)
-
-            if (locationRMs && locationRMs.length > 0) {
-              const locationIds = locationRMs.map((u: any) => u.location_id).filter(Boolean)
-              const { data: matchingLocs } = await supabase
-                .from("qcc_locations")
-                .select("id")
-                .eq("region_id", regionId)
-                .in("id", locationIds)
-
-              if (matchingLocs && matchingLocs.length > 0) {
-                const matchedLocId = matchingLocs[0].id
-                const matchedRM = locationRMs.find((u: any) => u.location_id === matchedLocId)
-                if (matchedRM) regionalManagerId = matchedRM.id
-              }
-            }
+            console.warn("[v0] No Regional Manager found for region:", regionId)
           }
+        } else {
+          console.warn("[v0] Regional Manager role not found")
         }
       }
+
+      console.log("[v0] Creating restock request with:", { regionId, regionalManagerId, locationId: userData.location_id })
 
       // Get chemical measurement unit for the first item
       const chemical = chemicals.find(c => c.id === parseInt(lineItems[0].chemical_id))
@@ -585,68 +566,6 @@ export function StockRestockRequest() {
     }
   }
 
-  const handleEditClick = (request: RestockRequest) => {
-    setEditingRequest(request)
-    setEditQuantity(String(request.quantity_requested ?? request.requested_quantity ?? ""))
-    setEditReason(request.reason)
-    setEditDialogOpen(true)
-  }
-
-  const handleEditSave = async () => {
-    if (!editingRequest) return
-    if (!editQuantity || Number(editQuantity) <= 0) {
-      toast.error("Please enter a valid quantity")
-      return
-    }
-    try {
-      setLoading(true)
-      const supabase = createClient()
-      const { error } = await supabase
-        .from("stock_restock_requests")
-        .update({
-          requested_quantity: Number(editQuantity),
-          reason: editReason,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", editingRequest.id)
-      if (error) throw error
-      toast.success("Request updated successfully")
-      setEditDialogOpen(false)
-      setEditingRequest(null)
-      await loadRestockRequests()
-    } catch (err: any) {
-      toast.error("Failed to update request")
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleDeleteClick = (request: RestockRequest) => {
-    setDeletingRequest(request)
-    setDeleteDialogOpen(true)
-  }
-
-  const handleDeleteConfirm = async () => {
-    if (!deletingRequest) return
-    try {
-      setLoading(true)
-      const supabase = createClient()
-      const { error } = await supabase
-        .from("stock_restock_requests")
-        .delete()
-        .eq("id", deletingRequest.id)
-      if (error) throw error
-      toast.success("Request deleted")
-      setDeleteDialogOpen(false)
-      setDeletingRequest(null)
-      await loadRestockRequests()
-    } catch (err: any) {
-      toast.error("Failed to delete request")
-    } finally {
-      setLoading(false)
-    }
-  }
-
   const getStatusColor = (status: string) => {
     const colors: { [key: string]: string } = {
       pending: "bg-yellow-100 text-yellow-800",
@@ -867,39 +786,14 @@ export function StockRestockRequest() {
                             <p className="text-xs">{new Date(request.created_at).toLocaleDateString()}</p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1 ml-2">
-                          {/* Only allow edit/delete on pending requests not yet in approval */}
-                          {(request.status === "pending") && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-                                onClick={() => handleEditClick(request)}
-                                title="Edit request"
-                              >
-                                <Edit2 className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 w-8 p-0 text-muted-foreground hover:text-red-600"
-                                onClick={() => handleDeleteClick(request)}
-                                title="Delete request"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
-                            className="h-8 w-8 p-0"
-                          >
-                            <ChevronDown className={`h-4 w-4 transition-transform ${expandedRequestId === request.id ? 'rotate-180' : ''}`} />
-                          </Button>
-                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpandedRequestId(expandedRequestId === request.id ? null : request.id)}
+                          className="ml-2"
+                        >
+                          <ChevronDown className={`h-4 w-4 transition-transform ${expandedRequestId === request.id ? 'rotate-180' : ''}`} />
+                        </Button>
                       </div>
                       
                       {/* Workflow Timeline */}
@@ -1044,75 +938,6 @@ export function StockRestockRequest() {
           </TabsContent>
         )}
       </Tabs>
-
-      {/* Edit Request Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Edit Restock Request</DialogTitle>
-            <DialogDescription>
-              Update the quantity or reason for this restock request. Only pending requests can be edited.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Chemical</Label>
-              <Input value={editingRequest?.chemical_name ?? ""} disabled className="bg-muted" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-quantity">Quantity Requested *</Label>
-              <Input
-                id="edit-quantity"
-                type="number"
-                min="1"
-                value={editQuantity}
-                onChange={(e) => setEditQuantity(e.target.value)}
-                placeholder="Enter quantity"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-reason">Reason *</Label>
-              <Textarea
-                id="edit-reason"
-                value={editReason}
-                onChange={(e) => setEditReason(e.target.value)}
-                placeholder="Explain why you need this chemical"
-                rows={3}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditDialogOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button onClick={handleEditSave} disabled={loading}>
-              {loading ? "Saving..." : "Save Changes"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete Restock Request</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete the restock request for{" "}
-              <span className="font-semibold text-foreground">{deletingRequest?.chemical_name}</span>?
-              This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)} disabled={loading}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleDeleteConfirm} disabled={loading}>
-              {loading ? "Deleting..." : "Delete Request"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

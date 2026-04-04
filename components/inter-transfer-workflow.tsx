@@ -295,20 +295,15 @@ export function InterTransferWorkflow() {
         }
       } else if (isRegionalManager) {
         // Regional Manager approves district requests within their region (inter-zone)
-        // Use user.region_id first; fall back to the region_id of the RM's assigned location
-        const rmRegionId = user.region_id ?? user.location?.region_id ?? null
+        const { data: districtLocations } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", user.region_id)
+          .eq("type", "District")
 
-        if (rmRegionId) {
-          const { data: districtLocations } = await supabase
-            .from("qcc_locations")
-            .select("id")
-            .eq("region_id", rmRegionId)
-            .eq("type", "District")
-
-          const districtIds = districtLocations?.map((l: any) => l.id) || []
-          if (districtIds.length > 0) {
-            query = query.in("from_location_id", districtIds)
-          }
+        const districtIds = districtLocations?.map(l => l.id) || []
+        if (districtIds.length > 0) {
+          query = query.in("from_location_id", districtIds)
         }
       } else if (isHOExecutive) {
         // HO Executive approves regional requests
