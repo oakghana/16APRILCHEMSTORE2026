@@ -73,7 +73,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
   const [deactivatedUsers, setDeactivatedUsers] = useState<User[]>([])
   const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [filteredUsers, setFilteredUsers] = useState<User[]>([])
-  const [activeTab, setActiveTab] = useState("active")
+  const [activeTab, setActiveTab] = useState(staffMode ? "mystaff" : "active")
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([])
@@ -987,16 +987,20 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
       <CardContent className="space-y-4">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="mb-2">
-            <TabsTrigger value="active">
-              Active
-              <Badge variant="secondary" className="ml-2 text-xs">{filteredUsers.length}</Badge>
-            </TabsTrigger>
-            <TabsTrigger value="deactivated">
-              Deactivated
-              {deactivatedUsers.length > 0 && (
-                <Badge variant="outline" className="ml-2 text-xs">{deactivatedUsers.length}</Badge>
-              )}
-            </TabsTrigger>
+            {!staffMode && (
+              <>
+                <TabsTrigger value="active">
+                  Active
+                  <Badge variant="secondary" className="ml-2 text-xs">{filteredUsers.length}</Badge>
+                </TabsTrigger>
+                <TabsTrigger value="deactivated">
+                  Deactivated
+                  {deactivatedUsers.length > 0 && (
+                    <Badge variant="outline" className="ml-2 text-xs">{deactivatedUsers.length}</Badge>
+                  )}
+                </TabsTrigger>
+              </>
+            )}
             {canViewMyStaff && (
               <TabsTrigger value="mystaff">
                 My Staff
@@ -1007,7 +1011,8 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
             )}
           </TabsList>
 
-          <TabsContent value="active" className="space-y-4">
+          {!staffMode && (
+            <TabsContent value="active" className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Search className="h-4 w-4 text-muted-foreground" />
@@ -1171,8 +1176,10 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
           />
         </div>
           </TabsContent>
+          )}
 
-          <TabsContent value="deactivated">
+          {!staffMode && (
+            <TabsContent value="deactivated">
             {deactivatedLoading ? (
               <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated users...</div>
             ) : deactivatedUsers.length === 0 ? (
@@ -1225,6 +1232,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
               </div>
             )}
           </TabsContent>
+          )}
 
           {/* My Staff Tab - For supervisors to view/edit their subordinates */}
           {canViewMyStaff && (
