@@ -177,6 +177,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
 
+  const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
+    user?.user_roles?.name === "Research" ||
+    user?.user_roles?.name === "QA Research" ||
+    user?.user_roles?.name === "Research Officer"
+
   const canSeeTransfersTab = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
     isHeadOfficeExecutive ||
@@ -195,7 +200,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
     user?.user_roles?.name === "Regional Manager"
 
-  // Inspection team: the four roles that must confirm batch inspections
+  // Inspection team: the roles that must confirm batch inspections
   // Note: Security Officer is NOT part of the inspection team - they have read-only audit access
   const isInspectionTeamMember = user?.user_roles?.name === "Audit" ||
     user?.user_roles?.name === "Audit Inspector" ||
@@ -206,7 +211,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Security Manager" ||
     user?.user_roles?.name === "Security Role" ||
     user?.user_roles?.name === "User Department" ||
-    user?.user_roles?.name === "User Department Inspector"
+    user?.user_roles?.name === "User Department Inspector" ||
+    isResearchStaff
 
   useEffect(() => {
     loadDashboardStats()
@@ -554,12 +560,19 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isInspectionTeamMember ? (
-                  // Inspection team sees only Batch Inspection + Requisitions
+                  // Inspection team sees Batch Inspection + Confirmations + Requisitions
+                  // Research Staff additionally sees Confirmations for their oversight role
                   <>
                     <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
                       <ClipboardCheck className="h-3 w-3 mr-1" />
                       Batch Inspection
                     </TabsTrigger>
+                    {isResearchStaff && (
+                      <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        Confirmations
+                      </TabsTrigger>
+                    )}
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
@@ -738,12 +751,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Batch Inspection — Multi-party joint inspection */}
-                    {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
-                      <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
-                        Batch Inspection
-                      </TabsTrigger>
-                    )}
+                  {/* Batch Inspection — Multi-party joint inspection */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
+                    <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
+                      Batch Inspection
+                    </TabsTrigger>
+                  )}
 
                     {/* Tally Card — Head Office Central Storekeeper only */}
                     {isHOCentralKeeper && (
@@ -973,8 +986,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — NOT for HO Executive or HO Account Head */}
-                  {(isKeeperRole || isRegionalOrDistrictStoreUser) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
+                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (for oversight) */}
+                  {(isKeeperRole || isRegionalOrDistrictStoreUser || isResearchStaff) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
                     </TabsContent>
@@ -1009,8 +1022,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Batch Inspection Module */}
-                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
+                  {/* Batch Inspection Module — Inspection team + Research Staff */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper || isResearchStaff) && (
                     <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                       <BatchInspectionRequest />
                     </TabsContent>
