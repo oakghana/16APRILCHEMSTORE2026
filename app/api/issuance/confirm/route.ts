@@ -135,8 +135,7 @@ export async function POST(req: Request) {
     const { error: updateIssuanceErr } = await supabase
       .from('chemical_issuances')
       .update({
-        confirmed: true,
-        confirmed_at: new Date().toISOString()
+        confirmed: true
       })
       .eq('id', issuanceId)
 
