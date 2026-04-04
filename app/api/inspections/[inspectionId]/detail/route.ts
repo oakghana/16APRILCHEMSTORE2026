@@ -95,7 +95,7 @@ export async function GET(
       })
     )
 
-    // Fetch inspection batches with chemical names
+    // Fetch inspection batches with chemical names and inspection entries
     const { data: batches } = await supabaseAdmin
       .from('inspection_batches')
       .select(`
@@ -105,7 +105,13 @@ export async function GET(
         is_locked,
         locked_at,
         chemical_id,
-        chemicals!inspection_batches_chemical_id_fkey(name, measurement_unit)
+        chemicals!inspection_batches_chemical_id_fkey(name, measurement_unit),
+        inspection_entries(
+          id,
+          quantity_inspected,
+          submitted_at,
+          submitted_by
+        )
       `)
       .eq('inspection_id', inspectionId)
 

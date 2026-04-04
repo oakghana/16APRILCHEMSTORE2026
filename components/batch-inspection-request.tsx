@@ -90,19 +90,34 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get batches from inspections that are completed or have been unlocked
-      const { data: inspectedBatches } = await supabase
+      // Get chemicals that have been inspected and completed
+      // Join with inspection_requests to only get completed inspections
+      const { data: completedInspections } = await supabase
         .from('inspection_batches')
-        .select('chemical_id, location_id, inspection_id, unlocked_at, status, inspection_requests!inner(status)')
-        .or('unlocked_at.not.is.null,status.eq.completed,inspection_requests.status.eq.completed')
+        .select('chemical_id, location_id')
+        .eq('is_locked', true)
 
-      const inspectedKeys = new Set(
-        (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
+      // Also get chemicals that are currently being inspected (in pending/scheduled requests)
+      const { data: pendingInspections } = await supabase
+        .from('inspection_batches')
+        .select('chemical_id, location_id, inspection_id, inspection_requests(status)')
+        .eq('is_locked', true)
+
+      // Build sets of inspected chemical-location combinations
+      const completedKeys = new Set(
+        (completedInspections || []).map(b => `${b.chemical_id}-${b.location_id}`)
       )
 
+      const pendingKeys = new Set(
+        (pendingInspections || [])
+          .filter((b: any) => b.inspection_requests?.status === 'pending' || b.inspection_requests?.status === 'scheduled')
+          .map(b => `${b.chemical_id}-${b.location_id}`)
+      )
+
+      // Filter out chemicals that are either completed or currently being inspected
       const uninspectedBatches = (allStock || []).filter(stock => {
         const key = `${stock.chemical_id}-${stock.location_id}`
-        return !inspectedKeys.has(key)
+        return !completedKeys.has(key) && !pendingKeys.has(key)
       })
 
       setBatches(uninspectedBatches)
@@ -164,8 +179,8 @@ export function BatchInspectionRequest() {
   }
 
   const handleOpenDialog = () => {
-    const allBatchIds = batches.map((batch: any) => `${batch.chemical_id}-${batch.location_id}`)
-    setSelectedBatches(allBatchIds)
+    // Don't pre-select all batches - let user choose
+    setSelectedBatches([])
     setIsOpen(true)
   }
 
@@ -445,9 +460,12 @@ export function BatchInspectionRequest() {
           {/* Smart pick notice */}
           <div className="flex items-start gap-2.5 rounded-lg border border-purple-200 bg-purple-50 p-3">
             <AlertTriangle className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-purple-800 leading-relaxed">
-              Already-inspected items are hidden. Select the chemicals to lock for this inspection session.
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-purple-900">Per-Chemical Inspection Required</p>
+              <p className="text-xs text-purple-800 leading-relaxed">
+                Select individual chemicals for inspection. Already-inspected chemicals are hidden from this list. If a batch contains multiple chemicals, each must be inspected separately. Single-chemical batches can proceed as normal.
+              </p>
+            </div>
           </div>
 
           {batches.length === 0 ? (
@@ -461,13 +479,12 @@ export function BatchInspectionRequest() {
               {/* Batch list */}
               <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                 {batches.map(batch => {
-                  const batchKey = `${batch.chemical_id}-${batch.location_id}`
-                  const isSelected = selectedBatches.includes(batchKey)
+                  const isSelected = selectedBatches.includes(batch.id)
                   return (
                     <button
                       key={batch.id}
                       type="button"
-                      onClick={() => handleToggleBatch(batchKey)}
+                      onClick={() => handleToggleBatch(batch.id)}
                       className={cn(
                         'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border text-left transition-all',
                         isSelected

@@ -197,8 +197,9 @@ export default function BatchInspectionDetailPage() {
       </div>
 
       <Tabs defaultValue="details" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
+        <TabsList className="grid w-full grid-cols-5">
           <TabsTrigger value="details">Details</TabsTrigger>
+          <TabsTrigger value="inspected">Inspected Items</TabsTrigger>
           <TabsTrigger value="confirmations">Confirmations</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
           <TabsTrigger value="rates" disabled={!allConfirmed}>Rate Entry</TabsTrigger>
@@ -259,24 +260,39 @@ export default function BatchInspectionDetailPage() {
                 </div>
               </div>
 
-              {/* Batches Section */}
+              {/* Batches Section - Now showing what was inspected */}
               {inspection.inspection_batches && inspection.inspection_batches.length > 0 && (
                 <div className="border-t pt-6">
-                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-3">
-                    <Package className="h-4 w-4" /> Batches Under Inspection
+                  <p className="text-sm font-medium text-muted-foreground flex items-center gap-2 mb-4">
+                    <Package className="h-4 w-4" /> Chemicals Inspected
                   </p>
-                  <div className="space-y-2">
-                    {inspection.inspection_batches.map((batch: any) => (
-                      <div key={batch.id} className="flex items-center justify-between p-3 bg-slate-50 rounded-lg border">
-                        <div>
-                          <p className="font-medium text-sm">{batch.chemicals?.name || 'Unknown Chemical'}</p>
-                          <p className="text-xs text-muted-foreground">Batch: {batch.batch_number} &middot; Qty: {batch.expected_quantity} {batch.chemicals?.measurement_unit || ''}</p>
+                  <div className="space-y-3">
+                    {inspection.inspection_batches.map((batch: any) => {
+                      // Get actual inspected quantity from inspection_entries
+                      const inspectedQty = batch.inspection_entries
+                        ? batch.inspection_entries.reduce((sum: number, entry: any) => sum + (entry.quantity_inspected || 0), 0)
+                        : batch.expected_quantity
+                      
+                      return (
+                        <div key={batch.id} className="flex items-start justify-between p-4 bg-gradient-to-r from-slate-50 to-blue-50 rounded-lg border border-blue-200">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-3 mb-2">
+                              <p className="font-semibold text-sm text-slate-900">{batch.chemicals?.name || 'Unknown Chemical'}</p>
+                              <Badge variant="outline" className={batch.is_locked ? 'bg-green-50 text-green-700 border-green-300' : 'bg-amber-50 text-amber-700 border-amber-300'}>
+                                {batch.is_locked ? 'Inspected' : 'Pending'}
+                              </Badge>
+                            </div>
+                            <div className="grid gap-2 text-xs text-muted-foreground">
+                              <div className="flex items-center gap-6">
+                                <span>Expected: <strong className="text-slate-700">{batch.expected_quantity} {batch.chemicals?.measurement_unit || ''}</strong></span>
+                                <span>Inspected: <strong className="text-green-700">{inspectedQty} {batch.chemicals?.measurement_unit || ''}</strong></span>
+                              </div>
+                              <p>Batch: {batch.batch_number}</p>
+                            </div>
+                          </div>
                         </div>
-                        <Badge variant="outline" className={batch.is_locked ? 'bg-green-50 text-green-700 border-green-300' : 'bg-amber-50 text-amber-700 border-amber-300'}>
-                          {batch.is_locked ? 'Locked' : 'Open'}
-                        </Badge>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}
@@ -325,7 +341,90 @@ export default function BatchInspectionDetailPage() {
           </Card>
         </TabsContent>
 
-        {/* Confirmations Tab */}
+        {/* Inspected Items Tab */}
+        <TabsContent value="inspected" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Chemicals & Quantities Inspected</CardTitle>
+              <CardDescription>Summary of chemicals inspected by the inspection team with actual quantities inspected</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {inspection.inspection_batches && inspection.inspection_batches.length > 0 ? (
+                <div className="space-y-4">
+                  {inspection.inspection_batches.map((batch: any) => {
+                    const inspectedQty = batch.inspection_entries
+                      ? batch.inspection_entries.reduce((sum: number, entry: any) => sum + (entry.quantity_inspected || 0), 0)
+                      : 0
+                    const completionPercentage = batch.expected_quantity > 0
+                      ? Math.round((inspectedQty / batch.expected_quantity) * 100)
+                      : 0
+
+                    return (
+                      <Card key={batch.id} className="border-l-4 border-l-blue-500 bg-gradient-to-r from-blue-50 to-transparent">
+                        <CardContent className="pt-6">
+                          <div className="space-y-3">
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-semibold text-lg text-slate-900">{batch.chemicals?.name || 'Unknown Chemical'}</h4>
+                                <p className="text-sm text-muted-foreground mt-1">Batch Number: {batch.batch_number}</p>
+                              </div>
+                              <Badge className={batch.is_locked ? 'bg-green-600 text-white' : 'bg-amber-600 text-white'}>
+                                {batch.is_locked ? 'Completed' : 'In Progress'}
+                              </Badge>
+                            </div>
+
+                            <div className="grid gap-4 md:grid-cols-3">
+                              <div className="bg-white rounded-lg p-3 border border-slate-200">
+                                <p className="text-xs font-medium text-muted-foreground mb-1">Expected Quantity</p>
+                                <p className="text-2xl font-bold text-slate-900">
+                                  {batch.expected_quantity} <span className="text-sm font-normal text-muted-foreground">{batch.chemicals?.measurement_unit || ''}</span>
+                                </p>
+                              </div>
+
+                              <div className="bg-white rounded-lg p-3 border border-green-200">
+                                <p className="text-xs font-medium text-green-700 mb-1">Inspected Quantity</p>
+                                <p className="text-2xl font-bold text-green-700">
+                                  {inspectedQty} <span className="text-sm font-normal text-green-600">{batch.chemicals?.measurement_unit || ''}</span>
+                                </p>
+                              </div>
+
+                              <div className="bg-white rounded-lg p-3 border border-blue-200">
+                                <p className="text-xs font-medium text-blue-700 mb-1">Completion %</p>
+                                <p className="text-2xl font-bold text-blue-700">{completionPercentage}%</p>
+                              </div>
+                            </div>
+
+                            {batch.inspection_entries && batch.inspection_entries.length > 0 && (
+                              <div className="border-t pt-3 mt-3">
+                                <p className="text-xs font-semibold text-muted-foreground mb-2">Inspection Entries ({batch.inspection_entries.length})</p>
+                                <div className="space-y-1">
+                                  {batch.inspection_entries.map((entry: any, idx: number) => (
+                                    <div key={entry.id} className="flex justify-between items-center text-xs bg-slate-50 p-2 rounded">
+                                      <span className="text-muted-foreground">Entry {idx + 1}</span>
+                                      <span className="font-medium">{entry.quantity_inspected} {batch.chemicals?.measurement_unit || ''}</span>
+                                      {entry.submitted_at && (
+                                        <span className="text-xs text-muted-foreground">{formatDateTimeToDDMMYYYY(entry.submitted_at)}</span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="text-center py-8">
+                  <Package className="h-12 w-12 text-muted-foreground mx-auto mb-2 opacity-50" />
+                  <p className="text-muted-foreground">No chemicals have been inspected yet for this batch.</p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
         <TabsContent value="confirmations" className="space-y-4">
           <Alert>
             <Info className="h-4 w-4" />
