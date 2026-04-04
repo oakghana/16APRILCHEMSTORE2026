@@ -70,7 +70,8 @@ export function LocationFilteredUserSelect({
               name
             ),
             qcc_locations (
-              name
+              name,
+              region_id
             ),
             qcc_regions (
               id,
@@ -99,15 +100,28 @@ export function LocationFilteredUserSelect({
 
         // Apply location/region filtering if not HO Executive
         if (!isHOExecutive && user) {
-          filteredUsers = filteredUsers.filter((u) => {
-            // Include users from same location
-            if (u.location_id === user.location_id) return true
-            // Include users from same region
-            if (u.qcc_regions?.id === user.qcc_regions?.id) return true
-            // Include HO Executive for approval chain
-            if (u.user_roles?.name === 'Head Office Executive') return true
-            return false
-          })
+          // Regional Store Keeper sees all staff in their region
+          if (user.user_roles?.name === 'Regional Store Keeper' && user.qcc_locations?.region_id) {
+            console.log("[v0] RSK filtering users by region:", user.qcc_locations.region_id)
+            filteredUsers = filteredUsers.filter((u) => {
+              // Include users from same region
+              if (u.qcc_locations?.region_id === user.qcc_locations?.region_id) return true
+              // Include HO Executive for approval chain
+              if (u.user_roles?.name === 'Head Office Executive') return true
+              return false
+            })
+          } else {
+            // Other roles use original logic
+            filteredUsers = filteredUsers.filter((u) => {
+              // Include users from same location
+              if (u.location_id === user.location_id) return true
+              // Include users from same region
+              if (u.qcc_regions?.id === user.qcc_regions?.id) return true
+              // Include HO Executive for approval chain
+              if (u.user_roles?.name === 'Head Office Executive') return true
+              return false
+            })
+          }
         }
 
         setUsers(filteredUsers)

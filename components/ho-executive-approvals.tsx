@@ -243,38 +243,12 @@ export function HOExecutiveApprovals() {
           }
         }
       } else if (isRegionalSK && userLocationId) {
-        // Regional Store Keeper sees RM-approved requests from ALL staff in their region not yet processed by RSK
-        // Get the RSK's region first
-        const { data: rskLocation } = await supabase
-          .from("qcc_locations")
-          .select("region_id, qcc_regions(id, name)")
-          .eq("id", userLocationId)
-          .single()
-
-        const rskRegionId = rskLocation?.region_id
-
-        if (rskRegionId) {
-          // Get all locations (districts/zones/HQ) in this region
-          const { data: locationsInRegion } = await supabase
-            .from("qcc_locations")
-            .select("id")
-            .eq("region_id", rskRegionId)
-
-          const locationIds = locationsInRegion?.map(l => l.id) || []
-          console.log("[v0] RSK Region ID:", rskRegionId, "Locations in region:", locationIds)
-
-          // Regional Store Keeper sees:
-          // 1. Regional requisitions from any location in their region
-          // 2. That have been approved by Regional Manager
-          // 3. Not yet processed by RSK
-          if (locationIds.length > 0) {
-            workflowQuery = workflowQuery
-              .in("requester_location_id", locationIds)
-              .eq("request_type", "regional_requisition")
-              .eq("regional_manager_approval", "approved")
-              .is("regional_store_keeper_approval", null)
-          }
-        }
+        // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
+        workflowQuery = workflowQuery
+          .eq("request_type", "regional_requisition")
+          .eq("requester_location_id", userLocationId)
+          .eq("regional_manager_approval", "approved")
+          .is("regional_store_keeper_approval", null)
       } else if (isDistrictOfficer && userLocationId) {
         // District Officer sees district_requisition requests from their location with no DO approval yet
         // Excludes requests they submitted themselves — a user cannot approve their own submission
