@@ -165,17 +165,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
 
-  const isHOHeadOfDepartment = user?.user_roles?.name === "Head Office Head of Department"
+  const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
 
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
 
-  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
+  const isRegionalManager = user?.user_roles?.name?.toLowerCase().includes("regional manager")
 
-  const isSecurityOfficer = user?.user_roles?.name === "Security Officer"
+  const isSecurityOfficer = user?.user_roles?.name?.toLowerCase().includes("security officer")
 
-  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
+  const isDistrictOfficer = user?.user_roles?.name?.toLowerCase().includes("district officer")
 
-  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
+  const isZonalOfficer = user?.user_roles?.name?.toLowerCase().includes("zonal")
 
   const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
     user?.user_roles?.name === "Research" ||
@@ -636,10 +636,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                      <Users className="h-3 w-3 mr-1" />
-                      My Staff
-                    </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
                   // Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs
@@ -666,10 +662,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
-                    </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                      <Users className="h-3 w-3 mr-1" />
-                      My Staff
                     </TabsTrigger>
                   </>
                 ) : (
@@ -702,10 +694,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         </TabsTrigger>
                         <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                           Requisitions
-                        </TabsTrigger>
-                        <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                          <Users className="h-3 w-3 mr-1" />
-                          My Staff
                         </TabsTrigger>
                       </>
                     )}
@@ -1041,7 +1029,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Chemical Requisition Form — NOT for HO Executive or HO Account Head */}
+                  {/* Chemical Requisition Form �� NOT for HO Executive or HO Account Head */}
                   {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
                       <ChemicalRequisitionForm
@@ -1082,7 +1070,32 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* My Staff Tab — for RM, HOD, DO, Zonal Officer */}
                   {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
                     <TabsContent value="my-staff" className="mt-0 space-y-4">
-                      <ModernStaffUsageDashboard />
+                      <div className="space-y-4">
+                        <div>
+                          <h2 className="text-xl font-semibold text-foreground">My Staff</h2>
+                          <p className="text-sm text-muted-foreground">
+                            View staff usage and manage staff in your location
+                          </p>
+                        </div>
+                        <Tabs defaultValue="usage-dashboard" className="w-full">
+                          <TabsList className="grid w-full max-w-md grid-cols-2">
+                            <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm">
+                              <TrendingUp className="h-3 w-3 mr-1" />
+                              Usage Dashboard
+                            </TabsTrigger>
+                            <TabsTrigger value="staff-list" className="text-xs md:text-sm">
+                              <Users className="h-3 w-3 mr-1" />
+                              Staff Management
+                            </TabsTrigger>
+                          </TabsList>
+                          <TabsContent value="usage-dashboard" className="mt-4">
+                            <ModernStaffUsageDashboard />
+                          </TabsContent>
+                          <TabsContent value="staff-list" className="mt-4">
+                            <UserManagement staffMode={true} />
+                          </TabsContent>
+                        </Tabs>
+                      </div>
                     </TabsContent>
                   )}
 

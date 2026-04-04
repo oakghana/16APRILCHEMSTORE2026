@@ -63,12 +63,17 @@ interface Location {
   }
 }
 
-export function UserManagement() {
+interface UserManagementProps {
+  /** Staff mode hides Add/Export/Import but allows editing location, region, status, and deleting */
+  staffMode?: boolean
+}
+
+export function UserManagement({ staffMode = false }: UserManagementProps) {
   const [users, setUsers] = useState<User[]>([])
   const [deactivatedUsers, setDeactivatedUsers] = useState<User[]>([])
   const [deactivatedLoading, setDeactivatedLoading] = useState(false)
   const [filteredUsers, setFilteredUsers] = useState<User[]>([])
-  const [activeTab, setActiveTab] = useState("active")
+  const [activeTab, setActiveTab] = useState(staffMode ? "mystaff" : "active")
   const [roles, setRoles] = useState<Role[]>([])
   const [locations, setLocations] = useState<Location[]>([])
   const [departments, setDepartments] = useState<{ id: number; name: string }[]>([])
@@ -171,10 +176,52 @@ export function UserManagement() {
     try {
       const supabase = createClient()
 
-      const { data: usersData, error: usersError } = await supabase
+      // Get current user from localStorage to scope the query
+      const storedUser = localStorage.getItem("qcc_user")
+      const currentUserData = storedUser ? JSON.parse(storedUser) : null
+
+      // Fetch current user's full profile with role to determine scope
+      let scopedCurrentUser: any = null
+      if (currentUserData?.id) {
+        const { data: cu } = await supabase
+          .from("qcc_users")
+          .select("*, user_roles(*)")
+          .eq("id", currentUserData.id)
+          .single()
+        scopedCurrentUser = cu
+      }
+
+      let query = supabase
         .from("qcc_users")
         .select("*")
+        .eq("is_deactivated", false)
         .order("created_at", { ascending: false })
+
+      // Scope to the viewer's location/region/zone based on their role
+      if (scopedCurrentUser) {
+        const roleName = scopedCurrentUser.user_roles?.name?.toLowerCase() || ""
+        if (roleName.includes("regional manager")) {
+          // Regional Manager sees only users in their region
+          if (scopedCurrentUser.region_id) {
+            query = query.eq("region_id", scopedCurrentUser.region_id)
+          }
+        } else if (roleName.includes("district officer")) {
+          // District Officer sees only users at their location
+          if (scopedCurrentUser.location_id) {
+            query = query.eq("location_id", scopedCurrentUser.location_id)
+          }
+        } else if (roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department")) {
+          // Zonal Officer/Head and HOD see users in their zone or department location
+          if (scopedCurrentUser.zone_id) {
+            query = query.eq("zone_id", scopedCurrentUser.zone_id)
+          } else if (scopedCurrentUser.location_id) {
+            query = query.eq("location_id", scopedCurrentUser.location_id)
+          }
+        }
+        // Admin/Executive roles see all users — no filter applied
+      }
+
+      const { data: usersData, error: usersError } = await query
 
       if (usersError) {
         console.error("Error loading users:", usersError)
@@ -209,7 +256,6 @@ export function UserManagement() {
         qcc_locations: locationsMap.get(user.location_id) || null,
       }))
 
-      console.log("[v0] Users loaded successfully:", enrichedUsers.length)
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)
@@ -328,12 +374,21 @@ export function UserManagement() {
         query = query.eq("department", currentUser.department)
       } else if (roleName.includes("regional manager")) {
         // Regional Manager sees users in their region
+        if (!currentUser.region_id) {
+          throw new Error("Regional Manager must have a region_id configured")
+        }
         query = query.eq("region_id", currentUser.region_id)
       } else if (roleName.includes("district officer")) {
         // District Officer sees users at their location
+        if (!currentUser.location_id) {
+          throw new Error("District Officer must have a location_id configured")
+        }
         query = query.eq("location_id", currentUser.location_id)
       } else if (roleName.includes("zonal")) {
         // Zonal Officer/Head sees users in their zone
+        if (!currentUser.zone_id) {
+          throw new Error("Zonal Officer must have a zone_id configured")
+        }
         query = query.eq("zone_id", currentUser.zone_id)
       }
       
@@ -560,11 +615,39 @@ export function UserManagement() {
     try {
       setDeactivatedLoading(true)
       const supabase = createClient()
-      const { data: usersData, error } = await supabase
+
+      // Scope deactivated users to the viewer's location/region
+      const storedUser = localStorage.getItem("qcc_user")
+      const currentUserData = storedUser ? JSON.parse(storedUser) : null
+      let scopedCurrentUser: any = null
+      if (currentUserData?.id) {
+        const { data: cu } = await supabase
+          .from("qcc_users")
+          .select("*, user_roles(*)")
+          .eq("id", currentUserData.id)
+          .single()
+        scopedCurrentUser = cu
+      }
+
+      let query = supabase
         .from("qcc_users")
         .select("*")
         .eq("is_deactivated", true)
         .order("full_name")
+
+      if (scopedCurrentUser) {
+        const roleName = scopedCurrentUser.user_roles?.name?.toLowerCase() || ""
+        if (roleName.includes("regional manager") && scopedCurrentUser.region_id) {
+          query = query.eq("region_id", scopedCurrentUser.region_id)
+        } else if (roleName.includes("district officer") && scopedCurrentUser.location_id) {
+          query = query.eq("location_id", scopedCurrentUser.location_id)
+        } else if ((roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department"))) {
+          if (scopedCurrentUser.zone_id) query = query.eq("zone_id", scopedCurrentUser.zone_id)
+          else if (scopedCurrentUser.location_id) query = query.eq("location_id", scopedCurrentUser.location_id)
+        }
+      }
+
+      const { data: usersData, error } = await query
       if (error) throw error
 
       const { data: rolesData } = await supabase.from("user_roles").select("*")
@@ -663,56 +746,60 @@ export function UserManagement() {
           </div>
           {/* Toolbar: Export / Import / Add User / Theme toggle — all in one row */}
           <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const supabase = createClient()
-                const { data, error } = await supabase.from("qcc_users").select("*")
-                if (error) { toast.error("Error exporting users: " + error.message); return }
-                const csvRows = [
-                  ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
-                  ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
-                ]
-                const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
-                const blob = new Blob([csvContent], { type: "text/csv" })
-                const url = window.URL.createObjectURL(blob)
-                const a = document.createElement("a"); a.href = url; a.download = "users.csv"
-                document.body.appendChild(a); a.click(); document.body.removeChild(a)
-                window.URL.revokeObjectURL(url)
-              }}
-              className="gap-2"
-            >
-              Export CSV
-            </Button>
-
-            <Button size="sm" variant="outline" asChild className="gap-2">
-              <label className="cursor-pointer">
-                Import CSV
-                <input
-                  type="file"
-                  accept=".csv"
-                  style={{ display: "none" }}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0]; if (!file) return
-                    const text = await file.text()
-                    const lines = text.split("\n").filter(Boolean)
-                    const [header, ...rows] = lines
-                    const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
-                    const users = rows.map((row) => {
-                      const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
-                      const obj: Record<string,string> = {}
-                      columns.forEach((col, idx) => { obj[col] = values[idx] })
-                      return obj
-                    })
+            {!staffMode && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
                     const supabase = createClient()
-                    const { error } = await supabase.from("qcc_users").insert(users)
-                    if (error) { toast.error("Error importing users: " + error.message) }
-                    else { toast.success("Users imported successfully!"); loadUsers() }
+                    const { data, error } = await supabase.from("qcc_users").select("*")
+                    if (error) { toast.error("Error exporting users: " + error.message); return }
+                    const csvRows = [
+                      ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
+                      ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
+                    ]
+                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
+                    const blob = new Blob([csvContent], { type: "text/csv" })
+                    const url = window.URL.createObjectURL(blob)
+                    const a = document.createElement("a"); a.href = url; a.download = "users.csv"
+                    document.body.appendChild(a); a.click(); document.body.removeChild(a)
+                    window.URL.revokeObjectURL(url)
                   }}
-                />
-              </label>
-            </Button>
+                  className="gap-2"
+                >
+                  Export CSV
+                </Button>
+
+                <Button size="sm" variant="outline" asChild className="gap-2">
+                  <label className="cursor-pointer">
+                    Import CSV
+                    <input
+                      type="file"
+                      accept=".csv"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]; if (!file) return
+                        const text = await file.text()
+                        const lines = text.split("\n").filter(Boolean)
+                        const [header, ...rows] = lines
+                        const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
+                        const users = rows.map((row) => {
+                          const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
+                          const obj: Record<string,string> = {}
+                          columns.forEach((col, idx) => { obj[col] = values[idx] })
+                          return obj
+                        })
+                        const supabase = createClient()
+                        const { error } = await supabase.from("qcc_users").insert(users)
+                        if (error) { toast.error("Error importing users: " + error.message) }
+                        else { toast.success("Users imported successfully!"); loadUsers() }
+                      }}
+                    />
+                  </label>
+                </Button>
+              </>
+            )}
 
             <div className="flex-1" />
 
@@ -726,18 +813,20 @@ export function UserManagement() {
               {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </Button>
 
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingUser(null)
-                setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
-                setDialogOpen(true)
-              }}
-              className="gap-2 bg-primary hover:bg-primary/90"
-            >
-              <Plus className="h-4 w-4" />
-              Add User
-            </Button>
+            {!staffMode && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingUser(null)
+                  setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
+                  setDialogOpen(true)
+                }}
+                className="gap-2 bg-primary hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                Add User
+              </Button>
+            )}
           </div>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -758,6 +847,11 @@ export function UserManagement() {
                 </div>
               </DialogHeader>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {staffMode && editingUser && (
+                  <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
+                    You can update name, email, and employee ID. Location, region, status, and deletion are restricted.
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="full_name" className="text-sm font-medium flex items-center gap-2">
                     <Users className="h-4 w-4 text-muted-foreground" />
@@ -809,6 +903,7 @@ export function UserManagement() {
                     placeholder="Select role"
                     searchPlaceholder="Search roles..."
                     emptyMessage="No roles found."
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
                 <div className="space-y-2">
@@ -826,6 +921,7 @@ export function UserManagement() {
                     placeholder="Select location"
                     searchPlaceholder="Search locations..."
                     emptyMessage="No locations found."
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
 
@@ -845,6 +941,7 @@ export function UserManagement() {
                         placeholder="Select zone"
                         searchPlaceholder="Search zones..."
                         emptyMessage="No zones found."
+                        disabled={staffMode && !!editingUser}
                       />
                     </div>
                   ) : null
@@ -899,16 +996,20 @@ export function UserManagement() {
       <CardContent className="space-y-4">
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="mb-2">
-            <TabsTrigger value="active">
-              Active
-              <Badge variant="secondary" className="ml-2 text-xs">{filteredUsers.length}</Badge>
-            </TabsTrigger>
-            <TabsTrigger value="deactivated">
-              Deactivated
-              {deactivatedUsers.length > 0 && (
-                <Badge variant="outline" className="ml-2 text-xs">{deactivatedUsers.length}</Badge>
-              )}
-            </TabsTrigger>
+            {!staffMode && (
+              <>
+                <TabsTrigger value="active">
+                  Active
+                  <Badge variant="secondary" className="ml-2 text-xs">{filteredUsers.length}</Badge>
+                </TabsTrigger>
+                <TabsTrigger value="deactivated">
+                  Deactivated
+                  {deactivatedUsers.length > 0 && (
+                    <Badge variant="outline" className="ml-2 text-xs">{deactivatedUsers.length}</Badge>
+                  )}
+                </TabsTrigger>
+              </>
+            )}
             {canViewMyStaff && (
               <TabsTrigger value="mystaff">
                 My Staff
@@ -919,7 +1020,8 @@ export function UserManagement() {
             )}
           </TabsList>
 
-          <TabsContent value="active" className="space-y-4">
+          {!staffMode && (
+            <TabsContent value="active" className="space-y-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-2 flex-1 max-w-sm">
             <Search className="h-4 w-4 text-muted-foreground" />
@@ -1051,6 +1153,7 @@ export function UserManagement() {
                       }}
                       className="h-8 w-8 p-0"
                       title={row.status === "active" ? "Deactivate user" : "Activate user"}
+                      disabled={staffMode}
                     >
                       <RotateCcw className="h-4 w-4" />
                     </Button>
@@ -1060,6 +1163,7 @@ export function UserManagement() {
                       onClick={(e) => { e.stopPropagation(); handleDelete(row.id) }}
                       className="h-8 w-8 p-0 text-destructive hover:text-destructive"
                       title="Delete user"
+                      disabled={staffMode}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -1081,8 +1185,10 @@ export function UserManagement() {
           />
         </div>
           </TabsContent>
+          )}
 
-          <TabsContent value="deactivated">
+          {!staffMode && (
+            <TabsContent value="deactivated">
             {deactivatedLoading ? (
               <div className="flex items-center justify-center py-8 text-muted-foreground">Loading deactivated users...</div>
             ) : deactivatedUsers.length === 0 ? (
@@ -1135,6 +1241,7 @@ export function UserManagement() {
               </div>
             )}
           </TabsContent>
+          )}
 
           {/* My Staff Tab - For supervisors to view/edit their subordinates */}
           {canViewMyStaff && (
