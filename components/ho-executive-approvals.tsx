@@ -211,11 +211,37 @@ export function HOExecutiveApprovals() {
 
       // Filter based on user role
       if (isRegionalManager && userLocationId) {
-        // Regional Manager sees regional_requisition requests from their location with no RM approval yet
-        workflowQuery = workflowQuery
-          .eq("request_type", "regional_requisition")
-          .eq("requester_location_id", userLocationId)
-          .is("regional_manager_approval", null)
+        // Regional Manager sees requisitions from ALL districts in their region
+        // Get the RM's region first, then fetch their location's region ID
+        const { data: rmLocation } = await supabase
+          .from("qcc_locations")
+          .select("region_id, qcc_regions(id, name)")
+          .eq("id", userLocationId)
+          .single()
+
+        const rmRegionId = rmLocation?.region_id
+
+        if (rmRegionId) {
+          // Get all districts/zones in this region
+          const { data: locationsInRegion } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("region_id", rmRegionId)
+
+          const locationIds = locationsInRegion?.map(l => l.id) || []
+          console.log("[v0] RM Region ID:", rmRegionId, "Locations in region:", locationIds)
+
+          // Regional Manager sees:
+          // 1. Requests from any location in their region
+          // 2. That are district or regional requisitions
+          // 3. With no RM approval yet
+          if (locationIds.length > 0) {
+            workflowQuery = workflowQuery
+              .in("requester_location_id", locationIds)
+              .in("request_type", ["district_requisition", "regional_requisition"])
+              .is("regional_manager_approval", null)
+          }
+        }
       } else if (isRegionalSK && userLocationId) {
         // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
         workflowQuery = workflowQuery
@@ -266,6 +292,7 @@ export function HOExecutiveApprovals() {
       if (wfError) {
         console.error("[v0] Error loading workflow requests:", wfError)
       } else {
+        console.log("[v0] Workflows found:", workflows?.length, "Role:", userRole, "IsRM:", isRegionalManager)
         const mappedWorkflows = (workflows || []).map(w => ({
           ...w,
           requester_name: w.requester?.full_name || "Unknown",
