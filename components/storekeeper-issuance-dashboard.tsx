@@ -226,22 +226,22 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           }
         }))
         
-        // Fetch issuance status - check if this requisition is already in progress
-        let issuanceStatus = null
-        let issuanceRecord = null
+        // Fetch issuance status - check if this requisition has a store issue voucher
+        let issuanceStatus: string | null = null
+        let issuanceRecord: any = null
         try {
-          const { data: existingIssuance, error: issuanceErr } = await supabase
-            .from('issuance_records')
-            .select('id, status, issue_voucher_number')
+          const { data: existingVoucher } = await supabase
+            .from('store_issue_vouchers_new')
+            .select('id, voucher_number, stock_deducted')
             .eq('requisition_id', fullReq.id)
             .maybeSingle()
 
-          if (!issuanceErr && existingIssuance) {
-            issuanceStatus = existingIssuance.status
-            issuanceRecord = existingIssuance
+          if (existingVoucher) {
+            issuanceStatus = 'completed'
+            issuanceRecord = { issue_voucher_number: existingVoucher.voucher_number }
           }
         } catch {
-          // issuance_records table may not exist yet — silently skip
+          // silently skip
         }
 
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus, issuance_record: issuanceRecord }
@@ -968,8 +968,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                               disabled={
                                 req.status === 'inactive' ||
                                 req.issuance_status === 'completed' ||
-                                (req.inspection_status && req.inspection_status !== 'completed') ||
-                                (req.issuance_status && req.issuance_status !== 'completed')
+                                (req.inspection_status && req.inspection_status !== 'completed')
                               }
                             >
                               <FileText className="h-4 w-4" />
