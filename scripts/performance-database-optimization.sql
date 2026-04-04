@@ -1,108 +1,147 @@
--- Performance Optimization: Database Indexes
--- Add strategic indexes to improve query performance
+-- Performance Database Optimization Script
+-- Add strategic indexes for common queries in CHEMSTORE
 
--- Requisition indexes
-CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_status_created 
-ON chemical_requisitions(status, created_at DESC)
-WHERE status != 'cancelled';
-
-CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_requested_by 
-ON chemical_requisitions(requested_by, created_at DESC);
-
-CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_location_id 
-ON chemical_requisitions(location_id);
-
--- Requisition items indexes
-CREATE INDEX IF NOT EXISTS idx_requisition_items_requisition_id_chemical 
-ON requisition_items(requisition_id, chemical_id);
-
--- Chemical stock indexes
-CREATE INDEX IF NOT EXISTS idx_chemical_stock_location_current_stock 
-ON chemical_stock(location_id, current_stock)
-WHERE current_stock > 0;
-
+-- Chemical Stock Queries (High Priority)
 CREATE INDEX IF NOT EXISTS idx_chemical_stock_chemical_location 
-ON chemical_stock(chemical_id, location_id);
+  ON chemical_stock(chemical_id, location_id) 
+  WHERE current_stock > 0;
 
--- Inspection indexes
+CREATE INDEX IF NOT EXISTS idx_chemical_stock_location 
+  ON chemical_stock(location_id) 
+  WHERE current_stock > 0;
+
+-- Requisition Queries (High Priority)
+CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_requested_by_status 
+  ON chemical_requisitions(requested_by, status);
+
+CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_status_created 
+  ON chemical_requisitions(status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_location_status 
+  ON chemical_requisitions(location_id, status);
+
+-- Requisition Items Queries
+CREATE INDEX IF NOT EXISTS idx_requisition_items_requisition_chemical 
+  ON requisition_items(requisition_id, chemical_id);
+
+CREATE INDEX IF NOT EXISTS idx_requisition_items_chemical 
+  ON requisition_items(chemical_id);
+
+-- Inspection Queries (High Priority)
+CREATE INDEX IF NOT EXISTS idx_inspection_requests_location_status 
+  ON inspection_requests(location_id, status);
+
 CREATE INDEX IF NOT EXISTS idx_inspection_requests_status_created 
-ON inspection_requests(status, created_at DESC);
+  ON inspection_requests(status, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_inspection_batches_locked_status 
-ON inspection_batches(is_locked, inspection_id)
-WHERE is_locked = true;
+CREATE INDEX IF NOT EXISTS idx_inspection_batches_inspection_chemical 
+  ON inspection_batches(inspection_id, chemical_id);
 
 CREATE INDEX IF NOT EXISTS idx_inspection_batches_chemical_location 
-ON inspection_batches(chemical_id, location_id);
+  ON inspection_batches(chemical_id, location_id) 
+  WHERE is_locked = true;
 
--- Transfers indexes
-CREATE INDEX IF NOT EXISTS idx_chemical_transfers_status_created 
-ON chemical_transfers(status, created_at DESC);
+-- Chemical Issuance Queries
+CREATE INDEX IF NOT EXISTS idx_chemical_issuances_chemical_status 
+  ON chemical_issuances(chemical_id, authorization_status);
 
-CREATE INDEX IF NOT EXISTS idx_chemical_transfers_from_location 
-ON chemical_transfers(from_location_id);
+CREATE INDEX IF NOT EXISTS idx_chemical_issuances_from_to_location 
+  ON chemical_issuances(from_location_id, to_location_id);
 
-CREATE INDEX IF NOT EXISTS idx_chemical_transfers_to_location 
-ON chemical_transfers(to_location_id);
+-- Chemical Receipts Queries
+CREATE INDEX IF NOT EXISTS idx_chemical_receipts_chemical_location 
+  ON chemical_receipts(chemical_id, location_id) 
+  WHERE is_deactivated = false;
 
--- Issuance indexes
-CREATE INDEX IF NOT EXISTS idx_staff_chemical_issuance_status_date 
-ON staff_chemical_issuance(status, issuance_date DESC);
+CREATE INDEX IF NOT EXISTS idx_chemical_receipts_supplier 
+  ON chemical_receipts(supplier_id, receipt_date DESC);
 
-CREATE INDEX IF NOT EXISTS idx_staff_chemical_issuance_staff_location 
-ON staff_chemical_issuance(staff_id, issuance_location_id);
-
--- User indexes
-CREATE INDEX IF NOT EXISTS idx_users_role_active 
-ON users(role, is_active)
-WHERE is_active = true;
-
-CREATE INDEX IF NOT EXISTS idx_users_department_active 
-ON users(department_id, is_active)
-WHERE is_active = true;
-
--- Approval queue indexes
+-- Approval Queries
 CREATE INDEX IF NOT EXISTS idx_approval_queue_approver_status 
-ON approval_queue(approver_id, status)
-WHERE status IN ('pending', 'escalated');
+  ON approval_queue(approver_id, status);
 
-CREATE INDEX IF NOT EXISTS idx_approval_queue_request_id_status 
-ON approval_queue(approval_request_id, status);
+CREATE INDEX IF NOT EXISTS idx_approval_queue_requisition_status 
+  ON approval_queue(requisition_id, status);
 
--- Notification indexes
-CREATE INDEX IF NOT EXISTS idx_notifications_user_read_date 
-ON notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_authorization_requests_approver_status 
+  ON authorization_requests(approver_id, status);
 
--- Tally card indexes
-CREATE INDEX IF NOT EXISTS idx_tally_card_assignments_user_active 
-ON tally_card_assignments(user_id, is_active)
-WHERE is_active = true;
+-- User Activity Queries
+CREATE INDEX IF NOT EXISTS idx_qcc_users_location_role 
+  ON qcc_users(location_id, role_id) 
+  WHERE is_deactivated = false;
 
--- Soft delete indexes for efficient queries
-CREATE INDEX IF NOT EXISTS idx_chemical_stock_deleted_at 
-ON chemical_stock(deleted_at)
-WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_qcc_users_email 
+  ON qcc_users(email) 
+  WHERE is_deactivated = false;
 
-CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_deleted_at 
-ON chemical_requisitions(deleted_at)
-WHERE deleted_at IS NULL;
+-- Stock Transfer Queries
+CREATE INDEX IF NOT EXISTS idx_stock_transfer_requests_chemical_status 
+  ON stock_transfer_requests(chemical_id, status);
 
--- Composite indexes for common query patterns
-CREATE INDEX IF NOT EXISTS idx_chemical_requisitions_user_status_date 
-ON chemical_requisitions(requested_by, status, created_at DESC)
-WHERE deleted_at IS NULL;
+-- Staff Issuance Queries
+CREATE INDEX IF NOT EXISTS idx_staff_issuances_chemical_status 
+  ON staff_issuances(chemical_id, status) 
+  WHERE is_deactivated = false;
 
-CREATE INDEX IF NOT EXISTS idx_inspection_requests_status_date_location 
-ON inspection_requests(status, created_at DESC, location_id);
+CREATE INDEX IF NOT EXISTS idx_staff_issuances_issued_to 
+  ON staff_issuances(issued_to_staff_id, issue_date DESC) 
+  WHERE is_deactivated = false;
 
--- Analyze tables to update statistics
+-- Usage Logs Queries
+CREATE INDEX IF NOT EXISTS idx_chemical_usage_log_approval_status 
+  ON chemical_usage_log(approval_status, usage_date DESC);
+
+CREATE INDEX IF NOT EXISTS idx_staff_usage_records_approval_date 
+  ON staff_usage_records(approval_status, approval_timestamp DESC);
+
+-- Tally Card Queries
+CREATE INDEX IF NOT EXISTS idx_tally_cards_chemical_location 
+  ON tally_cards(chemical_id, location_id) 
+  WHERE is_active = true;
+
+CREATE INDEX IF NOT EXISTS idx_tally_entries_card 
+  ON tally_entries(card_id, entry_date DESC);
+
+-- Voucher Queries
+CREATE INDEX IF NOT EXISTS idx_store_receipt_vouchers_location_status 
+  ON store_receipt_vouchers(location_id, status);
+
+CREATE INDEX IF NOT EXISTS idx_store_issue_vouchers_requisition 
+  ON store_issue_vouchers_new(requisition_id, created_at DESC);
+
+-- Chemical Inspection Queries
+CREATE INDEX IF NOT EXISTS idx_chemical_inspections_status_created 
+  ON chemical_inspections(status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_chemical_inspections_chemical_location 
+  ON chemical_inspections(chemical_id, location_id);
+
+-- Goods Return Queries
+CREATE INDEX IF NOT EXISTS idx_goods_return_requests_status_created 
+  ON goods_return_requests(status, created_at DESC);
+
+-- Batch Inspection Queries
+CREATE INDEX IF NOT EXISTS idx_inspection_entries_batch 
+  ON inspection_entries(batch_id, submitted_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_inspection_confirmations_inspection 
+  ON inspection_confirmations(inspection_id, confirmed_at DESC);
+
+-- Composite Indexes for Complex Queries
+CREATE INDEX IF NOT EXISTS idx_requisitions_approval_workflow 
+  ON chemical_requisitions(hod_id, status, hod_approved_at);
+
+CREATE INDEX IF NOT EXISTS idx_issuance_authorization_flow 
+  ON chemical_issuances(chemical_id, authorization_status, from_location_id);
+
+-- Analyze tables after indexing for better query planning
+ANALYZE chemical_stock;
 ANALYZE chemical_requisitions;
 ANALYZE requisition_items;
-ANALYZE chemical_stock;
 ANALYZE inspection_requests;
 ANALYZE inspection_batches;
-ANALYZE chemical_transfers;
-ANALYZE staff_chemical_issuance;
-ANALYZE users;
+ANALYZE chemical_issuances;
 ANALYZE approval_queue;
-ANALYZE notifications;
+ANALYZE staff_issuances;
+ANALYZE chemical_usage_log;
