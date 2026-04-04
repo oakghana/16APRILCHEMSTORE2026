@@ -211,6 +211,7 @@ export function ResearchStaffBatchView() {
 
       toast.success('Preparation rates submitted successfully')
       setRateDialogOpen(false)
+      setActiveTab('completed')
       fetchInspections()
     } catch (err: any) {
       toast.error(err?.message || 'Failed to submit rates')
@@ -254,8 +255,10 @@ export function ResearchStaffBatchView() {
     return insp.confirmed_departments?.includes('Research') || false
   }
 
-  const pendingInspections = inspections.filter(i => i && i.status === 'pending')
-  const completedInspections = inspections.filter(i => i && i.status === 'completed')
+  // For Research Staff: "pending" means no rates submitted yet,
+  // "completed" means rates have been submitted (regardless of overall inspection status)
+  const pendingInspections = inspections.filter(i => i && !hasSubmittedRate(i))
+  const completedInspections = inspections.filter(i => i && hasSubmittedRate(i))
 
   const statusColor = (status: string) => {
     if (status === 'completed') return 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -309,7 +312,12 @@ export function ResearchStaffBatchView() {
           </TabsTrigger>
           <TabsTrigger value="completed" className="gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5" />
-            Completed
+            Rate Submitted
+            {completedInspections.length > 0 && (
+              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-medium">
+                {completedInspections.length}
+              </span>
+            )}
           </TabsTrigger>
         </TabsList>
 
