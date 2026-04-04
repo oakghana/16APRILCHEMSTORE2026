@@ -146,15 +146,20 @@ export function BatchInspectionRequest() {
 
   const fetchPreparationRates = async (inspectionId: string) => {
     setLoadingRates(true)
+    console.log('[v0] Fetching preparation rates for inspection:', inspectionId)
     try {
       const { data, error } = await supabase
         .from('preparation_rates')
         .select(`*, chemicals(name, measurement_unit)`)
         .eq('inspection_id', inspectionId)
         .order('created_at', { ascending: false })
+      
+      console.log('[v0] Preparation rates result:', { data, error, count: data?.length })
+      
       if (error) throw error
       setPreparationRates(data || [])
     } catch (err) {
+      console.error('[v0] Failed to fetch preparation rates:', err)
       toast.error('Failed to load preparation rates')
     } finally {
       setLoadingRates(false)
