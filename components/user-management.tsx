@@ -840,27 +840,26 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
               <form onSubmit={handleSubmit} className="space-y-4">
                 {staffMode && editingUser && (
                   <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
-                    Name, email, and employee ID cannot be changed. You can update location, region, and status.
+                    You can update name, email, and employee ID. Location, region, status, and deletion are restricted.
                   </div>
                 )}
                 <div className="space-y-2">
                   <Label htmlFor="full_name" className="text-sm font-medium flex items-center gap-2">
                     <Users className="h-4 w-4 text-muted-foreground" />
-                    Full Name {!staffMode && '*'}
+                    Full Name *
                   </Label>
                   <Input
                     id="full_name"
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required={!staffMode}
-                    disabled={staffMode && !!editingUser}
+                    required
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="email" className="text-sm font-medium flex items-center gap-2">
                     <Mail className="h-4 w-4 text-muted-foreground" />
-                    Email {!staffMode && '*'}
+                    Email *
                   </Label>
                   <Input
                     id="email"
@@ -868,22 +867,20 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required={!staffMode}
-                    disabled={staffMode && !!editingUser}
+                    required
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="employee_id" className="text-sm font-medium flex items-center gap-2">
                     <IdCard className="h-4 w-4 text-muted-foreground" />
-                    Employee ID {!staffMode && '*'}
+                    Employee ID *
                   </Label>
                   <Input
                     id="employee_id"
                     value={formData.employee_id}
                     onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required={!staffMode}
-                    disabled={staffMode && !!editingUser}
+                    required
                   />
                 </div>
                 <div className="space-y-2">
@@ -897,6 +894,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                     placeholder="Select role"
                     searchPlaceholder="Search roles..."
                     emptyMessage="No roles found."
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
                 <div className="space-y-2">
@@ -914,6 +912,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                     placeholder="Select location"
                     searchPlaceholder="Search locations..."
                     emptyMessage="No locations found."
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
 
@@ -933,6 +932,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                         placeholder="Select zone"
                         searchPlaceholder="Search zones..."
                         emptyMessage="No zones found."
+                        disabled={staffMode && !!editingUser}
                       />
                     </div>
                   ) : null
@@ -1139,6 +1139,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                       }}
                       className="h-8 w-8 p-0"
                       title={row.status === "active" ? "Deactivate user" : "Activate user"}
+                      disabled={staffMode}
                     >
                       <RotateCcw className="h-4 w-4" />
                     </Button>
@@ -1148,6 +1149,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                       onClick={(e) => { e.stopPropagation(); handleDelete(row.id) }}
                       className="h-8 w-8 p-0 text-destructive hover:text-destructive"
                       title="Delete user"
+                      disabled={staffMode}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
