@@ -636,6 +636,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
+                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                      <Users className="h-3 w-3 mr-1" />
+                      My Staff
+                    </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
                   // Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs
@@ -662,6 +666,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
+                    </TabsTrigger>
+                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                      <Users className="h-3 w-3 mr-1" />
+                      My Staff
                     </TabsTrigger>
                   </>
                 ) : (
@@ -694,6 +702,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         </TabsTrigger>
                         <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                           Requisitions
+                        </TabsTrigger>
+                        <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                          <Users className="h-3 w-3 mr-1" />
+                          My Staff
                         </TabsTrigger>
                       </>
                     )}
@@ -848,6 +860,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                     <InspectionTeamConfirmation />
                   </TabsContent>
+                  {/* Research Staff Confirmations tab — confirms chemicals issued to them */}
+                  {isResearchStaff && (
+                    <TabsContent value="confirmations" className="mt-0 space-y-4">
+                      <IssuanceConfirmation />
+                    </TabsContent>
+                  )}
                   <TabsContent value="requisitions" className="mt-0 space-y-4">
                     <ChemicalRequisitionForm
                       onStartIssuance={() => {}}
@@ -980,7 +998,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (for oversight) */}
+                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (confirm chemicals issued to them) */}
                   {(isKeeperRole || isRegionalOrDistrictStoreUser || isResearchStaff) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
@@ -1058,6 +1076,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
                     <TabsContent value="restock-requests" className="mt-0 space-y-4">
                       <StockRestockRequest />
+                    </TabsContent>
+                  )}
+
+                  {/* My Staff Tab — for RM, HOD, DO, Zonal Officer */}
+                  {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
+                    <TabsContent value="my-staff" className="mt-0 space-y-4">
+                      <ModernStaffUsageDashboard />
                     </TabsContent>
                   )}
 
