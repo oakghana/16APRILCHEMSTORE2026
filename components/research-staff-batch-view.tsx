@@ -124,6 +124,14 @@ export function ResearchStaffBatchView() {
               fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
             ])
 
+            console.log('[v0] Enriched inspection:', insp.id, {
+              batches: batchRes.data?.length || 0,
+              rates: ratesRes.data?.length || 0,
+              ratesData: ratesRes.data,
+              batchError: batchRes.error,
+              ratesError: ratesRes.error,
+            })
+
             return {
               ...insp,
               inspection_batches: batchRes.data || [],
@@ -175,16 +183,69 @@ export function ResearchStaffBatchView() {
     setSubmitting(true)
     try {
       const batches = selectedInspection.inspection_batches || []
+      
+      // Debug: Log what we're working with
+      console.log('[v0] Submitting rates for inspection:', selectedInspection.id)
+      console.log('[v0] Batches found:', batches.length, batches)
+      console.log('[v0] Existing prep_rates:', selectedInspection.prep_rates)
+      console.log('[v0] User ID:', user.id)
 
-      // Submit a rate for each batch in the inspection
-      for (const batch of batches) {
-        const existing = selectedInspection.prep_rates?.find(r => r.batch_number === batch.batch_number)
+      let hasError = false
+      let lastError: any = null
 
+      // If there are batches, submit rate for each batch
+      // If no batches, submit a single rate for the inspection
+      if (batches.length > 0) {
+        for (const batch of batches) {
+          const existing = selectedInspection.prep_rates?.find(r => r.batch_number === batch.batch_number)
+
+          const payload = {
+            inspection_id: selectedInspection.id,
+            batch_id: batch.id,
+            batch_number: batch.batch_number,
+            chemical_id: batch.chemical_id,
+            preparation_rate: parseFloat(rateForm.preparation_rate),
+            rate_unit: rateForm.rate_unit,
+            dilution_ratio: rateForm.dilution_ratio || null,
+            concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
+            application_method: rateForm.application_method || null,
+            research_notes: rateForm.research_notes || null,
+            provided_by_user_id: user.id,
+            status: 'submitted',
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          }
+
+          console.log('[v0] Inserting/updating rate payload:', payload)
+
+          if (existing?.id) {
+            const { error } = await supabase
+              .from('preparation_rates')
+              .update({ ...payload, updated_at: new Date().toISOString() })
+              .eq('id', existing.id)
+            if (error) {
+              console.error('[v0] Update error:', error)
+              hasError = true
+              lastError = error
+            }
+          } else {
+            const { data, error } = await supabase
+              .from('preparation_rates')
+              .insert(payload)
+              .select()
+            console.log('[v0] Insert result:', { data, error })
+            if (error) {
+              console.error('[v0] Insert error:', error)
+              hasError = true
+              lastError = error
+            }
+          }
+        }
+      } else {
+        // No batches - submit a single rate record for the inspection
+        const existing = selectedInspection.prep_rates?.[0]
         const payload = {
           inspection_id: selectedInspection.id,
-          batch_id: batch.id,
-          batch_number: batch.batch_number,
-          chemical_id: batch.chemical_id,
           preparation_rate: parseFloat(rateForm.preparation_rate),
           rate_unit: rateForm.rate_unit,
           dilution_ratio: rateForm.dilution_ratio || null,
@@ -197,16 +258,34 @@ export function ResearchStaffBatchView() {
           updated_at: new Date().toISOString(),
         }
 
+        console.log('[v0] No batches - inserting single rate:', payload)
+
         if (existing?.id) {
-          await supabase
+          const { error } = await supabase
             .from('preparation_rates')
             .update({ ...payload, updated_at: new Date().toISOString() })
             .eq('id', existing.id)
+          if (error) {
+            console.error('[v0] Update error:', error)
+            hasError = true
+            lastError = error
+          }
         } else {
-          await supabase
+          const { data, error } = await supabase
             .from('preparation_rates')
             .insert(payload)
+            .select()
+          console.log('[v0] Insert result (no batches):', { data, error })
+          if (error) {
+            console.error('[v0] Insert error:', error)
+            hasError = true
+            lastError = error
+          }
         }
+      }
+
+      if (hasError) {
+        throw new Error(lastError?.message || 'Failed to save one or more rates')
       }
 
       toast.success('Preparation rates submitted successfully')

@@ -72,10 +72,24 @@ export function ModernStaffUsageDashboard() {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [usageQuantity, setUsageQuantity] = useState<string>('')
   const [usageReason, setUsageReason] = useState<string>('testing')
+  const [currentUser, setCurrentUser] = useState<{ id: number } | null>(null)
   const { toast } = useToast()
   const supabase = createClient()
 
   useEffect(() => {
+    // Get current user
+    const fetchUser = async () => {
+      const { data: authData } = await supabase.auth.getUser()
+      if (authData?.user?.email) {
+        const { data: profile } = await supabase
+          .from('qcc_users')
+          .select('id')
+          .eq('email', authData.user.email)
+          .single()
+        if (profile) setCurrentUser(profile)
+      }
+    }
+    fetchUser()
     loadData()
   }, [])
 
@@ -195,7 +209,7 @@ export function ModernStaffUsageDashboard() {
         .from('chemical_usage')
         .insert([
           {
-            staff_id: user?.id,
+            staff_id: currentUser?.id,
             quantity_used: parseFloat(usageQuantity),
             usage_date: new Date().toISOString().split('T')[0],
             notes: usageReason,
