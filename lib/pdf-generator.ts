@@ -290,10 +290,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.setFontSize(9)
   pdf.setFont('times', 'normal')
   
-  // Date line
-  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
-  pdf.text('.20', MARGIN + 52, y)
-  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  // Date line — show the actual transaction date, not a blank placeholder
+  const receiptDateRaw = data.receipt_date || data.voucher_date || data.created_at || new Date().toISOString().split('T')[0]
+  let formattedReceiptDate = receiptDateRaw
+  try {
+    const d = new Date(receiptDateRaw)
+    if (!isNaN(d.getTime())) {
+      const day = d.getDate().toString().padStart(2, '0')
+      const month = (d.getMonth() + 1).toString().padStart(2, '0')
+      const year = d.getFullYear()
+      formattedReceiptDate = `${day}/${month}/${year}`
+    }
+  } catch (_) { /* use raw value */ }
+  pdf.text(formattedReceiptDate, MARGIN, y)
   y += 10
   
   // Signature of Storekeeper line

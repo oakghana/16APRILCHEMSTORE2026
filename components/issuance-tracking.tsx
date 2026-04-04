@@ -1462,19 +1462,43 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  const allItems = group.items.map((receipt: any) => ({
-                                    chemical_name: group.chemical_name,
-                                    quantity: receipt.number_of_units,
-                                    unit: receipt.unit || 'units',
-                                    unit_price: receipt.unit_price,
-                                    total: receipt.number_of_units * receipt.unit_price
-                                  }))
-                                  
+                                  // Build items using each receipt's own chemical name and rate
+                                  const allItems = group.items.map((receipt: any) => {
+                                    const qty = receipt.number_of_units || 0
+                                    const rate = receipt.unit_price || 0
+                                    return {
+                                      description: receipt.chemicals?.name || receipt.chemical_name || group.chemical_name || '',
+                                      chemical_name: receipt.chemicals?.name || receipt.chemical_name || group.chemical_name || '',
+                                      quantity: qty,
+                                      quantity_figures: qty,
+                                      unit: receipt.unit || receipt.chemicals?.measurement_unit || 'units',
+                                      rate: rate,
+                                      unit_price: rate,
+                                      amount: qty * rate,
+                                      credit_to_head: receipt.credit_to_head || 'Head',
+                                      credit_to_item: receipt.credit_to_item || 'Item',
+                                    }
+                                  })
+
+                                  // Resolve supplier name from nested join data
+                                  const firstItem = group.items[0]
+                                  const supplierName = firstItem?.suppliers?.name
+                                    || firstItem?.supplier_name
+                                    || firstItem?.from_source
+                                    || ''
+
                                   const receiptData = {
+                                    voucher_number: group.batch_number,
                                     receipt_number: group.batch_number,
-                                    receipt_date: group.receipt_date,
-                                    location_name: 'Head Office',
-                                    supplier_name: group.items[0]?.supplier_name || 'N/A',
+                                    voucher_date: group.receipt_date || new Date().toISOString().split('T')[0],
+                                    receipt_date: group.receipt_date || new Date().toISOString().split('T')[0],
+                                    // All three field names so PDF generator finds it regardless of which it checks
+                                    from_source: supplierName,
+                                    from_name: supplierName,
+                                    supplier_name: supplierName,
+                                    receiving_location: firstItem?.locations?.name || 'Head Office',
+                                    location_name: firstItem?.locations?.name || 'Head Office',
+                                    account_of: firstItem?.locations?.name || 'Head Office',
                                     items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
