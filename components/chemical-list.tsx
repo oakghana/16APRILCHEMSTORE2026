@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw, Settings, TrendingDown, CheckCircle } from "lucide-react"
+import { Edit, Trash2, Package, AlertTriangle, Eye, RotateCcw, Settings, TrendingDown, CheckCircle, ShieldAlert } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
@@ -379,6 +379,45 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
     }
   }, [loadChemicals, loadDeactivatedChemicals, onStatsUpdate])
 
+  const [permanentDeleteDialog, setPermanentDeleteDialog] = useState(false)
+  const [chemicalToDelete, setChemicalToDelete] = useState<Chemical | null>(null)
+  const [permanentDeleteConfirm, setPermanentDeleteConfirm] = useState("")
+  const [permanentDeleteLoading, setPermanentDeleteLoading] = useState(false)
+
+  const handlePermanentDelete = useCallback(async () => {
+    if (!chemicalToDelete) return
+    if (permanentDeleteConfirm !== chemicalToDelete.name) {
+      toast.error("Name does not match. Please type the exact chemical name to confirm.")
+      return
+    }
+    setPermanentDeleteLoading(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase.from("chemicals").delete().eq("id", chemicalToDelete.id)
+      if (error) {
+        toast.error(`Failed to delete: ${error.message}`)
+        return
+      }
+      toast.success(`"${chemicalToDelete.name}" permanently deleted.`)
+      setPermanentDeleteDialog(false)
+      setChemicalToDelete(null)
+      setPermanentDeleteConfirm("")
+      loadChemicals()
+      loadDeactivatedChemicals()
+      onStatsUpdate()
+    } catch (err: any) {
+      toast.error(err.message || "Failed to permanently delete chemical.")
+    } finally {
+      setPermanentDeleteLoading(false)
+    }
+  }, [chemicalToDelete, permanentDeleteConfirm, loadChemicals, loadDeactivatedChemicals, onStatsUpdate])
+
+  const openPermanentDeleteDialog = (chemical: Chemical) => {
+    setChemicalToDelete(chemical)
+    setPermanentDeleteConfirm("")
+    setPermanentDeleteDialog(true)
+  }
+
   if (loading) {
     return (
       <Card className="border-0 shadow-sm bg-white">
@@ -642,10 +681,21 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                                     </Button>
                                   </PermissionGuard>
                                   <PermissionGuard module="chemicals" action="delete" ownerId={chemical.created_by}>
-                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(chemical)} title="Deactivate chemical">
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
                                   </PermissionGuard>
+                                  {user?.user_roles?.name === "Admin" && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                      onClick={() => openPermanentDeleteDialog(chemical)}
+                                      title="Permanently delete (Admin only)"
+                                    >
+                                      <ShieldAlert className="h-4 w-4" />
+                                    </Button>
+                                  )}
                                 </div>
                               </TableCell>
                             </TableRow>
@@ -709,6 +759,17 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                                       <RotateCcw className="h-4 w-4" />
                                     </Button>
                                   </PermissionGuard>
+                                  {user?.user_roles?.name === "Admin" && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                                      onClick={() => openPermanentDeleteDialog(chemical)}
+                                      title="Permanently delete (Admin only)"
+                                    >
+                                      <ShieldAlert className="h-4 w-4" />
+                                    </Button>
+                                  )}
                                 </div>
                               </TableCell>
                             </TableRow>
@@ -900,6 +961,54 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
               Cancel
             </Button>
             <Button onClick={handleSaveEdit}>Save Changes</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Admin Permanent Delete Confirmation Dialog ── */}
+      <Dialog open={permanentDeleteDialog} onOpenChange={(v) => { setPermanentDeleteDialog(v); if (!v) { setChemicalToDelete(null); setPermanentDeleteConfirm("") } }}>
+        <DialogContent className="sm:max-w-[480px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-600">
+              <ShieldAlert className="h-5 w-5" />
+              Permanently Delete Chemical
+            </DialogTitle>
+            <DialogDescription>
+              This action <strong>cannot be undone</strong>. The chemical and all its associated records will be permanently removed from the database.
+            </DialogDescription>
+          </DialogHeader>
+          {chemicalToDelete && (
+            <div className="space-y-4 py-2">
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4 space-y-1">
+                <p className="text-sm font-semibold text-red-800">{chemicalToDelete.name}</p>
+                <p className="text-xs text-red-700">{chemicalToDelete.description || "No description"}</p>
+                <p className="text-xs text-red-600">Unit: {chemicalToDelete.measurement_unit}</p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="delete-confirm" className="text-sm font-medium">
+                  Type <span className="font-mono font-bold text-red-700">{chemicalToDelete.name}</span> to confirm permanent deletion:
+                </Label>
+                <Input
+                  id="delete-confirm"
+                  value={permanentDeleteConfirm}
+                  onChange={(e) => setPermanentDeleteConfirm(e.target.value)}
+                  placeholder={`Type "${chemicalToDelete.name}" to confirm`}
+                  className="border-red-300 focus:border-red-500"
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setPermanentDeleteDialog(false); setChemicalToDelete(null); setPermanentDeleteConfirm("") }}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handlePermanentDelete}
+              disabled={permanentDeleteLoading || permanentDeleteConfirm !== (chemicalToDelete?.name ?? "")}
+            >
+              {permanentDeleteLoading ? "Deleting..." : "Permanently Delete"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

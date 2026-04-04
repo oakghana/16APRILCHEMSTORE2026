@@ -232,6 +232,17 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   )
   const [receivingOfficer, setReceivingOfficer] = useState("")
   const [officerInCharge, setOfficerInCharge] = useState("")
+
+  // ── Material Return view / edit state ──
+  const [viewReturnRecord, setViewReturnRecord] = useState<MaterialReturnRecord | null>(null)
+  const [showReturnViewDialog, setShowReturnViewDialog] = useState(false)
+  const [editReturnRecord, setEditReturnRecord] = useState<MaterialReturnRecord | null>(null)
+  const [showReturnEditDialog, setShowReturnEditDialog] = useState(false)
+  const [editReturnStatus, setEditReturnStatus] = useState("")
+  const [editReturnNotes, setEditReturnNotes] = useState("")
+  const [editReturnReceivingOfficer, setEditReturnReceivingOfficer] = useState("")
+  const [editReturnOfficerInCharge, setEditReturnOfficerInCharge] = useState("")
+  const [editReturnSaving, setEditReturnSaving] = useState(false)
   const [returnLocationId, setReturnLocationId] = useState<number | null>(null)
 
   // ── Auto-populate material return officers when dialog opens ──
@@ -1135,6 +1146,47 @@ setVoucherRows([emptyRow()])
     }
   }
 
+  // ── Material Return view handler ──
+  const handleViewReturn = (r: MaterialReturnRecord) => {
+    setViewReturnRecord(r)
+    setShowReturnViewDialog(true)
+  }
+
+  // ── Material Return edit handler ──
+  const handleEditReturn = (r: MaterialReturnRecord) => {
+    setEditReturnRecord(r)
+    setEditReturnStatus(r.status || "submitted")
+    setEditReturnNotes(r.notes || "")
+    setEditReturnReceivingOfficer(r.receiving_officer_signature || "")
+    setEditReturnOfficerInCharge(r.officer_in_charge_signature || "")
+    setShowReturnEditDialog(true)
+  }
+
+  const handleSaveReturnEdit = async () => {
+    if (!editReturnRecord) return
+    setEditReturnSaving(true)
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("material_returns")
+        .update({
+          status: editReturnStatus,
+          notes: editReturnNotes,
+          receiving_officer_signature: editReturnReceivingOfficer,
+          officer_in_charge_signature: editReturnOfficerInCharge,
+        })
+        .eq("id", editReturnRecord.id)
+      if (error) throw error
+      toast.success("Material return updated successfully")
+      setShowReturnEditDialog(false)
+      if (loadRecords) await loadRecords()
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update material return")
+    } finally {
+      setEditReturnSaving(false)
+    }
+  }
+
   return (
     <div className="space-y-4">
 
@@ -1467,7 +1519,28 @@ setVoucherRows([emptyRow()])
                 )}
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {/* Workflow info banner */}
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-800 space-y-1.5">
+                <p className="font-semibold flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5" /> Material Return Workflow
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-1">
+                  <div className="bg-white/60 rounded p-2 border border-blue-100">
+                    <p className="font-semibold text-blue-900">1. Submitted</p>
+                    <p className="text-blue-700">Return is recorded by the issuing officer. Head Office Central Stores Keeper is notified to receive the goods.</p>
+                  </div>
+                  <div className="bg-white/60 rounded p-2 border border-blue-100">
+                    <p className="font-semibold text-blue-900">2. Received</p>
+                    <p className="text-blue-700">HO Central Stores Keeper confirms receipt of returned chemicals and updates stock accordingly.</p>
+                  </div>
+                  <div className="bg-white/60 rounded p-2 border border-blue-100">
+                    <p className="font-semibold text-blue-900">3. Completed</p>
+                    <p className="text-blue-700">Head Office Executive reviews and closes the return. Stock is reconciled and tally cards updated.</p>
+                  </div>
+                </div>
+              </div>
+
               {materialReturns.length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground">
                   <RotateCcw className="h-10 w-10 mx-auto mb-2 opacity-40" />
@@ -1482,6 +1555,7 @@ setVoucherRows([emptyRow()])
                       <TableHead>Items</TableHead>
                       <TableHead>Receiving Officer</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1504,7 +1578,40 @@ setVoucherRows([emptyRow()])
                         </TableCell>
                         <TableCell>{r.receiving_officer_signature || "—"}</TableCell>
                         <TableCell>
-                          <Badge variant="outline" className="text-xs capitalize">{r.status || "submitted"}</Badge>
+                          <Badge
+                            variant="outline"
+                            className={`text-xs capitalize ${
+                              r.status === "completed" ? "bg-green-50 text-green-700 border-green-200" :
+                              r.status === "received" ? "bg-blue-50 text-blue-700 border-blue-200" :
+                              "bg-amber-50 text-amber-700 border-amber-200"
+                            }`}
+                          >
+                            {r.status || "submitted"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 w-7 p-0"
+                              title="Preview return"
+                              onClick={() => handleViewReturn(r)}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                            {!readOnly && (r.status === "submitted" || user?.user_roles?.name === "Admin" || user?.user_roles?.name === "Head Office Central Stores Keeper") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0"
+                                title="Edit return"
+                                onClick={() => handleEditReturn(r)}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1780,7 +1887,7 @@ setVoucherRows([emptyRow()])
 
   {/* ════════════════════════════════════════════════════
      DIGITAL WAYBILL DIALOG (For Regional Store Keeper destinations)
-  ═══════════════════════��════════════════════════════ */}
+  ═══════════════════════��══════════════════════��═════ */}
   <DigitalWaybill
     open={showWaybillDialog}
     onOpenChange={(open) => {
@@ -2158,6 +2265,163 @@ setVoucherRows([emptyRow()])
           </DialogContent>
         </Dialog>
       )}
+
+      {/* ── Material Return View Dialog ── */}
+      <Dialog open={showReturnViewDialog} onOpenChange={setShowReturnViewDialog}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <RotateCcw className="h-4 w-4" />
+              {viewReturnRecord?.return_number || `MR-${viewReturnRecord?.id}`}
+            </DialogTitle>
+          </DialogHeader>
+          {viewReturnRecord && (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">Date</p>
+                  <p className="font-medium">{viewReturnRecord.return_date}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Status</p>
+                  <Badge
+                    variant="outline"
+                    className={`text-xs capitalize mt-0.5 ${
+                      viewReturnRecord.status === "completed" ? "bg-green-50 text-green-700 border-green-200" :
+                      viewReturnRecord.status === "received" ? "bg-blue-50 text-blue-700 border-blue-200" :
+                      "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}
+                  >
+                    {viewReturnRecord.status || "submitted"}
+                  </Badge>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Receiving Officer</p>
+                  <p className="font-medium">{viewReturnRecord.receiving_officer_signature || "—"}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Officer in Charge</p>
+                  <p className="font-medium">{viewReturnRecord.officer_in_charge_signature || "—"}</p>
+                </div>
+              </div>
+
+              <div className="border rounded-lg overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Chemical</th>
+                      <th className="px-3 py-2 text-right">Qty</th>
+                      <th className="px-3 py-2 text-left">Condition</th>
+                      <th className="px-3 py-2 text-left">Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {(viewReturnRecord.material_return_items || []).map((item) => (
+                      <tr key={item.id} className="hover:bg-muted/50">
+                        <td className="px-3 py-2">{item.chemicals?.name ?? `Chemical #${item.chemical_id}`}</td>
+                        <td className="px-3 py-2 text-right">{item.quantity} {item.chemicals?.measurement_unit ?? ""}</td>
+                        <td className="px-3 py-2 capitalize">{item.condition || "—"}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{item.remarks || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {viewReturnRecord.notes && (
+                <div className="rounded border p-3 bg-muted/30">
+                  <p className="text-xs text-muted-foreground mb-1">Notes</p>
+                  <p>{viewReturnRecord.notes}</p>
+                </div>
+              )}
+
+              {/* Next step guidance */}
+              <div className={`rounded-lg border p-3 text-xs space-y-1 ${
+                viewReturnRecord.status === "submitted" ? "bg-amber-50 border-amber-200 text-amber-800" :
+                viewReturnRecord.status === "received" ? "bg-blue-50 border-blue-200 text-blue-800" :
+                "bg-green-50 border-green-200 text-green-800"
+              }`}>
+                <p className="font-semibold">
+                  {viewReturnRecord.status === "submitted" && "Pending: Awaiting HO Central Stores Keeper"}
+                  {viewReturnRecord.status === "received" && "Pending: Awaiting Head Office Executive Review"}
+                  {viewReturnRecord.status === "completed" && "Completed: Return processed and stock reconciled"}
+                </p>
+                <p>
+                  {viewReturnRecord.status === "submitted" && "The Head Office Central Stores Keeper (Nsawam) needs to physically receive the returned chemicals and update this record to 'Received'."}
+                  {viewReturnRecord.status === "received" && "The Head Office Executive needs to review this return, verify stock reconciliation, and mark it as 'Completed'."}
+                  {viewReturnRecord.status === "completed" && "No further action required. The tally cards and stock levels have been updated accordingly."}
+                </p>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowReturnViewDialog(false)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Material Return Edit Dialog ── */}
+      <Dialog open={showReturnEditDialog} onOpenChange={setShowReturnEditDialog}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="h-4 w-4" />
+              Edit Return — {editReturnRecord?.return_number}
+            </DialogTitle>
+          </DialogHeader>
+          {editReturnRecord && (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wide">Status</Label>
+                <Select value={editReturnStatus} onValueChange={setEditReturnStatus}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="submitted">Submitted</SelectItem>
+                    <SelectItem value="received">Received (HO Central Stores Keeper)</SelectItem>
+                    <SelectItem value="completed">Completed (HO Executive)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wide">Receiving Officer</Label>
+                <Input value={editReturnReceivingOfficer} onChange={e => setEditReturnReceivingOfficer(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wide">Officer in Charge</Label>
+                <Input value={editReturnOfficerInCharge} onChange={e => setEditReturnOfficerInCharge(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold uppercase tracking-wide">Notes</Label>
+                <Textarea value={editReturnNotes} onChange={e => setEditReturnNotes(e.target.value)} rows={3} className="resize-none" />
+              </div>
+
+              {/* Items (read-only in edit mode) */}
+              <div className="border rounded-lg overflow-hidden">
+                <p className="text-xs font-semibold px-3 py-1.5 bg-muted text-muted-foreground">Return Items (read-only)</p>
+                <table className="w-full text-xs">
+                  <tbody className="divide-y">
+                    {(editReturnRecord.material_return_items || []).map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2">{item.chemicals?.name ?? `Chemical #${item.chemical_id}`}</td>
+                        <td className="px-3 py-2 text-right font-medium">{item.quantity} {item.chemicals?.measurement_unit ?? ""}</td>
+                        <td className="px-3 py-2 text-muted-foreground capitalize">{item.condition || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowReturnEditDialog(false)} disabled={editReturnSaving}>Cancel</Button>
+            <Button onClick={handleSaveReturnEdit} disabled={editReturnSaving}>
+              {editReturnSaving ? "Saving..." : "Save Changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
