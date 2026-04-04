@@ -83,6 +83,14 @@ export function UserManagement() {
   const [statusFilter, setStatusFilter] = useState("all")
   const [roleFilter, setRoleFilter] = useState("all")
   const [theme, setTheme] = useState<"light" | "dark">("light")
+  
+  // Current logged-in user and their staff (for supervisors)
+  const [currentUser, setCurrentUser] = useState<User | null>(null)
+  const [myStaff, setMyStaff] = useState<User[]>([])
+  const [myStaffLoading, setMyStaffLoading] = useState(false)
+  const [editStaffDialogOpen, setEditStaffDialogOpen] = useState(false)
+  const [editingStaffMember, setEditingStaffMember] = useState<User | null>(null)
+  const [staffFormData, setStaffFormData] = useState({ full_name: "", department: "" })
 
   const [formData, setFormData] = useState({
     full_name: "",
@@ -106,13 +114,15 @@ export function UserManagement() {
     loadLocations()
     loadDepartments()
     loadZones()
+    loadCurrentUser()
     const savedTheme = localStorage.getItem("theme") as "light" | "dark" | null
     if (savedTheme) { setTheme(savedTheme); applyTheme(savedTheme) }
   }, [])
 
   useEffect(() => {
     if (activeTab === "deactivated") loadDeactivatedUsers()
-  }, [activeTab])
+    if (activeTab === "mystaff" && currentUser) loadMyStaff()
+  }, [activeTab, currentUser])
 
   const applyTheme = (themeName: "light" | "dark") => {
     const html = document.documentElement
@@ -266,6 +276,111 @@ export function UserManagement() {
       setZones(data || [])
     } catch (error) {
       console.error("Error loading zones:", error)
+    }
+  }
+
+  // Load current logged-in user
+  const loadCurrentUser = async () => {
+    try {
+      const supabase = createClient()
+      // Get the user from session/local storage
+      const storedUser = localStorage.getItem("qcc_user")
+      if (!storedUser) return
+      
+      const userData = JSON.parse(storedUser)
+      const { data: user, error } = await supabase
+        .from("qcc_users")
+        .select("*, user_roles(*), qcc_locations(*)")
+        .eq("id", userData.id)
+        .single()
+      
+      if (error) throw error
+      setCurrentUser(user)
+    } catch (error) {
+      console.error("Error loading current user:", error)
+    }
+  }
+
+  // Supervisory roles that can view/edit their staff
+  const supervisoryRoles = ["HOD", "Head of Department", "Regional Manager", "District Officer", "Zonal Officer", "Zonal Head"]
+  
+  const canViewMyStaff = currentUser?.user_roles?.name && 
+    supervisoryRoles.some(role => currentUser.user_roles?.name?.toLowerCase().includes(role.toLowerCase()))
+
+  // Load staff under current user based on their role
+  const loadMyStaff = async () => {
+    if (!currentUser) return
+    setMyStaffLoading(true)
+    
+    try {
+      const supabase = createClient()
+      const roleName = currentUser.user_roles?.name?.toLowerCase() || ""
+      
+      let query = supabase
+        .from("qcc_users")
+        .select("*, user_roles(*), qcc_locations(*)")
+        .eq("is_deactivated", false)
+        .neq("id", currentUser.id)
+      
+      // Filter based on supervisor role
+      if (roleName.includes("hod") || roleName.includes("head of department")) {
+        // HOD sees users in their department
+        query = query.eq("department", currentUser.department)
+      } else if (roleName.includes("regional manager")) {
+        // Regional Manager sees users in their region
+        query = query.eq("region_id", currentUser.region_id)
+      } else if (roleName.includes("district officer")) {
+        // District Officer sees users at their location
+        query = query.eq("location_id", currentUser.location_id)
+      } else if (roleName.includes("zonal")) {
+        // Zonal Officer/Head sees users in their zone
+        query = query.eq("zone_id", currentUser.zone_id)
+      }
+      
+      const { data, error } = await query.order("full_name")
+      
+      if (error) throw error
+      setMyStaff(data || [])
+    } catch (error) {
+      console.error("Error loading my staff:", error)
+      toast.error("Failed to load staff members.", { position: "bottom-left" })
+    } finally {
+      setMyStaffLoading(false)
+    }
+  }
+
+  // Handle editing staff member (name and department only)
+  const handleEditStaffMember = (staff: User) => {
+    setEditingStaffMember(staff)
+    setStaffFormData({ full_name: staff.full_name, department: staff.department || "" })
+    setEditStaffDialogOpen(true)
+  }
+
+  const handleSaveStaffEdit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingStaffMember) return
+    
+    try {
+      const supabase = createClient()
+      const { error } = await supabase
+        .from("qcc_users")
+        .update({
+          full_name: staffFormData.full_name,
+          department: staffFormData.department,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", editingStaffMember.id)
+      
+      if (error) throw error
+      
+      toast.success(`Updated "${staffFormData.full_name}" successfully.`, { position: "bottom-left" })
+      setEditStaffDialogOpen(false)
+      setEditingStaffMember(null)
+      loadMyStaff()
+      loadUsers()
+    } catch (error) {
+      console.error("Error updating staff:", error)
+      toast.error("Failed to update staff member.", { position: "bottom-left" })
     }
   }
 
@@ -794,6 +909,14 @@ export function UserManagement() {
                 <Badge variant="outline" className="ml-2 text-xs">{deactivatedUsers.length}</Badge>
               )}
             </TabsTrigger>
+            {canViewMyStaff && (
+              <TabsTrigger value="mystaff">
+                My Staff
+                {myStaff.length > 0 && (
+                  <Badge variant="secondary" className="ml-2 text-xs">{myStaff.length}</Badge>
+                )}
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="active" className="space-y-4">
@@ -1012,8 +1135,149 @@ export function UserManagement() {
               </div>
             )}
           </TabsContent>
+
+          {/* My Staff Tab - For supervisors to view/edit their subordinates */}
+          {canViewMyStaff && (
+            <TabsContent value="mystaff">
+              {myStaffLoading ? (
+                <div className="flex items-center justify-center py-8 text-muted-foreground">Loading your staff...</div>
+              ) : myStaff.length === 0 ? (
+                <div className="text-center py-8">
+                  <Users className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No staff members found</h3>
+                  <p className="text-muted-foreground">
+                    {currentUser?.user_roles?.name?.toLowerCase().includes("hod") 
+                      ? "No users are assigned to your department."
+                      : currentUser?.user_roles?.name?.toLowerCase().includes("regional")
+                      ? "No users are assigned to your region."
+                      : currentUser?.user_roles?.name?.toLowerCase().includes("zonal")
+                      ? "No users are assigned to your zone."
+                      : "No users are assigned to your location."}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm text-muted-foreground">
+                      Showing {myStaff.length} staff member{myStaff.length !== 1 ? "s" : ""} under your supervision.
+                      <span className="ml-2 text-xs italic">(You can edit name and department only)</span>
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border/50 overflow-hidden">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Name</TableHead>
+                          <TableHead>Email</TableHead>
+                          <TableHead>Employee ID</TableHead>
+                          <TableHead>Role</TableHead>
+                          <TableHead>Department</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead className="text-right">Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {myStaff.map((staff) => (
+                          <TableRow key={staff.id}>
+                            <TableCell className="font-medium">{staff.full_name}</TableCell>
+                            <TableCell>{staff.email}</TableCell>
+                            <TableCell>{staff.employee_id}</TableCell>
+                            <TableCell><Badge variant="secondary">{staff.user_roles?.name}</Badge></TableCell>
+                            <TableCell>{staff.department}</TableCell>
+                            <TableCell>{staff.qcc_locations?.name}</TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleView(staff)}
+                                  className="h-8 w-8 p-0"
+                                  title="View details"
+                                >
+                                  <Eye className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleEditStaffMember(staff)}
+                                  className="h-8 w-8 p-0"
+                                  title="Edit name/department"
+                                >
+                                  <Edit className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
+            </TabsContent>
+          )}
         </Tabs>
       </CardContent>
+
+      {/* Edit Staff Dialog - Limited to name and department */}
+      <Dialog open={editStaffDialogOpen} onOpenChange={setEditStaffDialogOpen}>
+        <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">
+          <DialogHeader className="space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Edit className="h-5 w-5 text-primary" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-semibold">Edit Staff Member</DialogTitle>
+                <DialogDescription className="text-sm text-muted-foreground">
+                  Update name and department only
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+          <form onSubmit={handleSaveStaffEdit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="staff_name" className="text-sm font-medium flex items-center gap-2">
+                <Users className="h-4 w-4 text-muted-foreground" />
+                Full Name
+              </Label>
+              <Input
+                id="staff_name"
+                value={staffFormData.full_name}
+                onChange={(e) => setStaffFormData({ ...staffFormData, full_name: e.target.value })}
+                className="bg-background/50 border-border/50 focus:bg-background transition-colors"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="staff_department" className="text-sm font-medium">
+                Department
+              </Label>
+              <SearchableSelect
+                options={departments.map((d) => ({ value: d.name, label: d.name }))}
+                value={staffFormData.department}
+                onValueChange={(val) => setStaffFormData({ ...staffFormData, department: val })}
+                placeholder="Select department"
+                searchPlaceholder="Search departments..."
+                emptyMessage="No departments found."
+              />
+            </div>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditStaffDialogOpen(false)}
+                className="bg-background/50 hover:bg-background border-border/50"
+              >
+                Cancel
+              </Button>
+              <Button type="submit" className="bg-primary hover:bg-primary/90">
+                Save Changes
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
         <DialogContent className="max-w-md slack-shadow-lg border-border/50 bg-card/95 backdrop-blur-sm">

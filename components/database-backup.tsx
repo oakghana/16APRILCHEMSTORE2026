@@ -1076,7 +1076,6 @@ export function DatabaseBackup() {
           </div>
         </DialogContent>
       </Dialog>
-
     </div>
   )
 }
