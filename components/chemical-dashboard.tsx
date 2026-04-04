@@ -42,7 +42,6 @@ const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemi
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
-const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
 const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
@@ -861,10 +860,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                     <InspectionTeamConfirmation />
                   </TabsContent>
-                  {/* Research Staff also see a Confirmations tab with their preparation rate view */}
+                  {/* Research Staff Confirmations tab — confirms chemicals issued to them */}
                   {isResearchStaff && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
-                      <ResearchStaffBatchView />
+                      <IssuanceConfirmation />
                     </TabsContent>
                   )}
                   <TabsContent value="requisitions" className="mt-0 space-y-4">
@@ -999,14 +998,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (for oversight) */}
+                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (confirm chemicals issued to them) */}
                   {(isKeeperRole || isRegionalOrDistrictStoreUser || isResearchStaff) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
-                      {isResearchStaff ? (
-                        <ResearchStaffBatchView />
-                      ) : (
-                        <IssuanceConfirmation />
-                      )}
+                      <IssuanceConfirmation />
                     </TabsContent>
                   )}
 
