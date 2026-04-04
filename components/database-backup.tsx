@@ -458,31 +458,41 @@ export function DatabaseBackup() {
           // Get count first
           const { count } = await supabase.from(table as any).select("id", { count: "exact", head: true })
           const rowCount = count || 0
-          console.log(`[v0] Table ${table}: ${rowCount} rows`)
+          console.log(`[v0] Table ${table}: ${rowCount} rows to delete`)
           
           if (rowCount > 0) {
-            // Delete all rows
-            const { error: deleteError } = await supabase.from(table as any).delete().neq("id", null)
+            // Delete ALL rows: use .gte("id", 0) which will always match any valid ID
+            // This is necessary because Supabase requires a filter for delete operations
+            const { error: deleteError, count: deletedCount } = await supabase
+              .from(table as any)
+              .delete()
+              .gte("id", 0)
+            
             if (deleteError) {
               console.error(`[v0] Delete error on ${table}:`, deleteError)
+              toast.error(`Failed to delete from ${table}: ${deleteError.message}`)
               hasErrors = true
             } else {
-              resetStats.deleted += rowCount
-              resetStats.tables.push(`${table} (${rowCount} rows)`)
-              console.log(`[v0] Deleted ${rowCount} rows from ${table}`)
+              const actualDeleted = deletedCount || rowCount
+              resetStats.deleted += actualDeleted
+              resetStats.tables.push(`${table} (${actualDeleted} rows deleted)`)
+              console.log(`[v0] Successfully deleted ${actualDeleted} rows from ${table}`)
             }
           }
-        } catch (err) {
+        } catch (err: any) {
           console.error(`[v0] Error processing ${table}:`, err)
+          toast.error(`Error deleting from ${table}: ${err?.message}`)
           hasErrors = true
         }
       }
       
       console.log(`[v0] Reset complete. Total deleted: ${resetStats.deleted} rows from ${resetStats.tables.length} tables`)
       if (hasErrors) {
-        toast.warning(`Reset partially complete. Deleted ${resetStats.deleted} rows. Some tables may have failed - check logs.`)
+        toast.warning(`Reset partially complete. Deleted ${resetStats.deleted} rows. Check logs for failed tables.`)
+      } else if (resetStats.deleted > 0) {
+        toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records from ${resetStats.tables.length} tables.`)
       } else {
-        toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records.`)
+        toast.info(`No chemical transaction data found to delete.`)
       }
     } catch (err: any) {
       console.error("[v0] Reset function error:", err)
