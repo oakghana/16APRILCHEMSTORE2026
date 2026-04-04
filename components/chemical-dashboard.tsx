@@ -165,17 +165,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
 
-  const isHOHeadOfDepartment = user?.user_roles?.name === "Head Office Head of Department"
+  const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
 
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
 
-  const isRegionalManager = user?.user_roles?.name === "Regional Manager"
+  const isRegionalManager = user?.user_roles?.name?.toLowerCase().includes("regional manager")
 
-  const isSecurityOfficer = user?.user_roles?.name === "Security Officer"
+  const isSecurityOfficer = user?.user_roles?.name?.toLowerCase().includes("security officer")
 
-  const isDistrictOfficer = user?.user_roles?.name === "District Officer"
+  const isDistrictOfficer = user?.user_roles?.name?.toLowerCase().includes("district officer")
 
-  const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
+  const isZonalOfficer = user?.user_roles?.name?.toLowerCase().includes("zonal")
 
   const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
     user?.user_roles?.name === "Research" ||
@@ -1029,7 +1029,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Chemical Requisition Form — NOT for HO Executive or HO Account Head */}
+                  {/* Chemical Requisition Form �� NOT for HO Executive or HO Account Head */}
                   {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="requisitions" className="mt-0 space-y-4">
                       <ChemicalRequisitionForm
