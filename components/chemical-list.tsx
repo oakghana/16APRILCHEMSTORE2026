@@ -395,14 +395,18 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
       const supabase = createClient()
       const chemId = chemicalToDelete.id
 
-      // Check for related records in chemical transaction tables ONLY
+      // Check for related records in ALL chemical-related tables
       // We explicitly check chemical-related tables, NOT user/role/auth tables
-      const [receipts, issuances, stock, returns, inspections] = await Promise.all([
+      const [receipts, issuances, stock, returns, inspections, inspectionBatches, tallyCards, requisitionItems, issuanceItems] = await Promise.all([
         supabase.from("chemical_receipts").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
         supabase.from("chemical_issuances").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
         supabase.from("chemical_stock").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
         supabase.from("material_return_items").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
         supabase.from("chemical_inspections").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("inspection_batches").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("tally_cards").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("requisition_items").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("issuance_items").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
       ])
 
       const relatedCounts = {
@@ -411,6 +415,10 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
         stock: stock.count ?? 0,
         returns: returns.count ?? 0,
         inspections: inspections.count ?? 0,
+        inspection_batches: inspectionBatches.count ?? 0,
+        tally_cards: tallyCards.count ?? 0,
+        requisitions: requisitionItems.count ?? 0,
+        issuance_items: issuanceItems.count ?? 0,
       }
       const totalRelated = Object.values(relatedCounts).reduce((a, b) => a + b, 0)
 
