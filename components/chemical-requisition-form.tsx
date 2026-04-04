@@ -839,28 +839,29 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             </p>
                           </div>
                         <div className="flex items-center gap-1">
-                            {/* Edit / Delete only for own pending requests */}
+                            {/* Edit button: available to requester or issuing store keeper on any non-completed req */}
+                            {!isConfirmed && (isRequester || isIssuingStoreKeeper) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                title="Edit requisition"
+                                onClick={(e) => { e.stopPropagation(); openEditModal(req) }}
+                              >
+                                <Edit2 className="h-3 w-3" />
+                              </Button>
+                            )}
+                            {/* Delete button: only for own pending requests not yet in approval chain */}
                             {req.status === 'pending' && isRequester && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                                  title="Edit requisition"
-                                  onClick={(e) => { e.stopPropagation(); openEditModal(req) }}
-                                >
-                                  <Edit2 className="h-3 w-3" />
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
-                                  title="Delete requisition"
-                                  onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(req.id) }}
-                                >
-                                  <Trash2 className="h-3 w-3" />
-                                </Button>
-                              </>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
+                                title="Delete requisition"
+                                onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(req.id) }}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
                             )}
                             <Button
                               size="sm"
