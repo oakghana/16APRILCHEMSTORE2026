@@ -127,7 +127,7 @@ export function StockRestockRequest() {
       if (error) throw error
       setChemicals(data || [])
     } catch (error: any) {
-      console.error("Error loading chemicals:", error)
+      console.error("[v0] Error loading chemicals:", error)
     }
   }
 
@@ -652,20 +652,28 @@ export function StockRestockRequest() {
                     {lineItems.map((item, index) => (
                       <div key={item.id} className="flex gap-2 items-end bg-white p-2 rounded border">
                         <div className="flex-1 space-y-1">
-                          <Label className="text-xs">Chemical</Label>
+                          <Label htmlFor={`chem-${item.id}`} className="text-xs">Chemical</Label>
                           <Select
-                            value={item.chemical_id}
-                            onValueChange={(value) => updateLineItem(item.id, "chemical_id", value)}
+                            value={item.chemical_id || ""}
+                            onValueChange={(value) => {
+                              updateLineItem(item.id, "chemical_id", value)
+                            }}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger id={`chem-${item.id}`}>
                               <SelectValue placeholder="Select chemical" />
                             </SelectTrigger>
                             <SelectContent>
-                              {chemicals.map((chem) => (
-                                <SelectItem key={chem.id} value={chem.id.toString()}>
-                                  {chem.name}
-                                </SelectItem>
-                              ))}
+                              {chemicals && chemicals.length > 0 ? (
+                                chemicals.map((chem) => (
+                                  <SelectItem key={chem.id} value={String(chem.id)}>
+                                    {chem.name}
+                                  </SelectItem>
+                                ))
+                              ) : (
+                                <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                                  No chemicals available
+                                </div>
+                              )}
                             </SelectContent>
                           </Select>
                         </div>
