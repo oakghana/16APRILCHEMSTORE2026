@@ -223,6 +223,10 @@ export function StoreIssueVoucherModal({
       if (requisition.requested_by) {
         setSelectedStaffId(String(requisition.requested_by))
       }
+      // Auto-populate Destination (TO) from the requesting officer's location
+      if (requisition.location_id) {
+        setSelectedDestinationId(String(requisition.location_id))
+      }
 
       const reqItems: any[] = requisition.requisition_items || []
       if (reqItems.length === 0 && chemical) {
@@ -590,7 +594,14 @@ export function StoreIssueVoucherModal({
               ) : (
                 <Select
                   value={selectedStaffId}
-                  onValueChange={setSelectedStaffId}
+                  onValueChange={(val) => {
+                    setSelectedStaffId(val)
+                    // Auto-populate Destination (TO) from the selected staff's location
+                    const staff = staffList.find(s => String(s.id) === val)
+                    if (staff?.location_id) {
+                      setSelectedDestinationId(String(staff.location_id))
+                    }
+                  }}
                   disabled={alreadyIssued}
                 >
                   <SelectTrigger>
