@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, BarChart3 } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -636,9 +636,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                    <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm py-2">
+                      <BarChart3 className="h-3 w-3 mr-1" />
+                      Usage Dashboard
+                    </TabsTrigger>
+                    <TabsTrigger value="staff-management" className="text-xs md:text-sm py-2">
                       <Users className="h-3 w-3 mr-1" />
-                      My Staff
+                      Staff Management
                     </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
@@ -667,9 +671,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                    <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm py-2">
+                      <BarChart3 className="h-3 w-3 mr-1" />
+                      Usage Dashboard
+                    </TabsTrigger>
+                    <TabsTrigger value="staff-management" className="text-xs md:text-sm py-2">
                       <Users className="h-3 w-3 mr-1" />
-                      My Staff
+                      Staff Management
                     </TabsTrigger>
                   </>
                 ) : (
@@ -700,13 +708,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
                           Approval Workflow
                         </TabsTrigger>
-                        <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
-                          Requisitions
-                        </TabsTrigger>
-                        <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                          <Users className="h-3 w-3 mr-1" />
-                          My Staff
-                        </TabsTrigger>
+                    <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                      Requisitions
+                    </TabsTrigger>
+                    <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm py-2">
+                      <BarChart3 className="h-3 w-3 mr-1" />
+                      Usage Dashboard
+                    </TabsTrigger>
+                    <TabsTrigger value="staff-management" className="text-xs md:text-sm py-2">
+                      <Users className="h-3 w-3 mr-1" />
+                      Staff Management
+                    </TabsTrigger>
                       </>
                     )}
 
@@ -754,12 +766,18 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* My Staff tab — RM, HOD, DO, Zonal Officer can manage their staff */}
+                    {/* My Staff tabs — Usage Dashboard and Staff Management for RM, HOD, DO, Zonal Officer */}
                     {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
-                      <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                        <Users className="h-3 w-3 mr-1" />
-                        My Staff
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm py-2">
+                          <BarChart3 className="h-3 w-3 mr-1" />
+                          Usage Dashboard
+                        </TabsTrigger>
+                        <TabsTrigger value="staff-management" className="text-xs md:text-sm py-2">
+                          <Users className="h-3 w-3 mr-1" />
+                          Staff Management
+                        </TabsTrigger>
+                      </>
                     )}
 
                     {/* Receipts tab removed — Issuance tab covers the same functionality */}
@@ -1079,10 +1097,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* My Staff Tab — for RM, HOD, DO, Zonal Officer */}
+                  {/* Usage Dashboard Tab — for RM, HOD, DO, Zonal Officer */}
                   {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
-                    <TabsContent value="my-staff" className="mt-0 space-y-4">
+                    <TabsContent value="usage-dashboard" className="mt-0 space-y-4">
                       <ModernStaffUsageDashboard />
+                    </TabsContent>
+                  )}
+
+                  {/* Staff Management Tab — for RM, HOD, DO, Zonal Officer */}
+                  {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
+                    <TabsContent value="staff-management" className="mt-0 space-y-4">
+                      <UserManagement />
                     </TabsContent>
                   )}
 
