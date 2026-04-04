@@ -1,171 +1,187 @@
-# CHEMSTORE - UPDATED APPROVAL WORKFLOW SPECIFICATION
+# CHEMSTORE - DIGITIZED APPROVAL WORKFLOW SYSTEM (UPDATED)
 
 ## Executive Summary
 
-This document details the **4 digitized approval workflow systems** implemented in CHEMSTORE, each adapting based on location (HO/Regional/District). The workflows ensure proper authorization, inventory tracking, and audit trails for all chemical transactions.
+This document details the **4 digitized approval workflow systems** implemented in CHEMSTORE as specified. Each workflow adapts based on location hierarchy (HO/Regional/District/Zonal), ensuring proper authorization, inventory tracking, and audit trails for all chemical transactions.
 
 ---
 
-## WORKFLOW SYSTEM 1: CHEMICAL REQUISITION/ISSUANCE
+## WORKFLOW 1: CHEMICAL REQUISITION & ISSUANCE
 
-Chemical request and issuance processes with location-specific approval chains.
+Chemical request and issuance processes with **3 location-specific approval branches** (plus fast-track options).
 
 ### A. HEAD OFFICE (HO) WORKFLOW
 
 **Flow**: Requester → HOD → HO Executive → Accounts Head → HO Store Keeper
 
-**Approval Path**:
-1. **Requester (HO Staff)** - Creates requisition at HO location
-2. **Head of Department (HOD)** - Validates department need and budget
+**Approval Path** (5 steps):
+1. **Requester (HO Staff)** - Creates requisition at HO
+2. **Head of Department (HOD)** - Reviews department need and validates budget
 3. **HO Executive** - Final authority approval for HO stock release
 4. **Accounts Head** - Financial verification and budget code assignment
-5. **HO Store Keeper** - Issues chemicals from HO store
+5. **HO Store Keeper** - Issues chemicals from HO store inventory
 
-**Status Tracking**: `requisition_status` = pending → hod_approved → exec_approved → accounts_approved → issued
-
-**Who Needs to Act**: Shown at each stage with approver name and action required
+**Status**: `pending` → `hod_approved` → `executive_approved` → `account_head_approved` → `issued`
 
 ### B. REGIONAL WORKFLOW
 
 **Flow**: Requester (Regional Staff) → Regional Manager → Regional Store Keeper
 
-**Approval Path**:
+**Approval Path** (3 steps):
 1. **Requester (Regional Staff)** - Creates requisition at Regional location
 2. **Regional Manager** - Approves regional staff request and stock release
 3. **Regional Store Keeper** - Issues from regional store inventory
 
-**Status Tracking**: `requisition_status` = pending → rm_approved → issued
+**Status**: `pending` → `rm_approved` → `issued`
 
-**Special Logic**: Auto-routes to Regional Manager based on location hierarchy
+### C. DISTRICT WORKFLOW (Fast Track)
 
-### C. DISTRICT WORKFLOW
+**Flow**: District Officer → Issuance
 
-**Flow**: District Officer → District Store Keeper (Issuance Direct)
+**Approval Path** (2 steps):
+1. **District Officer** - Creates and self-approves requisition at district
+2. **Issuance** - Direct issue from district store (no separate SK)
 
-**Approval Path**:
-1. **District Officer** - Creates and self-approves request at district
-2. **District Store Keeper** - Issues chemicals from district stock directly
+**Status**: `pending` → `do_approved` → `issued`
 
-**Status Tracking**: `requisition_status` = pending → do_approved → issued
+### D. ZONAL WORKFLOW (Fast Track)
 
-**Fast Track**: No external approvals needed - district handles internally
+**Flow**: Zonal Head → Issuance
+
+**Approval Path** (2 steps):
+1. **Zonal Head** - Creates and self-approves requisition at zone
+2. **Issuance** - Direct issue from zonal store (no separate SK)
+
+**Status**: `pending` → `zh_approved` → `issued`
 
 ---
 
-## WORKFLOW SYSTEM 2: MATERIAL RETURN APPROVAL
+## WORKFLOW 2: MATERIAL RETURN APPROVAL
 
-Handles returns of defective, expired, or rejected chemicals.
+Handles returns of defective, damaged, or expired chemicals. **Items are held separately - NOT added back to stock for issuance but for supplier reconditioning pickup or resale.**
 
 ### A. REGIONAL RETURNS WORKFLOW
 
 **Flow**: Regional Manager → HO Executive
 
-**Approval Path**:
-1. **Initiator** - Regional Manager identifies defective stock
-2. **Regional Manager** - Initiates return request with reason (defective/expired/damaged)
+**Approval Path** (3 steps):
+1. **Initiator** - Regional Manager identifies defective/damaged stock
+2. **Regional Manager** - Initiates return with reason
 3. **HO Executive** - Reviews and authorizes return disposition
-4. **HO Store Keeper** - Receives returned items (stock NOT added to inventory)
-5. **Disposition**: Items held for supplier recondition pickup or resale
+4. **HO Store Keeper** - Receives items (held separately for supplier/resale)
 
-**Status Tracking**: `return_status` = pending → rm_approved → hoe_approved → received
+**Key Feature**: Returned items DO NOT get added to stock inventory
 
-### B. DISTRICT RETURNS WORKFLOW
+### B. DISTRICT / ZONAL RETURNS WORKFLOW
 
 **Flow**: District Officer/Zonal Head → Regional Manager → HO Executive
 
-**Approval Path**:
-1. **District Officer or Zonal Head** - Identifies defective stock at district/zone
+**Approval Path** (4 steps):
+1. **District Officer/Zonal Head** - Identifies defective stock at location
 2. **District Officer/Zonal Head** - Initiates return with details
 3. **Regional Manager** - Reviews and approves return from their region
-4. **HO Executive** - Final authorization for return disposition
+4. **HO Executive** - Authorizes return disposition
 5. **HO Store Keeper** - Receives items (held for supplier/resale, not added to stock)
 
-**Status Tracking**: `return_status` = pending → district_approved → rm_approved → hoe_approved → received
-
-**Key Feature**: Returned items DO NOT get added back to stock - held for supplier pickup or resale separately
+**Key Feature**: Separate holding area for returns - not available for regular issuance
 
 ---
 
-## WORKFLOW SYSTEM 3: INTER-LOCATION STOCK TRANSFER
+## WORKFLOW 3: INTER-LOCATION STOCK TRANSFER
 
-Transfers chemicals between locations while maintaining chain of custody.
+Transfers chemicals between locations while maintaining chain of custody and proper approvals.
 
-### A. REGIONAL → DISTRICT TRANSFER WORKFLOW
+### A. REGIONAL → DISTRICT TRANSFER
 
-**Flow**: Regional Manager → HO Executive → District Officer → District Store Keeper
+**Flow**: Sending Regional Manager → HO Executive → Receiving District Officer → Receiving District Store Keeper
 
-**Approval Path**:
-1. **Sending Regional Manager** - Initiates transfer from regional to district stock
-2. **HO Executive** - Approves inter-regional movement and validates inventory
+**Approval Path** (4 steps):
+1. **Sending Regional Manager** - Initiates transfer from regional to district
+2. **HO Executive** - Validates inventory and approves inter-location movement
 3. **Receiving District Officer** - Confirms receipt at district location
-4. **Receiving District Store Keeper** - Confirms stock receipt and updates local inventory
+4. **Receiving District Store Keeper** - Updates local inventory
 
-**Status Tracking**: `transfer_status` = pending → rm_approved → hoe_approved → do_received → complete
+**Validation**: System confirms sending location has sufficient stock before approval
 
-**Validation**: Confirms sending location has sufficient stock before approval
+### B. REGIONAL → REGIONAL TRANSFER
 
-### B. REGIONAL → REGIONAL TRANSFER WORKFLOW
+**Flow**: Sending Regional Manager → HO Executive → Receiving Regional Manager
 
-**Flow**: Sending Regional Manager → HO Executive
+**Approval Path** (4 steps):
+1. **Sending Regional Manager** - Initiates transfer to another region
+2. **HO Executive** - Validates inventory and approves inter-regional movement
+3. **Receiving Regional Manager** - Confirms receipt (notification)
+4. **Receiving Regional Store Keeper** - Updates regional inventory
 
-**Approval Path**:
-1. **Sending Regional Manager** - Initiates transfer from one region to another
-2. **HO Executive** - Authorizes inter-regional movement and validates inventory
-3. **Receiving Regional Manager** - Confirms receipt (notification only)
-4. **Receiving Regional Store Keeper** - Updates inventory at receiving region
-
-**Status Tracking**: `transfer_status` = pending → sending_rm_initiated → hoe_approved → received → complete
-
-**Note**: Simpler than regional-district due to direct regional-to-regional coordination
+**Simpler Path**: Directly between regions; simpler than regional-to-district due to regional-to-regional coordination
 
 ---
 
-## WORKFLOW SYSTEM 4: STOCK RESTOCK REQUESTS
+## WORKFLOW 4: RESTOCK REQUESTS (Fast Track)
 
-Fast-track system for locations requesting stock replenishment from higher level.
+Fast-track system for locations requesting stock replenishment from higher level stores.
 
-### RESTOCK REQUEST FLOW
+**Flow**: Regional Manager (Auto-Assigned) → HO Executive → HO Central Store Keeper → Issue/Dispatch
 
-**From**: District/Zonal Officers requesting fresh chemicals from Regional/HO stores
-
-**Approval Path**:
+**Approval Path** (5 steps):
 1. **Requester (District/Zonal Officer)** - Creates restock request for low inventory
-2. **Regional Manager** - Reviews availability in regional stock and approves
+2. **Regional Manager (Auto-Assigned)** - Reviews availability in regional stock and approves
 3. **HO Executive** - Validates if regional stock insufficient, sources from HO
-4. **Source Assignment** - System assigns which location fulfills the request
-5. **Regional Store Keeper** - Issues chemicals to requesting location
+4. **HO Central Store Keeper** - Assigns source location and prepares shipment
+5. **Store Keeper** - Issues/Dispatches chemicals to requesting location
 
-**Status Tracking**: `restock_status` = pending → rm_approved → hoe_approved → source_assigned → issued
+**Status**: `pending` → `regional_status: approved` → `ho_status: approved` → `source_assigned` → `issued`
 
-**Auto-Routing**: Regional Manager auto-assigned based on requesting location's region link
+**Key Feature**: Regional Manager auto-assigned based on requesting location's region link
 
 ---
 
-## FLOW HINT DISPLAY SYSTEM
+## WORKFLOW HINT DISPLAY SYSTEM
 
-Every transaction in the system displays a **"Flow Hint"** showing:
+Every transaction displays a **real-time workflow hint** showing:
 
-### Information Provided
-- **Current Status** - Where request is now in workflow
-- **Who Needs to Act Next** - Name and role of next approver
-- **Previous Approvals** - Who already approved and when
-- **Timeline Progress** - Visual indicator of completion percentage
-- **Approval Requirements** - What each step needs
+### Components Displayed
 
-### Display Format
+**1. Next Approver Alert** (⏳)
+- Shows who must act next with name + role
+- Displays due date if applicable
+- Highlighted in amber to indicate action needed
+
+**2. Progress Bar** (📊)
+- Visual indicator of workflow completion percentage
+- Green when complete, blue when in progress, red if rejected
+
+**3. Previous Approvals** (✓)
+- Lists all who already approved
+- Shows timestamp for each approval
+- Displays approver notes/comments if any
+
+**4. Rejection Details** (🔴)
+- Shows rejection reason clearly
+- Indicates need for resubmission
+- Explains what needs to be changed
+
+**5. Workflow Path** (📋)
+- Complete approval chain from start to finish
+- Highlights current step
+- Shows all remaining steps to come
+
+### Display Format Example
 
 ```
-📋 REQUISITION STATUS: PENDING HO EXECUTIVE APPROVAL
-├─ Status: In Progress (Step 3 of 5)
-├─ ⏳ NEXT: HO Executive (OWURAKO) - needs approval by 05/04/2026
+📋 RESTOCK REQUEST - REQ-2026-00142
+Flow: Restock Request (Fast Track)
+├─ Progress: ████████░░ 80% complete (Step 4 of 5)
+├─ ⏳ Next Approver: OWURAKO (HO Executive) - Due 05/04/2026
 ├─ ✓ Previous Approvals:
-│  ├─ HOD (Kwame Opoku) - Approved 04/04/2026 14:30
-│  └─ Regional Manager (Ama Osei) - Approved 04/04/2026 13:15
-├─ ⏭ Next Steps: Accounts Head → HO Store Keeper
-└─ Progress: ████░░░░░░ 60% complete
+│  ├─ Nana Akoto (District Officer) - 04/04/2026 09:15 - "Urgent need"
+│  └─ OWURAKO (Regional Manager) - 04/04/2026 11:30 - "Approved from regional stock"
+├─ 📋 Approval Chain:
+│  District Officer → Regional Manager → HO Executive → Store Keeper → Issued
+└─ Status: In Progress
 ```
 
-### Colors & Icons
+### Visual Indicators
 
 - 🟢 **Approved** - Completed step
 - 🟡 **Pending** - Current step awaiting action
@@ -175,37 +191,77 @@ Every transaction in the system displays a **"Flow Hint"** showing:
 
 ---
 
-## WORKFLOW MATRIX BY LOCATION TYPE
+## LOCATION HIERARCHY & AUTO-ROUTING
+
+The system automatically routes approvals based on location hierarchy:
+
+```
+Head Office
+├── Regional Office
+│   ├── District
+│   │   ├── Zone/Sub-zone
+│   │   └── Facility
+│   └── Zonal Head
+└── Central Store
+```
+
+**Routing Rules**:
+- Requisitions route through location hierarchy
+- Restock requests route to Regional Manager (auto-assigned based on region link)
+- Returns route up the hierarchy for approval
+- Transfers validated at HO level for cross-location movement
+
+---
+
+## WORKFLOW MATRIX SUMMARY
 
 | Workflow | HO Staff | Regional Staff | District Staff | Zonal Staff |
 |----------|----------|---|---|---|
-| **Chemical Requisition** | HOD→Exec→AH→SK | RM→RSK | DO→DSK | ZO→RM→RSK |
-| **Material Return** | Held at HO | RM→HOE | DO→RM→HOE | ZH→RM→HOE |
-| **Stock Transfer** | Can send/receive | RM approval needed | DO approval needed | Via RM |
-| **Restock Request** | N/A | RM→HOE→SK | RM→HOE→SK | RM→HOE→SK |
+| **Requisition** | HOD→Exec→AH→SK | RM→RSK | DO (Fast) | ZH (Fast) |
+| **Material Return** | At HO | RM→HOE | DO→RM→HOE | ZH→RM→HOE |
+| **Stock Transfer** | Can send/receive | Needs RM approval | Needs DO approval | Via RM |
+| **Restock Request** | Source | RM→HOE→SK | RM→HOE→SK | RM→HOE→SK |
 
 ---
 
 ## KEY DESIGN PRINCIPLES
 
-1. **Location Hierarchy Respected**: Lower locations cannot skip approvers
-2. **Role-Based Routing**: Automatically routes based on roles and location hierarchy
-3. **Clear Ownership**: Each approver explicitly knows they need to act
-4. **Audit Trail**: Every approval logged with timestamp, user, and notes
-5. **Stock Validation**: System prevents issuing more than available
-6. **Rejection Handling**: Rejections clearly explain why, allow resubmit
-7. **Fast Track Options**: District-level issuances can complete locally
-8. **Transparency**: All stakeholders see full approval chain and current status
+1. **Location Hierarchy Respected** - Lower locations cannot skip approvers in chain
+2. **Role-Based Auto-Routing** - Automatically routes to correct approver based on role/location
+3. **Clear Ownership** - Each approver explicitly knows what action they must take
+4. **Complete Audit Trail** - Every approval logged with timestamp, user, and notes
+5. **Inventory Validation** - System prevents issuing more than available stock
+6. **Rejection Handling** - Clear explanation of rejection reason, allows resubmission
+7. **Fast Track Options** - District/Zonal can complete requisitions locally
+8. **Full Transparency** - All stakeholders see complete approval chain and current status
+9. **Returns Segregation** - Returned items held separately, not mixed with issuable stock
+10. **Material Hold** - Returned items available for supplier pickup/resale only
 
 ---
 
-## COMPONENT IMPLEMENTATION
+## IMPLEMENTATION COMPONENTS
 
-All workflows use these standardized components:
+All workflows use standardized, reusable components:
 
+### Core Components
 - **WorkflowHintDisplay** - Shows "who needs to act next" on every transaction
 - **TransactionWorkflowStatus** - Timeline of all approvals and current step
 - **ApprovalAlertBox** - Highlights pending action required
 - **FlowProgressBar** - Visual representation of workflow completion
 - **NextApproverCard** - Details of next person to act
+
+### Utility Functions
+- `getWorkflowPath()` - Returns correct workflow for transaction type/location
+- `getNextApproverRole()` - Returns role that needs to act next
+- `getWorkflowProgress()` - Calculates percentage complete
+- `getWorkflowDescription()` - Returns human-readable workflow name
+- `determineTransactionType()` - Identifies transaction type from data
+- `determineLocationLevel()` - Identifies location level from data
+
+### Styling
+- All components use shadcn/ui for consistency
+- Responsive design for mobile/tablet/desktop
+- Accessibility features (ARIA labels, keyboard navigation)
+- Color-coded status indicators (green/blue/amber/red)
+
 
