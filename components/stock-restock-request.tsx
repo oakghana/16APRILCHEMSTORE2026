@@ -600,7 +600,7 @@ export function StockRestockRequest() {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-2xl font-bold">Stock Restock Requests</h2>
-            <p className="text-muted-foreground">Request chemicals from management</p>
+            <p className="text-muted-foreground">Request unavailable chemicals through Regional Manager approval</p>
           </div>
           {canRequestRestock && (
             <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
@@ -614,11 +614,16 @@ export function StockRestockRequest() {
                 <DialogHeader>
                   <DialogTitle>Create Restock Request</DialogTitle>
                   <DialogDescription>
-                    Request chemicals that you don't currently have in stock. Your request will be reviewed and approved by the appropriate management level.
+                    Request chemicals that your district/zone doesn&apos;t currently have in stock. These requests must be reviewed by the Regional Manager who manages regional stock distribution. After RM approval, the Head Office Executive will assign the source location.
                   </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4 max-h-[400px] overflow-y-auto">
-                  <div className="space-y-3 border rounded-lg p-3 bg-muted/50">
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+                    <p className="text-sm text-blue-900">
+                      <span className="font-semibold">About Restock Requests:</span> Submit requests when chemicals are unavailable at your location. Unlike regular transfers, these go through the Regional Manager first (they coordinate regional stock), then to Head Office for final approval and source assignment.
+                    </p>
+                  </div>
+                  <div className="space-y-3 border rounded-lg p-3 bg-muted/50 max-h-[300px] overflow-y-auto">
                     <div className="flex items-center justify-between">
                       <Label className="font-semibold">Items to Request</Label>
                       <Button
