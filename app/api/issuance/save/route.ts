@@ -39,8 +39,47 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No items to issue' }, { status: 400 })
     }
 
-    // 1. Generate voucher number if not provided
-    const voucherNum = sivNumber?.trim() || `QC${Date.now().toString().slice(-6)}`
+    // 1. Generate a guaranteed-unique voucher number.
+    // If the same requisition already has a voucher, reuse it (idempotent retry).
+    if (requisitionId) {
+      const { data: existing } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('voucher_number')
+        .eq('requisition_id', requisitionId)
+        .maybeSingle()
+      if (existing?.voucher_number) {
+        // Already issued — return the existing record instead of inserting a duplicate
+        return NextResponse.json({ voucher_number: existing.voucher_number, already_issued: true })
+      }
+    }
+
+    // Build a fresh unique number: prefix from location code + auto-incrementing suffix
+    let voucherNum = sivNumber?.trim() || ''
+    if (!voucherNum) {
+      // Derive a short prefix from the issuing location name (first 2 chars, uppercase)
+      const prefix = (issuingLocationName || 'QC').slice(0, 2).toUpperCase().replace(/\s/g, '')
+      const { data: latest } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('voucher_number')
+        .ilike('voucher_number', `${prefix}-%`)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const lastNum = latest?.voucher_number
+        ? parseInt(latest.voucher_number.split('-').pop() || '0', 10)
+        : 0
+      voucherNum = `${prefix}-${lastNum + 1}`
+    }
+
+    // Ensure uniqueness even when client supplies a number — append timestamp suffix on collision
+    const { data: conflict } = await supabase
+      .from('store_issue_vouchers_new')
+      .select('id')
+      .eq('voucher_number', voucherNum)
+      .maybeSingle()
+    if (conflict) {
+      voucherNum = `${voucherNum}-${Date.now().toString().slice(-5)}`
+    }
 
     // 2. Calculate totals
     const totalGhc = items.reduce((s: number, it: any) => s + (it.issued_qty * it.rate_ghc), 0)

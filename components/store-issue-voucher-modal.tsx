@@ -438,6 +438,15 @@ export function StoreIssueVoucherModal({
       const json = await res.json()
       if (!res.ok) throw new Error(json.error || 'Issuance failed')
 
+      // Server may return already_issued:true if this requisition was previously saved
+      if (json.already_issued) {
+        toast.info(`This requisition was already issued as voucher ${json.voucher_number}`)
+        setSivNumber(json.voucher_number)
+        setAlreadyIssued(true)
+        setExistingVoucherNo(json.voucher_number)
+        return
+      }
+
       const voucherNum = json.voucher_number
       setSivNumber(voucherNum)
       setAlreadyIssued(true)
