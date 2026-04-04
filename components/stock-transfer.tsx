@@ -1080,11 +1080,9 @@ export function StockTransfer() {
                     {pendingApprovals.length} pending transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
                   </span>
                 </div>
-                    </CardContent>
-                  </Card>
-                  )
-                })
-              )}
+              </CardContent>
+            </Card>
+          )}
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList>
@@ -1237,8 +1235,7 @@ export function StockTransfer() {
                     <p className="text-xs text-muted-foreground mt-1">Use the New Transfer button above to submit one</p>
                   </CardContent>
                 </Card>
-              ) : (
-                transferRequests.filter(r => r.requested_by === user?.id).map((request) => {
+              ) : transferRequests.filter(r => r.requested_by === user?.id).map((request) => {
                   const canEdit = request.status === "pending"
                   const editBlockedReason = !canEdit 
                     ? request.status === "approved" 
@@ -1341,8 +1338,8 @@ export function StockTransfer() {
                       </div>
                     </CardContent>
                   </Card>
-                ))
-              )}
+                  )
+                })
             </ScrollArea>
           </TabsContent>
         )}
