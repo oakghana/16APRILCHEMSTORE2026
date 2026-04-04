@@ -565,9 +565,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isSecurityOfficer ? (
-                  // Security Officer has read-only access to: Transfers, Reports, Approvals, Audit Logs, Batch Inspection, Requisitions
-                  // Note: Chemical Inventory tab removed - only Admin can see it
+                  // Security Officer has read-only access to: Confirmations, Transfers, Reports, Approvals, Audit Logs, Batch Inspection, Requisitions
                   <>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
+                    </TabsTrigger>
                     <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                       <ArrowRightLeft className="h-3 w-3 mr-1" />
                       Transfers
@@ -592,11 +595,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isDistrictOfficer ? (
-                  // District Officer has notifications, stock, approval, transfer, and workflow tabs
+                  // District Officer has notifications, confirmations, stock, approval, transfer, and workflow tabs
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
                       Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
                     </TabsTrigger>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       <Package className="h-3 w-3 mr-1" />
@@ -618,11 +625,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
-                  // Zonal Officer has notifications, stock, transfers, approvals, and requisitions tabs
+                  // Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
                       Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
                     </TabsTrigger>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       <Package className="h-3 w-3 mr-1" />
@@ -648,6 +659,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                           <Bell className="h-3 w-3 mr-1" />
                           Notifications
+                        </TabsTrigger>
+                        <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Confirmations
                         </TabsTrigger>
                         <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                           <Package className="h-3 w-3 mr-1" />

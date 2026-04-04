@@ -626,15 +626,13 @@ export function StockRestockRequest() {
                 <DialogHeader>
                   <DialogTitle>Create Restock Request</DialogTitle>
                   <DialogDescription>
-                    Request chemicals that your district/zone doesn&apos;t currently have in stock. These requests must be reviewed by the Regional Manager who manages regional stock distribution. After RM approval, the Head Office Executive will assign the source location.
+                    Request chemicals your location needs. Regional Manager reviews, then Head Office assigns source.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">
-                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
-                    <p className="text-sm text-blue-900">
-                      <span className="font-semibold">About Restock Requests:</span> Submit requests when chemicals are unavailable at your location. Unlike regular transfers, these go through the Regional Manager first (they coordinate regional stock), then to Head Office for final approval and source assignment.
-                    </p>
-                  </div>
+                  <p className="text-xs text-muted-foreground text-center">
+                    Approval: Regional Manager then Head Office Executive
+                  </p>
                   <div className="space-y-3 border rounded-lg p-3 bg-muted/50 max-h-[300px] overflow-y-auto">
                     <div className="flex items-center justify-between">
                       <Label className="font-semibold">Items to Request</Label>

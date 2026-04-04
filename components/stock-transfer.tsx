@@ -111,7 +111,7 @@ export function StockTransfer() {
   const [rejectionReason, setRejectionReason] = useState("")
 
   const [transferForm, setTransferForm] = useState({
-    from_district_id: "",
+    from_district_id: user?.location_id?.toString() || "",
     chemical_id: "",
     quantity: "",
     reason: "",
@@ -942,15 +942,16 @@ export function StockTransfer() {
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                       <div className="space-y-2">
-                        <Label>From District *</Label>
+                        <Label>Your Location *</Label>
                         <Select
                           value={transferForm.from_district_id}
                           onValueChange={(value) =>
                             setTransferForm({ ...transferForm, from_district_id: value })
                           }
+                          disabled={!!user?.location_id}
                         >
                           <SelectTrigger>
-                            <SelectValue placeholder="Select source district" />
+                            <SelectValue placeholder={user?.qcc_locations?.name || "Select location"} />
                           </SelectTrigger>
                           <SelectContent>
                             {districts.map((district) => (
@@ -1071,7 +1072,7 @@ export function StockTransfer() {
           </div>
 
           {canApprove && pendingApprovals.length > 0 && (
-            <Card className="border-amber-200 bg-amber-50/50">
+            <Card className="border-amber-200 bg-amber-50/50 mb-4">
               <CardContent className="p-4">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="h-5 w-5 text-amber-600" />
