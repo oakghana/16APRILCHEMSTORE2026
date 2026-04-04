@@ -171,10 +171,52 @@ export function UserManagement() {
     try {
       const supabase = createClient()
 
-      const { data: usersData, error: usersError } = await supabase
+      // Get current user from localStorage to scope the query
+      const storedUser = localStorage.getItem("qcc_user")
+      const currentUserData = storedUser ? JSON.parse(storedUser) : null
+
+      // Fetch current user's full profile with role to determine scope
+      let scopedCurrentUser: any = null
+      if (currentUserData?.id) {
+        const { data: cu } = await supabase
+          .from("qcc_users")
+          .select("*, user_roles(*)")
+          .eq("id", currentUserData.id)
+          .single()
+        scopedCurrentUser = cu
+      }
+
+      let query = supabase
         .from("qcc_users")
         .select("*")
+        .eq("is_deactivated", false)
         .order("created_at", { ascending: false })
+
+      // Scope to the viewer's location/region/zone based on their role
+      if (scopedCurrentUser) {
+        const roleName = scopedCurrentUser.user_roles?.name?.toLowerCase() || ""
+        if (roleName.includes("regional manager")) {
+          // Regional Manager sees only users in their region
+          if (scopedCurrentUser.region_id) {
+            query = query.eq("region_id", scopedCurrentUser.region_id)
+          }
+        } else if (roleName.includes("district officer")) {
+          // District Officer sees only users at their location
+          if (scopedCurrentUser.location_id) {
+            query = query.eq("location_id", scopedCurrentUser.location_id)
+          }
+        } else if (roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department")) {
+          // Zonal Officer/Head and HOD see users in their zone or department location
+          if (scopedCurrentUser.zone_id) {
+            query = query.eq("zone_id", scopedCurrentUser.zone_id)
+          } else if (scopedCurrentUser.location_id) {
+            query = query.eq("location_id", scopedCurrentUser.location_id)
+          }
+        }
+        // Admin/Executive roles see all users — no filter applied
+      }
+
+      const { data: usersData, error: usersError } = await query
 
       if (usersError) {
         console.error("Error loading users:", usersError)
@@ -209,7 +251,6 @@ export function UserManagement() {
         qcc_locations: locationsMap.get(user.location_id) || null,
       }))
 
-      console.log("[v0] Users loaded successfully:", enrichedUsers.length)
       setUsers(enrichedUsers)
     } catch (error) {
       console.error("Error loading users:", error)
@@ -560,11 +601,39 @@ export function UserManagement() {
     try {
       setDeactivatedLoading(true)
       const supabase = createClient()
-      const { data: usersData, error } = await supabase
+
+      // Scope deactivated users to the viewer's location/region
+      const storedUser = localStorage.getItem("qcc_user")
+      const currentUserData = storedUser ? JSON.parse(storedUser) : null
+      let scopedCurrentUser: any = null
+      if (currentUserData?.id) {
+        const { data: cu } = await supabase
+          .from("qcc_users")
+          .select("*, user_roles(*)")
+          .eq("id", currentUserData.id)
+          .single()
+        scopedCurrentUser = cu
+      }
+
+      let query = supabase
         .from("qcc_users")
         .select("*")
         .eq("is_deactivated", true)
         .order("full_name")
+
+      if (scopedCurrentUser) {
+        const roleName = scopedCurrentUser.user_roles?.name?.toLowerCase() || ""
+        if (roleName.includes("regional manager") && scopedCurrentUser.region_id) {
+          query = query.eq("region_id", scopedCurrentUser.region_id)
+        } else if (roleName.includes("district officer") && scopedCurrentUser.location_id) {
+          query = query.eq("location_id", scopedCurrentUser.location_id)
+        } else if ((roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department"))) {
+          if (scopedCurrentUser.zone_id) query = query.eq("zone_id", scopedCurrentUser.zone_id)
+          else if (scopedCurrentUser.location_id) query = query.eq("location_id", scopedCurrentUser.location_id)
+        }
+      }
+
+      const { data: usersData, error } = await query
       if (error) throw error
 
       const { data: rolesData } = await supabase.from("user_roles").select("*")
