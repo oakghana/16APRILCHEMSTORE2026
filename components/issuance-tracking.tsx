@@ -398,6 +398,22 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         .order("created_at", { ascending: false })
         .limit(100)
 
+      // Also fetch from store_issue_vouchers_new (new voucher flow)
+      let sivQuery = supabase
+        .from("store_issue_vouchers_new")
+        .select(`
+          id, voucher_number, requisition_id, location_id, issued_by,
+          issue_to, station, department, stock_deducted, issued_at, created_at,
+          store_issue_voucher_items(
+            id, chemical_id, qty_issued, unit,
+            chemicals:chemical_id(name, measurement_unit)
+          ),
+          from_qcc_locations:location_id(name),
+          to_qcc_locations:issue_to(name)
+        `)
+        .order("created_at", { ascending: false })
+        .limit(100)
+
       let receiptQuery = supabase
         .from("chemical_receipts")
         .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
@@ -411,21 +427,88 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         .limit(100)
 
       // Non-HO users see only issuances FROM their location (they issued) OR TO their location (they received)
-      // Regional Store Keepers and District Store Keepers see only vouchers for their assigned location
       if (!isHOUser() && userLocationId) {
-        // Use explicit OR filter for from OR to location
         issuanceQuery = issuanceQuery.or(`from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`)
+        sivQuery = sivQuery.or(`location_id.eq.${userLocationId},issue_to.eq.${userLocationId}`)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
         returnQuery = returnQuery.eq("from_location_id", userLocationId)
       }
 
-      const [issuanceRes, receiptRes, returnRes] = await Promise.all([issuanceQuery, receiptQuery, returnQuery])
+      const [issuanceRes, sivRes, receiptRes, returnRes] = await Promise.all([
+        issuanceQuery, sivQuery, receiptQuery, returnQuery
+      ])
 
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
+      if (sivRes.error) console.error("[v0] siv error:", sivRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
       if (returnRes.error) console.error("[v0] material_returns error:", returnRes.error)
 
-      setIssuances((issuanceRes.data as IssuanceRecord[]) ?? [])
+      // Map store_issue_vouchers_new rows to IssuanceRecord shape so they appear in the same list.
+      // Each voucher may have multiple items — expand one synthetic record per item.
+      const sivRecords: IssuanceRecord[] = []
+      for (const v of (sivRes.data ?? [])) {
+        const items: any[] = (v as any).store_issue_voucher_items ?? []
+        if (items.length === 0) {
+          // Voucher with no items — still show it as a placeholder row
+          sivRecords.push({
+            id: v.id * -1, // negative to avoid clash with chemical_issuances ids
+            chemical_id: null,
+            from_location_id: (v as any).location_id,
+            to_location_id: (v as any).issue_to,
+            issued_by: (v as any).issued_by,
+            issued_to: null,
+            requisition_number: (v as any).requisition_id ? `REQ-${(v as any).requisition_id}` : null,
+            waybill_number: (v as any).voucher_number,
+            number_of_units: 0,
+            unit_type: "",
+            unit_price: 0,
+            total_cost: 0,
+            issuance_date: (v as any).issued_at?.split("T")[0] ?? (v as any).created_at?.split("T")[0],
+            purpose: null,
+            notes: null,
+            confirmed: (v as any).stock_deducted ?? true,
+            authorization_status: "approved",
+            created_at: (v as any).created_at,
+            chemicals: null,
+            from_qcc_locations: (v as any).from_qcc_locations,
+            to_qcc_locations: (v as any).to_qcc_locations,
+          } as any)
+        } else {
+          for (const item of items) {
+            sivRecords.push({
+              id: item.id * -1,
+              chemical_id: item.chemical_id,
+              from_location_id: (v as any).location_id,
+              to_location_id: (v as any).issue_to,
+              issued_by: (v as any).issued_by,
+              issued_to: null,
+              requisition_number: (v as any).requisition_id ? `REQ-${(v as any).requisition_id}` : null,
+              waybill_number: (v as any).voucher_number,
+              number_of_units: item.qty_issued ?? 0,
+              unit_type: item.unit ?? (item.chemicals as any)?.measurement_unit ?? "",
+              unit_price: 0,
+              total_cost: 0,
+              issuance_date: (v as any).issued_at?.split("T")[0] ?? (v as any).created_at?.split("T")[0],
+              purpose: null,
+              notes: null,
+              confirmed: (v as any).stock_deducted ?? true,
+              authorization_status: "approved",
+              created_at: (v as any).created_at,
+              chemicals: item.chemicals ?? null,
+              from_qcc_locations: (v as any).from_qcc_locations,
+              to_qcc_locations: (v as any).to_qcc_locations,
+            } as any)
+          }
+        }
+      }
+
+      // Merge both sources, newest first
+      const allIssuances = [
+        ...(issuanceRes.data as IssuanceRecord[] ?? []),
+        ...sivRecords,
+      ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+
+      setIssuances(allIssuances)
       setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
       setMaterialReturns((returnRes.data as MaterialReturnRecord[]) ?? [])
     } finally {
