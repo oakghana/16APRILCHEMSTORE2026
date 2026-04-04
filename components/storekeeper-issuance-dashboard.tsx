@@ -258,6 +258,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         'district_approved',  // For district-level issuance
         'zonal_approved',     // For zonal-level issuance
         'hod_approved',       // For HO department-level issuance
+        'multi_approval_pending', // HO requisitions pending all three approvals, but can be viewed
       ]
       const notYetIssued = enrichedApproved.filter(req => 
         req.status !== 'issued' && 

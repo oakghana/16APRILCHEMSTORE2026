@@ -130,6 +130,14 @@ export async function POST(request: Request) {
         }
         break
 
+      case 'Staff':
+        // Staff/Storekeeper issues chemicals at their location
+        // When staff issues, mark as issued
+        updateData = {
+          status: approve ? 'issued' : 'rejected',
+        }
+        break
+
       default:
         // Admin or unknown role - direct approval
         updateData = { status: approve ? 'approved' : 'rejected' }
