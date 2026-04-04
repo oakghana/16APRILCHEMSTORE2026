@@ -645,24 +645,36 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </>
                 ) : (
                   <>
-                    {/* Notifications — Regional Manager and non-HO users with location */}
+                    {/* Regional Manager has all tabs: Notifications, Stock, Transfers, Approvals, Approval Workflow, Requisitions */}
                     {!isAdmin && isRegionalManager && (
-                      <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
-                        <Bell className="h-3 w-3 mr-1" />
-                        Notifications
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
+                          <Bell className="h-3 w-3 mr-1" />
+                          Notifications
+                        </TabsTrigger>
+                        <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
+                          <Package className="h-3 w-3 mr-1" />
+                          Stock
+                        </TabsTrigger>
+                        <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
+                          <ArrowRightLeft className="h-3 w-3 mr-1" />
+                          Transfers
+                        </TabsTrigger>
+                        <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Approvals
+                        </TabsTrigger>
+                        <TabsTrigger value="digital-requisitions" className="text-xs md:text-sm py-2">
+                          Approval Workflow
+                        </TabsTrigger>
+                        <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
+                          Requisitions
+                        </TabsTrigger>
+                      </>
                     )}
 
-                    {/* Stock — Regional Manager sees stock for all locations in their region */}
-                    {!isAdmin && isRegionalManager && (
-                      <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Stock
-                      </TabsTrigger>
-                    )}
-
-                    {/* Inventory — visible to non-staff, non-admin roles EXCEPT HO roles (they use inventory-management instead) */}
-                    {!isAdmin && !shouldRemoveInventoryFromKeepers && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
+                    {/* Other non-RM roles: Individual tab triggers based on conditions */}
+                    {!isAdmin && !isRegionalManager && (
                       <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
                         Inventory
                       </TabsTrigger>
@@ -683,8 +695,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Transfers — Regional/District Keepers + HO roles */}
-                    {!isAdmin && canSeeTransfersTab && (
+                    {/* Transfers — Regional/District Keepers + HO roles (but NOT Regional Manager as they already have it) */}
+                    {!isAdmin && canSeeTransfersTab && !isRegionalManager && (
                       <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                         <ArrowRightLeft className="h-3 w-3 mr-1" />
                         Transfers
@@ -699,8 +711,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Approval Tab — Regional Manager, HO Head of Department, HO Executive, HO Account Head */}
-                    {!isAdmin && canSeeApprovalTab && (
+                    {/* Approval Tab — HO Head of Department, HO Executive, HO Account Head (Regional Manager already has it) */}
+                    {!isAdmin && canSeeApprovalTab && !isRegionalManager && (
                       <TabsTrigger value="approval" className="text-xs md:text-sm py-2">
                         <CheckCircle2 className="h-3 w-3 mr-1" />
                         Approvals
