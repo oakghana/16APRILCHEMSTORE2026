@@ -101,45 +101,61 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     }))
   }, [])
 
-  // ── Fetch chemicals with stock at user's location ──────────────────────
+  // ── Fetch chemicals receipted into stock at user's location ──────────────
   const fetchChemicalsWithStock = useCallback(async (locationId: number | null) => {
-    const { data: chems, error } = await supabase
+    if (!locationId) {
+      setChemicals([])
+      return
+    }
+
+    // Only show chemicals that have been receipted into this location via chemical_receipts
+    const { data: receipts, error } = await supabase
+      .from('chemical_receipts')
+      .select('chemical_id, number_of_units')
+      .eq('location_id', locationId)
+      .eq('is_deactivated', false)
+
+    if (error || !receipts || receipts.length === 0) {
+      setChemicals([])
+      return
+    }
+
+    // Get unique chemical IDs that have been receipted here
+    const receiptedChemicalIds = [...new Set(receipts.map((r: any) => r.chemical_id))]
+
+    // Fetch chemical details for those IDs
+    const { data: chems } = await supabase
       .from('chemicals')
       .select('id, name, measurement_unit')
+      .in('id', receiptedChemicalIds)
       .eq('active', true)
       .order('name')
 
-    if (error || !chems) return
-
-    if (locationId) {
-      const { data: stock } = await supabase
-        .from('chemical_stock')
-        .select('chemical_id, current_stock')
-        .eq('location_id', locationId)
-
-      const stockMap: Record<number, number> = {}
-      ;(stock || []).forEach((s: StockEntry) => {
-        stockMap[s.chemical_id] = s.current_stock
-      })
-
-      setChemicals(
-        chems.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          measurement_unit: c.measurement_unit || '',
-          stock: stockMap[c.id] ?? 0,
-        }))
-      )
-    } else {
-      setChemicals(
-        chems.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          measurement_unit: c.measurement_unit || '',
-          stock: 0,
-        }))
-      )
+    if (!chems) {
+      setChemicals([])
+      return
     }
+
+    // Get current stock levels at this location
+    const { data: stock } = await supabase
+      .from('chemical_stock')
+      .select('chemical_id, current_stock')
+      .eq('location_id', locationId)
+      .in('chemical_id', receiptedChemicalIds)
+
+    const stockMap: Record<number, number> = {}
+    ;(stock || []).forEach((s: any) => {
+      stockMap[s.chemical_id] = s.current_stock
+    })
+
+    setChemicals(
+      chems.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        measurement_unit: c.measurement_unit || '',
+        stock: stockMap[c.id] ?? 0,
+      }))
+    )
   }, [])
 
   const fetchLocations = useCallback(async () => {
@@ -667,18 +683,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Chemical Items *</CardTitle>
               <CardDescription>
-                All chemicals are shown. You can request any chemical - issuance will only be allowed for chemicals that have completed batch inspection.
+                Showing chemicals receipted into stock at your location. Issuance will only be permitted after batch inspection is completed for the chemical.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {items.map((item, idx) => {
-                // Get the selected chemical to show current stock
                 const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
-                // Show all chemicals sorted by name, with stock info
                 const sortedChemicals = [...chemicals].sort((a, b) => a.name.localeCompare(b.name))
-                const chemicalsWithStock = chemicals.filter(c => c.stock > 0).length
-                const chemicalsWithoutStock = chemicals.length - chemicalsWithStock
-                
+
                 return (
                   <div key={idx} className="flex gap-4 items-end border-b pb-4 last:border-0">
                     <div className="flex-1">
@@ -691,19 +703,22 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           {sortedChemicals.length > 0 ? (
                             sortedChemicals.map(chem => (
                               <SelectItem key={chem.id} value={String(chem.id)}>
-                                {chem.name} {chem.stock > 0 ? `(Stock: ${chem.stock} ${chem.measurement_unit})` : '(No stock)'}
+                                {chem.name}
+                                {chem.stock > 0
+                                  ? ` — Stock: ${chem.stock} ${chem.measurement_unit}`
+                                  : ' — No stock'}
                               </SelectItem>
                             ))
                           ) : (
-                            <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                              No chemicals available
+                            <div className="px-2 py-3 text-sm text-muted-foreground text-center">
+                              No chemicals receipted at your location yet
                             </div>
                           )}
                         </SelectContent>
                       </Select>
-                      {chemicalsWithoutStock > 0 && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {chemicalsWithStock} with stock, {chemicalsWithoutStock} without stock
+                      {chemicals.length === 0 && (
+                        <p className="text-xs text-amber-600 mt-1">
+                          No receipted chemicals found for your location.
                         </p>
                       )}
                     </div>

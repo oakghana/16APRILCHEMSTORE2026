@@ -878,62 +878,63 @@ export function StoreIssueVoucherModal({
                         const itemInspectionStatus = inspectionStatus.get(item.chemical_id)
                         const isInspected = itemInspectionStatus?.can_be_issued === true
                         return (
-                        <tr key={i} className={`border-b last:border-0 hover:bg-gray-50 ${!isInspected && inspectionStatus.size > 0 ? 'bg-amber-50' : ''}`}>
-                          <td className="px-3 py-2">
-                            <div className="flex items-start gap-2">
-                              <div className="flex-1">
-                                <p className="font-medium">{item.chemical_name}</p>
-                                <p className="text-xs text-muted-foreground">
-                                  Stock: {item.current_stock} {item.unit}
-                                  {item.expiry_date && ` · Exp: ${item.expiry_date}`}
-                                  {item.supplier_name && ` · ${item.supplier_name}`}
-                                </p>
+                          <tr key={i} className={`border-b last:border-0 hover:bg-gray-50 ${!isInspected && inspectionStatus.size > 0 ? 'bg-amber-50' : ''}`}>
+                            <td className="px-3 py-2">
+                              <div className="flex items-start gap-2">
+                                <div className="flex-1">
+                                  <p className="font-medium">{item.chemical_name}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    Stock: {item.current_stock} {item.unit}
+                                    {item.expiry_date && ` · Exp: ${item.expiry_date}`}
+                                    {item.supplier_name && ` · ${item.supplier_name}`}
+                                  </p>
+                                </div>
+                                {inspectionStatus.size > 0 && !isInspected && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
+                                    <AlertCircle className="h-3 w-3" />
+                                    Not Inspected
+                                  </span>
+                                )}
+                                {inspectionStatus.size > 0 && isInspected && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 border border-green-200">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Inspected
+                                  </span>
+                                )}
                               </div>
-                              {inspectionStatus.size > 0 && !isInspected && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
-                                  <AlertCircle className="h-3 w-3" />
-                                  Not Inspected
-                                </span>
-                              )}
-                              {inspectionStatus.size > 0 && isInspected && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 border border-green-200">
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  Inspected
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-gray-100 font-semibold text-sm">
-                              {item.qty_approved || '—'}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <Input
-                              type="number"
-                              min={0}
-                              value={item.qty_issued || ''}
-                              onChange={e => updateItem(i, 'qty_issued', Number(e.target.value))}
-                              disabled={alreadyIssued}
-                              className="w-20 text-center h-8 mx-auto"
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-center text-muted-foreground">{item.unit}</td>
-                          <td className="px-3 py-2 text-right">
-                            <Input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={item.rate_ghc || ''}
-                              onChange={e => updateItem(i, 'rate_ghc', Number(e.target.value))}
-                              disabled={alreadyIssued}
-                              className="w-24 text-right h-8 ml-auto"
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-right font-medium">{item.amt_ghc.toLocaleString()}</td>
-                          <td className="px-3 py-2 text-right text-muted-foreground">{String(item.amt_gp).padStart(2, '0')}</td>
-                        </tr>
-                      )})
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-gray-100 font-semibold text-sm">
+                                {item.qty_approved || '—'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <Input
+                                type="number"
+                                min={0}
+                                value={item.qty_issued || ''}
+                                onChange={e => updateItem(i, 'qty_issued', Number(e.target.value))}
+                                disabled={alreadyIssued}
+                                className="w-20 text-center h-8 mx-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-center text-muted-foreground">{item.unit}</td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={item.rate_ghc || ''}
+                                onChange={e => updateItem(i, 'rate_ghc', Number(e.target.value))}
+                                disabled={alreadyIssued}
+                                className="w-24 text-right h-8 ml-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium">{item.amt_ghc.toLocaleString()}</td>
+                            <td className="px-3 py-2 text-right text-muted-foreground">{String(item.amt_gp).padStart(2, '0')}</td>
+                          </tr>
+                        )
+                      })
                     )}
                   </tbody>
                   {items.length > 0 && (
