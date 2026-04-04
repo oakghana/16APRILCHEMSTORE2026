@@ -742,6 +742,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* My Staff tab — RM, HOD, DO, Zonal Officer can manage their staff */}
+                    {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
+                      <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                        <Users className="h-3 w-3 mr-1" />
+                        My Staff
+                      </TabsTrigger>
+                    )}
+
                     {/* Receipts tab removed — Issuance tab covers the same functionality */}
 
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}

@@ -98,9 +98,13 @@ export function DepartmentManagement() {
 
     setSubmitting(true)
     try {
-      // Insert only required fields - let the database handle defaults
+      // Generate code from name: first 3 letters uppercase
+      const code = formData.name.trim().substring(0, 3).toUpperCase()
+      
+      // Insert required fields
       const insertData: Record<string, unknown> = {
         name: formData.name.trim().toUpperCase(),
+        code: code,
         is_active: formData.is_active,
       }
       
