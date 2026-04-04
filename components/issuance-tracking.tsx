@@ -87,6 +87,7 @@ interface ReceiptRecord {
   notes: string
   created_at: string
   chemicals?: { name: string; measurement_unit: string }
+  suppliers?: { id: number; name: string }
 }
 
 interface MaterialReturnRecord {
@@ -372,12 +373,13 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     setUsers(filteredUsers as any)
   }, [user, isHOUser, userRole, userLocationId, userRegionId])
 
-  // ── Auto-set from-location to logged-in user's location ──
+  // ── Auto-set from-location to logged-in user's location (only when dialogs are closed) ──
   useEffect(() => {
     if (userLocationId && !fromLocationId) {
       setFromLocationId(userLocationId)
     }
-    if (userLocationId && !receiptLocationId) {
+    // Only default receiptLocationId to user's location when not actively editing a receipt
+    if (userLocationId && !receiptLocationId && !showReceiptDialog) {
       setReceiptLocationId(userLocationId)
     }
     if (userLocationId && !returnLocationId) {
@@ -417,7 +419,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
         .order("created_at", { ascending: false })
         .limit(100)
 
@@ -985,8 +987,11 @@ setVoucherRows([emptyRow()])
     const receiptArray = Array.isArray(receipts) ? receipts : [receipts]
     const firstReceipt = receiptArray[0]
     
-    // Always use Nsawam Stores location
-    const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
+    // Always use Head Office Central Stores (Nsawam) as receiving location
+    const nsawamLocation = locations.find(l =>
+      l.name?.toLowerCase().includes('nsawam') ||
+      (l.name?.toLowerCase().includes('head office') && l.name?.toLowerCase().includes('store'))
+    )
     setEditingReceiptId(firstReceipt.id)
     setReceiptVoucherNo(firstReceipt.batch_number || "")
     setReceiptDate(firstReceipt.receipt_date || new Date().toISOString().split("T")[0])
@@ -1146,9 +1151,12 @@ setVoucherRows([emptyRow()])
             </Button>
             {canCreateReceipt() && (
               <Button size="sm" variant="outline" onClick={() => {
-                // Find and set Nsawam Stores location automatically
-                const nsawamLocation = locations.find(l => l.name === "Nsawam Stores")
-                setReceiptLocationId(nsawamLocation?.id ?? null)
+                // Find Head Office Central Stores (Nsawam) automatically
+                const nsawamLocation = locations.find(l =>
+                  l.name?.toLowerCase().includes('nsawam') ||
+                  (l.name?.toLowerCase().includes('head office') && l.name?.toLowerCase().includes('store'))
+                )
+                setReceiptLocationId(nsawamLocation?.id ?? userLocationId ?? null)
                 resetReceiptForm()
                 setEditingReceiptId(null)
                 setShowReceiptDialog(true)
@@ -1867,6 +1875,10 @@ setVoucherRows([emptyRow()])
                     {suppliers.map((s) => (
                       <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
                     ))}
+                    {/* Show placeholder entry if current supplier_id not in the loaded list */}
+                    {receiptSupplierId && !suppliers.find(s => s.id === receiptSupplierId) && (
+                      <SelectItem value={String(receiptSupplierId)}>Supplier #{receiptSupplierId}</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -1882,6 +1894,9 @@ setVoucherRows([emptyRow()])
                     ))}
                   </SelectContent>
                 </Select>
+                {receiptLocationId && locations.find(l => l.id === receiptLocationId)?.name?.toLowerCase().includes('nsawam') && (
+                  <p className="text-xs text-muted-foreground mt-0.5">Head Office Central Stores — Nsawam</p>
+                )}
               </div>
             </div>
 
