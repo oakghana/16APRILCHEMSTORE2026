@@ -362,6 +362,15 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
       const supabase = createClient()
       const roleName = currentUser.user_roles?.name?.toLowerCase() || ""
       
+      console.log("[v0] DEBUG loadMyStaff:", { 
+        userId: currentUser.id,
+        userName: currentUser.full_name,
+        roleName, 
+        region_id: currentUser.region_id,
+        location_id: currentUser.location_id,
+        zone_id: currentUser.zone_id,
+      })
+      
       let query = supabase
         .from("qcc_users")
         .select("*, user_roles(*), qcc_locations(*)")
@@ -374,16 +383,32 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
         query = query.eq("department", currentUser.department)
       } else if (roleName.includes("regional manager")) {
         // Regional Manager sees users in their region
+        if (!currentUser.region_id) {
+          throw new Error("Regional Manager must have a region_id configured")
+        }
+        console.log("[v0] Filtering by region_id:", currentUser.region_id)
         query = query.eq("region_id", currentUser.region_id)
       } else if (roleName.includes("district officer")) {
         // District Officer sees users at their location
+        if (!currentUser.location_id) {
+          throw new Error("District Officer must have a location_id configured")
+        }
         query = query.eq("location_id", currentUser.location_id)
       } else if (roleName.includes("zonal")) {
         // Zonal Officer/Head sees users in their zone
+        if (!currentUser.zone_id) {
+          throw new Error("Zonal Officer must have a zone_id configured")
+        }
         query = query.eq("zone_id", currentUser.zone_id)
       }
       
       const { data, error } = await query.order("full_name")
+      
+      console.log("[v0] loadMyStaff result:", { 
+        count: data?.length, 
+        error,
+        sampleUsers: data?.slice(0, 3).map(u => ({ id: u.id, name: u.full_name, region_id: u.region_id, location_id: u.location_id }))
+      })
       
       if (error) throw error
       setMyStaff(data || [])
