@@ -221,10 +221,9 @@ export function StockRestockRequest() {
       // Filter based on role and pending status
       if (canApproveAsRegionalManager && !isHOExecutive) {
         // Regional Manager: Show only requests assigned to them with pending regional status
-        console.log("[v0] RM loading approvals - user.id:", user?.id)
         query = query
           .eq("regional_status", "pending")
-          .eq("regional_manager_id", user?.id || 0) // CRITICAL: Filter by assigned RM
+          .eq("regional_manager_id", user?.id || 0)
       } else if (canApproveAsHOExecutive) {
         // HO Executive: Show only requests assigned to them with pending HO status
         query = query
@@ -237,8 +236,6 @@ export function StockRestockRequest() {
       const { data, error } = await query.order("created_at", { ascending: true })
 
       if (error) throw error
-
-      console.log("[v0] Pending approvals loaded:", data?.length, "requests")
 
       const formattedData = data?.map(req => ({
         ...req,
@@ -307,38 +304,54 @@ export function StockRestockRequest() {
       }
 
       // Find the regional manager for this region
+      // Strategy: look up RM by region_id on the user record first,
+      // then fall back to matching via RM's location.region_id
       if (regionId) {
-        // First, get the Regional Manager role ID
         const { data: rmRole } = await supabase
           .from("user_roles")
           .select("id")
           .eq("name", "Regional Manager")
           .single()
-        
+
         const rmRoleId = rmRole?.id
-        
+
         if (rmRoleId) {
-          // Now find a Regional Manager in this region
-          const { data: rmUser } = await supabase
+          // Primary: RM whose own region_id matches
+          const { data: rmByRegion } = await supabase
             .from("qcc_users")
             .select("id")
             .eq("region_id", regionId)
             .eq("role_id", rmRoleId)
             .eq("is_deactivated", false)
-            .single()
-          
-          if (rmUser) {
-            regionalManagerId = rmUser.id
-            console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+            .maybeSingle()
+
+          if (rmByRegion) {
+            regionalManagerId = rmByRegion.id
           } else {
-            console.warn("[v0] No Regional Manager found for region:", regionId)
+            // Fallback: RM whose assigned location belongs to this region
+            const { data: locationRMs } = await supabase
+              .from("qcc_users")
+              .select("id, location_id")
+              .eq("role_id", rmRoleId)
+              .eq("is_deactivated", false)
+
+            if (locationRMs && locationRMs.length > 0) {
+              const locationIds = locationRMs.map((u: any) => u.location_id).filter(Boolean)
+              const { data: matchingLocs } = await supabase
+                .from("qcc_locations")
+                .select("id")
+                .eq("region_id", regionId)
+                .in("id", locationIds)
+
+              if (matchingLocs && matchingLocs.length > 0) {
+                const matchedLocId = matchingLocs[0].id
+                const matchedRM = locationRMs.find((u: any) => u.location_id === matchedLocId)
+                if (matchedRM) regionalManagerId = matchedRM.id
+              }
+            }
           }
-        } else {
-          console.warn("[v0] Regional Manager role not found")
         }
       }
-
-      console.log("[v0] Creating restock request with:", { regionId, regionalManagerId, locationId: userData.location_id })
 
       // Get chemical measurement unit for the first item
       const chemical = chemicals.find(c => c.id === parseInt(lineItems[0].chemical_id))
