@@ -855,12 +855,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   <TabsContent value="confirmations" className="mt-0 space-y-4">
                     <IssuanceConfirmation />
                   </TabsContent>
-                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
-                    <ChemicalList
-                      searchTerm={debouncedSearchTerm}
-                      onStatsUpdate={loadDashboardStats}
-                    />
-                  </TabsContent>
                   <TabsContent value="transfers" className="mt-0 space-y-4">
                     <InterTransferWorkflow />
                   </TabsContent>
@@ -967,14 +961,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Chemicals — all non-staff roles, read-only for HO Executive */}
-                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
-                    <ChemicalList
-                      searchTerm={debouncedSearchTerm}
-                      onStatsUpdate={loadDashboardStats}
-                    />
-                  </TabsContent>
-
                   {/* Issuance — read-only for HO Executive and HO Account Head */}
                   {(isKeeperRole || isRegionalOrDistrictStoreUser || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
@@ -997,13 +983,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {canSeeTransfersTab && (
                     <TabsContent value="transfers" className="mt-0 space-y-4">
                       <InterTransferWorkflow />
-                    </TabsContent>
-                  )}
-
-                  {/* Inventory Management — Merged Stock + Reports & Allocations into single tab with nested tabs */}
-                  {!isAdmin && (isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                    <TabsContent value="inventory-management" className="mt-0 space-y-4">
-                      <InventoryManagementCombined />
                     </TabsContent>
                   )}
 

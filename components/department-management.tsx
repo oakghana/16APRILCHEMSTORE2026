@@ -98,28 +98,36 @@ export function DepartmentManagement() {
 
     setSubmitting(true)
     try {
-      const insertData = {
+      // Insert only required fields - let the database handle defaults
+      const insertData: Record<string, unknown> = {
         name: formData.name.trim().toUpperCase(),
-        description: formData.description.trim() || null,
         is_active: formData.is_active,
-        status: formData.is_active ? 'active' : 'inactive',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
       }
+      
+      // Only add description if provided
+      if (formData.description.trim()) {
+        insertData.description = formData.description.trim()
+      }
+
+      console.log("[v0] Inserting department:", insertData)
 
       const { data, error } = await supabase
         .from("departments")
         .insert(insertData)
         .select()
 
+      console.log("[v0] Department insert result:", { data, error })
+
       if (error) {
-        console.error("Department insert error:", error)
+        console.error("[v0] Department insert error:", error)
         if (error.code === "23505") {
-          toast.error("Department already exists")
+          toast.error("A department with this name already exists")
         } else if (error.code === "42501") {
           toast.error("Permission denied. Please contact admin.")
+        } else if (error.code === "23502") {
+          toast.error(`Missing required field: ${error.message}`)
         } else {
-          toast.error(`Failed: ${error.message}`)
+          toast.error(`Failed to add department: ${error.message}`)
         }
         return
       }
@@ -129,7 +137,7 @@ export function DepartmentManagement() {
       setFormData({ name: "", description: "", is_active: true })
       fetchDepartments()
     } catch (error: any) {
-      console.error("Error adding department:", error)
+      console.error("[v0] Error adding department:", error)
       toast.error(error?.message || "Failed to add department")
     } finally {
       setSubmitting(false)
