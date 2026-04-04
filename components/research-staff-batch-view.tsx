@@ -72,6 +72,7 @@ export function ResearchStaffBatchView() {
   // Rate submission dialog state
   const [rateDialogOpen, setRateDialogOpen] = useState(false)
   const [selectedInspection, setSelectedInspection] = useState<InspectionItem | null>(null)
+  const [selectedBatch, setSelectedBatch] = useState<any>(null) // The specific batch/chemical to submit rate for
   const [submitting, setSubmitting] = useState(false)
   const [rateForm, setRateForm] = useState({
     preparation_rate: '',
@@ -124,14 +125,6 @@ export function ResearchStaffBatchView() {
               fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
             ])
 
-            console.log('[v0] Enriched inspection:', insp.id, {
-              batches: batchRes.data?.length || 0,
-              rates: ratesRes.data?.length || 0,
-              ratesData: ratesRes.data,
-              batchError: batchRes.error,
-              ratesError: ratesRes.error,
-            })
-
             return {
               ...insp,
               inspection_batches: batchRes.data || [],
@@ -154,8 +147,23 @@ export function ResearchStaffBatchView() {
 
   const openRateDialog = (inspection: InspectionItem) => {
     setSelectedInspection(inspection)
-    // Pre-fill from existing rate if available
-    const existing = inspection.prep_rates?.[0]
+    setSelectedBatch(null) // Reset batch selection
+    // Reset form
+    setRateForm({
+      preparation_rate: '',
+      rate_unit: 'ml/L',
+      dilution_ratio: '',
+      concentration_percentage: '',
+      application_method: '',
+      research_notes: '',
+    })
+    setRateDialogOpen(true)
+  }
+
+  const selectBatchForRate = (batch: any) => {
+    setSelectedBatch(batch)
+    // Pre-fill from existing rate for this specific chemical if available
+    const existing = selectedInspection?.prep_rates?.find(r => r.chemical_id === batch.chemical_id)
     setRateForm({
       preparation_rate: existing?.preparation_rate?.toString() || '',
       rate_unit: existing?.rate_unit || 'ml/L',
@@ -164,7 +172,6 @@ export function ResearchStaffBatchView() {
       application_method: existing?.application_method || '',
       research_notes: existing?.research_notes || '',
     })
-    setRateDialogOpen(true)
   }
 
   const openConfirmDialog = (inspection: InspectionItem) => {
@@ -174,7 +181,12 @@ export function ResearchStaffBatchView() {
   }
 
   const handleSubmitRates = async () => {
-    if (!selectedInspection || !user) return
+    if (!selectedInspection || !user || !selectedBatch) {
+      if (!selectedBatch) {
+        toast.error('Please select a chemical first')
+      }
+      return
+    }
     if (!rateForm.preparation_rate) {
       toast.error('Preparation rate is required')
       return
@@ -182,130 +194,58 @@ export function ResearchStaffBatchView() {
 
     setSubmitting(true)
     try {
-      const batches = selectedInspection.inspection_batches || []
-      
-      // Debug: Log what we're working with
-      console.log('[v0] Submitting rates for inspection:', selectedInspection.id)
-      console.log('[v0] Batches found:', batches.length, batches)
-      console.log('[v0] Existing prep_rates:', selectedInspection.prep_rates)
-      console.log('[v0] User ID:', user.id)
+      // Find existing rate for this specific chemical
+      const existing = selectedInspection.prep_rates?.find(r => r.chemical_id === selectedBatch.chemical_id)
 
-      let hasError = false
-      let lastError: any = null
+      const payload = {
+        inspection_id: selectedInspection.id,
+        batch_id: selectedBatch.id,
+        batch_number: selectedBatch.batch_number,
+        chemical_id: selectedBatch.chemical_id,
+        preparation_rate: parseFloat(rateForm.preparation_rate),
+        rate_unit: rateForm.rate_unit,
+        dilution_ratio: rateForm.dilution_ratio || null,
+        concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
+        application_method: rateForm.application_method || null,
+        research_notes: rateForm.research_notes || null,
+        provided_by_user_id: user.id,
+        status: 'submitted',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }
 
-      // If there are batches, submit rate for each batch
-      // If no batches, submit a single rate for the inspection
-      if (batches.length > 0) {
-        for (const batch of batches) {
-          const existing = selectedInspection.prep_rates?.find(r => r.batch_number === batch.batch_number)
-
-          const payload = {
-            inspection_id: selectedInspection.id,
-            batch_id: batch.id,
-            batch_number: batch.batch_number,
-            chemical_id: batch.chemical_id,
-            preparation_rate: parseFloat(rateForm.preparation_rate),
-            rate_unit: rateForm.rate_unit,
-            dilution_ratio: rateForm.dilution_ratio || null,
-            concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
-            application_method: rateForm.application_method || null,
-            research_notes: rateForm.research_notes || null,
-            provided_by_user_id: user.id,
-            status: 'submitted',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          }
-
-          console.log('[v0] Inserting/updating rate payload:', payload)
-
-          if (existing?.id) {
-            const { error } = await supabase
-              .from('preparation_rates')
-              .update({ ...payload, updated_at: new Date().toISOString() })
-              .eq('id', existing.id)
-            if (error) {
-              console.error('[v0] Update error:', error)
-              hasError = true
-              lastError = error
-            }
-          } else {
-            const { data, error } = await supabase
-              .from('preparation_rates')
-              .insert(payload)
-              .select()
-            console.log('[v0] Insert result:', { data, error })
-            if (error) {
-              console.error('[v0] Insert error:', error)
-              hasError = true
-              lastError = error
-            }
-          }
-        }
+      if (existing?.id) {
+        const { error } = await supabase
+          .from('preparation_rates')
+          .update({ ...payload, updated_at: new Date().toISOString() })
+          .eq('id', existing.id)
+        if (error) throw error
       } else {
-        // No batches - submit a single rate record for the inspection
-        const existing = selectedInspection.prep_rates?.[0]
-        const payload = {
-          inspection_id: selectedInspection.id,
-          preparation_rate: parseFloat(rateForm.preparation_rate),
-          rate_unit: rateForm.rate_unit,
-          dilution_ratio: rateForm.dilution_ratio || null,
-          concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
-          application_method: rateForm.application_method || null,
-          research_notes: rateForm.research_notes || null,
-          provided_by_user_id: user.id,
-          status: 'submitted',
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }
-
-        console.log('[v0] No batches - inserting single rate:', payload)
-
-        if (existing?.id) {
-          const { error } = await supabase
-            .from('preparation_rates')
-            .update({ ...payload, updated_at: new Date().toISOString() })
-            .eq('id', existing.id)
-          if (error) {
-            console.error('[v0] Update error:', error)
-            hasError = true
-            lastError = error
-          }
-        } else {
-          const { data, error } = await supabase
-            .from('preparation_rates')
-            .insert(payload)
-            .select()
-          console.log('[v0] Insert result (no batches):', { data, error })
-          if (error) {
-            console.error('[v0] Insert error:', error)
-            hasError = true
-            lastError = error
-          }
-        }
+        const { error } = await supabase
+          .from('preparation_rates')
+          .insert(payload)
+        if (error) throw error
       }
 
-      if (hasError) {
-        throw new Error(lastError?.message || 'Failed to save one or more rates')
-      }
-
-      toast.success('Preparation rates submitted successfully')
+      toast.success(`Rate submitted for ${selectedBatch.chemicals?.name || 'chemical'}`)
       
-      // Immediately update local state to move item from pending to completed
-      if (selectedInspection) {
-        setInspections(prev =>
-          prev.map(insp =>
-            insp.id === selectedInspection.id
-              ? { ...insp, prep_rates: rateForm.preparation_rate ? [{ preparation_rate: rateForm.preparation_rate } as any] : insp.prep_rates }
-              : insp
-          )
+      // Immediately update local state
+      setInspections(prev =>
+        prev.map(insp =>
+          insp.id === selectedInspection.id
+            ? { 
+                ...insp, 
+                prep_rates: [
+                  ...(insp.prep_rates?.filter(r => r.chemical_id !== selectedBatch.chemical_id) || []),
+                  { ...payload, chemicals: selectedBatch.chemicals } as any
+                ]
+              }
+            : insp
         )
-      }
+      )
       
-      setRateDialogOpen(false)
-      setSelectedInspection(null)
-      setActiveTab('completed')
-      
-      // Reset form for next use
+      // Reset batch selection but keep dialog open for next chemical
+      setSelectedBatch(null)
       setRateForm({
         preparation_rate: '',
         rate_unit: 'ml/L',
@@ -504,42 +444,81 @@ export function ResearchStaffBatchView() {
             </DialogDescription>
           </DialogHeader>
 
-          {/* Batches summary */}
-          {(selectedInspection?.inspection_batches || []).length > 0 && (
-            <div className="rounded-md border bg-muted/40 p-3 space-y-1.5">
-              <p className="text-xs font-semibold uppercase text-muted-foreground">Chemicals in this inspection</p>
-              {selectedInspection?.inspection_batches?.map((b: any) => (
-                <div key={b.id} className="flex items-center justify-between text-sm">
-                  <span className="font-medium">{b.chemicals?.name || 'Unknown'}</span>
-                  <span className="text-muted-foreground text-xs">Batch: {b.batch_number}</span>
+          {/* Step 1: Select Chemical */}
+          {!selectedBatch ? (
+            <div className="space-y-3">
+              <p className="text-xs font-semibold uppercase text-muted-foreground">Select a chemical to submit rate</p>
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {(selectedInspection?.inspection_batches || []).map((batch: any) => {
+                  const hasRate = selectedInspection?.prep_rates?.some(r => r.chemical_id === batch.chemical_id)
+                  return (
+                    <button
+                      key={batch.id}
+                      type="button"
+                      onClick={() => selectBatchForRate(batch)}
+                      className={`w-full flex items-center justify-between p-3 rounded-lg border text-left transition-all ${
+                        hasRate 
+                          ? 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50' 
+                          : 'border-border hover:border-primary/40 hover:bg-muted/30'
+                      }`}
+                    >
+                      <div>
+                        <p className="font-medium text-sm">{batch.chemicals?.name || 'Unknown'}</p>
+                        <p className="text-xs text-muted-foreground">Batch: {batch.batch_number}</p>
+                      </div>
+                      {hasRate ? (
+                        <Badge variant="outline" className="bg-emerald-100 text-emerald-700 border-emerald-200">
+                          Rate Submitted
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50">
+                          Pending
+                        </Badge>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+              {(selectedInspection?.inspection_batches || []).length === 0 && (
+                <p className="text-sm text-muted-foreground text-center py-4">No chemicals found in this inspection</p>
+              )}
+            </div>
+          ) : (
+            /* Step 2: Submit Rate Form */
+            <div className="space-y-4">
+              {/* Selected chemical header */}
+              <div className="flex items-center justify-between p-3 rounded-lg border border-primary/30 bg-primary/5">
+                <div>
+                  <p className="font-semibold text-sm">{selectedBatch.chemicals?.name || 'Unknown'}</p>
+                  <p className="text-xs text-muted-foreground">Batch: {selectedBatch.batch_number}</p>
                 </div>
-              ))}
-            </div>
-          )}
+                <Button variant="ghost" size="sm" onClick={() => setSelectedBatch(null)}>
+                  Change
+                </Button>
+              </div>
 
-          <div className="space-y-4 py-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="prep_rate">Preparation Rate <span className="text-destructive">*</span></Label>
-                <Input
-                  id="prep_rate"
-                  type="number"
-                  step="0.01"
-                  placeholder="e.g. 2.5"
-                  value={rateForm.preparation_rate}
-                  onChange={e => setRateForm(f => ({ ...f, preparation_rate: e.target.value }))}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="prep_rate">Preparation Rate <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="prep_rate"
+                    type="number"
+                    step="0.01"
+                    placeholder="e.g. 2.5"
+                    value={rateForm.preparation_rate}
+                    onChange={e => setRateForm(f => ({ ...f, preparation_rate: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="rate_unit">Rate Unit</Label>
+                  <Input
+                    id="rate_unit"
+                    placeholder="e.g. ml/L, g/L"
+                    value={rateForm.rate_unit}
+                    onChange={e => setRateForm(f => ({ ...f, rate_unit: e.target.value }))}
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="rate_unit">Rate Unit</Label>
-                <Input
-                  id="rate_unit"
-                  placeholder="e.g. ml/L, g/L"
-                  value={rateForm.rate_unit}
-                  onChange={e => setRateForm(f => ({ ...f, rate_unit: e.target.value }))}
-                />
-              </div>
-            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -574,27 +553,30 @@ export function ResearchStaffBatchView() {
               />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="research_notes">Research Notes</Label>
-              <Textarea
-                id="research_notes"
-                placeholder="Additional observations, storage recommendations, safety precautions..."
-                rows={3}
-                value={rateForm.research_notes}
-                onChange={e => setRateForm(f => ({ ...f, research_notes: e.target.value }))}
-                className="resize-none"
-              />
+              <div className="space-y-1.5">
+                <Label htmlFor="research_notes">Research Notes</Label>
+                <Textarea
+                  id="research_notes"
+                  placeholder="Additional observations, storage recommendations, safety precautions..."
+                  rows={3}
+                  value={rateForm.research_notes}
+                  onChange={e => setRateForm(f => ({ ...f, research_notes: e.target.value }))}
+                  className="resize-none"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setRateDialogOpen(false)} disabled={submitting}>
-              Cancel
+            <Button variant="outline" onClick={() => { setRateDialogOpen(false); setSelectedBatch(null) }} disabled={submitting}>
+              {selectedBatch ? 'Cancel' : 'Close'}
             </Button>
-            <Button onClick={handleSubmitRates} disabled={submitting} className="gap-2">
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Submit Rate
-            </Button>
+            {selectedBatch && (
+              <Button onClick={handleSubmitRates} disabled={submitting} className="gap-2">
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                Submit Rate for {selectedBatch.chemicals?.name?.slice(0, 15) || 'Chemical'}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

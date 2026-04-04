@@ -90,10 +90,11 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
+      // Get batches from inspections that are completed or have been unlocked
       const { data: inspectedBatches } = await supabase
         .from('inspection_batches')
-        .select('chemical_id, location_id')
-        .or('unlocked_at.not.is.null,status.eq.completed')
+        .select('chemical_id, location_id, inspection_id, unlocked_at, status, inspection_requests!inner(status)')
+        .or('unlocked_at.not.is.null,status.eq.completed,inspection_requests.status.eq.completed')
 
       const inspectedKeys = new Set(
         (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
@@ -146,7 +147,6 @@ export function BatchInspectionRequest() {
 
   const fetchPreparationRates = async (inspectionId: string) => {
     setLoadingRates(true)
-    console.log('[v0] Fetching preparation rates for inspection:', inspectionId)
     try {
       const { data, error } = await supabase
         .from('preparation_rates')
@@ -154,12 +154,9 @@ export function BatchInspectionRequest() {
         .eq('inspection_id', inspectionId)
         .order('created_at', { ascending: false })
       
-      console.log('[v0] Preparation rates result:', { data, error, count: data?.length })
-      
       if (error) throw error
       setPreparationRates(data || [])
     } catch (err) {
-      console.error('[v0] Failed to fetch preparation rates:', err)
       toast.error('Failed to load preparation rates')
     } finally {
       setLoadingRates(false)
