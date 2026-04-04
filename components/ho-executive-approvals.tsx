@@ -232,13 +232,12 @@ export function HOExecutiveApprovals() {
           console.log("[v0] RM Region ID:", rmRegionId, "Locations in region:", locationIds)
 
           // Regional Manager sees:
-          // 1. Requests from any location in their region
-          // 2. That are district or regional requisitions
-          // 3. With no RM approval yet
+          // 1. Only REGIONAL requisitions from any location in their region (NOT district)
+          // 2. With no RM approval yet
           if (locationIds.length > 0) {
             workflowQuery = workflowQuery
               .in("requester_location_id", locationIds)
-              .in("request_type", ["district_requisition", "regional_requisition"])
+              .eq("request_type", "regional_requisition")
               .is("regional_manager_approval", null)
           }
         }
