@@ -27,6 +27,9 @@ export async function GET(req: NextRequest) {
         officer_name,
         location_id,
         requested_by,
+        target_store_id,
+        regional_store_keeper_id,
+        district_store_keeper_id,
         requisition_items (
           id,
           chemical_id,

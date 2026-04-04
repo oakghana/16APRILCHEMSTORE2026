@@ -798,9 +798,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
                     const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
-                    // Requester can confirm receipt when status is 'issued' and they are the requester
+                    // The "Confirm Receipt" button must ONLY appear for the receiving officer —
+                    // never for the store keeper who performed the issuance.
                     const isRequester = req.requested_by === user?.id
-                    const canConfirmReceipt = isIssued && !isConfirmed && isRequester
+                    const isIssuingStoreKeeper =
+                      (req.regional_store_keeper_id && req.regional_store_keeper_id === user?.id) ||
+                      (req.district_store_keeper_id && req.district_store_keeper_id === user?.id)
+                    const canConfirmReceipt = isIssued && !isConfirmed && isRequester && !isIssuingStoreKeeper
                     const canIssue = isApproved && !isIssued && !isConfirmed
 
                     const shouldRenderIssueButton = [
@@ -905,8 +909,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             Confirm Receipt
                           </Button>
                         )}
+                        {/* Issuing store keeper sees a status label, not a confirm button */}
+                        {isIssued && !isConfirmed && isIssuingStoreKeeper && (
+                          <Badge className="mt-2 w-full justify-center" variant="outline">
+                            Issued — Awaiting Receiver Confirmation
+                          </Badge>
+                        )}
                         {/* Show issued status when waiting for confirmation (not the requester) */}
-                        {isIssued && !isConfirmed && !canConfirmReceipt && (
+                        {isIssued && !isConfirmed && !canConfirmReceipt && !isIssuingStoreKeeper && (
                           <Badge className="mt-2" variant="outline">
                             Issued - Awaiting Confirmation
                           </Badge>
