@@ -1484,14 +1484,23 @@ setVoucherRows([emptyRow()])
                                     .order("created_at", { ascending: true })
 
                                   if (error || !freshRows || freshRows.length === 0) {
+                                    console.log("[v0] PDF download error or no rows:", error, freshRows)
                                     toast.error("Could not load receipt data for PDF")
                                     return
                                   }
+
+                                  console.log("[v0] PDF fresh rows from DB:", freshRows.map((r: any) => ({
+                                    id: r.id,
+                                    chemical_name: r.chemicals?.name,
+                                    qty: r.number_of_units,
+                                    rate: r.unit_price
+                                  })))
 
                                   const allItems = freshRows.map((receipt: any) => {
                                     const qty = Number(receipt.number_of_units) || 0
                                     const rate = Number(receipt.unit_price) || 0
                                     const chemName = receipt.chemicals?.name || 'Unknown'
+                                    console.log("[v0] Item chemName:", chemName, "from receipt.chemicals:", receipt.chemicals)
                                     return {
                                       description: chemName,
                                       chemical_name: chemName,
