@@ -14,9 +14,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   CheckCircle2, AlertTriangle, Loader2, ClipboardList, FileText,
   FlaskConical, Calculator, Star, Calendar, Package, User, ThumbsUp, ThumbsDown,
-  Circle, XCircle
+  Circle, XCircle, Archive
 } from 'lucide-react'
 import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
+import { CompletedInspectionsList } from './completed-inspections-list'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
@@ -180,6 +181,10 @@ export function BatchInspectionWorkflow() {
             <ClipboardList className="h-3.5 w-3.5" />
             Batch Inspections
           </TabsTrigger>
+          <TabsTrigger value="completed-archive" className="text-xs gap-1.5">
+            <Archive className="h-3.5 w-3.5" />
+            Completed Archive
+          </TabsTrigger>
           {(isHOCentralSK || isAdmin) && (
             <TabsTrigger value="confirm-rates" className="text-xs gap-1.5">
               <Calculator className="h-3.5 w-3.5" />
@@ -253,10 +258,100 @@ export function BatchInspectionWorkflow() {
               {completed.length === 0 ? (
                 <EmptyState icon={CheckCircle2} message="No completed inspections" />
               ) : completed.map(batch => (
-                <BatchCard key={batch.id} batch={batch} showRating />
+                <Card key={batch.id} className="border transition-shadow hover:shadow-md cursor-pointer overflow-hidden">
+                  <CardContent className="p-0">
+                    <div className="flex flex-col divide-y">
+                      {/* Header with chemical name and status */}
+                      <div className="p-4 bg-gradient-to-r from-emerald-50 to-transparent">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0 flex-1">
+                            <StatusDot status="Completed" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-semibold text-foreground">{batch.chemical_name}</p>
+                              <p className="text-xs text-muted-foreground font-mono mt-0.5">Batch #{batch.batch_number}</p>
+                            </div>
+                          </div>
+                          <Badge className="bg-emerald-600 text-white">Completed</Badge>
+                        </div>
+                      </div>
+
+                      {/* Details grid */}
+                      <div className="p-4 grid grid-cols-2 md:grid-cols-4 gap-4">
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Chemical</p>
+                          <p className="text-sm font-semibold text-foreground">{batch.chemical_name}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Quantity</p>
+                          <p className="text-sm font-semibold text-foreground">{batch.quantity_expected} units</p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Supplier</p>
+                          <p className="text-sm font-semibold text-foreground truncate">{batch.supplier_name}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Inspection Date</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {batch.inspected_at ? new Date(batch.inspected_at).toLocaleDateString('en-GB') : '—'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Receipt Date</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {batch.receipt_date ? new Date(batch.receipt_date).toLocaleDateString('en-GB') : '—'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Expiry Date</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {batch.expiry_date ? new Date(batch.expiry_date).toLocaleDateString('en-GB') : '—'}
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Quality Rating</p>
+                          <div className="mt-2">
+                            <QualityStars rating={batch.quality_rating} />
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Inspection Time</p>
+                          <p className="text-sm font-semibold text-foreground">
+                            {batch.inspected_at ? new Date(batch.inspected_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '—'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Remarks section if present */}
+                      {batch.remarks && (
+                        <div className="p-4 bg-muted/30">
+                          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">Inspection Remarks</p>
+                          <p className="text-sm text-foreground italic">{batch.remarks}</p>
+                        </div>
+                      )}
+
+                      {/* Inspector info */}
+                      <div className="p-4 bg-slate-50 text-xs text-muted-foreground">
+                        <p>Inspected by: <span className="font-medium text-foreground">User #{batch.inspected_by || '—'}</span></p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
               ))}
             </TabsContent>
           </Tabs>
+        </TabsContent>
+
+        {/* ── Completed Archive tab ── */}
+        <TabsContent value="completed-archive" className="mt-4">
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">Completed Inspection Archive</h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                View all completed batch inspections with detailed information including chemical details, quantities, supplier information, inspection timestamps, and staff preparation details.
+              </p>
+            </div>
+            <CompletedInspectionsList />
+          </div>
         </TabsContent>
 
         {/* ── Preparation Rates tab ── */}
