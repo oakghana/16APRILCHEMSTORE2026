@@ -764,19 +764,22 @@ export function InterTransferWorkflow() {
         from_name: request.from_location_name,
         from_location_name: request.from_location_name,
         to_location_name: request.to_location_name,
-        receiving_officer_name: request.to_location_name, // Receiving officer is at the destination
-        officer_in_charge_name: user?.full_name || 'Officer in Charge', // Current user is approving/executing
-        items: request.items.map(item => ({
-          description: item.chemical_name,
-          quantity: item.quantity,
+        receiving_officer_name: request.to_location_name,
+        officer_in_charge_name: user?.full_name || 'Officer in Charge',
+        items: (request.items || []).map(item => ({
+          description: item.chemical_name || item.chemical_id?.toString() || 'Chemical',
+          quantity: item.quantity ?? 0,
+          unit: item.unit ?? '',
+          condition: item.condition ?? '',
           folio: "",
-          remarks: item.remarks,
+          remarks: item.remarks ?? '',
         })),
       }
       const pdf = generateMaterialGoodsReturnPDF(returnData)
       downloadPDF(pdf, `${request.request_number}.pdf`)
       toast.success("Document downloaded")
     } catch (error) {
+      console.error('[v0] PDF generation error:', error)
       toast.error("Failed to generate document")
     }
   }

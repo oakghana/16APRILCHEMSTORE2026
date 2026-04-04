@@ -71,36 +71,9 @@ export function TransactionEditActions({
         </Button>
       )}
 
-      {/* Delete Button */}
-      {actions.canDelete && onDelete && (
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={isDeleting}
-              className="gap-1"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Delete</span>
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Delete Transaction</AlertDialogTitle>
-              <AlertDialogDescription>
-                Are you sure you want to delete this transaction? This action cannot be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <div className="flex justify-end gap-3">
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={onDelete} className="bg-destructive hover:bg-destructive/90">
-                Delete
-              </AlertDialogAction>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
+      {/* Delete Button — REMOVED: Transaction deletion is disabled to preserve data integrity.
+          Only chemicals can be permanently deleted via the Admin function in chemical-list.tsx.
+          All other records should be soft-deleted/deactivated instead. */}
 
       {/* Print Button */}
       {actions.canPrint && onPrint && (
@@ -131,7 +104,7 @@ export function TransactionEditActions({
       )}
 
       {/* No Permissions Message */}
-      {!actions.canEdit && !actions.canDelete && (
+      {!actions.canEdit && (
         <div
           className="text-xs text-muted-foreground italic"
           title={restrictionMessage}

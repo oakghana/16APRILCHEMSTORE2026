@@ -3,18 +3,22 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CheckCircle2, AlertTriangle, Loader2, Plus, ClipboardList, FileText, FlaskConical, Calculator, MessageSquare } from 'lucide-react'
+import {
+  CheckCircle2, AlertTriangle, Loader2, ClipboardList, FileText,
+  FlaskConical, Calculator, Star, Calendar, Package, User, ThumbsUp, ThumbsDown,
+  Circle, XCircle
+} from 'lucide-react'
 import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 
 interface BatchInspection {
   id: string
@@ -34,6 +38,35 @@ interface BatchInspection {
   expiry_date?: string
 }
 
+const RATING_OPTIONS = [
+  { value: '5', label: 'Excellent', color: 'text-emerald-600', bg: 'bg-emerald-50 border-emerald-200' },
+  { value: '4', label: 'Good',      color: 'text-blue-600',    bg: 'bg-blue-50 border-blue-200'       },
+  { value: '3', label: 'Fair',      color: 'text-amber-600',   bg: 'bg-amber-50 border-amber-200'     },
+  { value: '2', label: 'Poor',      color: 'text-orange-600',  bg: 'bg-orange-50 border-orange-200'   },
+  { value: '1', label: 'Damaged',   color: 'text-red-600',     bg: 'bg-red-50 border-red-200'         },
+]
+
+function StatusDot({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    Pending:     'bg-amber-400',
+    'In Progress': 'bg-blue-500',
+    Completed:   'bg-emerald-500',
+    Rejected:    'bg-red-500',
+  }
+  return <span className={cn('inline-block w-2 h-2 rounded-full flex-shrink-0', map[status] ?? 'bg-slate-400')} />
+}
+
+function QualityStars({ rating }: { rating: number | null }) {
+  if (!rating) return <span className="text-xs text-muted-foreground">—</span>
+  const opt = RATING_OPTIONS.find(o => o.value === String(rating))
+  return (
+    <span className={cn('inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-md border', opt?.bg, opt?.color)}>
+      <Star className="h-3 w-3" />
+      {rating}/5 · {opt?.label}
+    </span>
+  )
+}
+
 export function BatchInspectionWorkflow() {
   const supabase = createClient()
   const [batches, setBatches] = useState<BatchInspection[]>([])
@@ -41,71 +74,42 @@ export function BatchInspectionWorkflow() {
   const [selectedBatch, setSelectedBatch] = useState<BatchInspection | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [user, setUser] = useState<any>(null)
-  const [formData, setFormData] = useState({
-    quality_rating: 5,
-    remarks: '',
-  })
+  const [formData, setFormData] = useState({ quality_rating: 5, remarks: '' })
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [activeMainTab, setActiveMainTab] = useState("inspections")
+  const [activeMainTab, setActiveMainTab] = useState('inspections')
 
-  // Role checks
-  const isHOCentralSK = user?.user_roles?.name === "Head Office Central Stores Keeper"
-  const isAdmin = user?.user_roles?.name === "Admin"
-  const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
+  const isHOCentralSK  = user?.user_roles?.name === 'Head Office Central Stores Keeper'
+  const isAdmin        = user?.user_roles?.name === 'Admin'
+  const isHOExecutive  = user?.user_roles?.name === 'Head Office Executive'
   const canViewExecutiveReports = isHOExecutive || isHOCentralSK || isAdmin
 
-  useEffect(() => {
-    fetchUser()
-    fetchBatches()
-  }, [])
+  useEffect(() => { fetchUser(); fetchBatches() }, [])
 
   const fetchUser = () => {
-    // The app uses custom localStorage-based auth (not Supabase Auth)
     try {
       const stored = localStorage.getItem('qcc_user')
-      if (stored) {
-        setUser(JSON.parse(stored))
-      }
-    } catch (error) {
-      console.error('[v0] Error fetching user:', error)
-    }
+      if (stored) setUser(JSON.parse(stored))
+    } catch {}
   }
 
   const fetchBatches = async () => {
     try {
       setIsLoading(true)
-      
-      // Fetch uninspected batches with chemical and receipt details
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
-        .select(`
-          *,
-          chemicals (name),
-          chemical_receipts (
-            number_of_units,
-            receipt_date,
-            expiry_date,
-            suppliers (name)
-          )
-        `)
+        .select(`*, chemicals(name), chemical_receipts(number_of_units, receipt_date, expiry_date, suppliers(name))`)
         .is('inspection_status', null)
         .order('created_at', { ascending: false })
-
       if (error) throw error
-      
-      // Transform the data to flatten nested structures
-      const transformedBatches = (data || []).map((batch: any) => ({
-        ...batch,
-        chemical_name: batch.chemicals?.name || `Chemical #${batch.chemical_id}`,
-        supplier_name: batch.chemical_receipts?.[0]?.suppliers?.name || 'Unknown Supplier',
-        quantity_received: batch.chemical_receipts?.[0]?.number_of_units || batch.quantity_expected,
-        receipt_date: batch.chemical_receipts?.[0]?.receipt_date,
-        expiry_date: batch.chemical_receipts?.[0]?.expiry_date,
-      }))
-      
-      setBatches(transformedBatches)
-    } catch (error) {
-      console.error('[v0] Error fetching batches:', error)
+      setBatches((data || []).map((b: any) => ({
+        ...b,
+        chemical_name:      b.chemicals?.name || `Chemical #${b.chemical_id}`,
+        supplier_name:      b.chemical_receipts?.[0]?.suppliers?.name || 'Unknown Supplier',
+        quantity_received:  b.chemical_receipts?.[0]?.number_of_units || b.quantity_expected,
+        receipt_date:       b.chemical_receipts?.[0]?.receipt_date,
+        expiry_date:        b.chemical_receipts?.[0]?.expiry_date,
+      })))
+    } catch {
       toast.error('Failed to load batch inspections')
     } finally {
       setIsLoading(false)
@@ -114,7 +118,6 @@ export function BatchInspectionWorkflow() {
 
   const handleSubmitInspection = async () => {
     if (!selectedBatch) return
-
     try {
       setIsSubmitting(true)
       const { error } = await supabase
@@ -127,330 +130,331 @@ export function BatchInspectionWorkflow() {
           inspected_at: new Date().toISOString(),
         })
         .eq('id', selectedBatch.id)
-
       if (error) throw error
-
-      toast.success('Batch inspection completed successfully')
+      toast.success('Inspection completed successfully')
       setIsDialogOpen(false)
       setFormData({ quality_rating: 5, remarks: '' })
       setSelectedBatch(null)
       fetchBatches()
-    } catch (error) {
-      console.error('Error submitting inspection:', error)
+    } catch {
       toast.error('Failed to save inspection')
     } finally {
       setIsSubmitting(false)
     }
   }
 
-  const getStatusBadge = (status: string) => {
-    const statusConfig: Record<string, { color: string; icon: any }> = {
-      'Pending': { color: 'bg-yellow-100 text-yellow-800', icon: AlertTriangle },
-      'In Progress': { color: 'bg-blue-100 text-blue-800', icon: Loader2 },
-      'Completed': { color: 'bg-green-100 text-green-800', icon: CheckCircle2 },
-      'Rejected': { color: 'bg-red-100 text-red-800', icon: AlertTriangle },
-    }
-    const config = statusConfig[status] || statusConfig['Pending']
-    return <Badge className={config.color}>{status}</Badge>
+  const openInspection = (batch: BatchInspection) => {
+    setSelectedBatch(batch)
+    setFormData({ quality_rating: 5, remarks: '' })
+    setIsDialogOpen(true)
   }
 
-  const getQualityColor = (rating: number | null) => {
-    if (!rating) return 'text-gray-500'
-    if (rating >= 4) return 'text-green-600'
-    if (rating >= 3) return 'text-yellow-600'
-    return 'text-red-600'
-  }
+  const pending    = batches.filter(b => b.inspection_status === 'Pending' || !b.inspection_status)
+  const inProgress = batches.filter(b => b.inspection_status === 'In Progress')
+  const completed  = batches.filter(b => b.inspection_status === 'Completed')
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </CardContent>
-      </Card>
+      <div className="space-y-3">
+        {[...Array(3)].map((_, i) => (
+          <div key={i} className="h-24 rounded-xl bg-muted animate-pulse" />
+        ))}
+      </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <Card className="border-0 shadow-sm bg-gradient-to-r from-green-50 to-emerald-50">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <ClipboardList className="h-5 w-5" />
-                Chemical Batch Inspection Workflow
-              </CardTitle>
-              <CardDescription>
-                Multi-department inspection and quality assurance process with Research Department consultation
-              </CardDescription>
-            </div>
-            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-              <DialogTrigger asChild>
-                <Button className="gap-2">
-                  <Plus className="h-4 w-4" />
-                  New Inspection
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Create Batch Inspection</DialogTitle>
-                  <DialogDescription>
-                    Schedule a new batch for inspection
-                  </DialogDescription>
-                </DialogHeader>
-                {/* Future: Add form to create new inspection */}
-              </DialogContent>
-            </Dialog>
-          </div>
-        </CardHeader>
-      </Card>
+    <div className="space-y-5">
+      {/* Page header */}
+      <div>
+        <h2 className="text-lg font-semibold tracking-tight text-foreground">Batch Inspection Workflow</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">
+          Multi-department quality assurance &amp; Research Department consultation
+        </p>
+      </div>
 
-      {/* Main Navigation Tabs */}
-      <Tabs value={activeMainTab} onValueChange={setActiveMainTab} className="w-full">
-        <TabsList>
-          <TabsTrigger value="inspections">
-            <ClipboardList className="h-4 w-4 mr-2" />
+      {/* Main tabs */}
+      <Tabs value={activeMainTab} onValueChange={setActiveMainTab}>
+        <TabsList className="h-9 bg-muted/50 border border-border">
+          <TabsTrigger value="inspections" className="text-xs gap-1.5">
+            <ClipboardList className="h-3.5 w-3.5" />
             Batch Inspections
           </TabsTrigger>
           {(isHOCentralSK || isAdmin) && (
-            <TabsTrigger value="confirm-rates">
-              <Calculator className="h-4 w-4 mr-2" />
-              Confirm Prep Rates
+            <TabsTrigger value="confirm-rates" className="text-xs gap-1.5">
+              <Calculator className="h-3.5 w-3.5" />
+              Prep Rates
             </TabsTrigger>
           )}
           {canViewExecutiveReports && (
-            <TabsTrigger value="executive-reports">
-              <FileText className="h-4 w-4 mr-2" />
-              Executive Reports
+            <TabsTrigger value="executive-reports" className="text-xs gap-1.5">
+              <FileText className="h-3.5 w-3.5" />
+              Reports
             </TabsTrigger>
           )}
         </TabsList>
 
-        {/* Batch Inspections Tab */}
+        {/* ── Batch Inspections tab ── */}
         <TabsContent value="inspections" className="mt-4">
-          <Tabs defaultValue="pending" className="w-full">
-        <TabsList>
-          <TabsTrigger value="pending">
-            Pending ({batches.filter(b => b.inspection_status === 'Pending').length})
-          </TabsTrigger>
-          <TabsTrigger value="inprogress">
-            In Progress ({batches.filter(b => b.inspection_status === 'In Progress').length})
-          </TabsTrigger>
-          <TabsTrigger value="completed">
-            Completed ({batches.filter(b => b.inspection_status === 'Completed').length})
-          </TabsTrigger>
-        </TabsList>
+          <Tabs defaultValue="pending">
+            <TabsList className="h-8 bg-transparent border-b border-border rounded-none w-full justify-start gap-0 p-0">
+              {[
+                { value: 'pending',    label: 'Pending',     count: pending.length,    dot: 'bg-amber-400'   },
+                { value: 'inprogress', label: 'In Progress', count: inProgress.length, dot: 'bg-blue-500'    },
+                { value: 'completed',  label: 'Completed',   count: completed.length,  dot: 'bg-emerald-500' },
+              ].map(tab => (
+                <TabsTrigger
+                  key={tab.value}
+                  value={tab.value}
+                  className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent h-8 px-4 text-xs gap-2"
+                >
+                  <span className={cn('w-1.5 h-1.5 rounded-full', tab.dot)} />
+                  {tab.label}
+                  <Badge variant="secondary" className="h-4 min-w-4 px-1 text-xs rounded-full">
+                    {tab.count}
+                  </Badge>
+                </TabsTrigger>
+              ))}
+            </TabsList>
 
-        <TabsContent value="pending" className="space-y-4">
-          {batches.filter(b => b.inspection_status === 'Pending').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No pending batch inspections</AlertDescription>
-            </Alert>
-          ) : (
-            batches.filter(b => b.inspection_status === 'Pending').map((batch) => (
-              <Card key={batch.id} className="hover:shadow-md transition-shadow">
-                <CardContent className="pt-6">
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-3">
-                        <div>
-                          <h3 className="font-semibold text-lg">{batch.chemical_name}</h3>
-                          <p className="text-xs text-muted-foreground">Batch #{batch.batch_number}</p>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 text-sm">
-                          <div>
-                            <span className="font-medium text-muted-foreground">Supplier:</span>
-                            <p className="text-base">{batch.supplier_name}</p>
-                          </div>
-                          <div>
-                            <span className="font-medium text-muted-foreground">Qty Received:</span>
-                            <p className="text-base"><Badge variant="outline">{batch.quantity_received} units</Badge></p>
-                          </div>
-                          {batch.receipt_date && (
-                            <div>
-                              <span className="font-medium text-muted-foreground">Receipt Date:</span>
-                              <p className="text-sm">{new Date(batch.receipt_date).toLocaleDateString()}</p>
-                            </div>
-                          )}
-                          {batch.expiry_date && (
-                            <div>
-                              <span className="font-medium text-muted-foreground">Expiry Date:</span>
-                              <p className="text-sm">{new Date(batch.expiry_date).toLocaleDateString()}</p>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      {getStatusBadge(batch.inspection_status)}
-                    </div>
-                    <Dialog>
-                      <DialogTrigger asChild>
-                        <Button 
-                          onClick={() => setSelectedBatch(batch)}
-                          className="w-full"
-                        >
-                          Start Inspection
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="max-w-lg">
-                        <DialogHeader>
-                          <DialogTitle>Inspect Batch {batch.batch_number}</DialogTitle>
-                          <DialogDescription>
-                            Record inspection findings for this batch
-                          </DialogDescription>
-                        </DialogHeader>
-                        <div className="space-y-4">
-                          <div className="space-y-2">
-                            <Label htmlFor="quality-rating">Quality Rating (1-5)</Label>
-                            <Select 
-                              value={formData.quality_rating.toString()}
-                              onValueChange={(val) => setFormData({ ...formData, quality_rating: parseInt(val) })}
-                            >
-                              <SelectTrigger>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="5">5 - Excellent</SelectItem>
-                                <SelectItem value="4">4 - Good</SelectItem>
-                                <SelectItem value="3">3 - Fair</SelectItem>
-                                <SelectItem value="2">2 - Poor</SelectItem>
-                                <SelectItem value="1">1 - Damaged</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="space-y-2">
-                            <Label htmlFor="remarks">Inspection Remarks</Label>
-                            <Textarea
-                              id="remarks"
-                              placeholder="Document any observations, issues, or notes..."
-                              value={formData.remarks}
-                              onChange={(e) => setFormData({ ...formData, remarks: e.target.value })}
-                              className="min-h-24"
-                            />
-                          </div>
-                          <Button 
-                            onClick={handleSubmitInspection}
-                            disabled={isSubmitting}
-                            className="w-full"
-                          >
-                            {isSubmitting ? 'Saving...' : 'Complete Inspection'}
-                          </Button>
-                        </div>
-                      </DialogContent>
-                    </Dialog>
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </TabsContent>
+            {/* Pending tab */}
+            <TabsContent value="pending" className="mt-4 space-y-3">
+              {pending.length === 0 ? (
+                <EmptyState icon={ClipboardList} message="No pending inspections" sub="All batches are up to date" />
+              ) : pending.map(batch => (
+                <BatchCard
+                  key={batch.id}
+                  batch={batch}
+                  action={
+                    <Button
+                      size="sm"
+                      className="gap-1.5 bg-primary hover:bg-primary/90 text-xs"
+                      onClick={() => openInspection(batch)}
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      Inspect
+                    </Button>
+                  }
+                />
+              ))}
+            </TabsContent>
 
-        <TabsContent value="inprogress" className="space-y-4">
-          {batches.filter(b => b.inspection_status === 'In Progress').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No inspections in progress</AlertDescription>
-            </Alert>
-          ) : (
-            batches.filter(b => b.inspection_status === 'In Progress').map((batch) => (
-              <Card key={batch.id} className="border-blue-200 bg-blue-50">
-                <CardContent className="pt-6">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-semibold">Batch {batch.batch_number}</h3>
-                      <p className="text-sm text-muted-foreground mt-1">Started: {new Date(batch.created_at).toLocaleDateString()}</p>
-                    </div>
-                    {getStatusBadge(batch.inspection_status)}
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </TabsContent>
+            {/* In Progress tab */}
+            <TabsContent value="inprogress" className="mt-4 space-y-3">
+              {inProgress.length === 0 ? (
+                <EmptyState icon={Loader2} message="No inspections in progress" />
+              ) : inProgress.map(batch => (
+                <BatchCard key={batch.id} batch={batch} />
+              ))}
+            </TabsContent>
 
-        <TabsContent value="completed" className="space-y-4">
-          {batches.filter(b => b.inspection_status === 'Completed').length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No completed inspections</AlertDescription>
-            </Alert>
-          ) : (
-            batches.filter(b => b.inspection_status === 'Completed').map((batch) => (
-              <Card key={batch.id} className="border-green-200 bg-green-50">
-                <CardContent className="pt-6">
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="font-semibold">Batch {batch.batch_number}</h3>
-                        <p className="text-sm text-muted-foreground mt-1">Inspected: {batch.inspected_at ? new Date(batch.inspected_at).toLocaleDateString() : 'N/A'}</p>
-                      </div>
-                      {getStatusBadge(batch.inspection_status)}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">Quality Rating:</span>
-                      <Badge className={`${getQualityColor(batch.quality_rating)} border`}>
-                        {batch.quality_rating ? `${batch.quality_rating}/5` : 'N/A'}
-                      </Badge>
-                    </div>
-                    {batch.remarks && (
-                      <div className="bg-white p-2 rounded text-sm">
-                        <p className="font-medium text-xs text-muted-foreground mb-1">Remarks:</p>
-                        <p>{batch.remarks}</p>
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))
-          )}
-        </TabsContent>
+            {/* Completed tab */}
+            <TabsContent value="completed" className="mt-4 space-y-3">
+              {completed.length === 0 ? (
+                <EmptyState icon={CheckCircle2} message="No completed inspections" />
+              ) : completed.map(batch => (
+                <BatchCard key={batch.id} batch={batch} showRating />
+              ))}
+            </TabsContent>
           </Tabs>
         </TabsContent>
 
-        {/* Confirm Preparation Rates Tab - for HO Central Store Keeper */}
+        {/* ── Preparation Rates tab ── */}
         {(isHOCentralSK || isAdmin) && (
           <TabsContent value="confirm-rates" className="mt-4">
             <ConfirmPreparationRates user={user} />
           </TabsContent>
         )}
 
-        {/* Executive Reports Tab */}
+        {/* ── Executive Reports tab ── */}
         {canViewExecutiveReports && (
           <TabsContent value="executive-reports" className="mt-4">
             <PreparationRateExecutiveReport user={user} />
           </TabsContent>
         )}
       </Tabs>
+
+      {/* ── Inspection Dialog ── */}
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FlaskConical className="h-4 w-4 text-primary" />
+              Inspect Batch
+            </DialogTitle>
+          </DialogHeader>
+
+          {selectedBatch && (
+            <div className="space-y-5">
+              {/* Batch summary */}
+              <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm text-foreground">{selectedBatch.chemical_name}</p>
+                    <p className="text-xs text-muted-foreground font-mono mt-0.5">#{selectedBatch.batch_number}</p>
+                  </div>
+                  <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">Pending</Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  {[
+                    { label: 'Supplier',      value: selectedBatch.supplier_name },
+                    { label: 'Qty Received',  value: `${selectedBatch.quantity_received ?? '—'} units` },
+                    { label: 'Receipt Date',  value: selectedBatch.receipt_date ? new Date(selectedBatch.receipt_date).toLocaleDateString('en-GB') : '—' },
+                    { label: 'Expiry Date',   value: selectedBatch.expiry_date  ? new Date(selectedBatch.expiry_date).toLocaleDateString('en-GB')  : '—' },
+                  ].map(item => (
+                    <div key={item.label}>
+                      <p className="text-muted-foreground">{item.label}</p>
+                      <p className="font-medium text-foreground mt-0.5">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Quality rating */}
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Quality Rating
+                </Label>
+                <div className="grid grid-cols-5 gap-2">
+                  {RATING_OPTIONS.map(opt => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setFormData(prev => ({ ...prev, quality_rating: parseInt(opt.value) }))}
+                      className={cn(
+                        'flex flex-col items-center justify-center gap-1 rounded-xl border p-2 text-xs font-medium transition-all',
+                        formData.quality_rating === parseInt(opt.value)
+                          ? cn(opt.bg, opt.color, 'ring-2 ring-offset-1 ring-primary/30')
+                          : 'border-border hover:border-border/80 hover:bg-muted/40 text-muted-foreground'
+                      )}
+                    >
+                      <span className="text-base font-bold">{opt.value}</span>
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Remarks */}
+              <div className="space-y-1.5">
+                <Label htmlFor="remarks" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Inspection Remarks
+                </Label>
+                <Textarea
+                  id="remarks"
+                  placeholder="Document any observations, issues, or notable findings..."
+                  value={formData.remarks}
+                  onChange={e => setFormData(prev => ({ ...prev, remarks: e.target.value }))}
+                  rows={3}
+                  className="resize-none text-sm"
+                />
+              </div>
+
+              {/* Submit */}
+              <Button
+                onClick={handleSubmitInspection}
+                disabled={isSubmitting}
+                className="w-full gap-2 bg-primary hover:bg-primary/90"
+              >
+                {isSubmitting
+                  ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving...</>
+                  : <><CheckCircle2 className="h-4 w-4" /> Complete Inspection</>
+                }
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-// Component for HO Central Store Keeper to confirm preparation rates
+/* ── BatchCard ── */
+function BatchCard({
+  batch,
+  action,
+  showRating = false,
+}: {
+  batch: BatchInspection
+  action?: React.ReactNode
+  showRating?: boolean
+}) {
+  return (
+    <Card className="border transition-shadow hover:shadow-sm">
+      <CardContent className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <StatusDot status={batch.inspection_status ?? 'Pending'} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground truncate">{batch.chemical_name}</p>
+              <p className="text-xs text-muted-foreground font-mono mt-0.5">#{batch.batch_number}</p>
+              <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <User className="h-3 w-3" />
+                  {batch.supplier_name}
+                </span>
+                <span className="flex items-center gap-1">
+                  <Package className="h-3 w-3" />
+                  {batch.quantity_received ?? batch.quantity_expected} units
+                </span>
+                {batch.receipt_date && (
+                  <span className="flex items-center gap-1">
+                    <Calendar className="h-3 w-3" />
+                    {new Date(batch.receipt_date).toLocaleDateString('en-GB')}
+                  </span>
+                )}
+              </div>
+              {showRating && batch.quality_rating && (
+                <div className="mt-2">
+                  <QualityStars rating={batch.quality_rating} />
+                </div>
+              )}
+              {showRating && batch.remarks && (
+                <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 italic">"{batch.remarks}"</p>
+              )}
+            </div>
+          </div>
+          {action && <div className="flex-shrink-0">{action}</div>}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+/* ── EmptyState ── */
+function EmptyState({ icon: Icon, message, sub }: { icon: any; message: string; sub?: string }) {
+  return (
+    <div className="flex flex-col items-center py-12 gap-2 text-center">
+      <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center">
+        <Icon className="h-5 w-5 text-muted-foreground/60" />
+      </div>
+      <p className="text-sm font-medium text-foreground">{message}</p>
+      {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+    </div>
+  )
+}
+
+/* ── ConfirmPreparationRates (HO Central SK) ── */
 function ConfirmPreparationRates({ user }: { user: any }) {
   const supabase = createClient()
   const [pendingRates, setPendingRates] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [confirming, setConfirming] = useState<number | null>(null)
 
-  useEffect(() => {
-    loadPendingRates()
-  }, [])
+  useEffect(() => { loadPendingRates() }, [])
 
   const loadPendingRates = async () => {
     setLoading(true)
     try {
       const { data, error } = await supabase
-        .from("preparation_rates_executive_report")
-        .select("*")
-        .eq("storekeeper_confirmation", false)
-        .order("created_at", { ascending: false })
-
+        .from('preparation_rates_executive_report')
+        .select('*')
+        .eq('storekeeper_confirmation', false)
+        .order('created_at', { ascending: false })
       if (error) throw error
       setPendingRates(data || [])
-    } catch (error) {
-      console.error("Error loading pending rates:", error)
-      toast.error("Failed to load pending rates")
+    } catch {
+      toast.error('Failed to load pending rates')
     } finally {
       setLoading(false)
     }
@@ -460,21 +464,18 @@ function ConfirmPreparationRates({ user }: { user: any }) {
     setConfirming(rateId)
     try {
       const { error } = await supabase
-        .from("preparation_rates")
+        .from('preparation_rates')
         .update({
           storekeeper_confirmation: approved,
           confirmed_at: new Date().toISOString(),
-          status: approved ? "confirmed" : "rejected"
+          status: approved ? 'confirmed' : 'rejected',
         })
-        .eq("id", rateId)
-
+        .eq('id', rateId)
       if (error) throw error
-
-      toast.success(approved ? "Preparation rate confirmed" : "Preparation rate rejected")
+      toast.success(approved ? 'Rate confirmed' : 'Rate rejected')
       loadPendingRates()
-    } catch (error) {
-      console.error("Error confirming rate:", error)
-      toast.error("Failed to update confirmation status")
+    } catch {
+      toast.error('Failed to update confirmation')
     } finally {
       setConfirming(null)
     }
@@ -482,103 +483,110 @@ function ConfirmPreparationRates({ user }: { user: any }) {
 
   if (loading) {
     return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-12">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </CardContent>
-      </Card>
+      <div className="space-y-3">
+        {[...Array(2)].map((_, i) => (
+          <div key={i} className="h-36 rounded-xl bg-muted animate-pulse" />
+        ))}
+      </div>
     )
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Calculator className="h-5 w-5" />
-          Confirm Research Department Preparation Rates
-        </CardTitle>
-        <CardDescription>
-          Review and confirm preparation rates submitted by Research Staff
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {pendingRates.length === 0 ? (
-          <Alert>
-            <CheckCircle2 className="h-4 w-4" />
-            <AlertDescription>No pending preparation rates to confirm</AlertDescription>
-          </Alert>
-        ) : (
-          <div className="space-y-4">
-            {pendingRates.map((rate) => (
-              <Card key={rate.id} className="border-yellow-200 bg-yellow-50">
-                <CardContent className="pt-6">
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between">
-                      <div className="space-y-2">
-                        <div>
-                          <h3 className="font-semibold text-lg">{rate.chemical_name}</h3>
-                          <p className="text-xs text-muted-foreground">
-                            Batch: {rate.batch_number || "N/A"} | Inspection: {rate.inspection_request_number || "N/A"}
-                          </p>
-                        </div>
-                        <div className="grid grid-cols-3 gap-4 text-sm">
-                          <div>
-                            <span className="font-medium text-muted-foreground">Preparation Rate:</span>
-                            <p className="text-base font-semibold">{rate.preparation_rate} {rate.rate_unit}</p>
-                          </div>
-                          <div>
-                            <span className="font-medium text-muted-foreground">Concentration:</span>
-                            <p className="text-base">{rate.concentration_percentage ? `${rate.concentration_percentage}%` : "N/A"}</p>
-                          </div>
-                          <div>
-                            <span className="font-medium text-muted-foreground">Dilution:</span>
-                            <p className="text-base">{rate.dilution_ratio || "N/A"}</p>
-                          </div>
-                        </div>
-                        <div className="text-sm">
-                          <span className="font-medium text-muted-foreground">Submitted by:</span>
-                          <span className="ml-2">{rate.research_staff_name}</span>
-                        </div>
-                        {rate.research_notes && (
-                          <div className="bg-white p-2 rounded text-sm">
-                            <p className="font-medium text-xs text-muted-foreground mb-1">Research Notes:</p>
-                            <p>{rate.research_notes}</p>
-                          </div>
-                        )}
-                      </div>
-                      <Badge className="bg-yellow-100 text-yellow-800">Pending</Badge>
-                    </div>
-                    <div className="flex items-center gap-2 pt-2 border-t">
-                      <Button
-                        variant="default"
-                        className="flex-1"
-                        onClick={() => handleConfirm(rate.id, true)}
-                        disabled={confirming === rate.id}
-                      >
-                        {confirming === rate.id ? (
-                          <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                        ) : (
-                          <CheckCircle2 className="h-4 w-4 mr-2" />
-                        )}
-                        Confirm Rate
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        className="flex-1"
-                        onClick={() => handleConfirm(rate.id, false)}
-                        disabled={confirming === rate.id}
-                      >
-                        <AlertTriangle className="h-4 w-4 mr-2" />
-                        Reject
-                      </Button>
+    <div className="space-y-5">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">Confirm Preparation Rates</h3>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          Review and approve rates submitted by Research Staff
+        </p>
+      </div>
+
+      {pendingRates.length === 0 ? (
+        <EmptyState
+          icon={CheckCircle2}
+          message="All rates confirmed"
+          sub="No pending preparation rates to review"
+        />
+      ) : (
+        <div className="space-y-3">
+          {pendingRates.map(rate => (
+            <Card key={rate.id} className="border-purple-200 bg-purple-50/40">
+              <CardContent className="p-4 space-y-4">
+                {/* Rate header */}
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-foreground">{rate.chemical_name}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      {rate.batch_number && (
+                        <span className="text-xs text-muted-foreground font-mono">Batch: {rate.batch_number}</span>
+                      )}
+                      {rate.inspection_request_number && (
+                        <span className="text-xs text-muted-foreground font-mono">· Insp: {rate.inspection_request_number}</span>
+                      )}
                     </div>
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+                  <Badge variant="outline" className="text-xs bg-purple-100 text-purple-800 border-purple-200 flex-shrink-0">
+                    Pending Review
+                  </Badge>
+                </div>
+
+                {/* Rate metrics */}
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'Prep Rate',      value: `${rate.preparation_rate} ${rate.rate_unit ?? ''}` },
+                    { label: 'Concentration',  value: rate.concentration_percentage ? `${rate.concentration_percentage}%` : 'N/A' },
+                    { label: 'Dilution',       value: rate.dilution_ratio || 'N/A' },
+                  ].map(item => (
+                    <div key={item.label} className="rounded-lg border border-border/60 bg-background/80 px-3 py-2">
+                      <p className="text-xs text-muted-foreground">{item.label}</p>
+                      <p className="text-sm font-semibold text-foreground mt-0.5">{item.value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Submitted by */}
+                <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <User className="h-3 w-3" />
+                  Submitted by: <span className="font-medium text-foreground">{rate.research_staff_name}</span>
+                </div>
+
+                {/* Research notes */}
+                {rate.research_notes && (
+                  <div className="rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-xs text-foreground">
+                    <p className="text-xs font-medium text-muted-foreground mb-1">Research Notes</p>
+                    {rate.research_notes}
+                  </div>
+                )}
+
+                {/* Action buttons */}
+                <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+                  <Button
+                    size="sm"
+                    className="flex-1 gap-1.5 bg-primary hover:bg-primary/90 text-xs"
+                    onClick={() => handleConfirm(rate.id, true)}
+                    disabled={confirming === rate.id}
+                  >
+                    {confirming === rate.id
+                      ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      : <ThumbsUp className="h-3.5 w-3.5" />
+                    }
+                    Confirm Rate
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1 gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50 text-xs"
+                    onClick={() => handleConfirm(rate.id, false)}
+                    disabled={confirming === rate.id}
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5" />
+                    Reject
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }

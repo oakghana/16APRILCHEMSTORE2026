@@ -99,11 +99,15 @@ function isApprovalRole(userRole: string): boolean {
 
 /**
  * Check if transaction type can be deleted
+ * IMPORTANT: Transaction deletion is DISABLED to preserve data integrity.
+ * Only chemicals can be permanently deleted (via chemical-list.tsx Admin function).
+ * All other records should be soft-deleted/deactivated instead.
  */
 function isTransactionDeletable(transactionType: string): boolean {
-  // Only allow deletion of draft transactions
-  const deletableTypes = ['requisition_draft', 'allocation_draft', 'transfer_draft']
-  return deletableTypes.includes(transactionType)
+  // Transaction deletion is disabled to protect data integrity
+  // Users should deactivate records instead of deleting them
+  // Only the Admin permanent delete for chemicals is allowed (handled separately)
+  return false
 }
 
 /**

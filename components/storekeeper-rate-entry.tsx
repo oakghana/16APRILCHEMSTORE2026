@@ -1,20 +1,90 @@
-'use client';
+'use client'
 
-import { useState } from 'react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Badge } from '@/components/ui/badge'
+import { AlertCircle, CheckCircle2, Loader2, FlaskConical, Droplets, BarChart2, Zap, Thermometer, Calendar, ShieldAlert } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
 interface StorekeeperRateEntryProps {
-  inspectionId: string;
-  batchId: string;
-  isInspectionConfirmed: boolean;
-  existingRates?: Record<string, any>;
-  onRatesSaved?: () => void;
+  inspectionId: string
+  batchId: string
+  isInspectionConfirmed: boolean
+  existingRates?: Record<string, any>
+  onRatesSaved?: () => void
 }
+
+const FIELDS = [
+  {
+    group: 'Core Parameters',
+    fields: [
+      {
+        key: 'preparation_rate',
+        label: 'Preparation Rate',
+        type: 'number',
+        step: '0.01',
+        placeholder: '2.5',
+        hint: 'Amount per unit (e.g. 2.5 per litre)',
+        icon: FlaskConical,
+        required: true,
+      },
+      {
+        key: 'dilution_ratio',
+        label: 'Dilution Ratio',
+        type: 'text',
+        placeholder: '1:10',
+        hint: 'Chemical to water ratio (e.g. 1:10)',
+        icon: Droplets,
+        required: true,
+      },
+      {
+        key: 'concentration_percentage',
+        label: 'Concentration (%)',
+        type: 'number',
+        step: '0.1',
+        placeholder: '95.5',
+        hint: 'Active ingredient concentration',
+        icon: BarChart2,
+        required: true,
+      },
+      {
+        key: 'application_method',
+        label: 'Application Method',
+        type: 'text',
+        placeholder: 'Spray / Pour / Injection',
+        hint: 'How the chemical is applied',
+        icon: Zap,
+        required: false,
+      },
+    ],
+  },
+  {
+    group: 'Storage & Shelf Life',
+    fields: [
+      {
+        key: 'storage_conditions',
+        label: 'Storage Conditions',
+        type: 'text',
+        placeholder: 'Cool, dry — 15–25 °C',
+        hint: 'Temperature, humidity, light requirements',
+        icon: Thermometer,
+        required: false,
+      },
+      {
+        key: 'shelf_life_months',
+        label: 'Shelf Life (months)',
+        type: 'number',
+        placeholder: '24',
+        hint: 'Expected usable life in months',
+        icon: Calendar,
+        required: false,
+      },
+    ],
+  },
+]
 
 export function StorekeeperRateEntry({
   inspectionId,
@@ -23,9 +93,9 @@ export function StorekeeperRateEntry({
   existingRates,
   onRatesSaved,
 }: StorekeeperRateEntryProps) {
-  const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false)
+  const [success, setSuccess] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [rates, setRates] = useState(
     existingRates || {
       preparation_rate: '',
@@ -36,232 +106,182 @@ export function StorekeeperRateEntry({
       shelf_life_months: '',
       safety_notes: '',
     }
-  );
+  )
 
   const handleInputChange = (field: string, value: string) => {
-    setRates((prev: any) => ({
-      ...prev,
-      [field]: value,
-    }));
-    setError(null);
-  };
+    setRates((prev: any) => ({ ...prev, [field]: value }))
+    setError(null)
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
+    e.preventDefault()
+
     if (!isInspectionConfirmed) {
-      setError('Batch inspection must be confirmed by all departments before adding rates.');
-      return;
+      setError('All departments must confirm the batch inspection before adding rates.')
+      return
     }
 
-    // Validate required fields
     if (!rates.preparation_rate || !rates.dilution_ratio || !rates.concentration_percentage) {
-      setError('Please fill in all required fields: Preparation Rate, Dilution Ratio, and Concentration.');
-      return;
+      setError('Please fill in all required fields: Preparation Rate, Dilution Ratio, and Concentration.')
+      return
     }
 
-    setLoading(true);
-    setError(null);
+    setLoading(true)
+    setError(null)
 
     try {
       const response = await fetch(`/api/inspections/${inspectionId}/add-rates`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          batchId,
-          inspectionId,
-          rates,
-        }),
-      });
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId, inspectionId, rates }),
+      })
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || 'Failed to save rates');
+        const data = await response.json()
+        throw new Error(data.error || 'Failed to save rates')
       }
 
-      setSuccess(true);
-      setError(null);
+      setSuccess(true)
+      setError(null)
       setTimeout(() => {
-        setSuccess(false);
-        onRatesSaved?.();
-      }, 2000);
+        setSuccess(false)
+        onRatesSaved?.()
+      }, 2000)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save rates');
-      console.error('[v0] Rate entry error:', err);
+      setError(err instanceof Error ? err.message : 'Failed to save rates')
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
+  /* ── Locked state ── */
   if (!isInspectionConfirmed) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Chemical Rate Entry</CardTitle>
-          <CardDescription>
-            Awaiting department confirmations to proceed
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Alert>
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>
-              This section will be available after all departments confirm the batch inspection.
-            </AlertDescription>
-          </Alert>
-        </CardContent>
-      </Card>
-    );
+      <div className="rounded-xl border border-border bg-muted/30 p-6 text-center space-y-3">
+        <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center mx-auto">
+          <FlaskConical className="h-5 w-5 text-muted-foreground" />
+        </div>
+        <div>
+          <p className="text-sm font-semibold text-foreground">Rate Entry Locked</p>
+          <p className="text-xs text-muted-foreground mt-1">
+            All departments must confirm the batch inspection before preparation rates can be entered.
+          </p>
+        </div>
+        <Badge variant="outline" className="text-xs bg-amber-50 text-amber-700 border-amber-200">
+          Awaiting department confirmations
+        </Badge>
+      </div>
+    )
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Chemical Rate Entry</CardTitle>
-        <CardDescription>
-          Add chemical preparation rates and specifications for batch {batchId}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {success && (
-          <Alert className="mb-4 border-green-200 bg-green-50">
-            <CheckCircle2 className="h-4 w-4 text-green-600" />
-            <AlertDescription className="text-green-800">
-              Chemical rates have been successfully saved.
-            </AlertDescription>
-          </Alert>
-        )}
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {/* Success banner */}
+      {success && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 flex-shrink-0" />
+          <p className="text-sm font-medium text-emerald-800">Preparation rates saved successfully.</p>
+        </div>
+      )}
 
-        {error && (
-          <Alert className="mb-4 border-red-200 bg-red-50">
-            <AlertCircle className="h-4 w-4 text-red-600" />
-            <AlertDescription className="text-red-800">{error}</AlertDescription>
-          </Alert>
-        )}
+      {/* Error banner */}
+      {error && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+          <AlertCircle className="h-4 w-4 text-red-500 flex-shrink-0" />
+          <p className="text-sm text-red-800">{error}</p>
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
-          <Tabs defaultValue="basic" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="basic">Basic Information</TabsTrigger>
-              <TabsTrigger value="details">Additional Details</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="basic" className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Preparation Rate <span className="text-red-600">*</span>
-                </label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  placeholder="e.g., 2.5"
-                  value={rates.preparation_rate}
-                  onChange={(e) => handleInputChange('preparation_rate', e.target.value)}
-                  disabled={loading}
-                  required
-                />
-                <p className="text-xs text-gray-500 mt-1">Amount per unit (e.g., 2.5 per liter)</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Dilution Ratio <span className="text-red-600">*</span>
-                </label>
-                <Input
-                  placeholder="e.g., 1:10"
-                  value={rates.dilution_ratio}
-                  onChange={(e) => handleInputChange('dilution_ratio', e.target.value)}
-                  disabled={loading}
-                  required
-                />
-                <p className="text-xs text-gray-500 mt-1">Format: e.g., 1:10 (chemical:water)</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Concentration Percentage <span className="text-red-600">*</span>
-                </label>
-                <Input
-                  type="number"
-                  step="0.1"
-                  placeholder="e.g., 95.5"
-                  value={rates.concentration_percentage}
-                  onChange={(e) => handleInputChange('concentration_percentage', e.target.value)}
-                  disabled={loading}
-                  required
-                />
-                <p className="text-xs text-gray-500 mt-1">Percentage concentration (e.g., 95.5%)</p>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Application Method
-                </label>
-                <Input
-                  placeholder="e.g., Spray, Pour, Injection"
-                  value={rates.application_method}
-                  onChange={(e) => handleInputChange('application_method', e.target.value)}
-                  disabled={loading}
-                />
-              </div>
-            </TabsContent>
-
-            <TabsContent value="details" className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Storage Conditions
-                </label>
-                <Input
-                  placeholder="e.g., Cool, dry place. Temperature: 15-25°C"
-                  value={rates.storage_conditions}
-                  onChange={(e) => handleInputChange('storage_conditions', e.target.value)}
-                  disabled={loading}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Shelf Life (months)
-                </label>
-                <Input
-                  type="number"
-                  placeholder="e.g., 24"
-                  value={rates.shelf_life_months}
-                  onChange={(e) => handleInputChange('shelf_life_months', e.target.value)}
-                  disabled={loading}
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium mb-2">
-                  Safety Notes
-                </label>
-                <textarea
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Any safety considerations, handling instructions, or warnings"
-                  value={rates.safety_notes}
-                  onChange={(e) => handleInputChange('safety_notes', e.target.value)}
-                  disabled={loading}
-                  rows={4}
-                />
-              </div>
-            </TabsContent>
-          </Tabs>
-
-          <div className="flex gap-3 pt-4">
-            <Button
-              type="submit"
-              disabled={loading || !isInspectionConfirmed}
-              className="flex items-center gap-2"
-            >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {loading ? 'Saving...' : 'Save Chemical Rates'}
-            </Button>
+      {/* Field groups */}
+      {FIELDS.map(group => (
+        <div key={group.group} className="space-y-4">
+          <div className="flex items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+              {group.group}
+            </p>
+            <div className="flex-1 h-px bg-border" />
           </div>
-        </form>
-      </CardContent>
-    </Card>
-  );
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {group.fields.map(field => {
+              const Icon = field.icon
+              return (
+                <div key={field.key} className="space-y-1.5">
+                  <Label
+                    htmlFor={field.key}
+                    className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+                  >
+                    {field.label}
+                    {field.required && (
+                      <span className="text-destructive text-xs">*</span>
+                    )}
+                  </Label>
+                  <div className="relative">
+                    <Icon className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                    <Input
+                      id={field.key}
+                      type={field.type}
+                      step={field.step}
+                      placeholder={field.placeholder}
+                      value={(rates as any)[field.key] ?? ''}
+                      onChange={e => handleInputChange(field.key, e.target.value)}
+                      disabled={loading}
+                      className="pl-9 text-sm"
+                    />
+                  </div>
+                  <p className="text-xs text-muted-foreground">{field.hint}</p>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+
+      {/* Safety notes — full width */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2">
+          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+            Safety Information
+          </p>
+          <div className="flex-1 h-px bg-border" />
+        </div>
+        <Label htmlFor="safety_notes" className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+          <ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" />
+          Safety Notes
+        </Label>
+        <Textarea
+          id="safety_notes"
+          placeholder="Handling precautions, PPE requirements, disposal instructions, emergency procedures..."
+          value={rates.safety_notes ?? ''}
+          onChange={e => handleInputChange('safety_notes', e.target.value)}
+          disabled={loading}
+          rows={4}
+          className="resize-none text-sm"
+        />
+      </div>
+
+      {/* Required fields note + submit */}
+      <div className="flex items-center justify-between gap-4 pt-2 border-t border-border">
+        <p className="text-xs text-muted-foreground">
+          <span className="text-destructive">*</span> Required fields
+        </p>
+        <Button
+          type="submit"
+          disabled={loading}
+          className={cn(
+            'gap-2 min-w-[140px]',
+            success ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-primary hover:bg-primary/90'
+          )}
+        >
+          {loading ? (
+            <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...</>
+          ) : success ? (
+            <><CheckCircle2 className="h-3.5 w-3.5" /> Saved</>
+          ) : (
+            <>Save Rates</>
+          )}
+        </Button>
+      </div>
+    </form>
+  )
 }

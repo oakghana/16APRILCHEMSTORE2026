@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
-import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck, ShieldCheck } from "lucide-react"
+import { Database, Download, CheckCircle, AlertCircle, Loader2, HardDrive, Table2, Upload, RotateCcw, Bell, Clock, ToggleLeft, Users, MapPin, Droplet, Building2, Truck, ShieldCheck, Trash2 } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -15,6 +15,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import {
   Table,
   TableBody,
@@ -121,8 +132,6 @@ export function DatabaseBackup() {
   const [selectedLookupTable, setSelectedLookupTable] = useState<string>("qcc_users")
   const [togglingId, setTogglingId] = useState<number | null>(null)
   const [isCleaningData, setIsCleaningData] = useState(false)
-  const [showCleanConfirm, setShowCleanConfirm] = useState(false)
-  const [cleanDataStats, setCleanDataStats] = useState<{ deleted: number; tables: string[] } | null>(null)
   const [isResettingChemicals, setIsResettingChemicals] = useState(false)
   const [showResetChemicalConfirm, setShowResetChemicalConfirm] = useState(false)
   const [showBackupPrompt, setShowBackupPrompt] = useState(false)
@@ -224,6 +233,74 @@ export function DatabaseBackup() {
       toast.success(`${item.name} is now ${!item.active ? "active" : "inactive"}`)
     } catch (err: any) {
       toast.error(`Failed to update status: ${err?.message}`)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
+  const handlePermanentDeleteChemical = async (item: LookupItem) => {
+    setTogglingId(item.id)
+    const supabase = createClient()
+    
+    try {
+      console.log("[v0] Starting permanent delete for chemical:", item.name)
+      
+      // Check for related records in ALL chemical-related tables
+      const [receipts, issuances, stock, returns, inspections, inspectionBatches, tallyCards, requisitionItems, issuanceItems] = await Promise.all([
+        supabase.from("chemical_receipts").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("chemical_issuances").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("chemical_stock").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("material_return_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("chemical_inspections").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("inspection_batches").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("tally_cards").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("requisition_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+        supabase.from("issuance_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
+      ])
+
+      const relatedCounts = {
+        receipts: receipts.count ?? 0,
+        issuances: issuances.count ?? 0,
+        stock: stock.count ?? 0,
+        returns: returns.count ?? 0,
+        inspections: inspections.count ?? 0,
+        inspection_batches: inspectionBatches.count ?? 0,
+        tally_cards: tallyCards.count ?? 0,
+        requisitions: requisitionItems.count ?? 0,
+        issuance_items: issuanceItems.count ?? 0,
+      }
+      
+      const totalRelated = Object.values(relatedCounts).reduce((a, b) => a + b, 0)
+
+      if (totalRelated > 0) {
+        const details = Object.entries(relatedCounts)
+          .filter(([, count]) => count > 0)
+          .map(([type, count]) => `${count} ${type}`)
+          .join(", ")
+        toast.error(`Cannot delete: This chemical has related records (${details}). Deactivate instead.`)
+        return
+      }
+
+      // Safe to delete - no related records
+      const { error } = await supabase.from("chemicals").delete().eq("id", item.id)
+      if (error) throw error
+      
+      console.log("[v0] Chemical permanently deleted:", item.name)
+      
+      // Remove from local state
+      setLookupData(prev => ({
+        ...prev,
+        chemicals: prev.chemicals?.filter(i => i.id !== item.id) || []
+      }))
+      
+      toast.success(`"${item.name}" permanently deleted from system.`)
+    } catch (err: any) {
+      console.error("[v0] Delete chemical error:", err)
+      if (err.message?.includes("violates foreign key constraint")) {
+        toast.error("Cannot delete: This chemical has related transaction records.")
+      } else {
+        toast.error(`Failed to delete: ${err?.message}`)
+      }
     } finally {
       setTogglingId(null)
     }
@@ -381,61 +458,7 @@ export function DatabaseBackup() {
     }
   }
 
-  // Clean non-transaction data (sessions, auth logs, notifications, messages, etc.)
-  const cleanNonTransactionData = async () => {
-    setIsCleaningData(true)
-    const supabase = createClient()
-    
-    // Tables to delete (non-transaction, non-lookup data)
-    const tablesToClean = [
-      "audit_logs",
-      "authorization_notifications",
-      "alert_events",
-      "alert_recipients",
-      "messages",
-      "message_recipients",
-      "notifications",
-      "otp_codes",
-      "security_events",
-      "approval_history",
-      "document_access_logs",
-      "location_access_logs",
-      "request_history",
-      "broadcast_messages",
-      "broadcast_recipients",
-      "analytics",
-    ]
-    
-    const deletedStats = { deleted: 0, tables: [] as string[] }
-    
-    try {
-      for (const table of tablesToClean) {
-        try {
-          const { data: countData } = await supabase.from(table as any).select("id", { count: "exact" })
-          const rowCount = countData ? countData.length : 0
-          
-          if (rowCount > 0) {
-            // Delete all rows in the table
-            const { error: deleteError } = await supabase.from(table as any).delete().neq("id", null)
-            if (deleteError) throw deleteError
-            deletedStats.deleted += rowCount
-            deletedStats.tables.push(`${table} (${rowCount} rows)`)
-          }
-        } catch (err) {
-          console.error(`[v0] Failed to clean ${table}:`, err)
-          // Continue with next table even if one fails
-        }
-      }
-      
-      setCleanDataStats(deletedStats)
-      toast.success(`Cleaned ${deletedStats.deleted} rows from ${deletedStats.tables.length} tables. System ready for fresh start.`)
-    } catch (err: any) {
-      toast.error(`Cleanup failed: ${err?.message}`)
-    } finally {
-      setIsCleaningData(false)
-      setShowCleanConfirm(false)
-    }
-  }
+
 
   // Backup all tables before resetting chemical transactions
   const backupBeforeReset = async () => {
@@ -514,31 +537,41 @@ export function DatabaseBackup() {
           // Get count first
           const { count } = await supabase.from(table as any).select("id", { count: "exact", head: true })
           const rowCount = count || 0
-          console.log(`[v0] Table ${table}: ${rowCount} rows`)
+          console.log(`[v0] Table ${table}: ${rowCount} rows to delete`)
           
           if (rowCount > 0) {
-            // Delete all rows
-            const { error: deleteError } = await supabase.from(table as any).delete().neq("id", null)
+            // Delete ALL rows: use .gte("id", 0) which will always match any valid ID
+            // This is necessary because Supabase requires a filter for delete operations
+            const { error: deleteError, count: deletedCount } = await supabase
+              .from(table as any)
+              .delete()
+              .gte("id", 0)
+            
             if (deleteError) {
               console.error(`[v0] Delete error on ${table}:`, deleteError)
+              toast.error(`Failed to delete from ${table}: ${deleteError.message}`)
               hasErrors = true
             } else {
-              resetStats.deleted += rowCount
-              resetStats.tables.push(`${table} (${rowCount} rows)`)
-              console.log(`[v0] Deleted ${rowCount} rows from ${table}`)
+              const actualDeleted = deletedCount || rowCount
+              resetStats.deleted += actualDeleted
+              resetStats.tables.push(`${table} (${actualDeleted} rows deleted)`)
+              console.log(`[v0] Successfully deleted ${actualDeleted} rows from ${table}`)
             }
           }
-        } catch (err) {
+        } catch (err: any) {
           console.error(`[v0] Error processing ${table}:`, err)
+          toast.error(`Error deleting from ${table}: ${err?.message}`)
           hasErrors = true
         }
       }
       
       console.log(`[v0] Reset complete. Total deleted: ${resetStats.deleted} rows from ${resetStats.tables.length} tables`)
       if (hasErrors) {
-        toast.warning(`Reset partially complete. Deleted ${resetStats.deleted} rows. Some tables may have failed - check logs.`)
+        toast.warning(`Reset partially complete. Deleted ${resetStats.deleted} rows. Check logs for failed tables.`)
+      } else if (resetStats.deleted > 0) {
+        toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records from ${resetStats.tables.length} tables.`)
       } else {
-        toast.success(`Reset complete! Deleted ${resetStats.deleted} chemical transaction records.`)
+        toast.info(`No chemical transaction data found to delete.`)
       }
     } catch (err: any) {
       console.error("[v0] Reset function error:", err)
@@ -629,9 +662,9 @@ export function DatabaseBackup() {
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
-                  <TableHead className="w-[60%]">Name</TableHead>
+                  <TableHead className="w-[50%]">Name</TableHead>
                   <TableHead className="w-[20%]">Status</TableHead>
-                  <TableHead className="w-[20%] text-right">Toggle</TableHead>
+                  <TableHead className="w-[30%] text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -676,8 +709,51 @@ export function DatabaseBackup() {
                             ) : (
                               <ToggleLeft className="h-3 w-3" />
                             )}
-                            {item.active ? "Active" : "Inactive"}
+                            <span className="hidden sm:inline">
+                              {item.active ? "Active" : "Inactive"}
+                            </span>
                           </Button>
+                          {selectedLookupTable === "chemicals" && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="gap-1 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                  <span className="hidden sm:inline text-xs">Delete</span>
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle className="text-destructive">Permanently Delete Chemical</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This action cannot be undone. Chemical: <strong>{item.name}</strong>
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <div className="space-y-3 py-3">
+                                  <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30">
+                                    <p className="text-sm text-destructive font-medium mb-2">Before deleting:</p>
+                                    <ul className="text-xs text-destructive/80 space-y-1 ml-4 list-disc">
+                                      <li>Ensure no active stock or transactions exist</li>
+                                      <li>If records exist, deletion will be blocked</li>
+                                      <li>Consider deactivating instead</li>
+                                    </ul>
+                                  </div>
+                                </div>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction 
+                                    onClick={() => handlePermanentDeleteChemical(item)}
+                                    className="bg-destructive hover:bg-destructive/90"
+                                  >
+                                    Delete Permanently
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -685,72 +761,6 @@ export function DatabaseBackup() {
                 )}
               </TableBody>
             </Table>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Clean Non-Transaction Data */}
-      <Card className="border-destructive/50 bg-destructive/5 shadow-sm">
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg bg-destructive/20 flex items-center justify-center">
-              <RotateCcw className="h-5 w-5 text-destructive" />
-            </div>
-            <div>
-              <CardTitle className="text-base font-semibold text-foreground">Clean Non-Transaction Data</CardTitle>
-              <CardDescription className="text-muted-foreground">
-                Delete all session logs, auth events, notifications, and messages. Chemical transactions will be preserved.
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/30">
-            <p className="text-sm text-foreground mb-2 font-medium">Data that will be deleted:</p>
-            <ul className="text-xs text-muted-foreground space-y-1 ml-4 list-disc">
-              <li>Audit logs & security events</li>
-              <li>User sessions & OTP codes</li>
-              <li>Messages & notifications</li>
-              <li>Alerts & broadcast messages</li>
-              <li>Analytics records</li>
-            </ul>
-            <p className="text-xs text-muted-foreground mt-3 font-medium">Data that will be preserved:</p>
-            <ul className="text-xs text-primary space-y-1 ml-4 list-disc">
-              <li>All chemical transactions (requisitions, issuances, receipts)</li>
-              <li>Stock levels & inventory data</li>
-              <li>User accounts & roles</li>
-              <li>Locations, regions, zones</li>
-            </ul>
-          </div>
-
-          {cleanDataStats && (
-            <div className="p-3 rounded-lg bg-green-50 border border-green-200">
-              <p className="text-sm font-medium text-green-900">Cleanup Complete ✓</p>
-              <p className="text-xs text-green-800 mt-1">Deleted {cleanDataStats.deleted.toLocaleString()} rows from {cleanDataStats.tables.length} tables</p>
-              {cleanDataStats.tables.length > 0 && (
-                <div className="mt-2 text-xs text-green-700 space-y-1">
-                  {cleanDataStats.tables.map((table, idx) => (
-                    <div key={idx}>• {table}</div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="flex gap-2">
-            <Button
-              variant="destructive"
-              onClick={() => setShowCleanConfirm(true)}
-              disabled={isCleaningData}
-              className="gap-2"
-            >
-              {isCleaningData ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RotateCcw className="h-4 w-4" />
-              )}
-              {isCleaningData ? "Cleaning..." : "Clean Data & Start Fresh"}
-            </Button>
           </div>
         </CardContent>
       </Card>
@@ -999,7 +1009,7 @@ export function DatabaseBackup() {
           <div className="flex items-start gap-3 text-sm">
             <AlertCircle className="h-4 w-4 text-warning mt-0.5 flex-shrink-0" />
             <div className="text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground">Backup &amp; Restore Notes</p>
+              <p className="font-medium text-foreground">Backup & Restore Notes</p>
               <ul className="list-disc list-inside space-y-0.5 text-xs">
                 <li>JSON backup includes all tables in one structured file suitable for restore.</li>
                 <li>CSV backup is split per table and can be opened in Excel or imported into databases.</li>
@@ -1064,23 +1074,6 @@ export function DatabaseBackup() {
             <Button variant="destructive" onClick={resetChemicalTransactions} disabled={isResettingChemicals} className="flex-1 gap-2">
               {isResettingChemicals ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
               {isResettingChemicals ? "Resetting..." : "Reset"}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Cleanup Confirmation */}
-      <Dialog open={showCleanConfirm} onOpenChange={setShowCleanConfirm}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-destructive">Confirm Cleanup</DialogTitle>
-            <DialogDescription>Delete all non-transaction data (logs, sessions, messages)? Chemical data preserved.</DialogDescription>
-          </DialogHeader>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setShowCleanConfirm(false)} className="flex-1">Cancel</Button>
-            <Button variant="destructive" onClick={cleanNonTransactionData} disabled={isCleaningData} className="flex-1 gap-2">
-              {isCleaningData ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
-              {isCleaningData ? "Cleaning..." : "Clean"}
             </Button>
           </div>
         </DialogContent>

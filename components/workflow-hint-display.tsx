@@ -79,14 +79,14 @@ export function WorkflowHintDisplay({
           </AlertDescription>
         </Alert>
       ) : nextApprover ? (
-        <Alert className="border-amber-300 bg-amber-50">
-          <Clock className="h-4 w-4 text-amber-600" />
-          <AlertDescription className="text-amber-900">
+        <Alert className="border-purple-300 bg-purple-50">
+          <Clock className="h-4 w-4 text-purple-600" />
+          <AlertDescription className="text-purple-900">
             <span className="font-semibold block">⏳ Next Approver Alert</span>
             <div className="mt-2 flex items-start gap-2">
               <div>
                 <p className="font-semibold text-sm">{nextApprover.name}</p>
-                <p className="text-xs text-amber-800">{nextApprover.role}</p>
+                <p className="text-xs text-purple-800">{nextApprover.role}</p>
                 {nextApprover.dueDate && (
                   <p className="text-xs mt-1">Due: {nextApprover.dueDate}</p>
                 )}

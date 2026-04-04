@@ -15,6 +15,12 @@ import { numberToWords } from '@/lib/number-to-words'
  * - Modern, clean layout
  * - NO P.I.D references
  * - NO Folio / Ledger Folio fields
+ * 
+ * RATE HANDLING:
+ * - Unit rates are fetched from store_receipt_voucher_items.rate
+ * - Fallback to item.unit_price or item.preparation_rate
+ * - All rates are formatted as currency (GHS + Pesewas)
+ * - Amount = Quantity × Rate
  */
 
 export interface PDFOptions {
@@ -270,8 +276,8 @@ export function generateStoreReceiptVoucherPDF(data: any) {
     // Subtotal label
     pdf.text('SUBTOTAL', colStarts[1] + 2, y + 5)
     
-    // Subtotal amount GHC
-    pdf.text(subtotalCedis.toString(), colStarts[3] + 2, y + 5)
+    // Subtotal amount GHC — formatted with comma separators
+    pdf.text(subtotalCedis.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }), colStarts[3] + 2, y + 5)
     // Subtotal amount Gp
     pdf.text(subtotalPesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
     
