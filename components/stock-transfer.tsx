@@ -1339,7 +1339,7 @@ export function StockTransfer() {
                     </CardContent>
                   </Card>
                   )
-                })
+                })}
             </ScrollArea>
           </TabsContent>
         )}
