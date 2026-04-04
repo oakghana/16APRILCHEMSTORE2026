@@ -666,15 +666,18 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           <Card>
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Chemical Items *</CardTitle>
-              <CardDescription>Stock shown is current level at {user?.qcc_locations?.name}. Only chemicals with available stock can be selected.</CardDescription>
+              <CardDescription>
+                All chemicals are shown. You can request any chemical - issuance will only be allowed for chemicals that have completed batch inspection.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {items.map((item, idx) => {
                 // Get the selected chemical to show current stock
                 const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
-                // Filter to only show chemicals with stock > 0
-                const availableChemicals = chemicals.filter(c => c.stock > 0)
-                const unavailableCount = chemicals.length - availableChemicals.length
+                // Show all chemicals sorted by name, with stock info
+                const sortedChemicals = [...chemicals].sort((a, b) => a.name.localeCompare(b.name))
+                const chemicalsWithStock = chemicals.filter(c => c.stock > 0).length
+                const chemicalsWithoutStock = chemicals.length - chemicalsWithStock
                 
                 return (
                   <div key={idx} className="flex gap-4 items-end border-b pb-4 last:border-0">
@@ -685,22 +688,22 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           <SelectValue placeholder="Select chemical" />
                         </SelectTrigger>
                         <SelectContent>
-                          {availableChemicals.length > 0 ? (
-                            availableChemicals.map(chem => (
+                          {sortedChemicals.length > 0 ? (
+                            sortedChemicals.map(chem => (
                               <SelectItem key={chem.id} value={String(chem.id)}>
-                                {chem.name} (Stock: {chem.stock} {chem.measurement_unit})
+                                {chem.name} {chem.stock > 0 ? `(Stock: ${chem.stock} ${chem.measurement_unit})` : '(No stock)'}
                               </SelectItem>
                             ))
                           ) : (
                             <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                              No chemicals with available stock
+                              No chemicals available
                             </div>
                           )}
                         </SelectContent>
                       </Select>
-                      {unavailableCount > 0 && (
-                        <p className="text-xs text-amber-600 mt-1">
-                          {unavailableCount} chemical{unavailableCount !== 1 ? 's' : ''} with zero stock hidden
+                      {chemicalsWithoutStock > 0 && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          {chemicalsWithStock} with stock, {chemicalsWithoutStock} without stock
                         </p>
                       )}
                     </div>
@@ -714,11 +717,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                         value={item.quantity}
                         onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
                         placeholder="Qty"
-                        max={selectedChem ? selectedChem.stock : undefined}
                       />
-                      {selectedChem && item.quantity && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Available: {selectedChem.stock}
+                      {selectedChem && (
+                        <p className={`text-xs mt-1 ${selectedChem.stock > 0 ? 'text-muted-foreground' : 'text-amber-600'}`}>
+                          {selectedChem.stock > 0 ? `Stock: ${selectedChem.stock}` : 'No stock available'}
                         </p>
                       )}
                     </div>
