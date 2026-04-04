@@ -1424,7 +1424,19 @@ setVoucherRows([emptyRow()])
                               <Badge className="ml-2 bg-blue-100 text-blue-800">{group.item_count} items</Badge>
                             )}
                           </TableCell>
-                          <TableCell className="max-w-[120px] truncate">{group.chemical_name}</TableCell>
+                          <TableCell className="max-w-[180px]">
+                            {group.items && group.items.length > 1 ? (
+                              <div className="text-xs space-y-0.5">
+                                {group.items.map((item: any, idx: number) => (
+                                  <div key={idx} className="line-clamp-1">
+                                    {item.chemicals?.name || item.chemical_name || 'Unknown'}
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span>{group.chemical_name || group.items?.[0]?.chemicals?.name || 'Unknown'}</span>
+                            )}
+                          </TableCell>
                           <TableCell className="whitespace-nowrap">{group.total_quantity}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(group.unit_price)}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
@@ -1930,7 +1942,7 @@ setVoucherRows([emptyRow()])
   </DialogContent>
   </Dialog>
 
-  {/* ════════════════════════════════════════════════════
+  {/* ═���══════════════════════════════════════════════════
      DIGITAL WAYBILL DIALOG (For Regional Store Keeper destinations)
   ═══════════════════════��══════════════════════��═════ */}
   <DigitalWaybill
