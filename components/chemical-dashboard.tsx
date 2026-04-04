@@ -636,10 +636,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                      <Users className="h-3 w-3 mr-1" />
-                      My Staff
-                    </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
                   // Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs
@@ -666,10 +662,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
-                    </TabsTrigger>
-                    <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                      <Users className="h-3 w-3 mr-1" />
-                      My Staff
                     </TabsTrigger>
                   </>
                 ) : (
@@ -702,10 +694,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         </TabsTrigger>
                         <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                           Requisitions
-                        </TabsTrigger>
-                        <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
-                          <Users className="h-3 w-3 mr-1" />
-                          My Staff
                         </TabsTrigger>
                       </>
                     )}
@@ -1082,7 +1070,32 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {/* My Staff Tab — for RM, HOD, DO, Zonal Officer */}
                   {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
                     <TabsContent value="my-staff" className="mt-0 space-y-4">
-                      <ModernStaffUsageDashboard />
+                      <div className="space-y-4">
+                        <div>
+                          <h2 className="text-xl font-semibold text-foreground">My Staff</h2>
+                          <p className="text-sm text-muted-foreground">
+                            View staff usage and manage staff in your location
+                          </p>
+                        </div>
+                        <Tabs defaultValue="usage-dashboard" className="w-full">
+                          <TabsList className="grid w-full max-w-md grid-cols-2">
+                            <TabsTrigger value="usage-dashboard" className="text-xs md:text-sm">
+                              <TrendingUp className="h-3 w-3 mr-1" />
+                              Usage Dashboard
+                            </TabsTrigger>
+                            <TabsTrigger value="staff-list" className="text-xs md:text-sm">
+                              <Users className="h-3 w-3 mr-1" />
+                              Staff Management
+                            </TabsTrigger>
+                          </TabsList>
+                          <TabsContent value="usage-dashboard" className="mt-4">
+                            <ModernStaffUsageDashboard />
+                          </TabsContent>
+                          <TabsContent value="staff-list" className="mt-4">
+                            <UserManagement />
+                          </TabsContent>
+                        </Tabs>
+                      </div>
                     </TabsContent>
                   )}
 
