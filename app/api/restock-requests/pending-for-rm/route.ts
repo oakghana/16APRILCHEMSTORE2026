@@ -1,0 +1,67 @@
+import { NextResponse } from 'next/server'
+import { createClient } from '@supabase/supabase-js'
+
+function getSupabaseAdmin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+}
+
+export async function POST(req: Request) {
+  const supabaseAdmin = getSupabaseAdmin()
+  try {
+    const { userId, regionId } = await req.json()
+
+    if (!userId) {
+      return NextResponse.json({ error: 'User ID required' }, { status: 400 })
+    }
+
+    console.log('[v0] Fetching restock requests for RM userId:', userId)
+
+    // Fetch restock requests where the user is the regional_manager_id and status is pending
+    let query = supabaseAdmin
+      .from('stock_restock_requests')
+      .select(`
+        *,
+        requesting_officer:requesting_officer_id(full_name),
+        requesting_location:requesting_location_id(name, type),
+        chemical:chemical_id(name, measurement_unit)
+      `)
+      .eq('regional_manager_id', userId)
+      .eq('regional_status', 'pending')
+      .order('created_at', { ascending: false })
+
+    const { data: restockRequests, error } = await query
+
+    console.log('[v0] Restock requests query result:', { count: restockRequests?.length, error: error?.message })
+
+    if (error) {
+      console.error('[v0] Error fetching pending restock requests:', error)
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+
+    // Transform the data to match frontend expectations
+    const transformed = (restockRequests || []).map((r: any) => ({
+      ...r,
+      id: r.id,
+      type: 'restock_request',
+      requester_name: r.requesting_officer?.full_name || 'Unknown',
+      requester_role: 'District Officer', // We know restock requests come from district
+      location_name: r.requesting_location?.name || 'Unknown',
+      location_type: r.requesting_location?.type || '',
+      chemical_name: r.chemical?.name || 'Unknown',
+      status: r.regional_status || 'pending',
+      current_stage: 'Regional Manager Review',
+      next_approver: 'Regional Manager',
+      approval_notes: r.regional_notes || '',
+    }))
+
+    console.log('[v0] Transformed', transformed.length, 'restock requests')
+
+    return NextResponse.json({ restock_requests: transformed })
+  } catch (err: any) {
+    console.error('[v0] Error in pending-for-rm:', err)
+    return NextResponse.json({ error: err.message }, { status: 500 })
+  }
+}

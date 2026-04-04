@@ -302,35 +302,32 @@ export function HOExecutiveApprovals() {
         // CRITICAL: Add restock requests if Regional Manager
         if (isRegionalManager) {
           console.log("[v0] RM loading restock requests with regional_manager_id:", user?.id)
-          const { data: restockRequests, error: restockError } = await supabase
-            .from("stock_restock_requests")
-            .select(`
-              *,
-              chemicals(name, measurement_unit),
-              requesting_location:qcc_locations!requesting_location_id(name, type),
-              requesting_officer:qcc_users!requesting_officer_id(full_name, user_roles(name))
-            `)
-            .eq("regional_manager_id", user?.id || 0)
-            .eq("regional_status", "pending")
-            .order("created_at", { ascending: false })
-          
-          console.log("[v0] Restock requests found:", restockRequests?.length, "error:", restockError?.message)
-          
-          if (restockError) {
-            console.error("[v0] Error loading restock requests:", restockError)
-          } else {
-            const mappedRestockRequests = (restockRequests || []).map(r => ({
-              ...r,
-              request_type: "restock_request",
-              requester_name: r.requesting_officer?.full_name || "Unknown",
-              location_name: r.requesting_location?.name || "Unknown",
-              chemical_name: r.chemicals?.name || "Unknown",
-              quantity: r.requested_quantity,
-              unit: r.chemicals?.measurement_unit || r.measurement_unit,
-              reason: r.reason,
-              status: r.regional_status
-            }))
-            mappedWorkflows.push(...mappedRestockRequests)
+          try {
+            const res = await fetch('/api/restock-requests/pending-for-rm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                userId: user?.id,
+                regionId: user?.region_id,
+              }),
+            })
+            const json = await res.json()
+            console.log("[v0] Restock API response:", json.restock_requests?.length || 0, "error:", json.error)
+            
+            if (res.ok && json.restock_requests) {
+              const mappedRestockRequests = json.restock_requests.map((r: any) => ({
+                ...r,
+                request_type: "restock_request",
+                requester_role: r.requester_role || "District Officer",
+                status: r.regional_status || "pending"
+              }))
+              mappedWorkflows.push(...mappedRestockRequests)
+              console.log("[v0] Added restock requests to workflow, total now:", mappedWorkflows.length)
+            } else {
+              console.error("[v0] Error from restock API:", json.error)
+            }
+          } catch (restockErr) {
+            console.error("[v0] Error fetching restock requests:", restockErr)
           }
         }
         

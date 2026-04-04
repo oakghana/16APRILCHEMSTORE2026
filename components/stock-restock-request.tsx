@@ -308,21 +308,33 @@ export function StockRestockRequest() {
 
       // Find the regional manager for this region
       if (regionId) {
-        const { data: rmUser } = await supabase
-          .from("qcc_users")
+        // First, get the Regional Manager role ID
+        const { data: rmRole } = await supabase
+          .from("user_roles")
           .select("id")
-          .eq("region_id", regionId)
-          .in("role_id", [
-            // Get IDs of Regional Manager role
-            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Manager%").single()).data?.id,
-            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Store Keeper%").single()).data?.id,
-          ].filter(Boolean))
-          .eq("is_deactivated", false)
+          .eq("name", "Regional Manager")
           .single()
         
-        if (rmUser) {
-          regionalManagerId = rmUser.id
-          console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+        const rmRoleId = rmRole?.id
+        
+        if (rmRoleId) {
+          // Now find a Regional Manager in this region
+          const { data: rmUser } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("region_id", regionId)
+            .eq("role_id", rmRoleId)
+            .eq("is_deactivated", false)
+            .single()
+          
+          if (rmUser) {
+            regionalManagerId = rmUser.id
+            console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+          } else {
+            console.warn("[v0] No Regional Manager found for region:", regionId)
+          }
+        } else {
+          console.warn("[v0] Regional Manager role not found")
         }
       }
 
