@@ -26,6 +26,7 @@ import {
   Eye,
 } from 'lucide-react'
 import { inspectionToasts, systemToasts } from '@/components/sleek-toast-notifications'
+import { ResearchStaffBatchView } from '@/components/research-staff-batch-view'
 
 const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
 
@@ -175,6 +176,10 @@ export function InspectionTeamConfirmation() {
   }
 
   if (!isValidInspector) {
+    // Research Staff get their own preparation rate & confirmation view
+    if (user?.user_roles?.name === 'Research Staff' || user?.user_roles?.name === 'Research') {
+      return <ResearchStaffBatchView />
+    }
     return (
       <Alert>
         <AlertTriangle className="h-4 w-4" />
