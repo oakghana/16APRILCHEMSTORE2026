@@ -21,6 +21,12 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import {
+  notifyInspectionScheduled,
+  notifyInspectionPending,
+  notifyBatchesReadyForInspection,
+  notifyPreparationRateAwaitingStorekeeper,
+} from '@/lib/workflow-notifications'
 
 export function BatchInspectionRequest() {
   const supabase = createClient()
@@ -111,6 +117,22 @@ export function BatchInspectionRequest() {
       if (!response.ok) throw new Error('Failed to fetch inspections')
       const data = await response.json()
       setInspections(data || [])
+      
+      // Notify user of pending actions
+      const pendingInspections = data?.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
+      if (pendingInspections.length > 0) {
+        // Check if any are awaiting HO Storekeeper confirmation
+        const needingConfirmation = pendingInspections.filter((insp: any) => insp.status === 'pending' && !insp.ho_storekeeper_confirmed_at)
+        if (needingConfirmation.length > 0 && user?.role?.toLowerCase().includes('storekeeper')) {
+          notifyInspectionPending(needingConfirmation[0].request_number)
+        }
+        
+        // Check for batches ready for inspection
+        const readyBatches = pendingInspections.filter((insp: any) => insp.status === 'pending').length
+        if (readyBatches > 0 && !user?.role?.toLowerCase().includes('storekeeper')) {
+          notifyBatchesReadyForInspection(readyBatches)
+        }
+      }
     } catch (err) {
       console.error('[v0] fetchInspections error:', err)
     }

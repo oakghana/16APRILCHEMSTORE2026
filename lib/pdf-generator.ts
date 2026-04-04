@@ -15,6 +15,12 @@ import { numberToWords } from '@/lib/number-to-words'
  * - Modern, clean layout
  * - NO P.I.D references
  * - NO Folio / Ledger Folio fields
+ * 
+ * RATE HANDLING:
+ * - Unit rates are fetched from store_receipt_voucher_items.rate
+ * - Fallback to item.unit_price or item.preparation_rate
+ * - All rates are formatted as currency (GHS + Pesewas)
+ * - Amount = Quantity × Rate
  */
 
 export interface PDFOptions {
