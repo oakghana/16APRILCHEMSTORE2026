@@ -119,25 +119,39 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.text('CERTIFY that I have received into Store the following:-', MARGIN, y)
   y += 8
   
-  // From line - with supplier name populated
+  // From / on a/c of line
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(9)
   pdf.text('From', MARGIN, y)
-  drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
+
+  const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString().trim()
+  const accountValue = (data.account_of || data.receiving_location || data.location_name || '').toString().trim()
+
+  if (fromValue && fromValue.toLowerCase() !== 'n/a') {
+    // Show actual supplier name — underlined
+    pdf.setFont('times', 'bold')
+    pdf.text(fromValue, MARGIN + 12, y)
+    pdf.setLineWidth(0.3)
+    const fromTextWidth = pdf.getTextWidth(fromValue)
+    pdf.line(MARGIN + 12, y + 1, MARGIN + 12 + fromTextWidth, y + 1)
+    pdf.setFont('times', 'normal')
+  } else {
+    drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
+  }
+
   pdf.text('on a/c of', MARGIN + 82, y)
-  drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
-  
-  // Fill in data if available - PRIORITY: supplier_name > from_name > from_source, NOT "N/A"
-  if (data.supplier_name || data.from_name || data.from_source) {
-    pdf.setFontSize(9)
-    const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString()
-    if (fromValue && fromValue.toLowerCase() !== 'n/a') {
-      pdf.text(fromValue, MARGIN + 12, y - 1)
-    }
+
+  if (accountValue) {
+    pdf.setFont('times', 'bold')
+    pdf.text(accountValue, MARGIN + 100, y)
+    pdf.setLineWidth(0.3)
+    const acctTextWidth = pdf.getTextWidth(accountValue)
+    pdf.line(MARGIN + 100, y + 1, MARGIN + 100 + acctTextWidth, y + 1)
+    pdf.setFont('times', 'normal')
+  } else {
+    drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
   }
-  
-  // Fill in account_of (receiving location) - check multiple field names
-  if (data.account_of || data.receiving_location || data.location_name) {
-    pdf.text((data.account_of || data.receiving_location || data.location_name || '').toString(), MARGIN + 100, y - 1)
-  }
+
   y += 12
   
   // Table Header - MERGED Description columns for more space
@@ -182,66 +196,61 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows - Get all items from batch (or all items if no batch filter)
+  // Table rows — one row per item, each showing its own chemical name
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
-  
-  const rowHeight = 8
-  const actualItems = data.items?.length || 0
-  // Include all items from the same batch in this PDF
-  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 3)
-  
+
+  const rowHeight = 10
+  const numRows = data.items?.length || 0
+
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
-    
-    // Draw row borders - updated for 5 columns
+
+    // Draw row borders
     for (let j = 0; j < colWidths.length; j++) {
       pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
     }
-    
-    // Split amount column (col 3)
     pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
-    // Split credit to column (col 4)
     pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
-    
-    // Fill in data if item exists
+
     if (item) {
       const quantity = item.quantity || item.quantity_figures || 0
-      const description = item.description || item.chemical_name || item.article || ''
+      const description = (item.description || item.chemical_name || item.article || '').toString()
       const rate = item.rate || item.unit_price || item.preparation_rate || 0
-      const creditHead = item.credit_to_head || ''
-      const creditItem = item.credit_to_item || ''
-      
+      const creditHead = (item.credit_to_head || '').toString()
+      const creditItem = (item.credit_to_item || '').toString()
+
       // Quantity
-      pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
-      // Description - now has 85mm space, show full text with wrapping
-      const maxDescLength = 70
-      const descText = description.substring(0, maxDescLength)
-      pdf.text(descText, colStarts[1] + 2, y + 5)
-      // Rate - formatted as currency with GHS symbol
-      const rateFormatted = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
-      pdf.text(rateFormatted, colStarts[2] + 2, y + 5)
-      
+      pdf.setFontSize(8)
+      pdf.text(quantity.toString(), colStarts[0] + 2, y + 6)
+
+      // Description — chemical name in font size 7.5 for readability
+      pdf.setFontSize(7.5)
+      const descText = description.substring(0, 65)
+      pdf.text(descText, colStarts[1] + 2, y + 6)
+      pdf.setFontSize(8)
+
+      // Rate
+      const rateFormatted = typeof rate === 'number' && !isNaN(rate)
+        ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '0.00'
+      pdf.text(rateFormatted, colStarts[2] + 2, y + 6)
+
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
-      
-      // Amount GHS - formatted as number (GHS symbol shown in header)
-      const amountFormatted = cedis.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-      pdf.text(amountFormatted, colStarts[3] + 2, y + 5)
-      // Amount Gp
-      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
-      // Credit Head
-      pdf.text(creditHead, colStarts[4] + 2, y + 5)
-      // Credit Item
-      pdf.text(creditItem, colStarts[4] + colWidths[4]/2 + 2, y + 5)
+
+      pdf.text(cedis.toLocaleString('en-US'), colStarts[3] + 2, y + 6)
+      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 6)
+      pdf.text(creditHead, colStarts[4] + 2, y + 6)
+      pdf.text(creditItem, colStarts[4] + colWidths[4]/2 + 2, y + 6)
     }
-    
+
     y += rowHeight
-    
+
     if (y > PAGE_HEIGHT - 60) break
   }
-  
+
   // Calculate and add subtotal row if there are items with rates
   if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate || item.unit_price)) {
     let subtotalCedis = 0
@@ -290,10 +299,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.setFontSize(9)
   pdf.setFont('times', 'normal')
   
-  // Date line
-  drawDottedLine(pdf, MARGIN, y, MARGIN + 50, y)
-  pdf.text('.20', MARGIN + 52, y)
-  drawDottedLine(pdf, MARGIN + 58, y, MARGIN + 70, y)
+  // Date line — show the actual transaction date, not a blank placeholder
+  const receiptDateRaw = data.receipt_date || data.voucher_date || data.created_at || new Date().toISOString().split('T')[0]
+  let formattedReceiptDate = receiptDateRaw
+  try {
+    const d = new Date(receiptDateRaw)
+    if (!isNaN(d.getTime())) {
+      const day = d.getDate().toString().padStart(2, '0')
+      const month = (d.getMonth() + 1).toString().padStart(2, '0')
+      const year = d.getFullYear()
+      formattedReceiptDate = `${day}/${month}/${year}`
+    }
+  } catch (_) { /* use raw value */ }
+  pdf.text(formattedReceiptDate, MARGIN, y)
   y += 10
   
   // Signature of Storekeeper line

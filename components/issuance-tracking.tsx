@@ -1424,7 +1424,19 @@ setVoucherRows([emptyRow()])
                               <Badge className="ml-2 bg-blue-100 text-blue-800">{group.item_count} items</Badge>
                             )}
                           </TableCell>
-                          <TableCell className="max-w-[120px] truncate">{group.chemical_name}</TableCell>
+                          <TableCell className="max-w-[200px]">
+                            {(group.chemical_names && group.chemical_names.length > 1) ? (
+                              <div className="text-xs leading-tight space-y-0.5">
+                                {group.chemical_names.map((name: string, idx: number) => (
+                                  <div key={idx} className="truncate">{name}</div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-sm">
+                                {group.chemical_names?.[0] || group.chemical_name || group.items?.[0]?.chemicals?.name || 'Unknown'}
+                              </span>
+                            )}
+                          </TableCell>
                           <TableCell className="whitespace-nowrap">{group.total_quantity}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(group.unit_price)}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
@@ -1462,19 +1474,60 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  const allItems = group.items.map((receipt: any) => ({
-                                    chemical_name: group.chemical_name,
-                                    quantity: receipt.number_of_units,
-                                    unit: receipt.unit || 'units',
-                                    unit_price: receipt.unit_price,
-                                    total: receipt.number_of_units * receipt.unit_price
-                                  }))
-                                  
+                                  // Build items FOR PDF: one row per receipt with correct chemical name
+                                  // Use group.chemical_names (built at grouping time) as the reliable source
+                                  const allItems = group.items.map((receipt: any, idx: number) => {
+                                    const qty = Number(receipt.number_of_units) || 0
+                                    const rate = Number(receipt.unit_price) || 0
+                                    // Try joined object first, then fall back to chemical_names array by index
+                                    const chemName = receipt.chemicals?.name
+                                      || receipt.chemical_name
+                                      || group.chemical_names?.[idx]
+                                      || group.chemical_name
+                                      || 'Unknown'
+                                    return {
+                                      description: chemName,
+                                      chemical_name: chemName,
+                                      quantity: qty,
+                                      quantity_figures: qty,
+                                      unit: receipt.unit || receipt.chemicals?.measurement_unit || 'units',
+                                      rate: rate,
+                                      unit_price: rate,
+                                      amount: qty * rate,
+                                      credit_to_head: receipt.credit_to_head || 'Head',
+                                      credit_to_item: receipt.credit_to_item || 'Item',
+                                    }
+                                  })
+
+                                  // suppliers is a joined object: { id, name }
+                                  const firstItem = group.items[0]
+                                  const supplierName = firstItem?.suppliers?.name
+                                    || firstItem?.supplier?.name
+                                    || firstItem?.supplier_name
+                                    || firstItem?.from_source
+                                    || ''
+
+                                  const receiptDate = group.receipt_date
+                                    || firstItem?.receipt_date
+                                    || new Date().toISOString().split('T')[0]
+
                                   const receiptData = {
+                                    voucher_number: group.batch_number,
                                     receipt_number: group.batch_number,
-                                    receipt_date: group.receipt_date,
-                                    location_name: 'Head Office',
-                                    supplier_name: group.items[0]?.supplier_name || 'N/A',
+                                    voucher_date: receiptDate,
+                                    receipt_date: receiptDate,
+                                    from_source: supplierName,
+                                    from_name: supplierName,
+                                    supplier_name: supplierName,
+                                    account_of: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
+                                    receiving_location: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
+                                    location_name: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
                                     items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
@@ -1885,7 +1938,7 @@ setVoucherRows([emptyRow()])
   </DialogContent>
   </Dialog>
 
-  {/* ════════════════════════════════════════════════════
+  {/* ═���══════════════════════════════════════════════════
      DIGITAL WAYBILL DIALOG (For Regional Store Keeper destinations)
   ═══════════════════════��══════════════════════��═════ */}
   <DigitalWaybill

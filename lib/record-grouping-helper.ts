@@ -4,7 +4,8 @@ import { createClient } from '@/lib/supabase/client'
 export interface GroupedReceiptRecord {
   batch_number: string
   item_count: number
-  chemical_name: string
+  chemical_name: string          // first chemical (kept for compatibility)
+  chemical_names: string[]       // ALL chemicals in this batch
   total_quantity: number
   unit_price: number
   total_value: number
@@ -74,12 +75,14 @@ export async function groupReceiptsByBatch(
 
   for (const receipt of receipts) {
     const batchKey = receipt.batch_number || `batch_${receipt.id}`
+    const thisChemName = receipt.chemicals?.name || receipt.chemical_name || 'Unknown'
 
     if (!grouped.has(batchKey)) {
       grouped.set(batchKey, {
         batch_number: receipt.batch_number || `REC-${String(receipt.id).padStart(5, '0')}`,
         item_count: 0,
-        chemical_name: receipt.chemicals?.name || 'Unknown',
+        chemical_name: thisChemName,
+        chemical_names: [],
         total_quantity: 0,
         unit_price: receipt.unit_price || 0,
         total_value: 0,
@@ -94,6 +97,10 @@ export async function groupReceiptsByBatch(
     group.item_count += 1
     group.total_quantity += receipt.number_of_units || 0
     group.total_value += (receipt.unit_price || 0) * (receipt.number_of_units || 0)
+    // Add each chemical name to the list (avoid duplicates)
+    if (!group.chemical_names.includes(thisChemName)) {
+      group.chemical_names.push(thisChemName)
+    }
     group.items.push(receipt)
   }
 
