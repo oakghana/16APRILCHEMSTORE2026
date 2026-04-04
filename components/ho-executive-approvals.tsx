@@ -298,39 +298,40 @@ export function HOExecutiveApprovals() {
           location_name: w.location?.name || "Unknown",
           region_name: w.location?.qcc_regions?.name || "Unknown"
         }))
-        
         // CRITICAL: Add restock requests if Regional Manager
         if (isRegionalManager) {
           console.log("[v0] RM loading restock requests with regional_manager_id:", user?.id)
-          const { data: restockRequests, error: restockError } = await supabase
-            .from("stock_restock_requests")
-            .select(`
-              *,
-              chemicals(name, measurement_unit),
-              requesting_location:qcc_locations!requesting_location_id(name, type),
-              requesting_officer:qcc_users!requesting_officer_id(full_name, user_roles(name))
-            `)
-            .eq("regional_manager_id", user?.id || 0)
-            .eq("regional_status", "pending")
-            .order("created_at", { ascending: false })
-          
-          console.log("[v0] Restock requests found:", restockRequests?.length, "error:", restockError?.message)
-          
-          if (restockError) {
-            console.error("[v0] Error loading restock requests:", restockError)
-          } else {
-            const mappedRestockRequests = (restockRequests || []).map(r => ({
-              ...r,
-              request_type: "restock_request",
-              requester_name: r.requesting_officer?.full_name || "Unknown",
-              location_name: r.requesting_location?.name || "Unknown",
-              chemical_name: r.chemicals?.name || "Unknown",
-              quantity: r.requested_quantity,
-              unit: r.chemicals?.measurement_unit || r.measurement_unit,
-              reason: r.reason,
-              status: r.regional_status
-            }))
-            mappedWorkflows.push(...mappedRestockRequests)
+          try {
+            const res = await fetch('/api/restock-requests/pending-for-rm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                userId: user?.id,
+                regionId: user?.region_id,
+              }),
+            })
+            const json = await res.json()
+            console.log("[v0] Restock API response status:", res.status, "requests:", json.restock_requests?.length || 0, "error:", json.error)
+            
+            if (res.ok && json.restock_requests && Array.isArray(json.restock_requests)) {
+              const mappedRestockRequests = json.restock_requests.map((r: any) => ({
+                ...r,
+                request_type: "restock_request",
+                requester_role: r.requester_role || "District Officer",
+                status: r.regional_status || "pending",
+                regional_status: r.regional_status || "pending",
+                ho_status: r.ho_status || "pending",
+                created_at: r.created_at,
+                id: r.id,
+              }))
+              console.log("[v0] Mapped restock requests:", mappedRestockRequests.length, "sample:", mappedRestockRequests[0])
+              mappedWorkflows.push(...mappedRestockRequests)
+              console.log("[v0] Total workflow items now:", mappedWorkflows.length)
+            } else {
+              console.error("[v0] Error from restock API or invalid response:", json.error)
+            }
+          } catch (restockErr) {
+            console.error("[v0] Error fetching restock requests:", restockErr)
           }
         }
         
@@ -724,8 +725,8 @@ export function HOExecutiveApprovals() {
             regional_store_keeper_id: user.id,
             updated_at: now
           }
-          // Regional SK is the final step — mark fully approved or rejected
-          updateData.status = isApproval ? "approved" : "rejected"
+          // Regional SK is the FINAL step — mark as issued (chemicals dispensed) or rejected
+          updateData.status = isApproval ? "issued" : "rejected"
         } else if (userRole === "District Officer") {
           updateData = {
             district_officer_approval: isApproval ? "approved" : "rejected",
@@ -882,7 +883,7 @@ export function HOExecutiveApprovals() {
         }
       }
 
-      // Close dialog and reset state first
+      // Close dialog and reset state immediately — prevent flickering
       setSelectedRequest(null)
       setActionType(null)
       setActionNotes("")
@@ -893,8 +894,8 @@ export function HOExecutiveApprovals() {
       systemToasts.error("Failed to process request", (err as Error).message)
     } finally {
       setIsProcessing(false)
-      // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
-      loadAllRequests()
+      // Refresh list after modal is already closed — do not await so UI is not blocked
+      setTimeout(() => loadAllRequests(), 300)
     }
   }
 
@@ -2245,16 +2246,24 @@ export function HOExecutiveApprovals() {
             <Button
               onClick={handleAction}
               disabled={isProcessing || (actionType === "reject" && !actionNotes)}
-              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}
+              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"}
             >
               {isProcessing ? (
-                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                  {actionType === "approve" ? "Saving Approval..." : "Saving Rejection..."}
+                </>
               ) : actionType === "approve" ? (
-                <CheckCircle2 className="h-4 w-4 mr-2" />
+                <>
+                  <CheckCircle2 className="h-4 w-4 mr-2" />
+                  Confirm Approval
+                </>
               ) : (
-                <XCircle className="h-4 w-4 mr-2" />
+                <>
+                  <XCircle className="h-4 w-4 mr-2" />
+                  Confirm Rejection
+                </>
               )}
-              {actionType === "approve" ? "Approve" : "Reject"}
             </Button>
           </DialogFooter>
         </DialogContent>

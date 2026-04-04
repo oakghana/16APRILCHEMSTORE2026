@@ -45,20 +45,20 @@ export function RestockRequestWorkflowTimeline({
     {
       step: 1,
       title: "Request Submitted",
-      role: "Requester",
+      role: "District Officer / Zonal Head",
       status: request.status === "pending" ? "active" : "completed",
       date: request.created_at,
       person: requestingOfficerName || "Unknown",
-      notes: requestingLocationName,
+      notes: `${requestingLocationName} • Restock request for unavailable chemical`,
     },
     {
       step: 2,
-      title: "Regional Manager Approval",
+      title: "Regional Manager Review",
       role: "Regional Manager",
       status: request.regional_status || "pending",
       date: request.regional_approved_at,
       person: regionalManagerName || "Pending",
-      notes: request.regional_notes,
+      notes: request.regional_notes || "Required approver - manages regional stock distribution",
       isWaiting: request.regional_status === "pending" && request.status !== "rejected",
     },
     {
@@ -209,6 +209,11 @@ export function RestockRequestWorkflowTimeline({
                     <div>
                       <h4 className="font-semibold text-sm">{step.title}</h4>
                       <p className="text-xs text-gray-600">{step.role}</p>
+                      {step.step === 2 && (
+                        <p className="text-xs text-amber-600 font-medium mt-1">
+                          District stock unavailable • Requires regional coordination
+                        </p>
+                      )}
                     </div>
                     <Badge variant={getStatusBadgeVariant(step.status)} className="ml-2">
                       {step.status === "pending" && step.isWaiting ? "⏳ WAITING" : step.status}

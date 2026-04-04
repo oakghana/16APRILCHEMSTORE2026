@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -9,45 +9,45 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Download, AlertCircle, Loader2, Maximize2, Plus } from 'lucide-react'
+import { Download, Loader2, Maximize2, Minimize2, Plus, Trash2, AlertCircle } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
-import { recordIssuanceInTally } from '@/lib/tally-card-helper'
-
-interface ChemicalData {
-  id: number
-  name: string
-  unit?: string
-  measurement_unit?: string
-  unit_price?: number
-  rate?: number
-  supplier_name?: string
-  supplier_id?: number
-  expiry_date?: string
-  batch_number?: string
-  current_stock?: number
-  safety_notes?: string
-}
 
 interface IssuanceItem {
   chemical_id: number
   chemical_name: string
   unit: string
-  quantity: number       // approved quantity from requisition
-  issued_qty: number     // editable by storekeeper
-  rate_ghc: number       // editable
-  amt_ghc: number        // computed
-  amt_gp: number         // computed pesewas
+  qty_approved: number   // from requisition
+  qty_issued: number     // what storekeeper actually issues
+  rate_ghc: number
+  amt_ghc: number
+  amt_gp: number
   current_stock: number
   batch_number: string
   expiry_date: string
   supplier_name: string
-  safety_notes: string
+}
+
+interface StaffMember {
+  id: number
+  full_name: string
+  department: string
+  employee_id: string
+  role_name: string
+  location_id: number
+  location_name: string
+  location_type: string
+}
+
+interface LocationOption {
+  id: number
+  name: string
+  type: string
 }
 
 interface StoreIssueVoucherModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  chemical?: ChemicalData | null
+  chemical?: any | null
   requisition?: any
   onIssuanceComplete?: () => void
 }
@@ -57,269 +57,190 @@ export function StoreIssueVoucherModal({
   onOpenChange,
   chemical,
   requisition,
-  onIssuanceComplete
+  onIssuanceComplete,
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
-  
-  // User role state for permission checking
-  const [currentQccUser, setCurrentQccUser] = useState<any>(null)
-  const [userRole, setUserRole] = useState<string>('')
-  
-  // Staff list for "Issue To" dropdown
-  const [locationStaff, setLocationStaff] = useState<any[]>([])
+
+  // Current user state
+  const [currentUser, setCurrentUser] = useState<any>(null)
+  const [userRole, setUserRole] = useState('')
+  const [isFullscreen, setIsFullscreen] = useState(false)
+
+  // Staff dropdown
+  const [staffList, setStaffList] = useState<StaffMember[]>([])
   const [loadingStaff, setLoadingStaff] = useState(false)
+  const [selectedStaffId, setSelectedStaffId] = useState<string>('')
 
-  // Roles that can issue chemicals at non-HO locations
-  const ISSUER_ROLES = [
-    'Head Office Central Stores Keeper',
-    'Regional Store Keeper',
-    'District Store Keeper',
-    'District Officer',
-    'Zonal Head',
-    'Zonal Officer',
-    'Regional Manager',
-  ]
-  
-  // Check if user can issue chemicals (storekeeper or authorized officer)
-  const isStorekeeper = ISSUER_ROLES.includes(userRole)
-  
-  // Check if the user is at a non-HO location (regional, district, or zonal)
-  const isNonHOUser = ['Regional Store Keeper', 'District Store Keeper', 'District Officer', 'Zonal Head', 'Zonal Officer', 'Regional Manager'].includes(userRole)
-  
-  // Track issuance status
-  const [issuanceStatus, setIssuanceStatus] = useState<'pending' | 'issued' | 'loading'>('loading')
-  const [existingIssuanceRecord, setExistingIssuanceRecord] = useState<any>(null)
-  const [issuedVoucherNumber, setIssuedVoucherNumber] = useState<string>('')
-  
-  // Quantity change reason state
-  const [showQuantityChangeDialog, setShowQuantityChangeDialog] = useState(false)
-  const [quantityChangeReason, setQuantityChangeReason] = useState('')
-  const [quantityChanges, setQuantityChanges] = useState<Array<{chemical_name: string, approved: number, issued: number}>>([])
-  const [pendingSubmit, setPendingSubmit] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [enriching, setEnriching] = useState(false)
-  const [items, setItems] = useState<IssuanceItem[]>([])
+  // Location dropdowns
+  const [locationList, setLocationList] = useState<LocationOption[]>([])
+  const [selectedDestinationId, setSelectedDestinationId] = useState<string>('')
 
-  // Header fields — all editable
+  // Header form fields
   const [sivNumber, setSivNumber] = useState('')
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0])
   const [department, setDepartment] = useState('')
-  const [issueTo, setIssueTo] = useState('')
-  const [issuingLocation, setIssuingLocation] = useState('Head Office - Nsawam Store')
+  const [issuingLocation, setIssuingLocation] = useState('')
   const [requisitionNo, setRequisitionNo] = useState('')
   const [batchNumber, setBatchNumber] = useState('')
-  const [additionalNotes, setAdditionalNotes] = useState('')
   const [preparationNotes, setPreparationNotes] = useState('')
-  const [showPreparationModal, setShowPreparationModal] = useState(false)
+  const [additionalNotes, setAdditionalNotes] = useState('')
 
-  // Fetch current user's role and location on mount
+  // Items
+  const [items, setItems] = useState<IssuanceItem[]>([])
+  const [enriching, setEnriching] = useState(false)
+
+  // Submission
+  const [loading, setLoading] = useState(false)
+  const [alreadyIssued, setAlreadyIssued] = useState(false)
+  const [existingVoucherNo, setExistingVoucherNo] = useState('')
+
+  // ─── Load current user on open ────────────────────────────────────────────
   useEffect(() => {
-    const fetchUserRole = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser()
-        if (user?.email) {
-          const { data: qccUser } = await supabase
-            .from('qcc_users')
-            .select('*, user_roles(name), qcc_locations(id, name, type, region_id, zone_id)')
-            .eq('email', user.email)
-            .single()
-          
-          if (qccUser) {
-            setCurrentQccUser(qccUser)
-            const roleName = qccUser.user_roles?.name || ''
-            setUserRole(roleName)
-            console.log('[v0] StoreIssueVoucherModal - User role loaded:', { roleName, locationId: qccUser.location_id, locationName: qccUser.qcc_locations?.name })
-          }
-        }
-      } catch (err) {
-        console.error('[v0] Error fetching user role:', err)
-      }
-    }
-    if (open) {
-      fetchUserRole()
-    }
+    if (!open) return
+    loadCurrentUser()
   }, [open])
 
-  // When user's location is known, auto-populate issuing location and load staff
-  useEffect(() => {
-    if (!currentQccUser?.location_id || !open) return
-
-    const userLocation = currentQccUser.qcc_locations
-    if (userLocation?.name) {
-      setIssuingLocation(userLocation.name)
-    }
-
-    // Load staff at this location (and child locations for regional users)
-    loadLocationStaff(currentQccUser.location_id, userRole)
-  }, [currentQccUser?.location_id, open, userRole])
-
-  const loadLocationStaff = async (locationId: number, role: string) => {
-    setLoadingStaff(true)
-    console.log('[v0] loadLocationStaff called:', { role, locationId, currentLocationId: currentQccUser?.location_id })
+  const loadCurrentUser = async () => {
     try {
-      const isRegionalSK = role === 'Regional Store Keeper' || role === 'Regional Manager'
-      const isZonalUser = role === 'Zonal Head' || role === 'Zonal Officer'
-
-      if (isRegionalSK) {
-        // Regional SK: Get all staff from their regional location + all child locations (districts)
-        console.log('[v0] Regional SK - loading staff for all districts in region')
-        
-        // Get all locations that are children of the regional location (districts)
-        const { data: childLocs, error: locErr } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('parent_location_id', locationId)
-        
-        console.log('[v0] Child locations found:', childLocs?.length, 'error:', locErr?.message)
-        
-        // Combine regional location ID with child location IDs
-        const allLocIds = [locationId, ...(childLocs || []).map((l: any) => l.id)]
-        console.log('[v0] All location IDs for query:', allLocIds)
-        
-        if (allLocIds.length > 0) {
-          const { data: staff, error: staffErr } = await supabase
-            .from('qcc_users')
-            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-            .in('location_id', allLocIds)
-            .eq('is_deactivated', false)
-            .order('full_name')
-
-          console.log('[v0] Regional staff loaded:', staff?.length, 'error:', staffErr?.message)
-          setLocationStaff(staff || [])
-          return
-        }
-
-      } else if (isZonalUser) {
-        // Zonal: Get all staff from locations in the same zone
-        console.log('[v0] Zonal user - loading staff for all locations in zone')
-        
-        const { data: zoneLocs } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('zone_id', currentQccUser?.qcc_locations?.zone_id || currentQccUser?.zone_id)
-        
-        const zoneLocIds = (zoneLocs || []).map((l: any) => l.id)
-        console.log('[v0] Zone location IDs:', zoneLocIds)
-
-        if (zoneLocIds.length > 0) {
-          const { data: staff } = await supabase
-            .from('qcc_users')
-            .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-            .in('location_id', zoneLocIds)
-            .eq('is_deactivated', false)
-            .order('full_name')
-          console.log('[v0] Zonal staff loaded:', staff?.length)
-          setLocationStaff(staff || [])
-          return
-        }
-
-      } else {
-        // District Officer / District SK: same location only
-        console.log('[v0] District user - loading staff for location:', locationId)
-        const { data: staff } = await supabase
-          .from('qcc_users')
-          .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-          .eq('location_id', locationId)
-          .eq('is_deactivated', false)
-          .order('full_name')
-        console.log('[v0] District staff loaded:', staff?.length)
-        setLocationStaff(staff || [])
+      // Try localStorage first (fast)
+      const stored = localStorage.getItem('qcc_user')
+      if (stored) {
+        const u = JSON.parse(stored)
+        setCurrentUser(u)
+        setUserRole(u.role_name || u.user_roles?.name || '')
+        setIssuingLocation(u.location_name || u.qcc_locations?.name || '')
         return
       }
-      
-      // Fallback: load just own location
-      console.log('[v0] Fallback - loading staff for own location:', locationId)
-      const { data: staff } = await supabase
-        .from('qcc_users')
-        .select('id, full_name, location_id, department, qcc_locations(id, name, region_id, zone_id), user_roles(name)')
-        .eq('location_id', locationId)
-        .eq('is_deactivated', false)
-        .order('full_name')
-      console.log('[v0] Fallback staff loaded:', staff?.length)
-      setLocationStaff(staff || [])
-
+      // Fallback: Supabase auth
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user?.email) {
+        const { data: qccUser } = await supabase
+          .from('qcc_users')
+          .select('*, user_roles(name), qcc_locations(id, name, type, region_id, zone_id)')
+          .eq('email', user.email)
+          .single()
+        if (qccUser) {
+          setCurrentUser(qccUser)
+          setUserRole(qccUser.user_roles?.name || '')
+          setIssuingLocation(qccUser.qcc_locations?.name || '')
+        }
+      }
     } catch (err) {
-      console.error('[v0] Error loading location staff:', err)
+      console.error('[v0] loadCurrentUser error:', err)
+    }
+  }
+
+  // ─── Load staff list whenever user is loaded ──────────────────────────────
+  useEffect(() => {
+    if (!open || !currentUser?.id) return
+    loadStaff()
+    loadLocations()
+  }, [open, currentUser?.id])
+
+  const loadStaff = async () => {
+    if (!currentUser?.id) return
+    setLoadingStaff(true)
+    try {
+      const res = await fetch('/api/issuance/staff-by-location', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: currentUser.id,
+          locationId: currentUser.location_id,
+          regionId: currentUser.region_id,
+          zoneId: currentUser.zone_id,
+          roleName: userRole || currentUser.role_name || '',
+        }),
+      })
+      const json = await res.json()
+      if (res.ok && json.staff) {
+        setStaffList(json.staff)
+      }
+    } catch (err) {
+      console.error('[v0] loadStaff error:', err)
     } finally {
       setLoadingStaff(false)
     }
   }
-  
-  // Build items and populate header whenever the requisition/chemical changes
-  useEffect(() => {
-    if (open && requisition) {
-      checkIssuanceStatus()
-      populateFromRequisition()
-    } else if (open && chemical) {
-      populateFromChemical()
-    }
-  }, [open, requisition, chemical])
 
-  const checkIssuanceStatus = async () => {
-    if (!requisition?.id) return
-    
-    setIssuanceStatus('loading')
+  const loadLocations = async () => {
     try {
-      const { data: issuanceRecord } = await supabase
-        .from('issuance_records')
-        .select('*, issue_voucher_number, status')
-        .eq('requisition_id', requisition.id)
-        .maybeSingle()
-      
-      if (issuanceRecord) {
-        console.log('[v0] Existing issuance found:', issuanceRecord)
-        setExistingIssuanceRecord(issuanceRecord)
-        setIssuedVoucherNumber(issuanceRecord.issue_voucher_number || '')
-        setIssuanceStatus('issued')
-      } else {
-        console.log('[v0] No issuance record found - requisition pending')
-        setIssuanceStatus('pending')
-        setExistingIssuanceRecord(null)
+      let query = supabase
+        .from('qcc_locations')
+        .select('id, name, type')
+        .eq('active', true)
+        .order('name')
+
+      // Scope to region if regional user
+      if (currentUser?.region_id) {
+        query = query.eq('region_id', currentUser.region_id)
       }
+
+      const { data } = await query
+      setLocationList(data || [])
     } catch (err) {
-      console.error('[v0] Error checking issuance status:', err)
-      setIssuanceStatus('pending')
+      console.error('[v0] loadLocations error:', err)
+    }
+  }
+
+  // ─── Check if already issued ──────────────────────────────────────────────
+  useEffect(() => {
+    if (!open || !requisition?.id) return
+    checkAlreadyIssued()
+    populateFromRequisition()
+  }, [open, requisition?.id])
+
+  useEffect(() => {
+    if (!open || !chemical || requisition) return
+    populateFromChemical()
+  }, [open, chemical?.id])
+
+  const checkAlreadyIssued = async () => {
+    if (!requisition?.id) return
+    const { data } = await supabase
+      .from('store_issue_vouchers_new')
+      .select('voucher_number')
+      .eq('requisition_id', requisition.id)
+      .maybeSingle()
+    if (data?.voucher_number) {
+      setAlreadyIssued(true)
+      setExistingVoucherNo(data.voucher_number)
+    } else {
+      setAlreadyIssued(false)
+      setExistingVoucherNo('')
     }
   }
 
   const populateFromRequisition = async () => {
+    if (!requisition) return
     setEnriching(true)
     try {
-      // Populate header from requisition
-      const officer = requisition.officer_name || requisition.users?.full_name || requisition.officer || ''
-      const dept = requisition.department || requisition.department_name || ''
-      
-      // Issuing location: use the current user's own location, fallback to Head Office
-      const userLocationName = currentQccUser?.qcc_locations?.name || 'Head Office - Nsawam Store'
-
-      setDepartment(dept)
-      setIssueTo(officer)
-      setIssuingLocation(userLocationName)
+      setDepartment(requisition.department || '')
       setRequisitionNo(requisition.requisition_number || '')
+      setAdditionalNotes(requisition.notes || '')
 
-      const reqItems = requisition.requisition_items || []
+      // Auto-select the officer who made the request in the "Issue To" dropdown
+      if (requisition.requested_by) {
+        setSelectedStaffId(String(requisition.requested_by))
+      }
 
+      const reqItems: any[] = requisition.requisition_items || []
       if (reqItems.length === 0 && chemical) {
         await populateFromChemical()
         return
       }
 
-      // For each requisition item, enrich with DB data
       const enriched: IssuanceItem[] = await Promise.all(
         reqItems.map(async (item: any) => {
-          const chem = item.chemical || item.chemicals || {}
+          const chem = item.chemicals || item.chemical || {}
           const chemId = item.chemical_id || chem.id
-          const approvedQty = item.quantity_figures || item.quantity || 0
+          const approvedQty = Number(item.quantity_figures || item.quantity || 0)
           const unit = chem.measurement_unit || item.unit || 'units'
-          let rate = 0
-          let stock = item.stock_on_hand || 0
-          let batchNo = ''
-          let expiry = ''
-          let supplier = ''
-          let safetyNotes = chem.safety_notes || ''
 
-          // Fetch latest receipt for rate/batch/expiry/supplier
+          let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
+
           if (chemId) {
+            // Get latest receipt for rate/batch/expiry
             const { data: rcpt } = await supabase
               .from('chemical_receipts')
               .select('unit_price, batch_number, expiry_date, suppliers(name)')
@@ -335,14 +256,27 @@ export function StoreIssueVoucherModal({
               supplier = (rcpt.suppliers as any)?.name || ''
             }
 
-            // Also fetch stock
+            // Get stock at issuing location
+            const locId = currentUser?.location_id
             const { data: stockRow } = await supabase
               .from('chemical_stock')
               .select('current_stock')
               .eq('chemical_id', chemId)
+              .eq('location_id', locId || 1)
               .maybeSingle()
+            stock = stockRow?.current_stock || 0
 
-            if (stockRow) stock = stockRow.current_stock || 0
+            // Fallback: any stock row
+            if (!stock) {
+              const { data: anyStock } = await supabase
+                .from('chemical_stock')
+                .select('current_stock')
+                .eq('chemical_id', chemId)
+                .order('current_stock', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+              stock = anyStock?.current_stock || 0
+            }
           }
 
           const total = approvedQty * rate
@@ -350,27 +284,24 @@ export function StoreIssueVoucherModal({
             chemical_id: chemId,
             chemical_name: chem.name || item.chemical_name || 'Unknown',
             unit,
-            quantity: approvedQty,
-            issued_qty: approvedQty, // default to approved qty, user can change
+            qty_approved: approvedQty,
+            qty_issued: approvedQty,
             rate_ghc: rate,
             amt_ghc: Math.floor(total),
-            amt_gp: Math.round((total - Math.floor(total)) * 100),
+            amt_gp: Math.round((total % 1) * 100),
             current_stock: stock,
             batch_number: batchNo,
             expiry_date: expiry,
             supplier_name: supplier,
-            safety_notes: safetyNotes,
           }
         })
       )
 
       setItems(enriched)
-      if (enriched.length > 0) {
-        setBatchNumber(enriched[0].batch_number)
-      }
+      if (enriched[0]?.batch_number) setBatchNumber(enriched[0].batch_number)
     } catch (err) {
-      console.error('Error populating requisition:', err)
-      toast.error('Failed to load chemical details')
+      console.error('[v0] populateFromRequisition error:', err)
+      toast.error('Failed to load requisition details')
     } finally {
       setEnriching(false)
     }
@@ -380,11 +311,7 @@ export function StoreIssueVoucherModal({
     if (!chemical?.id) return
     setEnriching(true)
     try {
-      let rate = chemical.unit_price || chemical.rate || 0
-      let batchNo = chemical.batch_number || ''
-      let expiry = chemical.expiry_date || ''
-      let supplier = chemical.supplier_name || ''
-      let stock = chemical.current_stock || 0
+      let rate = 0, batchNo = '', expiry = '', supplier = '', stock = 0
 
       const { data: rcpt } = await supabase
         .from('chemical_receipts')
@@ -395,26 +322,27 @@ export function StoreIssueVoucherModal({
         .maybeSingle()
 
       if (rcpt) {
-        rate = rcpt.unit_price || rate
-        batchNo = rcpt.batch_number || batchNo
-        expiry = rcpt.expiry_date || expiry
-        supplier = (rcpt.suppliers as any)?.name || supplier
+        rate = rcpt.unit_price || 0
+        batchNo = rcpt.batch_number || ''
+        expiry = rcpt.expiry_date || ''
+        supplier = (rcpt.suppliers as any)?.name || ''
       }
 
       const { data: stockRow } = await supabase
         .from('chemical_stock')
         .select('current_stock')
         .eq('chemical_id', chemical.id)
+        .order('current_stock', { ascending: false })
+        .limit(1)
         .maybeSingle()
+      stock = stockRow?.current_stock || 0
 
-      if (stockRow) stock = stockRow.current_stock || 0
-
-      const item: IssuanceItem = {
+      setItems([{
         chemical_id: chemical.id,
         chemical_name: chemical.name,
         unit: chemical.measurement_unit || chemical.unit || 'units',
-        quantity: 0,
-        issued_qty: 0,
+        qty_approved: 0,
+        qty_issued: 0,
         rate_ghc: rate,
         amt_ghc: 0,
         amt_gp: 0,
@@ -422,804 +350,459 @@ export function StoreIssueVoucherModal({
         batch_number: batchNo,
         expiry_date: expiry,
         supplier_name: supplier,
-        safety_notes: chemical.safety_notes || '',
-      }
-
-      setItems([item])
+      }])
       setBatchNumber(batchNo)
-      // Issuing location: use the current user's own location
-      const userLocationName = currentQccUser?.qcc_locations?.name || 'Head Office - Nsawam Store'
-      setIssuingLocation(userLocationName)
     } catch (err) {
-      console.error('Error populating chemical:', err)
+      console.error('[v0] populateFromChemical error:', err)
     } finally {
       setEnriching(false)
     }
   }
 
-  // Recalculate amounts when qty or rate changes
-  const updateItem = (index: number, field: 'issued_qty' | 'rate_ghc', value: number) => {
+  // ─── Item calculation ─────────────────────────────────────────────────────
+  const updateItem = (index: number, field: 'qty_issued' | 'rate_ghc', value: number) => {
     setItems(prev => prev.map((item, i) => {
       if (i !== index) return item
       const updated = { ...item, [field]: value }
-      const total = updated.issued_qty * updated.rate_ghc
+      const total = updated.qty_issued * updated.rate_ghc
       updated.amt_ghc = Math.floor(total)
-      updated.amt_gp = Math.round((total - Math.floor(total)) * 100)
-      if (updated.amt_gp >= 100) {
-        updated.amt_ghc += Math.floor(updated.amt_gp / 100)
-        updated.amt_gp = updated.amt_gp % 100
-      }
+      updated.amt_gp = Math.round((total % 1) * 100)
       return updated
     }))
   }
 
-  // Subtotal
-  const totalAmt = items.reduce((sum, it) => sum + it.issued_qty * it.rate_ghc, 0)
+  const totalAmt = items.reduce((s, it) => s + it.qty_issued * it.rate_ghc, 0)
   const totalGhc = Math.floor(totalAmt)
-  const totalGp = Math.round((totalAmt - totalGhc) * 100)
+  const totalGp = Math.round((totalAmt % 1) * 100)
 
-  // Check if any quantities differ from approved amounts
-  const checkQuantityChanges = () => {
-    const changes = items
-      .filter(it => it.issued_qty !== it.quantity && it.quantity > 0)
-      .map(it => ({
-        chemical_name: it.chemical_name,
-        approved: it.quantity,
-        issued: it.issued_qty
-      }))
-    return changes
-  }
+  // ─── Selected staff details ───────────────────────────────────────────────
+  const selectedStaff = staffList.find(s => String(s.id) === selectedStaffId)
 
-  const handleGenerateVoucher = async () => {
-    // Guard: block if this requisition was already issued
-    if (issuanceStatus === 'issued') {
-      toast.error(`This requisition was already issued as voucher ${issuedVoucherNumber}. Duplicate issuance is not allowed.`)
+  // ─── Submit issuance ──────────────────────────────────────────────────────
+  const handleIssue = async () => {
+    if (alreadyIssued) {
+      toast.error(`Already issued as voucher ${existingVoucherNo}`)
       return
     }
-
+    if (!selectedStaffId) {
+      toast.error('Please select a staff member to issue to')
+      return
+    }
     if (items.length === 0) {
       toast.error('No chemicals to issue')
       return
     }
-    const invalid = items.find(it => it.issued_qty <= 0)
+    const invalid = items.find(it => it.qty_issued <= 0)
     if (invalid) {
-      toast.error(`Please enter quantity for ${invalid.chemical_name}`)
+      toast.error(`Enter issued quantity for ${invalid.chemical_name}`)
       return
     }
 
-    // Check if issued quantity differs from approved quantity
-    const changes = checkQuantityChanges()
-    if (changes.length > 0 && !pendingSubmit) {
-      // Show the quantity change reason dialog
-      setQuantityChanges(changes)
-      setShowQuantityChangeDialog(true)
-      return
-    }
-
-    await processIssuance()
-  }
-
-  // Process the actual issuance after validation/reason provided
-  const processIssuance = async () => {
+    setLoading(true)
     try {
-      setLoading(true)
-      const { data: { user: currentUser } } = await supabase.auth.getUser()
+      const res = await fetch('/api/issuance/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sivNumber: sivNumber || '',
+          issueDate,
+          department,
+          issuedToUserId: Number(selectedStaffId),
+          issuedToName: selectedStaff?.full_name || '',
+          issuedToTitle: selectedStaff?.role_name || '',
+          issuingLocationId: currentUser?.location_id,
+          issuingLocationName: issuingLocation,
+          destinationLocationId: selectedDestinationId ? Number(selectedDestinationId) : null,
+          requisitionId: requisition?.id || null,
+          requisitionNumber: requisitionNo,
+          batchNumber,
+          preparationNotes,
+          additionalNotes,
+          issuedByUserId: currentUser?.id,
+          items: items.map(it => ({
+            chemical_id: it.chemical_id,
+            chemical_name: it.chemical_name,
+            issued_qty: it.qty_issued,
+            rate_ghc: it.rate_ghc,
+            unit: it.unit,
+            batch_number: it.batch_number,
+            expiry_date: it.expiry_date,
+          })),
+        }),
+      })
 
-      // Get current user's QCC user ID
-      const { data: currentQccUser } = await supabase
-        .from('qcc_users')
-        .select('id, full_name')
-        .eq('email', currentUser?.email)
-        .maybeSingle()
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error || 'Issuance failed')
 
-      // Generate voucher number if not provided
-      const voucherNumber = sivNumber || `SIV-${Date.now()}`
-      
-      // Calculate totals
-      const totalGhcAmount = items.reduce((sum, it) => sum + it.amt_ghc, 0)
-      const totalGpAmount = items.reduce((sum, it) => sum + it.amt_gp, 0)
-      
-      // Use the issuing user's location (not hardcoded HO)
-      const issuingLocationId = currentQccUser?.location_id || 1
+      const voucherNum = json.voucher_number
+      setSivNumber(voucherNum)
+      setAlreadyIssued(true)
+      setExistingVoucherNo(voucherNum)
 
-      // 1. Create Store Issue Voucher record in database
-      console.log('[v0] Creating store_issue_vouchers_new record...')
-      const { data: voucherRecord, error: voucherError } = await supabase
-        .from('store_issue_vouchers_new')
-        .insert({
-          voucher_number: voucherNumber,
-          requisition_id: requisition?.id || null,
-          department: department,
-          issue_to: issueTo,
+      toast.success(`Voucher ${voucherNum} issued successfully. Stock deducted.`)
+
+      // Generate PDF
+      try {
+        const pdfData = {
+          voucherNumber: voucherNum,
+          issueDate,
+          department,
+          issueTo: selectedStaff?.full_name || '',
+          receiverTitle: selectedStaff?.role_name || '',
           station: issuingLocation,
-          issued_by: currentQccUser?.id || null,
-          issued_at: new Date().toISOString(),
-          location_id: issuingLocationId,
-          total_amount_ghc: totalGhcAmount,
-          total_amount_gp: totalGpAmount,
-          stock_deducted: false,
-        })
-        .select()
-        .single()
-      
-      if (voucherError) {
-        console.error('[v0] Error creating voucher record:', voucherError)
-        toast.error('Failed to save voucher to database: ' + voucherError.message)
-      } else {
-        console.log('[v0] Voucher record created:', voucherRecord)
-      }
-      
-      // 2. Update requisition status to 'issued'
-      if (requisition?.id) {
-        console.log('[v0] Updating requisition status to issued for ID:', requisition.id)
-        const { error: updateError } = await supabase
-          .from('chemical_requisitions')
-          .update({ status: 'issued' })
-          .eq('id', requisition.id)
-        
-        if (updateError) {
-          console.error('[v0] Error updating requisition status:', updateError)
-        } else {
-          console.log('[v0] Requisition status updated to issued')
+          requisitionNumber: requisitionNo,
+          batchNumber,
+          preparationNotes,
+          additionalNotes,
+          items: items.map(it => ({
+            description: it.chemical_name,
+            qty_approved: it.qty_approved,
+            qty_issued: it.qty_issued,
+            unit: it.unit,
+            rate: it.rate_ghc,
+            amt_ghc: it.amt_ghc,
+            amt_gp: it.amt_gp,
+          })),
+          totalGhc,
+          totalGp,
         }
-      }
-      
-      // 3. Create issuance records for all items in chemical_issuances table
-      console.log('[v0] Creating issuance records for', items.length, 'items')
-      let createdIssuanceId: number | null = null
-      for (const item of items) {
-        const { data: issuanceData, error: issuanceError } = await supabase.from('chemical_issuances').insert([{
-          chemical_id: item.chemical_id,
-          issued_to: currentQccUser?.id,
-          issued_by: currentQccUser?.id,
-          from_location_id: issuingLocationId,
-          number_of_units: item.issued_qty,
-          unit_type: item.unit,
-          unit_price: item.rate_ghc,
-          total_cost: item.issued_qty * item.rate_ghc,
-          purpose: additionalNotes,
-          issuance_date: issueDate,
-          notes: additionalNotes + (preparationNotes ? `\n\nPreparation Notes: ${preparationNotes}` : ''),
-          confirmed: false,
-          authorization_status: 'approved',
-          requisition_number: requisitionNo || requisition?.requisition_number,
-        }]).select().maybeSingle()
-
-        if (issuanceError) {
-          console.error('[v0] Error creating issuance record for', item.chemical_name, ':', issuanceError)
-          toast.error(`Failed to create issuance record for ${item.chemical_name}`)
-        } else {
-          console.log('[v0] Issuance record created for:', item.chemical_name)
-          if (issuanceData?.id) {
-            createdIssuanceId = issuanceData.id
-            
-            // Create corresponding issuance confirmation entry so the recipient can see it in their Confirmations tab
-            console.log('[v0] Creating issuance confirmation entry for issuance ID:', createdIssuanceId)
-            const { error: confirmationError } = await supabase
-              .from('issuance_confirmations')
-              .insert({
-                issuance_id: createdIssuanceId,
-                receiver_id: currentQccUser?.id, // Recipient who needs to confirm
-                delivery_location_id: issuingLocationId,
-                notes: `Pending confirmation - ${item.chemical_name} (${item.issued_qty} ${item.unit})` + (preparationNotes ? `\nPrep Notes: ${preparationNotes}` : ''),
-                created_at: new Date().toISOString()
-              })
-            
-            if (confirmationError) {
-              console.error('[v0] Error creating issuance confirmation:', confirmationError)
-            } else {
-              console.log('[v0] Issuance confirmation entry created successfully')
-            }
-            
-            // AUTO-CREATE TALLY ENTRY: Record the issuance in the tally card system
-            // This DEDUCTS from the FROM location's tally (Head Office-Nsawam Stores = location 1)
-            console.log('[v0] Creating tally entry for issuance - DEDUCTION from location 1')
-            const tallyResult = await recordIssuanceInTally(
-              item.chemical_id,
-              issuingLocationId,
-              item.issued_qty,
-              sivNumber || requisitionNo || `ISS-${Date.now()}`,
-              currentQccUser?.id || 0,
-              `Issued to ${issueTo} (${department}) - ${item.chemical_name}`
-            )
-            
-            if (tallyResult.success) {
-              console.log('[v0] Tally entry created:', tallyResult.message)
-            } else {
-              console.error('[v0] Failed to create tally entry:', tallyResult.error)
-            }
-          }
-        }
+        const pdf = generateStoreIssueVoucherPDF(pdfData)
+        downloadPDF(pdf, `SIV-${voucherNum}.pdf`)
+      } catch (pdfErr) {
+        console.error('[v0] PDF generation error:', pdfErr)
       }
 
-      // If quantity was changed, notify the approvers
-      const changes = checkQuantityChanges()
-      if (changes.length > 0 && quantityChangeReason) {
-        await notifyApproversOfQuantityChange(
-          currentQccUser?.full_name || currentUser?.email || 'Storekeeper',
-          changes,
-          quantityChangeReason
-        )
-      }
-
-      // PDF generation and download
-      const pdfData = {
-        voucher_number: sivNumber || requisitionNo,
-        issue_date: issueDate,
-        department,
-        issue_to: issueTo,
-        issuing_location: issuingLocation,
-        requisition_number: requisitionNo,
-        batch_number: batchNumber,
-        additional_notes: additionalNotes,
-        items: items.map(it => ({
-          article: it.chemical_name,
-          description: it.chemical_name,
-          quantity: it.issued_qty,
-          unit: it.unit,
-          rate: it.rate_ghc,
-          unit_price: it.rate_ghc,
-          current_stock: it.current_stock,
-          amt_ghc: it.amt_ghc,
-          amt_gp: it.amt_gp,
-        })),
-      }
-
-      const pdf = generateStoreIssueVoucherPDF(pdfData)
-      downloadPDF(pdf, `Store-Issue-${requisitionNo || sivNumber || 'Voucher'}.pdf`)
-
-      toast.success('Chemical issuance completed and voucher generated')
-      onOpenChange(false)
       onIssuanceComplete?.()
-
-      // Reset
-      setItems([])
-      setSivNumber('')
-      setAdditionalNotes('')
-      setBatchNumber('')
-      setQuantityChangeReason('')
-      setPendingSubmit(false)
-    } catch (error) {
-      console.error('Error in issuance:', error)
-      toast.error('Error completing issuance')
+    } catch (err: any) {
+      console.error('[v0] handleIssue error:', err)
+      toast.error(err.message || 'Failed to issue chemicals')
     } finally {
       setLoading(false)
     }
   }
 
-  // Notify HO Executive and Accounts Head about quantity changes
-  const notifyApproversOfQuantityChange = async (
-    storekeeperName: string,
-    changes: Array<{chemical_name: string, approved: number, issued: number}>,
-    reason: string
-  ) => {
-    try {
-      // Find HO Executive and Accounts Head users
-      const { data: hoExecutiveRole } = await supabase
-        .from('user_roles')
-        .select('id')
-        .ilike('name', '%Executive%')
-        .maybeSingle()
-
-      const { data: accountsHeadRole } = await supabase
-        .from('user_roles')
-        .select('id')
-        .ilike('name', '%Account%Head%')
-        .maybeSingle()
-
-      const approverRoleIds = [hoExecutiveRole?.id, accountsHeadRole?.id].filter(Boolean)
-
-      if (approverRoleIds.length === 0) return
-
-      const { data: approvers } = await supabase
-        .from('qcc_users')
-        .select('id')
-        .in('role_id', approverRoleIds)
-        .eq('status', 'active')
-
-      if (!approvers || approvers.length === 0) return
-
-      // Build notification message
-      const changesList = changes.map(c => 
-        `• ${c.chemical_name}: Approved ${c.approved} → Issued ${c.issued}`
-      ).join('\n')
-
-      const notificationMessage = `Storekeeper ${storekeeperName} issued a different quantity than approved for requisition ${requisitionNo}.\n\nChanges:\n${changesList}\n\nReason: ${reason}`
-
-      // Create notifications for each approver
-      for (const approver of approvers) {
-        await supabase.from('authorization_notifications').insert({
-          user_id: approver.id,
-          title: 'Quantity Change in Chemical Issuance',
-          description: notificationMessage,
-          type: 'quantity_change_alert',
-          related_request_id: requisition?.id || null,
-          read: false,
-          action_url: `/requisitions/${requisition?.id}`,
-        })
-      }
-
-      toast.info('Approvers have been notified of the quantity change')
-    } catch (error) {
-      console.error('Error notifying approvers:', error)
-      // Don't block issuance if notification fails
-    }
+  // ─── Reset on close ───────────────────────────────────────────────────────
+  const handleClose = () => {
+    setSelectedStaffId('')
+    setSelectedDestinationId('')
+    setSivNumber('')
+    setIssueDate(new Date().toISOString().split('T')[0])
+    setDepartment('')
+    setBatchNumber('')
+    setPreparationNotes('')
+    setAdditionalNotes('')
+    setItems([])
+    setAlreadyIssued(false)
+    setExistingVoucherNo('')
+    onOpenChange(false)
   }
 
-  // Handle quantity change reason submission
-  const handleQuantityChangeReasonSubmit = () => {
-    if (!quantityChangeReason.trim()) {
-      toast.error('Please provide a reason for the quantity change')
-      return
-    }
-    setShowQuantityChangeDialog(false)
-    setPendingSubmit(true)
-    processIssuance()
-  }
-
-  const hasSafetyNotes = items.some(it => it.safety_notes)
-
+  // ─── Render ───────────────────────────────────────────────────────────────
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto p-0">
-        {/* COCOBOD Header */}
-        <div className="text-center py-4 px-6 border-b bg-white sticky top-0 z-10">
-          <div className="flex items-start justify-between">
-            <div className="flex-1">
-              <p className="text-[11px] font-bold tracking-wide text-foreground leading-tight">
-                QUALITY CONTROL COMPANY LTD (COCOBOD)
-              </p>
-              <p className="text-[10px] font-bold tracking-widest text-foreground mt-0.5">
-                STORE ISSUE VOUCHER (ALLOCATED STORE)
-              </p>
-            </div>
-            <button
-              className="ml-2 p-1 rounded hover:bg-muted"
-              onClick={() => onOpenChange(false)}
-              aria-label="Expand"
-            >
-              <Maximize2 className="h-4 w-4 text-muted-foreground" />
-            </button>
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent
+        className={`p-0 gap-0 overflow-hidden flex flex-col ${isFullscreen ? 'max-w-[98vw] h-[98vh]' : 'max-w-3xl max-h-[92vh]'}`}
+      >
+        {/* Header */}
+        <div className="border-b bg-white px-6 py-3 flex items-center justify-between shrink-0">
+          <div className="text-center flex-1">
+            <p className="font-bold text-sm tracking-wide uppercase">Quality Control Company Ltd (COCOBOD)</p>
+            <p className="text-xs font-semibold tracking-widest text-gray-600 uppercase">Store Issue Voucher (Allocated Store)</p>
           </div>
+          <button
+            onClick={() => setIsFullscreen(f => !f)}
+            className="ml-2 p-1.5 rounded hover:bg-gray-100 text-gray-500"
+            title={isFullscreen ? 'Minimize' : 'Maximize'}
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+          </button>
         </div>
 
-        <div className="px-6 pb-6 pt-4 space-y-4">
-          {/* Header Grid — editable fields */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs">
+        {/* Already issued banner */}
+        {alreadyIssued && (
+          <div className="bg-amber-50 border-b border-amber-200 px-6 py-2 flex items-center gap-2 shrink-0">
+            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <p className="text-sm text-amber-800">
+              This requisition was already issued as voucher <strong>{existingVoucherNo}</strong>. Duplicate issuance is blocked.
+            </p>
+          </div>
+        )}
+
+        {/* Scrollable body */}
+        <div className="overflow-y-auto flex-1 px-6 py-4 space-y-5">
+
+          {/* Row 1: SIV Number + Issue Date */}
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                QCC SL NO. (SIV NUMBER)
-              </Label>
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">QCC SL No. (SIV Number)</Label>
               <Input
+                placeholder="e.g. 0011001"
                 value={sivNumber}
                 onChange={e => setSivNumber(e.target.value)}
-                placeholder="e.g. 0011001"
-                className="h-8 text-xs"
+                disabled={alreadyIssued}
+                className="font-mono"
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                ISSUE DATE
-              </Label>
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Issue Date</Label>
               <Input
                 type="date"
                 value={issueDate}
                 onChange={e => setIssueDate(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                DEPARTMENT
-              </Label>
-              <Input
-                value={department}
-                onChange={e => setDepartment(e.target.value)}
-                placeholder="Department"
-                className="h-8 text-xs bg-muted/50"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                ISSUE TO
-              </Label>
-              {/* Debug log for troubleshooting */}
-              {process.env.NODE_ENV === 'development' && (
-                <div className="text-[8px] text-gray-500 mb-1">
-                  Role: {userRole} | NonHO: {isNonHOUser ? 'true' : 'false'} | Staff Count: {locationStaff.length}
-                </div>
-              )}
-              {isNonHOUser ? (
-                <Select
-                  value={locationStaff.find((s: any) => s.full_name === issueTo) ? String(locationStaff.find((s: any) => s.full_name === issueTo)?.id) : ''}
-                  onValueChange={(selectedStaffId) => {
-                    const selectedStaff = locationStaff.find((s: any) => String(s.id) === selectedStaffId)
-                    if (selectedStaff) {
-                      setIssueTo(selectedStaff.full_name)
-                      if (selectedStaff.qcc_locations?.name) {
-                        setIssuingLocation(selectedStaff.qcc_locations.name)
-                      }
-                    }
-                  }}
-                  disabled={loadingStaff}
-                >
-                  <SelectTrigger className="h-8 text-xs border border-green-300 bg-green-50">
-                    <SelectValue placeholder={loadingStaff ? 'Loading staff...' : locationStaff.length === 0 ? 'No staff in database' : 'Select staff member'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {locationStaff.map((staff: any) => (
-                      <SelectItem key={staff.id} value={String(staff.id)}>
-                        {staff.full_name} {staff.qcc_locations?.name && `(${staff.qcc_locations.name})`}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  value={issueTo}
-                  onChange={e => setIssueTo(e.target.value)}
-                  placeholder="Officer name (HO only)"
-                  className="h-8 text-xs bg-muted/50"
-                />
-              )}
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                ISSUING LOCATION (FROM)
-              </Label>
-              <Input
-                value={issuingLocation}
-                onChange={e => setIssuingLocation(e.target.value)}
-                placeholder="Head Office"
-                className="h-8 text-xs bg-muted/50"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                REQUISITION NO.
-              </Label>
-              <Input
-                value={requisitionNo}
-                onChange={e => setRequisitionNo(e.target.value)}
-                placeholder="QC-REQ-00001"
-                className="h-8 text-xs bg-muted/50"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                BATCH NUMBER
-              </Label>
-              <Input
-                value={batchNumber}
-                onChange={e => setBatchNumber(e.target.value)}
-                placeholder="Enter batch number"
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                ADDITIONAL NOTES
-              </Label>
-              <Input
-                value={additionalNotes}
-                onChange={e => setAdditionalNotes(e.target.value)}
-                placeholder="Any notes for this issuance"
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                PREPARATION NOTES <span className="text-xs text-muted-foreground">(Research Dept)</span>
-              </Label>
-              <Textarea
-                value={preparationNotes}
-                onChange={e => setPreparationNotes(e.target.value)}
-                placeholder="Enter preparation notes from Research Department (concentration, dilution ratio, application method, etc.)"
-                className="h-16 text-xs resize-none"
+                disabled={alreadyIssued}
               />
             </div>
           </div>
 
-          {/* Safety notes banner */}
-          {hasSafetyNotes && (
-            <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded p-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 text-amber-600 flex-shrink-0" />
-              <div>
-                <p className="text-xs font-semibold text-amber-800">Safety Notes</p>
-                {items.filter(it => it.safety_notes).map((it, i) => (
-                  <p key={i} className="text-xs text-amber-700">{it.chemical_name}: {it.safety_notes}</p>
-                ))}
-              </div>
+          {/* Row 2: Department + Station/Location */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Department</Label>
+              <Input
+                placeholder="Department name"
+                value={department}
+                onChange={e => setDepartment(e.target.value)}
+                disabled={alreadyIssued}
+              />
             </div>
-          )}
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Station / Location</Label>
+              <Input
+                placeholder="e.g. Head Office"
+                value={issuingLocation}
+                onChange={e => setIssuingLocation(e.target.value)}
+                disabled={alreadyIssued}
+              />
+            </div>
+          </div>
 
-          {/* Articles Table */}
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground mb-2">
-              THE FOLLOWING ARTICLES:
-            </p>
+          {/* Row 3: Issue To (staff dropdown) + Requisition No */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Issue To <span className="text-red-500">*</span>
+              </Label>
+              {loadingStaff ? (
+                <div className="flex items-center gap-2 h-9 px-3 border rounded-md bg-gray-50 text-sm text-gray-500">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Loading staff...
+                </div>
+              ) : (
+                <Select
+                  value={selectedStaffId}
+                  onValueChange={setSelectedStaffId}
+                  disabled={alreadyIssued}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select officer" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-64 overflow-y-auto">
+                    {staffList.length === 0 ? (
+                      <div className="px-3 py-2 text-sm text-muted-foreground">No staff found</div>
+                    ) : (
+                      staffList.map(staff => (
+                        <SelectItem key={staff.id} value={String(staff.id)}>
+                          <div className="flex flex-col items-start">
+                            <span className="font-medium">{staff.full_name}</span>
+                            {(staff.role_name || staff.location_name) && (
+                              <span className="text-xs text-muted-foreground">
+                                {[staff.role_name, staff.location_name].filter(Boolean).join(' • ')}
+                              </span>
+                            )}
+                          </div>
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              )}
+              {/* Show selected staff details */}
+              {selectedStaff && (
+                <p className="text-xs text-gray-500 mt-1">
+                  Role: {selectedStaff.role_name || 'N/A'} | NonHO: {selectedStaff.location_type !== 'head_office' ? 'true' : 'false'} | Staff Count: {staffList.length}
+                </p>
+              )}
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                Requisition No. <span className="text-red-500">*</span>
+              </Label>
+              <Input
+                placeholder="Requisition number"
+                value={requisitionNo}
+                onChange={e => setRequisitionNo(e.target.value)}
+                disabled={alreadyIssued}
+                className="font-mono"
+              />
+            </div>
+          </div>
 
+          {/* Row 4: Destination (To) */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Destination (To)</Label>
+              <Select
+                value={selectedDestinationId}
+                onValueChange={setSelectedDestinationId}
+                disabled={alreadyIssued}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select destination location" />
+                </SelectTrigger>
+                <SelectContent className="max-h-64 overflow-y-auto">
+                  {locationList.map(loc => (
+                    <SelectItem key={loc.id} value={String(loc.id)}>
+                      {loc.name}
+                      {loc.type && <span className="text-xs text-muted-foreground ml-1">({loc.type})</span>}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Batch Number</Label>
+              <Input
+                placeholder="Enter batch number"
+                value={batchNumber}
+                onChange={e => setBatchNumber(e.target.value)}
+                disabled={alreadyIssued}
+                className="font-mono"
+              />
+            </div>
+          </div>
+
+          {/* Row 5: Preparation Notes */}
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Preparation Notes (Research Dept)</Label>
+            <Textarea
+              placeholder="Enter preparation notes from Research Department (concentration, dilution ratio, application method, etc.)"
+              value={preparationNotes}
+              onChange={e => setPreparationNotes(e.target.value)}
+              disabled={alreadyIssued}
+              rows={3}
+              className="resize-none text-sm"
+            />
+          </div>
+
+          {/* Items Table */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-gray-500">The Following Articles:</p>
             {enriching ? (
-              <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground">
+              <div className="flex items-center justify-center py-8 gap-2 text-gray-500">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span className="text-sm">Loading chemical details...</span>
               </div>
             ) : (
-              <div className="border rounded overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="bg-muted/60 border-b">
-                      <th className="text-left px-3 py-2 font-semibold text-muted-foreground w-[30%]">
-                        Article (Chemical)
-                      </th>
-                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[14%]">
-                        Qty Approved
-                      </th>
-                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[14%]">
-                        Qty Issued
-                      </th>
-                      <th className="text-center px-2 py-2 font-semibold text-muted-foreground w-[10%]">
-                        Unit
-                      </th>
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[16%]">
-                        Rate (GHC)
-                      </th>
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[8%]">
-                        Amt GHC
-                      </th>
-                      <th className="text-right px-2 py-2 font-semibold text-muted-foreground w-[8%]">
-                        Gp
-                      </th>
+              <div className="border rounded-lg overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 border-b">
+                    <tr>
+                      <th className="text-left px-3 py-2 text-xs font-semibold text-gray-600">Article (Chemical)</th>
+                      <th className="text-center px-3 py-2 text-xs font-semibold text-gray-600">Qty Approved</th>
+                      <th className="text-center px-3 py-2 text-xs font-semibold text-gray-600">Qty Issued</th>
+                      <th className="text-center px-3 py-2 text-xs font-semibold text-gray-600">Unit</th>
+                      <th className="text-right px-3 py-2 text-xs font-semibold text-gray-600">Rate (GHC)</th>
+                      <th className="text-right px-3 py-2 text-xs font-semibold text-gray-600">Amt GHC</th>
+                      <th className="text-right px-3 py-2 text-xs font-semibold text-gray-600">Gp</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {items.map((item, index) => (
-                      <tr key={index} className="border-b last:border-0 hover:bg-muted/20">
-                        <td className="px-3 py-2">
-                          <p className="font-medium text-foreground">{item.chemical_name}</p>
-                          <p className="text-muted-foreground text-[10px] mt-0.5">
-                            Stock: {item.current_stock} {item.unit}
-                            {item.expiry_date && ` • Exp: ${item.expiry_date}`}
-                          </p>
-                          {item.supplier_name && (
-                            <p className="text-muted-foreground text-[10px]">{item.supplier_name}</p>
-                          )}
-                        </td>
-                        {/* Approved qty — read-only display */}
-                        <td className="px-2 py-2 text-center">
-                          <span className="inline-block px-2 py-1 rounded bg-muted text-muted-foreground font-mono text-xs">
-                            {item.quantity}
-                          </span>
-                        </td>
-                        {/* Issued qty — editable only for storekeepers */}
-                        <td className="px-2 py-2 text-center">
-                          {isStorekeeper ? (
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={item.issued_qty === 0 ? '' : item.issued_qty}
-                              onChange={e => updateItem(index, 'issued_qty', parseFloat(e.target.value) || 0)}
-                              className="h-7 text-xs text-center w-full font-mono"
-                              placeholder={String(item.quantity)}
-                            />
-                          ) : (
-                            <span className="font-mono">{item.issued_qty || item.quantity}</span>
-                          )}
-                        </td>
-                        {/* Unit — read-only */}
-                        <td className="px-2 py-2 text-center text-muted-foreground">{item.unit}</td>
-                        {/* Rate — editable only for storekeepers */}
-                        <td className="px-2 py-2">
-                          {isStorekeeper ? (
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={item.rate_ghc === 0 ? '' : item.rate_ghc}
-                              onChange={e => updateItem(index, 'rate_ghc', parseFloat(e.target.value) || 0)}
-                              className="h-7 text-xs text-right w-full font-mono"
-                              placeholder="0.00"
-                            />
-                          ) : (
-                            <span className="font-mono">{item.rate_ghc.toFixed(2)}</span>
-                          )}
-                        </td>
-                        {/* Amt GHC — computed */}
-                        <td className="px-2 py-2 text-right font-mono tabular-nums">
-                          {item.amt_ghc.toLocaleString()}
-                        </td>
-                        {/* Gp — computed */}
-                        <td className="px-2 py-2 text-right font-mono tabular-nums">
-                          {String(item.amt_gp).padStart(2, '0')}
+                    {items.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-8 text-center text-sm text-muted-foreground">
+                          No chemicals to issue
                         </td>
                       </tr>
-                    ))}
-
-                    {/* Subtotal row */}
-                    {items.length > 0 && (
-                      <tr className="bg-muted/40 border-t-2 border-border">
-                        <td colSpan={5} className="px-3 py-2 text-right font-bold text-xs">
-                          SUBTOTAL
-                        </td>
-                        <td className="px-2 py-2 text-right font-bold font-mono tabular-nums text-xs">
-                          {totalGhc.toLocaleString()}
-                        </td>
-                        <td className="px-2 py-2 text-right font-bold font-mono tabular-nums text-xs">
-                          {String(totalGp).padStart(2, '0')}
-                        </td>
-                      </tr>
+                    ) : (
+                      items.map((item, i) => (
+                        <tr key={i} className="border-b last:border-0 hover:bg-gray-50">
+                          <td className="px-3 py-2">
+                            <p className="font-medium">{item.chemical_name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              Stock: {item.current_stock} {item.unit}
+                              {item.expiry_date && ` · Exp: ${item.expiry_date}`}
+                              {item.supplier_name && ` · ${item.supplier_name}`}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-gray-100 font-semibold text-sm">
+                              {item.qty_approved || '—'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-center">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={item.qty_issued || ''}
+                              onChange={e => updateItem(i, 'qty_issued', Number(e.target.value))}
+                              disabled={alreadyIssued}
+                              className="w-20 text-center h-8 mx-auto"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-center text-muted-foreground">{item.unit}</td>
+                          <td className="px-3 py-2 text-right">
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={item.rate_ghc || ''}
+                              onChange={e => updateItem(i, 'rate_ghc', Number(e.target.value))}
+                              disabled={alreadyIssued}
+                              className="w-24 text-right h-8 ml-auto"
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right font-medium">{item.amt_ghc.toLocaleString()}</td>
+                          <td className="px-3 py-2 text-right text-muted-foreground">{String(item.amt_gp).padStart(2, '0')}</td>
+                        </tr>
+                      ))
                     )}
                   </tbody>
+                  {items.length > 0 && (
+                    <tfoot className="bg-gray-50 border-t">
+                      <tr>
+                        <td colSpan={5} className="px-3 py-2 text-right font-semibold text-sm">SUBTOTAL</td>
+                        <td className="px-3 py-2 text-right font-bold">{totalGhc.toLocaleString()}</td>
+                        <td className="px-3 py-2 text-right text-muted-foreground">{String(totalGp).padStart(2, '0')}</td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             )}
           </div>
 
-          {/* Status indicator - if already issued (duplicate issuance guard) */}
-          {issuanceStatus === 'issued' && (
-            <div className="mb-4 p-3 bg-red-50 border border-red-300 rounded-lg flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm text-red-900">Duplicate Issuance Prevented</p>
-                <p className="text-xs text-red-800 mt-1">
-                  This requisition was already issued as voucher <strong>{issuedVoucherNumber}</strong>.
-                </p>
-                <p className="text-xs text-red-700 mt-1">
-                  You cannot issue the same request twice. If you believe this is an error, please contact the Head Office.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Actions */}
-          <div className="flex items-center justify-between pt-2 border-t">
-            <Button
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={loading}
-              size="sm"
-            >
-              Cancel
-            </Button>
-            {issuanceStatus === 'issued' ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    const pdfData = {
-                      sivNumber: issuedVoucherNumber,
-                      issueDate: issueDate,
-                      department: department,
-                      issueTo: issueTo,
-                      station: issuingLocation,
-                      requisitionNo: requisitionNo,
-                      items: items.map(item => ({
-                        description: item.chemical_name,
-                        quantity: item.issued_qty,
-                        unit: item.unit,
-                        ledgerFolio: '-',
-                        rateGHC: item.rate_ghc,
-                        amountGHC: item.amt_ghc,
-                        amountGP: item.amt_gp
-                      })),
-                      totalGHC: items.reduce((sum, i) => sum + i.amt_ghc, 0),
-                      totalGP: items.reduce((sum, i) => sum + i.amt_gp, 0)
-                    }
-                    const pdf = generateStoreIssueVoucherPDF(pdfData)
-                    downloadPDF(pdf, `SIV-${issuedVoucherNumber}.pdf`)
-                    toast.success('Issued voucher PDF downloaded')
-                  }}
-                  size="sm"
-                  className="gap-2"
-                >
-                  <Download className="h-4 w-4" />
-                  Download Issued Voucher
-                </Button>
-              </div>
-            ) : isStorekeeper ? (
-              <Button
-                onClick={handleGenerateVoucher}
-                disabled={loading || enriching || items.length === 0}
-                className="gap-2 bg-primary hover:bg-primary/90"
-                size="sm"
-              >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Download className="h-4 w-4" />
-                )}
-                Generate & Issue Voucher
-              </Button>
-            ) : (
-              <Button
-                onClick={handleGenerateVoucher}
-                disabled={loading || enriching || items.length === 0}
-                className="gap-2 bg-primary hover:bg-primary/90"
-                size="sm"
-              >
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                Add Chemical Issuance
-              </Button>
-            )}
+          {/* Additional Notes */}
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Additional Notes</Label>
+            <Textarea
+              placeholder="Any notes for this issuance"
+              value={additionalNotes}
+              onChange={e => setAdditionalNotes(e.target.value)}
+              disabled={alreadyIssued}
+              rows={2}
+              className="resize-none text-sm"
+            />
           </div>
         </div>
+
+        {/* Footer actions */}
+        <div className="border-t px-6 py-3 flex items-center justify-between gap-3 bg-gray-50 shrink-0">
+          <Button variant="outline" onClick={handleClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleIssue}
+            disabled={loading || alreadyIssued || enriching}
+            className="bg-green-700 hover:bg-green-800 text-white gap-2"
+          >
+            {loading ? (
+              <><Loader2 className="h-4 w-4 animate-spin" /> Issuing...</>
+            ) : (
+              <><Plus className="h-4 w-4" /> Add Chemical Issuance</>
+            )}
+          </Button>
+        </div>
       </DialogContent>
-
-      {/* Quantity Change Reason Dialog */}
-      <Dialog open={showQuantityChangeDialog} onOpenChange={setShowQuantityChangeDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-amber-700">
-              <AlertCircle className="h-5 w-5" />
-              Quantity Change Detected
-            </DialogTitle>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
-              <p className="text-sm text-amber-800 font-medium mb-2">
-                The following items have different quantities than approved:
-              </p>
-              <ul className="space-y-1">
-                {quantityChanges.map((change, i) => (
-                  <li key={i} className="text-xs text-amber-700 flex justify-between">
-                    <span className="font-medium">{change.chemical_name}</span>
-                    <span>
-                      Approved: <strong>{change.approved}</strong> → Issuing: <strong>{change.issued}</strong>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="quantity-change-reason" className="text-sm font-semibold">
-                Reason for Change <span className="text-destructive">*</span>
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                The Head Office Executive and Accounts Head will be notified of this change.
-              </p>
-              <Textarea
-                id="quantity-change-reason"
-                value={quantityChangeReason}
-                onChange={(e) => setQuantityChangeReason(e.target.value)}
-                placeholder="Please provide a detailed reason for issuing a different quantity than approved (e.g., insufficient stock, damaged units, measurement adjustment, etc.)"
-                rows={4}
-                className="resize-none"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowQuantityChangeDialog(false)
-                  setQuantityChangeReason('')
-                }}
-                size="sm"
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={handleQuantityChangeReasonSubmit}
-                disabled={!quantityChangeReason.trim()}
-                className="bg-amber-600 hover:bg-amber-700"
-                size="sm"
-              >
-                Confirm & Notify Approvers
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </Dialog>
   )
 }

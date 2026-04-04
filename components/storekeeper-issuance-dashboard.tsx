@@ -226,22 +226,22 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           }
         }))
         
-        // Fetch issuance status - check if this requisition is already in progress
-        let issuanceStatus = null
-        let issuanceRecord = null
+        // Fetch issuance status - check if this requisition has a store issue voucher
+        let issuanceStatus: string | null = null
+        let issuanceRecord: any = null
         try {
-          const { data: existingIssuance, error: issuanceErr } = await supabase
-            .from('issuance_records')
-            .select('id, status, issue_voucher_number')
+          const { data: existingVoucher } = await supabase
+            .from('store_issue_vouchers_new')
+            .select('id, voucher_number, stock_deducted')
             .eq('requisition_id', fullReq.id)
             .maybeSingle()
 
-          if (!issuanceErr && existingIssuance) {
-            issuanceStatus = existingIssuance.status
-            issuanceRecord = existingIssuance
+          if (existingVoucher) {
+            issuanceStatus = 'completed'
+            issuanceRecord = { issue_voucher_number: existingVoucher.voucher_number }
           }
         } catch {
-          // issuance_records table may not exist yet — silently skip
+          // silently skip
         }
 
         return { ...fullReq, requisition_items: enrichedItems, inspection_status: inspectionStatus, issuance_status: issuanceStatus, issuance_record: issuanceRecord }
@@ -258,6 +258,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         'district_approved',  // For district-level issuance
         'zonal_approved',     // For zonal-level issuance
         'hod_approved',       // For HO department-level issuance
+        'multi_approval_pending', // HO requisitions pending all three approvals, but can be viewed
       ]
       const notYetIssued = enrichedApproved.filter(req => 
         req.status !== 'issued' && 
@@ -277,9 +278,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
       
-      // ALL approved requisitions for record keeping (includes pending, in-progress, and issued)
-      // This shows the complete history of all approved requisitions regardless of issuance status
-      setAllApprovedRequisitions(enrichedApproved)
+      // ALL APPROVED tab = only requisitions that have been FULLY issued (audit/record keeping log)
+      // This is the complete record of what has been issued — NOT pending items
+      // Use the separate issued query below to populate this, not enrichedApproved
+      // We'll set it after the issued query runs
 
       // Fetch issued requisitions — look for status='issued' OR issuance_status='completed' (voucher generated and issued)
       let issuedQuery = supabase
@@ -304,6 +306,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
       if (issError) throw issError
       setIssuedRequisitions(issued || [])
+      
+      // All Approved tab = all requisitions with final approved statuses
+      // This combines:
+      // 1. Already issued (issued/inactive) — from the issued query above
+      // 2. Pending issuances (ready to issue but not yet issued) — from enrichedApproved
+      // Together they form the complete audit record visible to the SK
+      const issuedForRecord = (issued || []).map((r: any) => ({ ...r, _fromIssuedQuery: true }))
+      const pendingForRecord = enrichedApproved.filter((r: any) => approvedStatuses.includes(r.status))
+      // Merge: issued records take priority over pending (deduplicate by id)
+      const allApprovedIds = new Set(issuedForRecord.map((r: any) => r.id))
+      const deduped = [
+        ...issuedForRecord,
+        ...pendingForRecord.filter((r: any) => !allApprovedIds.has(r.id)),
+      ]
+      setAllApprovedRequisitions(deduped)
     } catch (err) {
       systemToasts.error('Failed to fetch requisitions')
       console.error(err)
@@ -967,8 +984,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                               disabled={
                                 req.status === 'inactive' ||
                                 req.issuance_status === 'completed' ||
-                                (req.inspection_status && req.inspection_status !== 'completed') ||
-                                (req.issuance_status && req.issuance_status !== 'completed')
+                                (req.inspection_status && req.inspection_status !== 'completed')
                               }
                             >
                               <FileText className="h-4 w-4" />
@@ -1170,18 +1186,40 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   <tbody className="divide-y">
                     {allApprovedRequisitions.map(req => {
                       const itemCount = req.requisition_items?.length || 0
-                      const isIssued = req.status === 'issued'
+                      const isIssued = req.status === 'issued' || req.status === 'inactive'
+                      const isPending = ['regional_approved', 'district_approved', 'zonal_approved', 'approved', 'account_approved', 'ho_approved'].includes(req.status)
+                      const statusLabel: Record<string, string> = {
+                        issued: 'Issued',
+                        inactive: 'Issued',
+                        approved: 'Approved',
+                        regional_approved: 'Approved (Regional)',
+                        district_approved: 'Approved (District)',
+                        zonal_approved: 'Approved (Zonal)',
+                        account_approved: 'Approved (Accounts)',
+                        ho_approved: 'Approved (HO)',
+                        pending: 'Pending',
+                        rejected: 'Rejected',
+                      }
+                      const displayStatus = statusLabel[req.status] ?? req.status?.replace(/_/g, ' ')
                       return (
-                        <tr key={req.id} className={isIssued ? 'bg-green-50/50' : ''}>
+                        <tr key={req.id} className={isIssued ? 'bg-green-50/50' : isPending ? '' : ''}>
                           <td className="px-3 py-2 font-mono text-xs">{req.requisition_number}</td>
                           <td className="px-3 py-2">{req.officer_name || '-'}</td>
                           <td className="px-3 py-2">{req.department || '-'}</td>
                           <td className="px-3 py-2">
                             <Badge 
-                              variant={isIssued ? 'default' : 'secondary'}
-                              className={isIssued ? 'bg-green-600' : ''}
+                              variant="outline"
+                              className={
+                                isIssued
+                                  ? 'border-green-300 text-green-700 bg-green-50'
+                                  : isPending
+                                  ? 'border-amber-300 text-amber-700 bg-amber-50'
+                                  : req.status === 'rejected'
+                                  ? 'border-red-300 text-red-700 bg-red-50'
+                                  : ''
+                              }
                             >
-                              {req.status}
+                              {displayStatus}
                             </Badge>
                           </td>
                           <td className="px-3 py-2 text-muted-foreground text-xs">

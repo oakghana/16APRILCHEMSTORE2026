@@ -127,7 +127,7 @@ export function StockRestockRequest() {
       if (error) throw error
       setChemicals(data || [])
     } catch (error: any) {
-      console.error("Error loading chemicals:", error)
+      console.error("[v0] Error loading chemicals:", error)
     }
   }
 
@@ -308,21 +308,33 @@ export function StockRestockRequest() {
 
       // Find the regional manager for this region
       if (regionId) {
-        const { data: rmUser } = await supabase
-          .from("qcc_users")
+        // First, get the Regional Manager role ID
+        const { data: rmRole } = await supabase
+          .from("user_roles")
           .select("id")
-          .eq("region_id", regionId)
-          .in("role_id", [
-            // Get IDs of Regional Manager role
-            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Manager%").single()).data?.id,
-            (await supabase.from("user_roles").select("id").ilike("name", "%Regional Store Keeper%").single()).data?.id,
-          ].filter(Boolean))
-          .eq("is_deactivated", false)
+          .eq("name", "Regional Manager")
           .single()
         
-        if (rmUser) {
-          regionalManagerId = rmUser.id
-          console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+        const rmRoleId = rmRole?.id
+        
+        if (rmRoleId) {
+          // Now find a Regional Manager in this region
+          const { data: rmUser } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("region_id", regionId)
+            .eq("role_id", rmRoleId)
+            .eq("is_deactivated", false)
+            .single()
+          
+          if (rmUser) {
+            regionalManagerId = rmUser.id
+            console.log("[v0] Regional Manager found:", regionalManagerId, "for region:", regionId)
+          } else {
+            console.warn("[v0] No Regional Manager found for region:", regionId)
+          }
+        } else {
+          console.warn("[v0] Regional Manager role not found")
         }
       }
 
@@ -600,7 +612,7 @@ export function StockRestockRequest() {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-2xl font-bold">Stock Restock Requests</h2>
-            <p className="text-muted-foreground">Request chemicals from management</p>
+            <p className="text-muted-foreground">Request unavailable chemicals through Regional Manager approval</p>
           </div>
           {canRequestRestock && (
             <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
@@ -614,11 +626,16 @@ export function StockRestockRequest() {
                 <DialogHeader>
                   <DialogTitle>Create Restock Request</DialogTitle>
                   <DialogDescription>
-                    Request chemicals that you don't currently have in stock. Your request will be reviewed and approved by the appropriate management level.
+                    Request chemicals that your district/zone doesn&apos;t currently have in stock. These requests must be reviewed by the Regional Manager who manages regional stock distribution. After RM approval, the Head Office Executive will assign the source location.
                   </DialogDescription>
                 </DialogHeader>
-                <div className="space-y-4 max-h-[400px] overflow-y-auto">
-                  <div className="space-y-3 border rounded-lg p-3 bg-muted/50">
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
+                    <p className="text-sm text-blue-900">
+                      <span className="font-semibold">About Restock Requests:</span> Submit requests when chemicals are unavailable at your location. Unlike regular transfers, these go through the Regional Manager first (they coordinate regional stock), then to Head Office for final approval and source assignment.
+                    </p>
+                  </div>
+                  <div className="space-y-3 border rounded-lg p-3 bg-muted/50 max-h-[300px] overflow-y-auto">
                     <div className="flex items-center justify-between">
                       <Label className="font-semibold">Items to Request</Label>
                       <Button
@@ -635,20 +652,28 @@ export function StockRestockRequest() {
                     {lineItems.map((item, index) => (
                       <div key={item.id} className="flex gap-2 items-end bg-white p-2 rounded border">
                         <div className="flex-1 space-y-1">
-                          <Label className="text-xs">Chemical</Label>
+                          <Label htmlFor={`chem-${item.id}`} className="text-xs">Chemical</Label>
                           <Select
-                            value={item.chemical_id}
-                            onValueChange={(value) => updateLineItem(item.id, "chemical_id", value)}
+                            value={item.chemical_id || ""}
+                            onValueChange={(value) => {
+                              updateLineItem(item.id, "chemical_id", value)
+                            }}
                           >
-                            <SelectTrigger>
+                            <SelectTrigger id={`chem-${item.id}`}>
                               <SelectValue placeholder="Select chemical" />
                             </SelectTrigger>
                             <SelectContent>
-                              {chemicals.map((chem) => (
-                                <SelectItem key={chem.id} value={chem.id.toString()}>
-                                  {chem.name}
-                                </SelectItem>
-                              ))}
+                              {chemicals && chemicals.length > 0 ? (
+                                chemicals.map((chem) => (
+                                  <SelectItem key={chem.id} value={String(chem.id)}>
+                                    {chem.name}
+                                  </SelectItem>
+                                ))
+                              ) : (
+                                <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                                  No chemicals available
+                                </div>
+                              )}
                             </SelectContent>
                           </Select>
                         </div>
