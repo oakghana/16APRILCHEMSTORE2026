@@ -1462,11 +1462,10 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  // Build one item per receipt row, using each receipt's OWN chemical name and data
+                                  // Build items FOR PDF: one row per receipt showing individual chemical names
                                   const allItems = group.items.map((receipt: any) => {
                                     const qty = Number(receipt.number_of_units) || 0
                                     const rate = Number(receipt.unit_price) || 0
-                                    // chemicals is a joined object: { name, measurement_unit }
                                     const chemName = receipt.chemicals?.name
                                       || receipt.chemical_name
                                       || 'Unknown'
@@ -1484,6 +1483,11 @@ setVoucherRows([emptyRow()])
                                     }
                                   })
 
+                                  // Also create a summary item with ALL chemicals listed compactly for the form display
+                                  const allChemicalNames = group.items
+                                    .map((r: any) => r.chemicals?.name || r.chemical_name || 'Unknown')
+                                    .join(', ')
+
                                   // suppliers is a joined object: { id, name }
                                   const firstItem = group.items[0]
                                   const supplierName = firstItem?.suppliers?.name
@@ -1495,6 +1499,9 @@ setVoucherRows([emptyRow()])
                                   const receiptDate = group.receipt_date
                                     || firstItem?.receipt_date
                                     || new Date().toISOString().split('T')[0]
+
+                                  // For display purposes, create a summary description with all chemicals listed neatly
+                                  const summaryDescription = `${allChemicalNames}`
 
                                   const receiptData = {
                                     voucher_number: group.batch_number,

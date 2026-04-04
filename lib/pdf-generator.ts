@@ -196,26 +196,54 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows - Get all items from batch (or all items if no batch filter)
+  // Table rows
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
   
   const rowHeight = 8
   const actualItems = data.items?.length || 0
-  // Include all items from the same batch in this PDF
-  const numRows = actualItems <= 1 ? actualItems : Math.max(actualItems, 3)
   
+  // If multiple items, create a summary row with all chemicals listed in small font
+  if (actualItems > 1) {
+    const allChemicals = data.items
+      .map((item: any) => item.description || item.chemical_name || 'Unknown')
+      .join(', ')
+    
+    // Summary row for all chemicals
+    for (let j = 0; j < colWidths.length; j++) {
+      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
+    }
+    pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
+    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
+    
+    // Show all chemicals in small font (size 7) for compact display
+    pdf.setFontSize(7)
+    const maxChemLength = 95
+    const chemText = allChemicals.substring(0, maxChemLength)
+    const lines = pdf.splitTextToSize(chemText, colWidths[1] - 4)
+    let lineY = y + 2
+    lines.forEach((line: string) => {
+      if (lineY < y + rowHeight) {
+        pdf.text(line, colStarts[1] + 2, lineY)
+        lineY += 3
+      }
+    })
+    pdf.setFontSize(8)
+    
+    y += rowHeight
+  }
+  
+  // Now show individual items with quantities and rates
+  const numRows = actualItems
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
     
-    // Draw row borders - updated for 5 columns
+    // Draw row borders
     for (let j = 0; j < colWidths.length; j++) {
       pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
     }
     
-    // Split amount column (col 3)
     pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
-    // Split credit to column (col 4)
     pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
     
     // Fill in data if item exists
@@ -228,10 +256,13 @@ export function generateStoreReceiptVoucherPDF(data: any) {
       
       // Quantity
       pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
-      // Description - now has 85mm space, show full text with wrapping
-      const maxDescLength = 70
-      const descText = description.substring(0, maxDescLength)
+      
+      // Description - show chemical name in smaller font for consistency with summary
+      pdf.setFontSize(7)
+      const descText = description.substring(0, 60)
       pdf.text(descText, colStarts[1] + 2, y + 5)
+      pdf.setFontSize(8)
+      
       // Rate - formatted as currency with GHS symbol
       const rateFormatted = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
       pdf.text(rateFormatted, colStarts[2] + 2, y + 5)
