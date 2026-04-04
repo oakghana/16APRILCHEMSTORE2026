@@ -3,21 +3,24 @@
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User, ArrowRight, FlaskConical, Calculator } from 'lucide-react'
+import {
+  Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User,
+  FlaskConical, Package, MapPin, Clock, ChevronRight, Layers,
+  Lock, Unlock, FileSearch, ArrowRight, Circle
+} from 'lucide-react'
 import { toast } from 'sonner'
+import { cn } from '@/lib/utils'
 
 export function BatchInspectionRequest() {
   const supabase = createClient()
@@ -28,7 +31,7 @@ export function BatchInspectionRequest() {
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
-  
+
   // Preparation rate state
   const [prepRateDialogOpen, setPrepRateDialogOpen] = useState(false)
   const [selectedInspectionForRate, setSelectedInspectionForRate] = useState<any>(null)
@@ -42,12 +45,9 @@ export function BatchInspectionRequest() {
   }, [])
 
   const fetchUser = () => {
-    // The app uses custom localStorage-based auth (not Supabase Auth)
     try {
       const stored = localStorage.getItem('qcc_user')
-      if (stored) {
-        setUser(JSON.parse(stored))
-      }
+      if (stored) setUser(JSON.parse(stored))
     } catch (err) {
       console.error('Auth fetch error:', err)
     }
@@ -55,14 +55,12 @@ export function BatchInspectionRequest() {
 
   const fetchBatches = async () => {
     try {
-      // First get the Nsawam Stores location ID (Head Office / Central Store only)
       const { data: nsawamLoc } = await supabase
         .from('qcc_locations')
         .select('id')
         .ilike('name', '%Nsawam%')
         .maybeSingle()
 
-      // Also get any location flagged as head_office or central type
       const { data: hoLocs } = await supabase
         .from('qcc_locations')
         .select('id')
@@ -73,17 +71,9 @@ export function BatchInspectionRequest() {
         ...(hoLocs?.map((l: any) => l.id) || []),
       ]
 
-      // Get all stock records
       let query = supabase
         .from('chemical_stock')
-        .select(`
-          id,
-          chemical_id,
-          location_id,
-          current_stock,
-          chemicals(id, name, measurement_unit),
-          qcc_locations(id, name)
-        `)
+        .select(`id, chemical_id, location_id, current_stock, chemicals(id, name, measurement_unit), qcc_locations(id, name)`)
         .gt('current_stock', 0)
         .order('chemical_id', { ascending: true })
 
@@ -94,15 +84,11 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get all batches that have been inspected (unlocked_at is set = inspection completed OR status = 'completed')
-      const { data: inspectedBatches, error: inspError } = await supabase
+      const { data: inspectedBatches } = await supabase
         .from('inspection_batches')
         .select('chemical_id, location_id')
         .or('unlocked_at.not.is.null,status.eq.completed')
 
-      if (inspError) console.warn('Error fetching inspected batches:', inspError)
-
-      // Filter out batches that have already been inspected
       const inspectedKeys = new Set(
         (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
       )
@@ -121,7 +107,6 @@ export function BatchInspectionRequest() {
 
   const fetchInspections = async () => {
     try {
-      // Use API route with service-role key to bypass RLS — HO Central SK must see ALL inspections
       const response = await fetch('/api/inspections/list')
       if (!response.ok) throw new Error('Failed to fetch inspections')
       const data = await response.json()
@@ -142,17 +127,12 @@ export function BatchInspectionRequest() {
     try {
       const { data, error } = await supabase
         .from('preparation_rates')
-        .select(`
-          *,
-          chemicals(name, measurement_unit)
-        `)
+        .select(`*, chemicals(name, measurement_unit)`)
         .eq('inspection_id', inspectionId)
         .order('created_at', { ascending: false })
-
       if (error) throw error
       setPreparationRates(data || [])
     } catch (err) {
-      console.error('[v0] Error fetching preparation rates:', err)
       toast.error('Failed to load preparation rates')
     } finally {
       setLoadingRates(false)
@@ -160,11 +140,9 @@ export function BatchInspectionRequest() {
   }
 
   const handleOpenDialog = () => {
-    // Auto-populate all uninspected batches for inspection
     const allBatchIds = batches.map((batch: any) => `${batch.chemical_id}-${batch.location_id}`)
     setSelectedBatches(allBatchIds)
     setIsOpen(true)
-    toast.info(`${allBatchIds.length} uninspected batch(es) auto-selected for inspection`)
   }
 
   const openPrepRateDialog = (inspection: any) => {
@@ -188,7 +166,7 @@ export function BatchInspectionRequest() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Failed to confirm')
-      toast.success(`${department} inspection confirmed for ${inspection.request_number}`)
+      toast.success(`${department} inspection confirmed`)
       fetchInspections()
     } catch (err: any) {
       toast.error(err.message || 'Failed to confirm department inspection')
@@ -196,26 +174,10 @@ export function BatchInspectionRequest() {
   }
 
   const handleCreateInspection = async () => {
-    if (selectedBatches.length === 0) {
-      toast.error('Please select at least one item')
-      return
-    }
-
-    if (!user) {
-      toast.error('Please refresh the page and try again')
-      return
-    }
-
+    if (selectedBatches.length === 0) { toast.error('Select at least one item'); return }
+    if (!user) { toast.error('Please refresh and try again'); return }
     setIsLoading(true)
-
     try {
-      console.log("[v0] Creating inspection with:", {
-        userId: user.id,
-        locationId: user.location_id || 1,
-        selectedCount: selectedBatches.length,
-        hasNotes: !!notes
-      })
-
       const response = await fetch('/api/inspections/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -226,149 +188,179 @@ export function BatchInspectionRequest() {
           selectedStockIds: selectedBatches,
         }),
       })
-
-      console.log("[v0] API response status:", response.status)
-      
       const result = await response.json()
-      
-      console.log("[v0] API result:", result)
-      
-      if (!response.ok) {
-        throw new Error(result.error || `Server error: ${response.status}`)
-      }
-
-      toast.success(`Inspection ${result.request_number} started. ${selectedBatches.length} item${selectedBatches.length !== 1 ? 's' : ''} locked.`)
+      if (!response.ok) throw new Error(result.error || `Server error: ${response.status}`)
+      toast.success(`Inspection ${result.request_number} started`)
       setIsOpen(false)
       setSelectedBatches([])
       setNotes('')
       fetchBatches()
       fetchInspections()
     } catch (err: any) {
-      console.error("[v0] Inspection creation error:", err)
       toast.error(err.message || 'Could not start inspection request')
     } finally {
       setIsLoading(false)
     }
   }
 
+  const statusConfig: Record<string, { label: string; dot: string; bg: string; text: string }> = {
+    completed: { label: 'Completed', dot: 'bg-emerald-500', bg: 'bg-emerald-50 border-emerald-200', text: 'text-emerald-700' },
+    pending:   { label: 'Pending',   dot: 'bg-amber-400',  bg: 'bg-amber-50 border-amber-200',   text: 'text-amber-700'   },
+    rejected:  { label: 'Rejected',  dot: 'bg-red-500',    bg: 'bg-red-50 border-red-200',       text: 'text-red-700'     },
+  }
+
+  const getStatusCfg = (s: string) => statusConfig[s?.toLowerCase()] ?? statusConfig.pending
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Header bar */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Chemical Batch Inspection</h2>
-          <p className="text-sm text-muted-foreground">Multi-party joint inspection & batch locking</p>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">Batch Inspection</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">Multi-party joint inspection &amp; batch locking</p>
         </div>
-        <Button onClick={handleOpenDialog} className="gap-2">
-          <Plus className="h-4 w-4" />
-          Create Inspection Request
+        <Button
+          onClick={handleOpenDialog}
+          size="sm"
+          className="gap-1.5 bg-primary hover:bg-primary/90"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New Request
         </Button>
       </div>
 
-      {/* Recent Inspections */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Recent Inspection Requests</CardTitle>
-          <CardDescription>Last 5 inspection sessions</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {inspections.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No inspections yet</p>
-            ) : (
-              inspections.map(inspection => {
-                const isMyTurn =
-                  inspection.status === 'pending' &&
-                  inspection.next_actor &&
-                  (inspection.next_actor.id === user?.id ||
-                    inspection.next_actor.role === user?.user_roles?.name)
+      {/* Inspection requests list */}
+      {inspections.length === 0 ? (
+        <Card className="border-dashed">
+          <CardContent className="flex flex-col items-center justify-center py-14 text-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
+              <FileSearch className="h-5 w-5 text-muted-foreground" />
+            </div>
+            <div>
+              <p className="text-sm font-medium text-foreground">No inspections yet</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Create your first inspection request to get started</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={handleOpenDialog} className="gap-1.5 mt-1">
+              <Plus className="h-3.5 w-3.5" />
+              Create First Request
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {inspections.map(inspection => {
+            const cfg = getStatusCfg(inspection.status)
+            const isMyTurn =
+              inspection.status === 'pending' &&
+              inspection.next_actor &&
+              (inspection.next_actor.id === user?.id ||
+                inspection.next_actor.role === user?.user_roles?.name)
+            const canSeeRates =
+              user?.user_roles?.name === 'Research Staff' ||
+              user?.user_roles?.name === 'Head Office Central Stores Keeper' ||
+              user?.user_roles?.name === 'Admin'
 
-                return (
-                  <div
-                    key={inspection.id}
-                    className={`p-3 border rounded-lg space-y-2 transition-shadow ${
-                      isMyTurn ? 'border-green-300 bg-green-50/40 shadow-sm hover:shadow-md cursor-pointer' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
+            return (
+              <Card
+                key={inspection.id}
+                className={cn(
+                  'border transition-shadow',
+                  isMyTurn && 'ring-1 ring-primary/40 shadow-sm'
+                )}
+              >
+                <CardContent className="p-0">
+                  {/* Top row */}
+                  <div className="flex items-start justify-between px-4 pt-4 pb-3">
+                    <div className="flex items-start gap-3">
+                      <div className={cn('mt-0.5 w-2 h-2 rounded-full flex-shrink-0', cfg.dot)} />
                       <div>
-                        <p className="font-medium">{inspection.request_number}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {new Date(inspection.created_at).toLocaleDateString()}
+                        <p className="text-sm font-semibold tracking-tight text-foreground">
+                          {inspection.request_number}
                         </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={inspection.status === 'completed' ? 'default' : inspection.status === 'pending' ? 'secondary' : 'outline'}>
-                          {inspection.status}
-                        </Badge>
-                        {isMyTurn && (
-                          <Button
-                            size="sm"
-                            className="bg-green-600 hover:bg-green-700 gap-1"
-                            onClick={() => {
-                              window.location.href = `/inspection/${inspection.id}`
-                            }}
-                          >
-                            <CheckCircle2 className="h-3 w-3" />
-                            Begin Inspection
-                          </Button>
-                        )}
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <Clock className="h-3 w-3 text-muted-foreground" />
+                          <span className="text-xs text-muted-foreground">
+                            {new Date(inspection.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                          </span>
+                        </div>
                       </div>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant="outline"
+                        className={cn('text-xs border px-2 py-0.5', cfg.bg, cfg.text)}
+                      >
+                        {cfg.label}
+                      </Badge>
+                      {isMyTurn && (
+                        <Button
+                          size="sm"
+                          className="h-7 text-xs gap-1 bg-primary hover:bg-primary/90"
+                          onClick={() => window.location.href = `/inspection/${inspection.id}`}
+                        >
+                          Begin
+                          <ArrowRight className="h-3 w-3" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
 
-                    {/* Batch info chips — chemical name, qty, lock status */}
-                    {inspection.inspection_batches && inspection.inspection_batches.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {inspection.inspection_batches.map((batch: any) => (
-                          <span
-                            key={batch.id}
-                            className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-full"
-                          >
-                            <span className="font-medium">{batch.chemicals?.name ?? `Chemical #${batch.chemical_id}`}</span>
-                            {batch.expected_quantity > 0 && (
-                              <span className="text-blue-600">— {batch.expected_quantity} {batch.chemicals?.measurement_unit ?? ''}</span>
-                            )}
-                            {batch.batch_number && (
-                              <span className="text-blue-500 font-mono">({batch.batch_number})</span>
-                            )}
-                            {batch.is_locked && (
-                              <span className="ml-0.5 text-orange-500" title="Batch locked for inspection">&#128274;</span>
-                            )}
-                          </span>
-                        ))}
+                  {/* Batch chips */}
+                  {inspection.inspection_batches?.length > 0 && (
+                    <div className="px-4 pb-3 flex flex-wrap gap-1.5">
+                      {inspection.inspection_batches.map((batch: any) => (
+                        <span
+                          key={batch.id}
+                          className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md font-mono"
+                        >
+                          {batch.is_locked
+                            ? <Lock className="h-2.5 w-2.5 text-orange-500" />
+                            : <Unlock className="h-2.5 w-2.5 text-slate-400" />
+                          }
+                          {batch.chemicals?.name ?? `#${batch.chemical_id}`}
+                          {batch.expected_quantity > 0 && (
+                            <span className="text-slate-500">
+                              {batch.expected_quantity} {batch.chemicals?.measurement_unit ?? ''}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Pending workflow actor */}
+                  {inspection.status === 'pending' && inspection.next_actor && (
+                    <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                        <User className="h-3 w-3" />
+                        {inspection.next_actor.role === 'Inspection Team'
+                          ? 'Awaiting inspection team confirmation'
+                          : `Awaiting: ${inspection.next_actor.name} (${inspection.next_actor.role})`
+                        }
                       </div>
-                    )}
 
-                    {/* Next actor info for pending inspections */}
-                    {inspection.status === 'pending' && inspection.next_actor && (
-                      <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded p-2 space-y-1">
-                        <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-200">
-                          <User className="h-3 w-3" />
-                          {inspection.next_actor.role === 'Inspection Team'
-                            ? `Awaiting inspection team confirmation`
-                            : `Awaiting: ${inspection.next_actor.name} (${inspection.next_actor.role})`}
+                      {/* Department chips */}
+                      {(inspection.next_actor.departments_pending?.length > 0 || inspection.confirmed_departments?.length > 0) && (
+                        <div className="flex flex-wrap gap-1">
+                          {inspection.confirmed_departments?.map((dept: string) => (
+                            <span key={dept} className="inline-flex items-center gap-1 text-xs bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-full">
+                              <CheckCircle2 className="h-2.5 w-2.5" />
+                              {dept}
+                            </span>
+                          ))}
+                          {inspection.next_actor.departments_pending?.map((dept: string) => (
+                            <span key={dept} className="inline-flex items-center gap-1 text-xs bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">
+                              <Circle className="h-2.5 w-2.5" />
+                              {dept}
+                            </span>
+                          ))}
                         </div>
-                        {/* Show pending departments */}
-                        {inspection.next_actor.departments_pending?.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {inspection.next_actor.departments_pending.map((dept: string) => (
-                              <span key={dept} className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full border border-amber-300">
-                                {dept}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        {/* Show confirmed departments */}
-                        {inspection.confirmed_departments?.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mt-1">
-                            {inspection.confirmed_departments.map((dept: string) => (
-                              <span key={dept} className="text-xs bg-green-100 text-green-800 px-2 py-0.5 rounded-full border border-green-300">
-                                {dept} confirmed
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                      )}
+
+                      {/* Contact links */}
+                      <div className="flex flex-wrap gap-3">
                         {inspection.next_actor.phone && (
-                          <a href={`tel:${inspection.next_actor.phone}`} className="flex items-center gap-1 text-xs text-primary hover:underline mt-1">
+                          <a href={`tel:${inspection.next_actor.phone}`} className="flex items-center gap-1 text-xs text-primary hover:underline">
                             <Phone className="h-3 w-3" />
                             {inspection.next_actor.phone}
                           </a>
@@ -379,102 +371,123 @@ export function BatchInspectionRequest() {
                             {inspection.next_actor.email}
                           </a>
                         )}
-                        {/* Confirm My Department button for inspection team members */}
-                        {inspection.next_actor.role === 'Inspection Team' &&
-                          inspection.next_actor.departments_pending?.includes(user?.user_roles?.name) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="mt-2 border-amber-400 text-amber-800 hover:bg-amber-100 gap-1"
-                            onClick={() => handleConfirmDepartment(inspection, user?.user_roles?.name)}
-                          >
-                            <CheckCircle2 className="h-3 w-3" />
-                            Confirm {user?.user_roles?.name} Inspection
-                          </Button>
-                        )}
                       </div>
-                    )}
 
-                    {inspection.status === 'pending' && !inspection.next_actor && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400">
-                        Awaiting HO Central Stores Keeper to initiate inspection
-                      </p>
-                    )}
-
-                    {/* Research Department Preparation Rate Section */}
-                    {(user?.user_roles?.name === "Research Staff" || 
-                      user?.user_roles?.name === "Head Office Central Stores Keeper" ||
-                      user?.user_roles?.name === "Admin") && (
-                      <div className="mt-2 pt-2 border-t border-dashed">
+                      {/* My department confirm button */}
+                      {inspection.next_actor.role === 'Inspection Team' &&
+                        inspection.next_actor.departments_pending?.includes(user?.user_roles?.name) && (
                         <Button
                           size="sm"
-                          variant="outline"
-                          className="gap-1.5 text-purple-700 border-purple-200 hover:bg-purple-50"
-                          onClick={() => openPrepRateDialog(inspection)}
+                          className="h-7 text-xs gap-1 bg-primary hover:bg-primary/90 mt-1"
+                          onClick={() => handleConfirmDepartment(inspection, user?.user_roles?.name)}
                         >
-                          <FlaskConical className="h-3.5 w-3.5" />
-                          Research Dept. Prep Rates
+                          <CheckCircle2 className="h-3 w-3" />
+                          Confirm {user?.user_roles?.name}
                         </Button>
-                      </div>
-                    )}
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </CardContent>
-      </Card>
+                      )}
+                    </div>
+                  )}
 
-      {/* Batch Selection Dialog */}
+                  {/* Preparation rates section */}
+                  {canSeeRates && (
+                    <div className="px-4 pb-4 pt-0">
+                      <button
+                        className="flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+                        onClick={() => openPrepRateDialog(inspection)}
+                      >
+                        <FlaskConical className="h-3.5 w-3.5" />
+                        Research Preparation Rates
+                        <ChevronRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            )
+          })}
+        </div>
+      )}
+
+      {/* ── Create Inspection Dialog ── */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>Create Inspection Request</DialogTitle>
-            <DialogDescription>
-              Select the chemicals you want to inspect. Once locked, they cannot be re-inspected.
-            </DialogDescription>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Layers className="h-4 w-4 text-primary" />
+              Create Inspection Request
+            </DialogTitle>
           </DialogHeader>
 
-          {/* Info banner - shortened and Ghanaian-friendly */}
-          <Alert className="bg-amber-50 border-amber-200">
-            <AlertTriangle className="h-4 w-4 text-amber-700" />
-            <AlertDescription className="text-amber-800 text-sm">
-              <strong>Smart Pick:</strong> Already-inspected items are hidden. You can pick and choose which ones to add. The system keeps track so you don't inspect the same thing twice.
-            </AlertDescription>
-          </Alert>
+          {/* Smart pick notice */}
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <p className="text-xs text-amber-800 leading-relaxed">
+              Already-inspected items are hidden. Select the chemicals to lock for this inspection session.
+            </p>
+          </div>
 
           {batches.length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>No unlocked batches available for inspection</AlertDescription>
-            </Alert>
+            <div className="flex flex-col items-center py-10 gap-2 text-center">
+              <Package className="h-8 w-8 text-muted-foreground/50" />
+              <p className="text-sm font-medium text-foreground">No batches available</p>
+              <p className="text-xs text-muted-foreground">All current stock has already been inspected</p>
+            </div>
           ) : (
             <div className="space-y-4">
-              <div className="space-y-3 max-h-96 overflow-y-auto">
-                {batches.map(batch => (
-                  <div key={batch.id} className="flex items-start space-x-3 p-3 border rounded-lg hover:bg-slate-50/50 transition-colors">
-                    <input
-                      type="checkbox"
-                      id={`batch-${batch.id}`}
-                      checked={selectedBatches.includes(batch.id)}
-                      onChange={() => handleToggleBatch(batch.id)}
-                      className="mt-1 w-4 h-4 rounded border-border cursor-pointer"
-                    />
-                    <Label htmlFor={`batch-${batch.id}`} className="flex-1 cursor-pointer">
-                      <div className="font-medium text-sm">{batch.chemicals?.name}</div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        {batch.current_stock} {batch.chemicals?.measurement_unit} • {batch.qcc_locations?.name}
+              {/* Batch list */}
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {batches.map(batch => {
+                  const batchKey = `${batch.chemical_id}-${batch.location_id}`
+                  const isSelected = selectedBatches.includes(batchKey)
+                  return (
+                    <button
+                      key={batch.id}
+                      type="button"
+                      onClick={() => handleToggleBatch(batchKey)}
+                      className={cn(
+                        'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border text-left transition-all',
+                        isSelected
+                          ? 'border-primary/40 bg-primary/5 ring-1 ring-primary/20'
+                          : 'border-border hover:border-border/80 hover:bg-muted/30'
+                      )}
+                    >
+                      <div className={cn(
+                        'w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 transition-colors',
+                        isSelected ? 'bg-primary border-primary' : 'border-border bg-background'
+                      )}>
+                        {isSelected && <CheckCircle2 className="h-3 w-3 text-primary-foreground" />}
                       </div>
-                    </Label>
-                  </div>
-                ))}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {batch.chemicals?.name}
+                        </p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-xs text-muted-foreground">
+                            {batch.current_stock} {batch.chemicals?.measurement_unit}
+                          </span>
+                          <span className="text-muted-foreground/40">·</span>
+                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <MapPin className="h-2.5 w-2.5" />
+                            {batch.qcc_locations?.name}
+                          </div>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <Lock className="h-3.5 w-3.5 text-primary flex-shrink-0" />
+                      )}
+                    </button>
+                  )
+                })}
               </div>
 
-              <div className="space-y-3">
-                <Label htmlFor="notes">Any Special Notes? (Optional)</Label>
+              {/* Notes */}
+              <div className="space-y-1.5">
+                <Label htmlFor="notes" className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  Notes (optional)
+                </Label>
                 <Textarea
                   id="notes"
-                  placeholder="Tell us anything we should know..."
+                  placeholder="Any special instructions or observations..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
                   className="resize-none text-sm"
@@ -482,139 +495,150 @@ export function BatchInspectionRequest() {
                 />
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-slate-100 rounded-lg">
-                <span className="text-sm font-medium">
-                  {selectedBatches.length > 0 ? `Ready: ${selectedBatches.length} item${selectedBatches.length !== 1 ? 's' : ''}` : 'Pick items above to proceed'}
+              {/* Selection summary */}
+              <div className={cn(
+                'flex items-center justify-between rounded-lg px-3 py-2.5 transition-colors',
+                selectedBatches.length > 0 ? 'bg-primary/5 border border-primary/20' : 'bg-muted/50 border border-transparent'
+              )}>
+                <span className="text-sm font-medium text-foreground">
+                  {selectedBatches.length > 0
+                    ? `${selectedBatches.length} item${selectedBatches.length !== 1 ? 's' : ''} selected`
+                    : 'Select items above to proceed'
+                  }
                 </span>
-                {selectedBatches.length > 0 && <CheckCircle2 className="h-5 w-5 text-green-600" />}
+                {selectedBatches.length > 0 && (
+                  <div className="flex items-center gap-1 text-xs text-primary font-medium">
+                    <Lock className="h-3 w-3" />
+                    Will be locked
+                  </div>
+                )}
               </div>
             </div>
           )}
 
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setIsOpen(false)}>
+            <Button variant="outline" size="sm" onClick={() => setIsOpen(false)}>
               Cancel
             </Button>
             <Button
+              size="sm"
               onClick={handleCreateInspection}
               disabled={selectedBatches.length === 0 || isLoading}
-              className="gap-2"
+              className="gap-2 bg-primary hover:bg-primary/90"
             >
-              {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {isLoading ? 'Starting...' : 'Start Inspection'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Preparation Rate View/Input Dialog */}
+      {/* ── Preparation Rates View Dialog ── */}
       <Dialog open={prepRateDialogOpen} onOpenChange={setPrepRateDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <FlaskConical className="h-5 w-5 text-purple-600" />
-              Research Department Preparation Rates
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FlaskConical className="h-4 w-4 text-primary" />
+              Preparation Rates
+              {selectedInspectionForRate?.request_number && (
+                <Badge variant="outline" className="text-xs font-mono">
+                  {selectedInspectionForRate.request_number}
+                </Badge>
+              )}
             </DialogTitle>
-            <DialogDescription>
-              {selectedInspectionForRate?.request_number} - View and manage preparation rates provided by Research Staff
-            </DialogDescription>
           </DialogHeader>
 
           {loadingRates ? (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+            <div className="flex items-center justify-center py-12">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : preparationRates.length === 0 ? (
-            <Alert>
-              <AlertTriangle className="h-4 w-4" />
-              <AlertDescription>
-                No preparation rates have been submitted for this inspection yet.
-                {user?.user_roles?.name === "Research Staff" && (
-                  <span className="block mt-1 text-primary">
-                    You can submit preparation rates from your Research Staff Dashboard.
-                  </span>
-                )}
-              </AlertDescription>
-            </Alert>
+            <div className="flex flex-col items-center py-12 gap-2 text-center">
+              <FlaskConical className="h-8 w-8 text-muted-foreground/40" />
+              <p className="text-sm font-medium">No rates submitted yet</p>
+              <p className="text-xs text-muted-foreground">
+                Research Staff must submit preparation rates from their dashboard.
+              </p>
+            </div>
           ) : (
-            <div className="space-y-4">
-              {preparationRates.map((rate: any) => (
-                <div
-                  key={rate.id}
-                  className={`p-4 border rounded-lg space-y-3 ${
-                    rate.storekeeper_confirmation
-                      ? 'bg-green-50 border-green-200'
-                      : 'bg-amber-50 border-amber-200'
-                  }`}
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-semibold">{rate.chemicals?.name || rate.chemical_name || 'Unknown Chemical'}</h4>
-                      <p className="text-xs text-muted-foreground">
-                        Batch: {rate.batch_number || 'N/A'}
-                      </p>
+            <div className="space-y-3">
+              {preparationRates.map((rate: any) => {
+                const isConfirmed = rate.storekeeper_confirmation
+                return (
+                  <div
+                    key={rate.id}
+                    className={cn(
+                      'rounded-xl border p-4 space-y-3',
+                      isConfirmed ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/50'
+                    )}
+                  >
+                    {/* Rate header */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">
+                          {rate.chemicals?.name || rate.chemical_name || 'Unknown Chemical'}
+                        </p>
+                        {rate.batch_number && (
+                          <p className="text-xs text-muted-foreground font-mono mt-0.5">
+                            Batch: {rate.batch_number}
+                          </p>
+                        )}
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          'text-xs flex-shrink-0',
+                          isConfirmed
+                            ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                            : 'bg-amber-100 text-amber-800 border-amber-200'
+                        )}
+                      >
+                        {isConfirmed ? 'Confirmed' : 'Pending'}
+                      </Badge>
                     </div>
-                    <Badge
-                      className={
-                        rate.storekeeper_confirmation
-                          ? 'bg-green-100 text-green-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }
-                    >
-                      {rate.storekeeper_confirmation ? 'Confirmed' : 'Pending Confirmation'}
-                    </Badge>
+
+                    {/* Rate data grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[
+                        { label: 'Prep Rate', value: rate.preparation_rate ? `${rate.preparation_rate} ${rate.rate_unit ?? ''}` : 'N/A' },
+                        { label: 'Concentration', value: rate.concentration_percentage ? `${rate.concentration_percentage}%` : 'N/A' },
+                        { label: 'Dilution Ratio', value: rate.dilution_ratio || 'N/A' },
+                        { label: 'Vol/Hectare', value: rate.recommended_volume_per_hectare ? `${rate.recommended_volume_per_hectare} L` : 'N/A' },
+                      ].map(item => (
+                        <div key={item.label} className="bg-background/80 rounded-lg border border-border/60 px-3 py-2">
+                          <p className="text-xs text-muted-foreground">{item.label}</p>
+                          <p className="text-sm font-semibold text-foreground mt-0.5">{item.value}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    {rate.application_method && (
+                      <div className="text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">Method:</span> {rate.application_method}
+                      </div>
+                    )}
+
+                    {rate.research_notes && (
+                      <div className="rounded-lg bg-background/80 border border-border/60 px-3 py-2 text-xs text-foreground">
+                        <p className="text-xs font-medium text-muted-foreground mb-1">Research Notes</p>
+                        {rate.research_notes}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t border-border/40">
+                      <span>Submitted by: {rate.research_staff_name || 'Research Staff'}</span>
+                      {rate.consultation_date && (
+                        <span>{new Date(rate.consultation_date).toLocaleDateString('en-GB')}</span>
+                      )}
+                    </div>
                   </div>
-
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                    <div className="p-2 bg-background rounded border">
-                      <p className="text-xs text-muted-foreground">Preparation Rate</p>
-                      <p className="font-semibold text-primary">
-                        {rate.preparation_rate} {rate.rate_unit}
-                      </p>
-                    </div>
-                    <div className="p-2 bg-background rounded border">
-                      <p className="text-xs text-muted-foreground">Concentration</p>
-                      <p className="font-semibold">
-                        {rate.concentration_percentage ? `${rate.concentration_percentage}%` : 'N/A'}
-                      </p>
-                    </div>
-                    <div className="p-2 bg-background rounded border">
-                      <p className="text-xs text-muted-foreground">Dilution Ratio</p>
-                      <p className="font-semibold">{rate.dilution_ratio || 'N/A'}</p>
-                    </div>
-                    <div className="p-2 bg-background rounded border">
-                      <p className="text-xs text-muted-foreground">Vol/Hectare</p>
-                      <p className="font-semibold">
-                        {rate.recommended_volume_per_hectare ? `${rate.recommended_volume_per_hectare} L` : 'N/A'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {rate.application_method && (
-                    <div className="text-sm">
-                      <span className="font-medium text-muted-foreground">Application Method:</span>
-                      <span className="ml-2">{rate.application_method}</span>
-                    </div>
-                  )}
-
-                  {rate.research_notes && (
-                    <div className="p-2 bg-background rounded border text-sm">
-                      <p className="text-xs font-medium text-muted-foreground mb-1">Research Notes:</p>
-                      <p>{rate.research_notes}</p>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between text-xs text-muted-foreground pt-2 border-t">
-                    <span>Submitted by: {rate.research_staff_name || 'Research Staff'}</span>
-                    <span>{rate.consultation_date ? new Date(rate.consultation_date).toLocaleDateString() : ''}</span>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPrepRateDialogOpen(false)}>
+            <Button variant="outline" size="sm" onClick={() => setPrepRateDialogOpen(false)}>
               Close
             </Button>
           </DialogFooter>
