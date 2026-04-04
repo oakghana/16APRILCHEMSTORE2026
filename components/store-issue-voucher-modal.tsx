@@ -234,7 +234,7 @@ export function StoreIssueVoucherModal({
         return
       }
 
-      const enriched: IssuanceItem[] = await Promise.all(
+      const enrichedResults: (IssuanceItem | null)[] = await Promise.all(
         reqItems.map(async (item: any) => {
           const chem = item.chemicals || item.chemical || {}
           const chemId = item.chemical_id || chem.id
@@ -244,11 +244,27 @@ export function StoreIssueVoucherModal({
           let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
 
           if (chemId) {
-            // Get latest receipt for rate/batch/expiry
+            // FIRST: Check if this chemical has any CONFIRMED batches (inspection approved)
+            const { data: confirmedBatches } = await supabase
+              .from('inspection_batches')
+              .select('batch_number')
+              .eq('chemical_id', chemId)
+              .eq('research_approval_status', 'approved')
+
+            const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
+
+            // If no confirmed batches for this chemical, skip it (return null)
+            if (confirmedBatchNumbers.length === 0) {
+              console.log(`[v0] Chemical ${chemId} has no confirmed batches - skipping`)
+              return null
+            }
+
+            // Get latest CONFIRMED receipt for rate/batch/expiry
             const { data: rcpt } = await supabase
               .from('chemical_receipts')
               .select('unit_price, batch_number, expiry_date, suppliers(name)')
               .eq('chemical_id', chemId)
+              .in('batch_number', confirmedBatchNumbers)
               .order('receipt_date', { ascending: false })
               .limit(1)
               .maybeSingle()
@@ -258,6 +274,9 @@ export function StoreIssueVoucherModal({
               batchNo = rcpt.batch_number || ''
               expiry = rcpt.expiry_date || ''
               supplier = (rcpt.suppliers as any)?.name || ''
+            } else {
+              // No confirmed receipt found
+              return null
             }
 
             // Get stock at issuing location
@@ -301,6 +320,16 @@ export function StoreIssueVoucherModal({
         })
       )
 
+      // Filter out null items (chemicals that weren't confirmed)
+      const enriched = enrichedResults.filter((item): item is IssuanceItem => item !== null)
+
+      if (enriched.length === 0) {
+        toast.error('None of the requested chemicals have been inspected/confirmed yet.')
+      } else if (enriched.length < reqItems.length) {
+        const skipped = reqItems.length - enriched.length
+        toast.warning(`${skipped} chemical(s) skipped - not yet inspected/confirmed.`)
+      }
+
       setItems(enriched)
       if (enriched[0]?.batch_number) setBatchNumber(enriched[0].batch_number)
     } catch (err) {
@@ -317,10 +346,28 @@ export function StoreIssueVoucherModal({
     try {
       let rate = 0, batchNo = '', expiry = '', supplier = '', stock = 0
 
+      // Only get receipts where the batch has been CONFIRMED (inspection approved)
+      // First check if there's a confirmed batch for this chemical
+      const { data: confirmedBatches } = await supabase
+        .from('inspection_batches')
+        .select('batch_number')
+        .eq('chemical_id', chemical.id)
+        .eq('research_approval_status', 'approved')
+
+      const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
+
+      // If no confirmed batches, show warning and don't populate
+      if (confirmedBatchNumbers.length === 0) {
+        toast.error('This chemical has not been inspected/confirmed yet. Cannot issue.')
+        setEnriching(false)
+        return
+      }
+
       const { data: rcpt } = await supabase
         .from('chemical_receipts')
         .select('unit_price, batch_number, expiry_date, suppliers(name)')
         .eq('chemical_id', chemical.id)
+        .in('batch_number', confirmedBatchNumbers)
         .order('receipt_date', { ascending: false })
         .limit(1)
         .maybeSingle()
@@ -330,6 +377,10 @@ export function StoreIssueVoucherModal({
         batchNo = rcpt.batch_number || ''
         expiry = rcpt.expiry_date || ''
         supplier = (rcpt.suppliers as any)?.name || ''
+      } else {
+        toast.error('No confirmed chemical batches available for issuance.')
+        setEnriching(false)
+        return
       }
 
       const { data: stockRow } = await supabase
