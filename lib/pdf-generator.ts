@@ -592,11 +592,12 @@ export function generateStoreIssueVoucherPDF(data: any) {
     
     // Fill in data if item exists
     if (item) {
-      const quantity = item.quantity || item.quantity_figures || 0
+      // Support both field naming conventions from different call sites
+      const quantity = Number(item.qty_issued ?? item.quantity ?? item.quantity_figures ?? 0)
       const unit = item.unit || item.measurement_unit || ''
       const description = item.article || item.description || item.chemical_name || ''
-      const rate = item.rate || item.unit_price || item.preparation_rate || 0
-      const currentStock = item.current_stock || 0
+      const rate = Number(item.rate_ghc ?? item.rate ?? item.unit_price ?? item.preparation_rate ?? 0)
+      const currentStock = Number(item.current_stock ?? item.stock_on_hand ?? 0)
       const stockAfterIssue = Math.max(0, currentStock - quantity)
       
       pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
@@ -625,14 +626,14 @@ export function generateStoreIssueVoucherPDF(data: any) {
   }
   
   // Calculate and add subtotal row if there are items with rates
-  if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate || item.unit_price)) {
+  if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate_ghc || item.rate || item.unit_price)) {
     let subtotalCedis = 0
     let subtotalPesewas = 0
     
-    // Sum all amounts
+    // Sum all amounts — support both rate_ghc and rate field names
     data.items.forEach((item: any) => {
-      const quantity = item.quantity || item.quantity_figures || 0
-      const rate = item.rate || item.unit_price || item.preparation_rate || 0
+      const quantity = Number(item.qty_issued ?? item.quantity ?? item.quantity_figures ?? 0)
+      const rate = Number(item.rate_ghc ?? item.rate ?? item.unit_price ?? item.preparation_rate ?? 0)
       const amount = quantity * rate
       subtotalCedis += Math.floor(amount)
       subtotalPesewas += Math.round((amount - Math.floor(amount)) * 100)
