@@ -278,9 +278,10 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       setPendingRequisitions(pending)
       setInProgressRequisitions(inProgress)
       
-      // ALL approved requisitions for record keeping (includes pending, in-progress, and issued)
-      // This shows the complete history of all approved requisitions regardless of issuance status
-      setAllApprovedRequisitions(enrichedApproved)
+      // ALL APPROVED tab = only requisitions that have been FULLY issued (audit/record keeping log)
+      // This is the complete record of what has been issued — NOT pending items
+      // Use the separate issued query below to populate this, not enrichedApproved
+      // We'll set it after the issued query runs
 
       // Fetch issued requisitions — look for status='issued' OR issuance_status='completed' (voucher generated and issued)
       let issuedQuery = supabase
@@ -305,6 +306,21 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
 
       if (issError) throw issError
       setIssuedRequisitions(issued || [])
+      
+      // All Approved tab = all requisitions with final approved statuses
+      // This combines:
+      // 1. Already issued (issued/inactive) — from the issued query above
+      // 2. Pending issuances (ready to issue but not yet issued) — from enrichedApproved
+      // Together they form the complete audit record visible to the SK
+      const issuedForRecord = (issued || []).map((r: any) => ({ ...r, _fromIssuedQuery: true }))
+      const pendingForRecord = enrichedApproved.filter((r: any) => approvedStatuses.includes(r.status))
+      // Merge: issued records take priority over pending (deduplicate by id)
+      const allApprovedIds = new Set(issuedForRecord.map((r: any) => r.id))
+      const deduped = [
+        ...issuedForRecord,
+        ...pendingForRecord.filter((r: any) => !allApprovedIds.has(r.id)),
+      ]
+      setAllApprovedRequisitions(deduped)
     } catch (err) {
       systemToasts.error('Failed to fetch requisitions')
       console.error(err)
@@ -1170,18 +1186,40 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                   <tbody className="divide-y">
                     {allApprovedRequisitions.map(req => {
                       const itemCount = req.requisition_items?.length || 0
-                      const isIssued = req.status === 'issued'
+                      const isIssued = req.status === 'issued' || req.status === 'inactive'
+                      const isPending = ['regional_approved', 'district_approved', 'zonal_approved', 'approved', 'account_approved', 'ho_approved'].includes(req.status)
+                      const statusLabel: Record<string, string> = {
+                        issued: 'Issued',
+                        inactive: 'Issued',
+                        approved: 'Approved',
+                        regional_approved: 'Approved (Regional)',
+                        district_approved: 'Approved (District)',
+                        zonal_approved: 'Approved (Zonal)',
+                        account_approved: 'Approved (Accounts)',
+                        ho_approved: 'Approved (HO)',
+                        pending: 'Pending',
+                        rejected: 'Rejected',
+                      }
+                      const displayStatus = statusLabel[req.status] ?? req.status?.replace(/_/g, ' ')
                       return (
-                        <tr key={req.id} className={isIssued ? 'bg-green-50/50' : ''}>
+                        <tr key={req.id} className={isIssued ? 'bg-green-50/50' : isPending ? '' : ''}>
                           <td className="px-3 py-2 font-mono text-xs">{req.requisition_number}</td>
                           <td className="px-3 py-2">{req.officer_name || '-'}</td>
                           <td className="px-3 py-2">{req.department || '-'}</td>
                           <td className="px-3 py-2">
                             <Badge 
-                              variant={isIssued ? 'default' : 'secondary'}
-                              className={isIssued ? 'bg-green-600' : ''}
+                              variant="outline"
+                              className={
+                                isIssued
+                                  ? 'border-green-300 text-green-700 bg-green-50'
+                                  : isPending
+                                  ? 'border-amber-300 text-amber-700 bg-amber-50'
+                                  : req.status === 'rejected'
+                                  ? 'border-red-300 text-red-700 bg-red-50'
+                                  : ''
+                              }
                             >
-                              {req.status}
+                              {displayStatus}
                             </Badge>
                           </td>
                           <td className="px-3 py-2 text-muted-foreground text-xs">

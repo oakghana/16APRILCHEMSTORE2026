@@ -167,15 +167,14 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Head Office Executive':
-        // HO Executive sees ALL requisitions where executive has not yet acted.
-        // This includes:
-        // - HO staff (after HOD): status = 'hod_approved'
-        // - Regional requisitions: status = 'regional_approved'
-        // - District requisitions: status = 'zonal_approved'
-        console.log('[v0] HO Executive fetch - looking for hod_approved, regional_approved, zonal_approved statuses')
+        // HO Executive sees HO and District requisitions that need executive approval
+        // - hod_approved: HO staff after HOD review
+        // - zonal_approved: District requisitions escalated to HO
+        // NOTE: regional_approved is final for Regional SK — NOT escalated to HO Executive
+        console.log('[v0] HO Executive fetch - looking for hod_approved, zonal_approved statuses')
         query = query
           .is('executive_id', null)
-          .in('status', ['hod_approved', 'regional_approved', 'zonal_approved'])
+          .in('status', ['hod_approved', 'zonal_approved'])
         break
 
       case 'Head Office Account Head':

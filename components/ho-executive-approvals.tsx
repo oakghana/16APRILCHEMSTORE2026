@@ -725,8 +725,8 @@ export function HOExecutiveApprovals() {
             regional_store_keeper_id: user.id,
             updated_at: now
           }
-          // Regional SK is the final step — mark fully approved or rejected
-          updateData.status = isApproval ? "approved" : "rejected"
+          // Regional SK is the FINAL step — mark as issued (chemicals dispensed) or rejected
+          updateData.status = isApproval ? "issued" : "rejected"
         } else if (userRole === "District Officer") {
           updateData = {
             district_officer_approval: isApproval ? "approved" : "rejected",
@@ -883,7 +883,7 @@ export function HOExecutiveApprovals() {
         }
       }
 
-      // Close dialog and reset state first
+      // Close dialog and reset state immediately — prevent flickering
       setSelectedRequest(null)
       setActionType(null)
       setActionNotes("")
@@ -894,8 +894,8 @@ export function HOExecutiveApprovals() {
       systemToasts.error("Failed to process request", (err as Error).message)
     } finally {
       setIsProcessing(false)
-      // Refresh data after dialog closed (separate from try/catch to not show error on refresh failure)
-      loadAllRequests()
+      // Refresh list after modal is already closed — do not await so UI is not blocked
+      setTimeout(() => loadAllRequests(), 300)
     }
   }
 
@@ -2246,16 +2246,24 @@ export function HOExecutiveApprovals() {
             <Button
               onClick={handleAction}
               disabled={isProcessing || (actionType === "reject" && !actionNotes)}
-              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700" : "bg-red-600 hover:bg-red-700"}
+              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"}
             >
               {isProcessing ? (
-                <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                <>
+                  <RefreshCw className="h-4 w-4 animate-spin mr-2" />
+                  {actionType === "approve" ? "Saving Approval..." : "Saving Rejection..."}
+                </>
               ) : actionType === "approve" ? (
-                <CheckCircle2 className="h-4 w-4 mr-2" />
+                <>
+                  <CheckCircle2 className="h-4 w-4 mr-2" />
+                  Confirm Approval
+                </>
               ) : (
-                <XCircle className="h-4 w-4 mr-2" />
+                <>
+                  <XCircle className="h-4 w-4 mr-2" />
+                  Confirm Rejection
+                </>
               )}
-              {actionType === "approve" ? "Approve" : "Reject"}
             </Button>
           </DialogFooter>
         </DialogContent>

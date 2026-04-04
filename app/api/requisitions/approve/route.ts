@@ -75,14 +75,14 @@ export async function POST(request: Request) {
         break
 
       case 'Regional Store Keeper':
-        // RSK can only view/forward, not issue (per new spec)
-        // Actual issuance happens at HO Central SK
+        // RSK is the FINAL step for regional workflow — marks as issued
+        // RSK issues the chemicals, which closes the requisition
         updateData = {
           regional_store_keeper_id: userId,
           regional_store_keeper_approved_at: now,
           regional_store_keeper_remarks: remarks || null,
-          // Forward to HO Executive
-          status: approve ? 'regional_approved' : 'rejected',
+          regional_store_keeper_approval: approve ? 'approved' : 'rejected',
+          status: approve ? 'issued' : 'rejected',
         }
         break
 
@@ -184,7 +184,7 @@ export async function POST(request: Request) {
       // (already set in the switch statement above)
     }
 
-    // Insert in-app notification for the requester
+    // Insert in-app notification for the requester — non-blocking, never throw
     if (requisition?.requested_by) {
       const statusText = updateData.status || 'processed'
       const notifTitle = approve
@@ -202,7 +202,8 @@ export async function POST(request: Request) {
         notifDesc = `Your requisition was rejected by ${roleName}. ${remarks ? `Reason: ${remarks}` : ''}`
       }
 
-      await supabaseAdmin
+      // Fire-and-forget notification — never let this fail the approval
+      supabaseAdmin
         .from('authorization_notifications')
         .insert({
           user_id: requisition.requested_by,
@@ -213,11 +214,12 @@ export async function POST(request: Request) {
           action_url: '/dashboard?tab=my-approved',
           read: false,
         })
-        .catch(() => null) // Non-blocking — don't fail the approval if notification insert fails
+        .then(() => null)
+        .catch(() => null)
 
-      // Also notify the next approver in the chain
+      // Also notify the next approver in the chain — fire-and-forget
       if (approve && statusText !== 'issued' && statusText !== 'rejected') {
-        await notifyNextApprover(supabaseAdmin, requisitionId, statusText, requisition)
+        notifyNextApprover(supabaseAdmin, requisitionId, statusText, requisition).catch(() => null)
       }
     }
 

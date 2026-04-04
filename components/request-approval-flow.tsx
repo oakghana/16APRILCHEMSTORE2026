@@ -43,11 +43,12 @@ function approvalStatus(
   actedAt: string | null | undefined,
   overallStatus: string
 ): "done" | "current" | "pending" | "rejected" {
-  // Only mark as done if explicitly approved or issued
+  // Only mark as done if the approval field is EXPLICITLY set to "approved" or "issued"
+  // Never infer from actedAt alone — require the field to be set
   if (approvalField === "approved" || approvalField === "issued") return "done"
   // Mark as rejected only if explicitly rejected
   if (approvalField === "rejected") return "rejected"
-  // All other cases are pending (null, undefined, or any other value)
+  // null, undefined, empty string — always pending, never done
   return "pending"
 }
 
@@ -120,56 +121,28 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
       remarks: r.regional_store_keeper_remarks,
     })
   } else if (locationType === "regional" || locationType === "regional office") {
-    // Regional Store Keeper
-    steps.push({
-      key: "regional_sk",
-      role: "Regional Store Keeper",
-      label: "Regional Store Keeper Review",
-      status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status),
-      actorName: null,
-      actedAt: r.regional_store_keeper_approved_at,
-      remarks: r.regional_store_keeper_remarks,
-    })
-    // Regional Manager
+    // Regional workflow: Regional Manager → Regional Store Keeper (issues)
+    // No RSK pre-review — RM approves, then RSK issues
     steps.push({
       key: "regional_manager",
       role: "Regional Manager",
       label: "Regional Manager Approval",
       status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
-      actorName: null,
+      actorName: r.regional_manager?.full_name ?? null,
       actedAt: r.regional_manager_approved_at,
       remarks: r.regional_manager_remarks,
     })
-    // HO steps
     steps.push({
-      key: "hod",
-      role: "Head of Department",
-      label: "HOD Review",
-      status: approvalStatus(r.hod_approval, r.hod_approved_at, status),
-      actorName: null,
-      actedAt: r.hod_approved_at,
-      remarks: r.hod_remarks,
-    })
-    steps.push({
-      key: "account_head",
-      role: "HO Account Head",
-      label: "Account Head Review",
-      status: approvalStatus(r.account_head_id ? "approved" : null, r.account_head_approved_at, status),
-      actorName: null,
-      actedAt: r.account_head_approved_at,
-      remarks: r.account_head_remarks,
-    })
-    steps.push({
-      key: "executive",
-      role: "HO Executive",
-      label: "Executive Final Approval",
-      status: approvalStatus(r.executive_id ? "approved" : null, r.executive_approved_at, status),
-      actorName: null,
-      actedAt: r.executive_approved_at,
-      remarks: r.executive_remarks,
+      key: "regional_sk",
+      role: "Regional Store Keeper",
+      label: "Regional Store Keeper Issuance",
+      status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status),
+      actorName: r.regional_sk?.full_name ?? null,
+      actedAt: r.regional_store_keeper_approved_at,
+      remarks: r.regional_store_keeper_remarks,
     })
   } else {
-    // Fallback: HO-style
+    // Fallback: HO-style workflow — only show steps for fields that have actual approval activity
     if (r.hod_id || r.hod_approval) {
       steps.push({
         key: "hod",
@@ -181,40 +154,44 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
         remarks: r.hod_remarks,
       })
     }
-    if (r.account_head_id || r.account_head_approved_at) {
+    if (r.account_head_approved_at || r.account_head_approval) {
       steps.push({
         key: "account_head",
         role: "HO Account Head",
         label: "Account Head Review",
-        status: approvalStatus(r.account_head_id ? "approved" : null, r.account_head_approved_at, status),
+        status: approvalStatus(r.account_head_approval, r.account_head_approved_at, status),
         actorName: null,
         actedAt: r.account_head_approved_at,
         remarks: r.account_head_remarks,
       })
     }
-    if (r.regional_manager_id || r.regional_manager_approved_at) {
+    if (r.regional_manager_approved_at || r.regional_manager_approval) {
       steps.push({
         key: "regional_manager",
         role: "Regional Manager",
         label: "Regional Manager Approval",
-        status: approvalStatus(r.regional_manager_id ? "approved" : null, r.regional_manager_approved_at, status),
+        status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
         actorName: null,
         actedAt: r.regional_manager_approved_at,
         remarks: r.regional_manager_remarks,
       })
     }
-    if (r.executive_id || r.executive_approved_at) {
+    if (r.executive_approved_at || r.executive_approval || r.head_office_executive_approval) {
       steps.push({
         key: "executive",
         role: "HO Executive",
         label: "Executive Final Approval",
-        status: approvalStatus(r.executive_id ? "approved" : null, r.executive_approved_at, status),
+        status: approvalStatus(
+          r.executive_approval || r.head_office_executive_approval,
+          r.executive_approved_at || r.head_office_executive_approved_at,
+          status
+        ),
         actorName: null,
-        actedAt: r.executive_approved_at,
+        actedAt: r.executive_approved_at || r.head_office_executive_approved_at,
         remarks: r.executive_remarks,
       })
     }
-    if (r.regional_sk?.full_name || r.regional_store_keeper_approved_at) {
+    if (r.regional_store_keeper_approved_at || r.regional_store_keeper_approval) {
       steps.push({
         key: "regional_sk",
         role: "Regional Store Keeper",
@@ -331,7 +308,13 @@ export function RequestApprovalFlow({ type, record, compact = false }: RequestAp
 
   const currentStep = steps.find(s => s.status === "current")
   const rejectedStep = steps.find(s => s.status === "rejected")
-  const allDone = steps.every(s => s.status === "done" || s.status === "skipped")
+  // Only "Fully Approved" if there are at least 2 steps (submitted + at least one approver)
+  // AND every step (excluding the submitted step itself) is explicitly "done" or "skipped"
+  const nonSubmittedSteps = steps.filter(s => s.key !== "submitted")
+  const allDone =
+    nonSubmittedSteps.length > 0 &&
+    nonSubmittedSteps.every(s => s.status === "done" || s.status === "skipped") &&
+    (record.status === "approved" || record.status === "issued" || record.status === "completed")
   const overallStatus = record.status || "pending"
 
   return (
