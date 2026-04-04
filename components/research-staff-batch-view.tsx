@@ -108,29 +108,35 @@ export function ResearchStaffBatchView() {
 
       // Enrich each inspection with its batches and any existing preparation rates
       const enriched = await Promise.all(
-        (data || []).map(async (insp) => {
-          const [batchRes, ratesRes, confirmRes] = await Promise.all([
-            supabase
-              .from('inspection_batches')
-              .select('*, chemicals(id, name, measurement_unit)')
-              .eq('inspection_id', insp.id),
-            supabase
-              .from('preparation_rates')
-              .select('*')
-              .eq('inspection_id', insp.id),
-            fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
-          ])
+        (data || []).filter(Boolean).map(async (insp) => {
+          if (!insp || !insp.id) return null
+          
+          try {
+            const [batchRes, ratesRes, confirmRes] = await Promise.all([
+              supabase
+                .from('inspection_batches')
+                .select('*, chemicals(id, name, measurement_unit)')
+                .eq('inspection_id', insp.id),
+              supabase
+                .from('preparation_rates')
+                .select('*')
+                .eq('inspection_id', insp.id),
+              fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
+            ])
 
-          return {
-            ...insp,
-            inspection_batches: batchRes.data || [],
-            prep_rates: ratesRes.data || [],
-            confirmed_departments: (Array.isArray(confirmRes) ? confirmRes : []).map((c: any) => c.department),
+            return {
+              ...insp,
+              inspection_batches: batchRes.data || [],
+              prep_rates: ratesRes.data || [],
+              confirmed_departments: (Array.isArray(confirmRes) ? confirmRes : []).map((c: any) => c.department),
+            }
+          } catch {
+            return null
           }
         })
       )
 
-      setInspections(enriched)
+      setInspections(enriched.filter(Boolean) as InspectionItem[])
     } catch (err) {
       toast.error('Failed to load inspection requests')
     } finally {
@@ -239,11 +245,17 @@ export function ResearchStaffBatchView() {
     }
   }
 
-  const hasSubmittedRate = (insp: InspectionItem) => (insp.prep_rates?.length || 0) > 0
-  const hasConfirmed = (insp: InspectionItem) => insp.confirmed_departments?.includes('Research') || false
+  const hasSubmittedRate = (insp: InspectionItem | null | undefined) => {
+    if (!insp) return false
+    return (insp.prep_rates?.length || 0) > 0
+  }
+  const hasConfirmed = (insp: InspectionItem | null | undefined) => {
+    if (!insp) return false
+    return insp.confirmed_departments?.includes('Research') || false
+  }
 
-  const pendingInspections = inspections.filter(i => i.status === 'pending')
-  const completedInspections = inspections.filter(i => i.status === 'completed')
+  const pendingInspections = inspections.filter(i => i && i.status === 'pending')
+  const completedInspections = inspections.filter(i => i && i.status === 'completed')
 
   const statusColor = (status: string) => {
     if (status === 'completed') return 'bg-emerald-100 text-emerald-800 border-emerald-300'
@@ -480,7 +492,7 @@ export function ResearchStaffBatchView() {
             </DialogDescription>
           </DialogHeader>
 
-          {!hasSubmittedRate(selectedInspection as InspectionItem) && (
+          {!hasSubmittedRate(selectedInspection) && (
             <Alert className="border-amber-200 bg-amber-50">
               <AlertTriangle className="h-4 w-4 text-amber-600" />
               <AlertDescription className="text-sm text-amber-800">
@@ -507,7 +519,7 @@ export function ResearchStaffBatchView() {
             </Button>
             <Button
               onClick={handleConfirmInspection}
-              disabled={confirming || !hasSubmittedRate(selectedInspection as InspectionItem)}
+              disabled={confirming || !hasSubmittedRate(selectedInspection)}
               className="gap-2 bg-emerald-600 hover:bg-emerald-700"
             >
               {confirming && <Loader2 className="h-4 w-4 animate-spin" />}
