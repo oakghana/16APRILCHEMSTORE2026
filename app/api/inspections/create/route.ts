@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
     if (reqError) throw reqError
 
     // Create inspection_batches entries for each selected chemical_stock row
+    // Each chemical is inspected individually, not as a full batch
     for (const stockId of selectedStockIds) {
       // Get the stock entry details
       const { data: stockEntry } = await supabaseAdmin
@@ -54,6 +55,8 @@ export async function POST(req: NextRequest) {
         .single()
 
       if (stockEntry) {
+        // Create individual batch entry for this chemical
+        // This marks this specific chemical as locked for inspection
         await supabaseAdmin.from('inspection_batches').insert({
           inspection_id: inspectionRequest.id,
           chemical_id: stockEntry.chemical_id,

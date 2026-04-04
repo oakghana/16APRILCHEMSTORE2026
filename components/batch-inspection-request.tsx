@@ -90,16 +90,20 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get batches from inspections that are completed or have been unlocked
+      // Get chemicals that have been inspected and locked in completed inspections
       const { data: inspectedBatches } = await supabase
         .from('inspection_batches')
-        .select('chemical_id, location_id, inspection_id, unlocked_at, status, inspection_requests!inner(status)')
-        .or('unlocked_at.not.is.null,status.eq.completed,inspection_requests.status.eq.completed')
+        .select('chemical_id, location_id, is_locked, inspection_id, inspection_requests(status)')
+        .eq('is_locked', true)
 
+      // Build set of inspected chemical-location combinations
       const inspectedKeys = new Set(
-        (inspectedBatches || []).map(b => `${b.chemical_id}-${b.location_id}`)
+        (inspectedBatches || [])
+          .filter((b: any) => b.inspection_requests?.status === 'completed' || b.inspection_requests?.status === 'pending')
+          .map(b => `${b.chemical_id}-${b.location_id}`)
       )
 
+      // Filter out already inspected chemicals
       const uninspectedBatches = (allStock || []).filter(stock => {
         const key = `${stock.chemical_id}-${stock.location_id}`
         return !inspectedKeys.has(key)
@@ -445,9 +449,12 @@ export function BatchInspectionRequest() {
           {/* Smart pick notice */}
           <div className="flex items-start gap-2.5 rounded-lg border border-purple-200 bg-purple-50 p-3">
             <AlertTriangle className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-purple-800 leading-relaxed">
-              Already-inspected items are hidden. Select the chemicals to lock for this inspection session.
-            </p>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-purple-900">Per-Chemical Inspection Required</p>
+              <p className="text-xs text-purple-800 leading-relaxed">
+                Select individual chemicals for inspection. Already-inspected chemicals are hidden from this list. If a batch contains multiple chemicals, each must be inspected separately. Single-chemical batches can proceed as normal.
+              </p>
+            </div>
           </div>
 
           {batches.length === 0 ? (
