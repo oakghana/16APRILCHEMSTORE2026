@@ -20,6 +20,7 @@ import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimiz
 import { PaginationControls } from "@/components/pagination-controls"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
+import { getChemicalRates, formatCurrencyNumber } from "@/lib/chemical-rate-lookup"
 import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
 import { recordIssuanceInTally, recordReceiptInTally } from "@/lib/tally-card-helper"
 
@@ -1254,13 +1255,21 @@ setVoucherRows([emptyRow()])
                           <Button 
                             variant="ghost" 
                             size="sm" 
-                            onClick={() => {
+                            onClick={async () => {
+                              // Extract chemical IDs to fetch rates
+                              const chemicalIds = group.items
+                                .map((item: any) => item.chemical_id)
+                                .filter((id: number) => id)
+                              
+                              // Fetch rates from store_receipt_vouchers table
+                              const rateMap = await getChemicalRates(chemicalIds)
+                              
                               const groupedItems = group.items.map((item: any) => ({
                                 quantity_figures: item.qty,
                                 unit: item.unit,
                                 description: item.chemical,
                                 ledger_folio: '',
-                                rate: 0
+                                rate: rateMap.get(item.chemical_id) || item.rate || 0
                               }))
                               
                               const voucherData = {

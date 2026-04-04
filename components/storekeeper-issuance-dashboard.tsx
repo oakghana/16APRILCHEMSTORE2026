@@ -23,6 +23,7 @@ import { PaginationControls } from '@/components/pagination-controls'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
 import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { getChemicalRates } from '@/lib/chemical-rate-lookup'
 import { normalizeStoreIssueVoucherData, preparePDFData } from '@/lib/store-issue-voucher-data-mapper'
 import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
@@ -96,6 +97,15 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
     try {
       setIsGeneratingPDF(true)
       
+      // Extract chemical IDs to fetch rates from store_receipt_vouchers
+      const items = requisition.items || requisition.requisition_items || []
+      const chemicalIds = items
+        .map((item: any) => item.chemical_id)
+        .filter((id: number) => id)
+      
+      // Fetch rates from store_receipt_vouchers table
+      const rateMap = await getChemicalRates(chemicalIds)
+      
       // Normalize and prepare PDF data with all fields properly mapped
       const normalizedData = await normalizeStoreIssueVoucherData({
         voucherNumber: requisition.voucher_number || `QCC-${requisition.id}`,
@@ -107,13 +117,13 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
         officer_rank: requisition.officer_rank,
         date_issued: requisition.updated_at,
         receiving_location_id: user?.location_id || 1,
-        items: (requisition.items || requisition.requisition_items || []).map((item: any) => ({
+        items: items.map((item: any) => ({
           quantity: item.quantity || item.quantity_figures || 0,
           unit: item.unit || item.measurement_unit || '',
           description: item.description || item.chemical_name || '',
           article: item.article || item.chemical_name || '',
-          rate: item.unit_price || item.rate || 0,
-          unit_price: item.unit_price || 0,
+          rate: rateMap.get(item.chemical_id) || item.unit_price || item.rate || 0,
+          unit_price: rateMap.get(item.chemical_id) || item.unit_price || 0,
           current_stock: item.current_stock || 0,
           credit_to_head: item.credit_to_head || '',
           credit_to_item: item.credit_to_item || '',

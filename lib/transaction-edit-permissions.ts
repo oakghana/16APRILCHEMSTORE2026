@@ -108,17 +108,65 @@ function isTransactionDeletable(transactionType: string): boolean {
 
 /**
  * Get transaction edit restrictions message
+ * Provides clear, human-friendly reasons why editing is blocked
  */
 export function getTransactionEditRestrictionMessage(context: TransactionEditContext): string {
-  const { userRole, transactionCreatorId, userId } = context
+  const { userRole, transactionCreatorId, userId, transactionType, userLocationId, transactionLocationId, userRegionId, transactionRegionId } = context
 
   if (userId === transactionCreatorId) {
-    return 'You created this transaction'
+    return 'You created this transaction and can edit it.'
   }
 
   if (userRole === 'Administrator' || userRole === 'Head Office Executive') {
-    return 'You have full system access'
+    return 'You have full system access to edit this transaction.'
   }
 
-  return 'You do not have permission to edit this transaction'
+  // Check if it's a location/region mismatch
+  if (userLocationId && transactionLocationId && userLocationId !== transactionLocationId) {
+    return 'This transaction belongs to a different location. Only staff at the transaction location or administrators can edit it.'
+  }
+
+  if (userRegionId && transactionRegionId && userRegionId !== transactionRegionId) {
+    return 'This transaction belongs to a different region. Please contact the regional manager or administrator if changes are needed.'
+  }
+
+  // Check if it's been worked on by someone else
+  if (transactionType.includes('approved') || transactionType.includes('finalized')) {
+    return 'This transaction has been approved or finalized. Approved transactions cannot be modified to maintain audit integrity. Please contact your supervisor if corrections are needed.'
+  }
+
+  if (transactionType.includes('rejected')) {
+    return 'This transaction was rejected. You may create a new request instead.'
+  }
+
+  return 'You do not have permission to edit this transaction. Only the creator, administrators, or authorized personnel at the transaction location can make changes.'
+}
+
+/**
+ * Get a shorter, more concise restriction message for tooltips
+ */
+export function getShortRestrictionMessage(context: TransactionEditContext): string {
+  const { userRole, transactionCreatorId, userId, transactionType, userLocationId, transactionLocationId } = context
+
+  if (userId === transactionCreatorId) {
+    return 'Your transaction - editable'
+  }
+
+  if (userRole === 'Administrator' || userRole === 'Head Office Executive') {
+    return 'Full access'
+  }
+
+  if (userLocationId && transactionLocationId && userLocationId !== transactionLocationId) {
+    return 'Different location'
+  }
+
+  if (transactionType.includes('approved')) {
+    return 'Already approved'
+  }
+
+  if (transactionType.includes('rejected')) {
+    return 'Rejected - create new'
+  }
+
+  return 'No edit permission'
 }

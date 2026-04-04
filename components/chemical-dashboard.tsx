@@ -65,6 +65,8 @@ import { useAuth } from "@/lib/auth"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { NotificationDropdown } from "@/components/notification-dropdown"
+import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
 
 
 interface DashboardStats {
@@ -117,6 +119,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
   const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
+  const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
 
   const isKeeperRole = user?.user_roles?.name === "District Store Keeper" ||
     user?.user_roles?.name === "Regional Store Keeper" ||
@@ -399,14 +402,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             >
               <Mail className="h-4 w-4" />
             </Button>
-            <Button 
-              size="icon" 
-              variant="ghost" 
-              title="Notifications"
-              className="h-7 w-7 md:h-8 md:w-8"
-            >
-              <Bell className="h-4 w-4" />
-            </Button>
+            <NotificationDropdown 
+              userId={user?.id}
+              onShowOnboarding={() => setShowOnboardingGuide(true)}
+            />
             <Button 
               size="icon" 
               variant="ghost" 
@@ -566,10 +565,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isSecurityOfficer ? (
-                  // Security Officer has read-only access to: Inventory, Transfers, Reports, Approvals, Audit Logs, Batch Inspection, Requisitions
+                  // Security Officer has read-only access to: Confirmations, Transfers, Reports, Approvals, Audit Logs, Batch Inspection, Requisitions
                   <>
-                    <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
-                      Inventory
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
                     </TabsTrigger>
                     <TabsTrigger value="transfers" className="text-xs md:text-sm py-2">
                       <ArrowRightLeft className="h-3 w-3 mr-1" />
@@ -595,11 +595,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isDistrictOfficer ? (
-                  // District Officer has notifications, stock, approval, transfer, and workflow tabs
+                  // District Officer has notifications, confirmations, stock, approval, transfer, and workflow tabs
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
                       Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
                     </TabsTrigger>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       <Package className="h-3 w-3 mr-1" />
@@ -621,11 +625,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isZonalOfficer ? (
-                  // Zonal Officer has notifications, stock, transfers, approvals, and requisitions tabs
+                  // Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs
                   <>
                     <TabsTrigger value="notifications" className="text-xs md:text-sm py-2">
                       <Bell className="h-3 w-3 mr-1" />
                       Notifications
+                    </TabsTrigger>
+                    <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                      <CheckCircle2 className="h-3 w-3 mr-1" />
+                      Confirmations
                     </TabsTrigger>
                     <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                       <Package className="h-3 w-3 mr-1" />
@@ -652,6 +660,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                           <Bell className="h-3 w-3 mr-1" />
                           Notifications
                         </TabsTrigger>
+                        <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Confirmations
+                        </TabsTrigger>
                         <TabsTrigger value="stock-levels" className="text-xs md:text-sm py-2">
                           <Package className="h-3 w-3 mr-1" />
                           Stock
@@ -673,12 +685,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </>
                     )}
 
-                    {/* Other non-RM roles: Individual tab triggers based on conditions */}
-                    {!isAdmin && !isRegionalManager && (
-                      <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
-                        Inventory
-                      </TabsTrigger>
-                    )}
+                    {/* Chemical Inventory tab - ADMIN ONLY */}
+                    {/* Removed from all non-admin roles per user request */}
 
                     {/* Issuance — Keepers, Regional/District store users (full); HO Executive, HO Account Head (view-only) */}
                     {!isAdmin && (isKeeperRole || isRegionalOrDistrictStoreUser || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
@@ -703,13 +711,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Reports & Allocations — merged with Stock into Inventory Management */}
-                    {!isAdmin && (isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                      <TabsTrigger value="inventory-management" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Inventory
-                      </TabsTrigger>
-                    )}
+                    {/* Inventory Management tab - ADMIN ONLY */}
+                    {/* Chemical Inventory removed from all non-admin roles per user request */}
 
                     {/* Approval Tab — HO Head of Department, HO Executive, HO Account Head (Regional Manager already has it) */}
                     {!isAdmin && canSeeApprovalTab && !isRegionalManager && (
@@ -759,6 +762,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
+                        <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                          <Package className="h-3 w-3 mr-1" />
+                          Chemical Inventory
+                        </TabsTrigger>
+                        <TabsTrigger value="inventory-management" className="text-xs md:text-sm py-2">
+                          Inventory Management
+                        </TabsTrigger>
                         <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
                           Suppliers
                         </TabsTrigger>
@@ -1376,6 +1386,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* User Onboarding Guide - Accessible via notification bell */}
+      <UserOnboardingWorkflow
+        open={showOnboardingGuide}
+        onOpenChange={setShowOnboardingGuide}
+        userRole={user?.user_roles?.name || "Unknown"}
+        userLocation={user?.qcc_locations?.name || "Central Store"}
+        locationRegion={user?.qcc_regions?.name || "National"}
+      />
     </div>
   )
 }
