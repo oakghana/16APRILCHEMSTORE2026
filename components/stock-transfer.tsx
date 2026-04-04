@@ -418,18 +418,8 @@ export function StockTransfer() {
         return
       }
 
-      // Validate stock availability
-      const fromStock = districtStocks.find(
-        s => s.location_id === parseInt(transferForm.from_district_id) &&
-             s.chemical_id === parseInt(transferForm.chemical_id)
-      )
-
-      if (!fromStock || fromStock.current_stock < quantity) {
-        toast.error(
-          `Insufficient stock. Available: ${fromStock?.current_stock || 0} units`
-        )
-        return
-      }
+      // Note: Stock validation removed - users can request any active chemical
+      // The Regional Manager/HO Executive will verify stock availability during approval
 
       // Create transfer request — to_district_id uses from_district_id as placeholder
       // (NOT NULL constraint requires a value; Regional Manager updates destination on approval)
@@ -507,12 +497,22 @@ export function StockTransfer() {
 
   const handleEditTransfer = (request: TransferRequest) => {
     if (request.status !== "pending") {
-      toast.error("Only pending transfer requests can be edited")
+      toast.info("This request cannot be edited", {
+        description: request.status === "approved" 
+          ? "It has already been approved. Please contact your supervisor if changes are needed."
+          : request.status === "rejected"
+          ? "It has been rejected. You may create a new request instead."
+          : "It is no longer in pending status.",
+        duration: 5000,
+      })
       return
     }
 
     if (request.requested_by !== user?.id) {
-      toast.error("You can only edit your own transfer requests")
+      toast.info("Cannot edit this request", {
+        description: "You can only edit requests you created yourself.",
+        duration: 4000,
+      })
       return
     }
 
@@ -937,8 +937,7 @@ export function StockTransfer() {
                     <DialogHeader>
                       <DialogTitle>{selectedRequest ? "Edit Stock Transfer" : "Create Stock Transfer"}</DialogTitle>
                       <DialogDescription>
-                        Request to move chemicals between districts. The Regional Manager
-                        must approve first, then the Head Office Executive gives final approval.
+                        Request chemicals from management. Approval goes through Regional Manager then Head Office.
                       </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
@@ -963,9 +962,9 @@ export function StockTransfer() {
                         </Select>
                       </div>
 
-                      <div className="space-y-2 p-3 bg-red-600 rounded-md">
-                        <p className="text-sm text-white">
-                          <strong>Note:</strong> The Regional Manager and Head Office Executive will determine the destination district during approval.
+                      <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-md">
+                        <p className="text-xs text-primary font-medium">
+                          Destination will be assigned during approval process.
                         </p>
                       </div>
 
@@ -991,15 +990,12 @@ export function StockTransfer() {
                                 <SelectItem
                                   key={chemical.id}
                                   value={chemical.id.toString()}
-                                  disabled={!stock || stock.current_stock <= 0}
                                 >
                                   <div className="flex flex-col">
                                     <span>{chemical.name}</span>
-                                    {(isHOExecutive || isHOCentralKeeper || isHOAccountHead || isAdmin) && (
-                                      <span className="text-xs text-muted-foreground">
-                                        Available: {stock?.current_stock || 0} {chemical.measurement_unit}
-                                      </span>
-                                    )}
+                                    <span className="text-xs text-muted-foreground">
+                                      {stock?.current_stock ? `In stock: ${stock.current_stock} ${chemical.measurement_unit}` : "Not in local stock"}
+                                    </span>
                                   </div>
                                 </SelectItem>
                               )
@@ -1038,15 +1034,9 @@ export function StockTransfer() {
                         />
                       </div>
 
-                      <div className="p-3 bg-amber-50 rounded-lg text-sm text-amber-800">
-                        <div className="flex items-center gap-2">
-                          <AlertTriangle className="h-4 w-4" />
-                          <span>
-                            The Regional Manager must approve first, then the Head Office
-                            Executive gives final approval before stock is moved.
-                          </span>
-                        </div>
-                      </div>
+                      <p className="text-xs text-muted-foreground text-center">
+                        Approval: Regional Manager then Head Office Executive
+                      </p>
                     </div>
                     <DialogFooter>
                       <Button variant="outline" onClick={() => {
@@ -1089,9 +1079,11 @@ export function StockTransfer() {
                     {pendingApprovals.length} pending transfer{pendingApprovals.length > 1 ? "s" : ""} awaiting your review
                   </span>
                 </div>
-              </CardContent>
-            </Card>
-          )}
+                    </CardContent>
+                  </Card>
+                  )
+                })
+              )}
 
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList>
@@ -1245,7 +1237,17 @@ export function StockTransfer() {
                   </CardContent>
                 </Card>
               ) : (
-                transferRequests.filter(r => r.requested_by === user?.id).map((request) => (
+                transferRequests.filter(r => r.requested_by === user?.id).map((request) => {
+                  const canEdit = request.status === "pending"
+                  const editBlockedReason = !canEdit 
+                    ? request.status === "approved" 
+                      ? "Already approved - contact supervisor for changes"
+                      : request.status === "rejected"
+                      ? "Request rejected - create a new one instead"
+                      : "Cannot edit - status is " + request.status
+                    : null
+                  
+                  return (
                   <Card key={request.id} className="mb-3">
                     <CardContent className="p-4">
                       <div className="flex items-start justify-between">
@@ -1266,12 +1268,22 @@ export function StockTransfer() {
                             </div>
                             <div>
                               <span className="font-medium">To:</span>{" "}
-                              {request.to_district_name}
+                              {request.to_district_name || "Pending assignment"}
                             </div>
                             <div>
                               <span className="font-medium">Date:</span>{" "}
-                              {new Date(request.created_at).toLocaleDateString()}
+                              {formatDateToDDMMYYYY(request.created_at)}
                             </div>
+                            <div>
+                              <span className="font-medium">Time:</span>{" "}
+                              {new Date(request.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+                            </div>
+                            {request.approved_at && (
+                              <div>
+                                <span className="font-medium">Approved:</span>{" "}
+                                {formatDateToDDMMYYYY(request.approved_at)}
+                              </div>
+                            )}
                           </div>
                           {request.reason && (
                             <div className="mt-2 text-sm">
@@ -1283,6 +1295,11 @@ export function StockTransfer() {
                             <div className="mt-2 p-2 bg-red-50 rounded text-sm">
                               <span className="font-medium text-red-700">Rejection:</span>{" "}
                               <span className="text-red-600">{request.rejection_reason}</span>
+                            </div>
+                          )}
+                          {editBlockedReason && (
+                            <div className="mt-2 text-xs text-muted-foreground italic">
+                              {editBlockedReason}
                             </div>
                           )}
                         </div>

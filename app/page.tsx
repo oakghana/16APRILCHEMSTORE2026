@@ -58,58 +58,16 @@ export default function HomePage() {
         // Clear any previous auth errors
         setAuthError(null)
 
-        // Check onboarding status (first login or monthly reminder)
-        const key = `onboarding-last-shown-${user.id}`
-        const lastShownDate = localStorage.getItem(key)
-        const now = new Date()
-        
-        let shouldShow = false
-        if (!lastShownDate) {
-          // First login
-          shouldShow = true
-        } else {
-          const lastDate = new Date(lastShownDate)
-          const daysDiff = Math.floor((now.getTime() - lastDate.getTime()) / (1000 * 60 * 60 * 24))
-          if (daysDiff >= 30) {
-            const neverShowAgainKey = `onboarding-never-show-${user.id}`
-            const neverShowAgain = localStorage.getItem(neverShowAgainKey) === 'true'
-            shouldShow = !neverShowAgain
-          }
-        }
-        
-        if (shouldShow) {
-          setShowOnboarding(true)
-        }
+        // REMOVED: Automatic onboarding popup on login
+        // Onboarding guide is now accessible via the notification bell icon
+        // Only member messages will popup on login (handled by useMessageDelivery hook)
       }
     }
   }, [user, loading, mounted, router])
 
-  const handleOnboardingComplete = () => {
-    if (user) {
-      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
-    }
+  // Onboarding handlers - now triggered via notification bell, not auto-popup
+  const handleOnboardingClose = () => {
     setShowOnboarding(false)
-  }
-
-  const handleNeverShowAgain = () => {
-    if (user) {
-      localStorage.setItem(`onboarding-never-show-${user.id}`, 'true')
-    }
-    setShowOnboarding(false)
-  }
-
-  const handleDisableForMonth = () => {
-    if (user) {
-      // Set last shown to now — it will reappear after 30 days
-      localStorage.setItem(`onboarding-last-shown-${user.id}`, new Date().toISOString())
-      // Clear never-show so the 30-day logic still applies
-      localStorage.removeItem(`onboarding-never-show-${user.id}`)
-    }
-    setShowOnboarding(false)
-  }
-
-  const handleReshowOnboarding = () => {
-    setShowOnboarding(true)
   }
 
   // Show loading screen while initializing
@@ -177,18 +135,10 @@ export default function HomePage() {
         />
       )}
 
-      {/* Onboarding workflow dialog - first login + monthly reminder */}
+      {/* Onboarding workflow dialog - accessible via notification bell */}
       <UserOnboardingWorkflow
         open={showOnboarding}
-        onOpenChange={(open) => {
-          if (!open) {
-            handleOnboardingComplete()
-          } else {
-            setShowOnboarding(open)
-          }
-        }}
-        onNeverShowAgain={handleNeverShowAgain}
-        onDisableForMonth={handleDisableForMonth}
+        onOpenChange={handleOnboardingClose}
         userRole={user?.user_roles?.name || "Unknown"}
         userLocation={user?.qcc_locations?.name || user?.location_id ? `Location ${user.location_id}` : "Central Store"}
         locationRegion={user?.qcc_regions?.name || user?.region_id ? `Region ${user.region_id}` : "National"}
