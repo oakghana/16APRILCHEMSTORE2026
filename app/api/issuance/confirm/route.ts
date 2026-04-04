@@ -11,7 +11,7 @@ function getAdmin() {
 /**
  * POST /api/issuance/confirm
  * 
- * Confirms an issuance from chemical_issuances table and moves pending_stock to active_stock (current_stock).
+ * Confirms an issuance from chemical_issuances table and updates chemical_stock.
  * This is called when the receiving location confirms receipt of the chemicals.
  * 
  * Request body:
@@ -48,15 +48,8 @@ export async function POST(req: Request) {
       .eq('id', issuanceId)
       .single()
 
-    if (fetchErr) {
+    if (fetchErr || !issuance) {
       console.error('[v0] Fetch error:', fetchErr)
-      return NextResponse.json(
-        { error: 'Issuance not found' },
-        { status: 404 }
-      )
-    }
-
-    if (!issuance) {
       return NextResponse.json(
         { error: 'Issuance not found' },
         { status: 404 }
@@ -72,7 +65,7 @@ export async function POST(req: Request) {
 
     console.log('[v0] Found issuance:', issuance)
 
-    // 2. Move pending_stock to current_stock for the chemical at receiving location
+    // 2. Update chemical_stock - add to current_stock
     const chemicalId = issuance.chemical_id
     const quantityToConfirm = issuance.number_of_units
 
@@ -80,7 +73,7 @@ export async function POST(req: Request) {
       // Get current stock record for receiving location
       const { data: stockRow, error: stockFetchErr } = await supabase
         .from('chemical_stock')
-        .select('id, current_stock, pending_stock')
+        .select('id, current_stock')
         .eq('chemical_id', chemicalId)
         .eq('location_id', receivingLocationId)
         .maybeSingle()
@@ -96,22 +89,15 @@ export async function POST(req: Request) {
       }
 
       if (stockRow) {
-        // Move pending_stock to current_stock
-        const pendingAmount = Math.min(
-          quantityToConfirm,
-          stockRow.pending_stock || 0
-        )
+        // Add to current_stock
+        const newCurrentStock = (stockRow.current_stock || 0) + quantityToConfirm
 
-        const newCurrentStock = (stockRow.current_stock || 0) + pendingAmount
-        const newPendingStock = Math.max(0, (stockRow.pending_stock || 0) - pendingAmount)
-
-        console.log('[v0] Updating stock - pending:', pendingAmount, 'new current:', newCurrentStock, 'new pending:', newPendingStock)
+        console.log('[v0] Updating stock - adding:', quantityToConfirm, 'new current:', newCurrentStock)
 
         const { error: updateErr } = await supabase
           .from('chemical_stock')
           .update({
             current_stock: newCurrentStock,
-            pending_stock: newPendingStock,
             last_updated: new Date().toISOString()
           })
           .eq('id', stockRow.id)
@@ -124,15 +110,14 @@ export async function POST(req: Request) {
           )
         }
       } else {
-        // Create a new stock record if it doesn't exist (should not normally happen)
-        console.warn('[v0] No stock record found for chemical', chemicalId, 'at location', receivingLocationId)
+        // Create a new stock record if it doesn't exist
+        console.warn('[v0] No stock record found for chemical', chemicalId, 'at location', receivingLocationId, 'creating new record')
         const { error: insertErr } = await supabase
           .from('chemical_stock')
           .insert({
             chemical_id: chemicalId,
             location_id: receivingLocationId,
             current_stock: quantityToConfirm,
-            pending_stock: 0,
             last_updated: new Date().toISOString()
           })
 
@@ -150,8 +135,7 @@ export async function POST(req: Request) {
     const { error: updateIssuanceErr } = await supabase
       .from('chemical_issuances')
       .update({
-        confirmed: true,
-        confirmed_at: new Date().toISOString()
+        confirmed: true
       })
       .eq('id', issuanceId)
 
