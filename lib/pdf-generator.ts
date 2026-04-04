@@ -119,25 +119,39 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.text('CERTIFY that I have received into Store the following:-', MARGIN, y)
   y += 8
   
-  // From line - with supplier name populated
+  // From / on a/c of line
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(9)
   pdf.text('From', MARGIN, y)
-  drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
+
+  const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString().trim()
+  const accountValue = (data.account_of || data.receiving_location || data.location_name || '').toString().trim()
+
+  if (fromValue && fromValue.toLowerCase() !== 'n/a') {
+    // Show actual supplier name — underlined
+    pdf.setFont('times', 'bold')
+    pdf.text(fromValue, MARGIN + 12, y)
+    pdf.setLineWidth(0.3)
+    const fromTextWidth = pdf.getTextWidth(fromValue)
+    pdf.line(MARGIN + 12, y + 1, MARGIN + 12 + fromTextWidth, y + 1)
+    pdf.setFont('times', 'normal')
+  } else {
+    drawDottedLine(pdf, MARGIN + 10, y, MARGIN + 80, y)
+  }
+
   pdf.text('on a/c of', MARGIN + 82, y)
-  drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
-  
-  // Fill in data if available - PRIORITY: supplier_name > from_name > from_source, NOT "N/A"
-  if (data.supplier_name || data.from_name || data.from_source) {
-    pdf.setFontSize(9)
-    const fromValue = (data.supplier_name || data.from_name || data.from_source || '').toString()
-    if (fromValue && fromValue.toLowerCase() !== 'n/a') {
-      pdf.text(fromValue, MARGIN + 12, y - 1)
-    }
+
+  if (accountValue) {
+    pdf.setFont('times', 'bold')
+    pdf.text(accountValue, MARGIN + 100, y)
+    pdf.setLineWidth(0.3)
+    const acctTextWidth = pdf.getTextWidth(accountValue)
+    pdf.line(MARGIN + 100, y + 1, MARGIN + 100 + acctTextWidth, y + 1)
+    pdf.setFont('times', 'normal')
+  } else {
+    drawDottedLine(pdf, MARGIN + 98, y, PAGE_WIDTH - MARGIN, y)
   }
-  
-  // Fill in account_of (receiving location) - check multiple field names
-  if (data.account_of || data.receiving_location || data.location_name) {
-    pdf.text((data.account_of || data.receiving_location || data.location_name || '').toString(), MARGIN + 100, y - 1)
-  }
+
   y += 12
   
   // Table Header - MERGED Description columns for more space

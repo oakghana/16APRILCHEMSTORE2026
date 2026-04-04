@@ -1462,13 +1462,17 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  // Build items using each receipt's own chemical name and rate
+                                  // Build one item per receipt row, using each receipt's OWN chemical name and data
                                   const allItems = group.items.map((receipt: any) => {
-                                    const qty = receipt.number_of_units || 0
-                                    const rate = receipt.unit_price || 0
+                                    const qty = Number(receipt.number_of_units) || 0
+                                    const rate = Number(receipt.unit_price) || 0
+                                    // chemicals is a joined object: { name, measurement_unit }
+                                    const chemName = receipt.chemicals?.name
+                                      || receipt.chemical_name
+                                      || 'Unknown'
                                     return {
-                                      description: receipt.chemicals?.name || receipt.chemical_name || group.chemical_name || '',
-                                      chemical_name: receipt.chemicals?.name || receipt.chemical_name || group.chemical_name || '',
+                                      description: chemName,
+                                      chemical_name: chemName,
                                       quantity: qty,
                                       quantity_figures: qty,
                                       unit: receipt.unit || receipt.chemicals?.measurement_unit || 'units',
@@ -1480,25 +1484,35 @@ setVoucherRows([emptyRow()])
                                     }
                                   })
 
-                                  // Resolve supplier name from nested join data
+                                  // suppliers is a joined object: { id, name }
                                   const firstItem = group.items[0]
                                   const supplierName = firstItem?.suppliers?.name
+                                    || firstItem?.supplier?.name
                                     || firstItem?.supplier_name
                                     || firstItem?.from_source
                                     || ''
 
+                                  const receiptDate = group.receipt_date
+                                    || firstItem?.receipt_date
+                                    || new Date().toISOString().split('T')[0]
+
                                   const receiptData = {
                                     voucher_number: group.batch_number,
                                     receipt_number: group.batch_number,
-                                    voucher_date: group.receipt_date || new Date().toISOString().split('T')[0],
-                                    receipt_date: group.receipt_date || new Date().toISOString().split('T')[0],
-                                    // All three field names so PDF generator finds it regardless of which it checks
+                                    voucher_date: receiptDate,
+                                    receipt_date: receiptDate,
                                     from_source: supplierName,
                                     from_name: supplierName,
                                     supplier_name: supplierName,
-                                    receiving_location: firstItem?.locations?.name || 'Head Office',
-                                    location_name: firstItem?.locations?.name || 'Head Office',
-                                    account_of: firstItem?.locations?.name || 'Head Office',
+                                    account_of: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
+                                    receiving_location: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
+                                    location_name: firstItem?.locations?.name
+                                      || firstItem?.qcc_locations?.name
+                                      || 'Head Office',
                                     items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
