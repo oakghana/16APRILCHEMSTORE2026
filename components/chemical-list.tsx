@@ -393,9 +393,45 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
     setPermanentDeleteLoading(true)
     try {
       const supabase = createClient()
-      const { error } = await supabase.from("chemicals").delete().eq("id", chemicalToDelete.id)
+      const chemId = chemicalToDelete.id
+
+      // Check for related records in chemical transaction tables ONLY
+      // We explicitly check chemical-related tables, NOT user/role/auth tables
+      const [receipts, issuances, stock, returns, inspections] = await Promise.all([
+        supabase.from("chemical_receipts").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("chemical_issuances").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("chemical_stock").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("material_return_items").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+        supabase.from("chemical_inspections").select("id", { count: "exact", head: true }).eq("chemical_id", chemId),
+      ])
+
+      const relatedCounts = {
+        receipts: receipts.count ?? 0,
+        issuances: issuances.count ?? 0,
+        stock: stock.count ?? 0,
+        returns: returns.count ?? 0,
+        inspections: inspections.count ?? 0,
+      }
+      const totalRelated = Object.values(relatedCounts).reduce((a, b) => a + b, 0)
+
+      if (totalRelated > 0) {
+        const details = Object.entries(relatedCounts)
+          .filter(([, count]) => count > 0)
+          .map(([type, count]) => `${count} ${type}`)
+          .join(", ")
+        toast.error(`Cannot delete: This chemical has related records (${details}). Deactivate instead.`)
+        return
+      }
+
+      // Safe to delete - no related chemical transaction records
+      const { error } = await supabase.from("chemicals").delete().eq("id", chemId)
       if (error) {
-        toast.error(`Failed to delete: ${error.message}`)
+        // Handle foreign key constraint errors gracefully
+        if (error.message.includes("violates foreign key constraint")) {
+          toast.error("Cannot delete: This chemical is referenced by other records. Please deactivate instead.")
+        } else {
+          toast.error(`Failed to delete: ${error.message}`)
+        }
         return
       }
       toast.success(`"${chemicalToDelete.name}" permanently deleted.`)
@@ -983,6 +1019,15 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
                 <p className="text-sm font-semibold text-red-800">{chemicalToDelete.name}</p>
                 <p className="text-xs text-red-700">{chemicalToDelete.description || "No description"}</p>
                 <p className="text-xs text-red-600">Unit: {chemicalToDelete.measurement_unit}</p>
+              </div>
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-1">
+                <p className="font-semibold">Safety Check:</p>
+                <ul className="list-disc list-inside space-y-0.5 text-amber-700">
+                  <li>Only the chemical record will be deleted</li>
+                  <li>If receipts, issuances, stock, or inspections exist, deletion will be blocked</li>
+                  <li>User accounts, roles, sections, and authentication data are <strong>never</strong> affected</li>
+                  <li>Consider using <strong>Deactivate</strong> instead to preserve historical data</li>
+                </ul>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="delete-confirm" className="text-sm font-medium">
