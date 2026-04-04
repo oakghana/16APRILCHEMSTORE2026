@@ -1473,43 +1473,43 @@ setVoucherRows([emptyRow()])
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => {
-                                  // Build items FOR PDF: one row per receipt with correct chemical name
-                                  // Use group.chemical_names (built at grouping time) as the reliable source
-                                  const allItems = group.items.map((receipt: any, idx: number) => {
+                                onClick={async () => {
+                                  // Re-fetch fresh from DB by batch number — same query as the edit form
+                                  // This guarantees chemicals(name) join is intact for every row
+                                  const supabase = createClient()
+                                  const { data: freshRows, error } = await supabase
+                                    .from("chemical_receipts")
+                                    .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name), qcc_locations:location_id(name)")
+                                    .eq("batch_number", group.batch_number)
+                                    .order("created_at", { ascending: true })
+
+                                  if (error || !freshRows || freshRows.length === 0) {
+                                    toast.error("Could not load receipt data for PDF")
+                                    return
+                                  }
+
+                                  const allItems = freshRows.map((receipt: any) => {
                                     const qty = Number(receipt.number_of_units) || 0
                                     const rate = Number(receipt.unit_price) || 0
-                                    // Try joined object first, then fall back to chemical_names array by index
-                                    const chemName = receipt.chemicals?.name
-                                      || receipt.chemical_name
-                                      || group.chemical_names?.[idx]
-                                      || group.chemical_name
-                                      || 'Unknown'
+                                    const chemName = receipt.chemicals?.name || 'Unknown'
                                     return {
                                       description: chemName,
                                       chemical_name: chemName,
                                       quantity: qty,
                                       quantity_figures: qty,
-                                      unit: receipt.unit || receipt.chemicals?.measurement_unit || 'units',
+                                      unit: receipt.chemicals?.measurement_unit || 'units',
                                       rate: rate,
                                       unit_price: rate,
                                       amount: qty * rate,
-                                      credit_to_head: receipt.credit_to_head || 'Head',
-                                      credit_to_item: receipt.credit_to_item || 'Item',
+                                      credit_to_head: 'Head',
+                                      credit_to_item: 'Item',
                                     }
                                   })
 
-                                  // suppliers is a joined object: { id, name }
-                                  const firstItem = group.items[0]
-                                  const supplierName = firstItem?.suppliers?.name
-                                    || firstItem?.supplier?.name
-                                    || firstItem?.supplier_name
-                                    || firstItem?.from_source
-                                    || ''
-
-                                  const receiptDate = group.receipt_date
-                                    || firstItem?.receipt_date
-                                    || new Date().toISOString().split('T')[0]
+                                  const first = freshRows[0] as any
+                                  const supplierName = first?.suppliers?.name || ''
+                                  const locationName = first?.qcc_locations?.name || 'Head Office'
+                                  const receiptDate = first?.receipt_date || new Date().toISOString().split('T')[0]
 
                                   const receiptData = {
                                     voucher_number: group.batch_number,
@@ -1519,15 +1519,9 @@ setVoucherRows([emptyRow()])
                                     from_source: supplierName,
                                     from_name: supplierName,
                                     supplier_name: supplierName,
-                                    account_of: firstItem?.locations?.name
-                                      || firstItem?.qcc_locations?.name
-                                      || 'Head Office',
-                                    receiving_location: firstItem?.locations?.name
-                                      || firstItem?.qcc_locations?.name
-                                      || 'Head Office',
-                                    location_name: firstItem?.locations?.name
-                                      || firstItem?.qcc_locations?.name
-                                      || 'Head Office',
+                                    account_of: locationName,
+                                    receiving_location: locationName,
+                                    location_name: locationName,
                                     items: allItems,
                                   }
                                   const pdf = generateChemicalReceiptPDF(receiptData)
