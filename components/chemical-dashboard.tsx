@@ -177,6 +177,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isZonalOfficer = user?.user_roles?.name === "Zonal Officer"
 
+  const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
+    user?.user_roles?.name === "Research" ||
+    user?.user_roles?.name === "QA Research" ||
+    user?.user_roles?.name === "Research Officer"
+
   const canSeeTransfersTab = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
     isHeadOfficeExecutive ||
@@ -195,7 +200,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
     user?.user_roles?.name === "Regional Manager"
 
-  // Inspection team: the four roles that must confirm batch inspections
+  // Inspection team: the roles that must confirm batch inspections
   // Note: Security Officer is NOT part of the inspection team - they have read-only audit access
   const isInspectionTeamMember = user?.user_roles?.name === "Audit" ||
     user?.user_roles?.name === "Audit Inspector" ||
@@ -206,7 +211,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "Security Manager" ||
     user?.user_roles?.name === "Security Role" ||
     user?.user_roles?.name === "User Department" ||
-    user?.user_roles?.name === "User Department Inspector"
+    user?.user_roles?.name === "User Department Inspector" ||
+    isResearchStaff
 
   useEffect(() => {
     loadDashboardStats()
@@ -554,12 +560,19 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsTrigger>
                   </>
                 ) : isInspectionTeamMember ? (
-                  // Inspection team sees only Batch Inspection + Requisitions
+                  // Inspection team sees Batch Inspection + Confirmations + Requisitions
+                  // Research Staff additionally sees Confirmations for their oversight role
                   <>
                     <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
                       <ClipboardCheck className="h-3 w-3 mr-1" />
                       Batch Inspection
                     </TabsTrigger>
+                    {isResearchStaff && (
+                      <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        Confirmations
+                      </TabsTrigger>
+                    )}
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
                     </TabsTrigger>
@@ -729,6 +742,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* My Staff tab — RM, HOD, DO, Zonal Officer can manage their staff */}
+                    {(isRegionalManager || isHOHeadOfDepartment || isDistrictOfficer || isZonalOfficer) && (
+                      <TabsTrigger value="my-staff" className="text-xs md:text-sm py-2">
+                        <Users className="h-3 w-3 mr-1" />
+                        My Staff
+                      </TabsTrigger>
+                    )}
+
                     {/* Receipts tab removed — Issuance tab covers the same functionality */}
 
                     {/* Expiration — Admin, HO Executive, HO Central Keeper */}
@@ -738,12 +759,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Batch Inspection — Multi-party joint inspection */}
-                    {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
-                      <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
-                        Batch Inspection
-                      </TabsTrigger>
-                    )}
+                  {/* Batch Inspection — Multi-party joint inspection */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
+                    <TabsTrigger value="batch-inspection" className="text-xs md:text-sm py-2">
+                      Batch Inspection
+                    </TabsTrigger>
+                  )}
 
                     {/* Tally Card — Head Office Central Storekeeper only */}
                     {isHOCentralKeeper && (
@@ -762,18 +783,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
-                        <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                        <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
                           <Package className="h-3 w-3 mr-1" />
-                          Chemical Inventory
-                        </TabsTrigger>
-                        <TabsTrigger value="inventory-management" className="text-xs md:text-sm py-2">
-                          Inventory Management
+                          Chemical & Inventory
                         </TabsTrigger>
                         <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
                           Suppliers
-                        </TabsTrigger>
-                        <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
-                          Chemicals
                         </TabsTrigger>
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
@@ -847,12 +862,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 <>
                   <TabsContent value="confirmations" className="mt-0 space-y-4">
                     <IssuanceConfirmation />
-                  </TabsContent>
-                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
-                    <ChemicalList
-                      searchTerm={debouncedSearchTerm}
-                      onStatsUpdate={loadDashboardStats}
-                    />
                   </TabsContent>
                   <TabsContent value="transfers" className="mt-0 space-y-4">
                     <InterTransferWorkflow />
@@ -960,14 +969,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Chemicals — all non-staff roles, read-only for HO Executive */}
-                  <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
-                    <ChemicalList
-                      searchTerm={debouncedSearchTerm}
-                      onStatsUpdate={loadDashboardStats}
-                    />
-                  </TabsContent>
-
                   {/* Issuance — read-only for HO Executive and HO Account Head */}
                   {(isKeeperRole || isRegionalOrDistrictStoreUser || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
                     <TabsContent value="issuance" className="mt-0 space-y-4">
@@ -979,8 +980,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Confirmations — NOT for HO Executive or HO Account Head */}
-                  {(isKeeperRole || isRegionalOrDistrictStoreUser) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
+                  {/* Confirmations — Keepers, Regional/District store users + Research Staff (for oversight) */}
+                  {(isKeeperRole || isRegionalOrDistrictStoreUser || isResearchStaff) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
                     </TabsContent>
@@ -990,13 +991,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {canSeeTransfersTab && (
                     <TabsContent value="transfers" className="mt-0 space-y-4">
                       <InterTransferWorkflow />
-                    </TabsContent>
-                  )}
-
-                  {/* Inventory Management — Merged Stock + Reports & Allocations into single tab with nested tabs */}
-                  {!isAdmin && (isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead) && (
-                    <TabsContent value="inventory-management" className="mt-0 space-y-4">
-                      <InventoryManagementCombined />
                     </TabsContent>
                   )}
 
@@ -1015,8 +1009,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Batch Inspection Module */}
-                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper) && (
+                  {/* Batch Inspection Module — Inspection team + Research Staff */}
+                  {(user?.user_roles?.name === "Audit" || user?.user_roles?.name === "Procurement" || user?.user_roles?.name === "Security" || user?.user_roles?.name === "Security Officer" || user?.user_roles?.name === "User Department" || isHeadOfficeStorekeeper || isResearchStaff) && (
                     <TabsContent value="batch-inspection" className="mt-0 space-y-4">
                       <BatchInspectionRequest />
                     </TabsContent>
@@ -1093,100 +1087,128 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsContent>
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">
-                        <Card className="shadow-sm border-gray-200">
-                          <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                              <Package className="h-5 w-5 text-primary" />
-                              Chemical Management
-                            </CardTitle>
-                            <CardDescription>Manage chemical catalog and specifications</CardDescription>
-                            <div className="flex gap-2 mt-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={async () => {
-                                  const supabase = createClient();
-                                  const { data, error } = await supabase.from("chemicals").select("*");
-                                  if (error) {
-                                    alert("Error exporting chemicals: " + error.message);
-                                    return;
-                                  }
-                                  const csvRows = [
-                                    ["id", "name", "measurement_unit", "description", "safety_notes", "active", "created_at", "updated_at"],
-                                    ...(data || []).map((c) => [
-                                      c.id,
-                                      c.name,
-                                      c.measurement_unit,
-                                      c.description,
-                                      c.safety_notes,
-                                      c.active,
-                                      c.created_at,
-                                      c.updated_at,
-                                    ]),
-                                  ];
-                                  const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-                                  const blob = new Blob([csvContent], { type: "text/csv" });
-                                  const url = window.URL.createObjectURL(blob);
-                                  const a = document.createElement("a");
-                                  a.href = url;
-                                  a.download = "chemicals.csv";
-                                  document.body.appendChild(a);
-                                  a.click();
-                                  document.body.removeChild(a);
-                                  window.URL.revokeObjectURL(url);
-                                }}
-                              >
-                                Export CSV
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                asChild
-                              >
-                                <label>
-                                  Import CSV
-                                  <input
-                                    type="file"
-                                    accept=".csv"
-                                    style={{ display: "none" }}
-                                    onChange={async (e) => {
-                                      const file = e.target.files?.[0];
-                                      if (!file) return;
-                                      const text = await file.text();
-                                      const lines = text.split("\n").filter(Boolean);
-                                      const [header, ...rows] = lines;
-                                      const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
-                                      const chemicals = rows.map((row) => {
-                                        const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
-                                        const obj = {};
-                                        columns.forEach((col, idx) => {
-                                          obj[col] = values[idx];
-                                        });
-                                        return obj;
-                                      });
-                                      const supabase = createClient();
-                                      const { error } = await supabase.from("chemicals").insert(chemicals);
-                                      if (error) {
-                                        alert("Error importing chemicals: " + error.message);
-                                      } else {
-                                        alert("Chemicals imported successfully!");
-                                        loadDashboardStats();
-                                      }
-                                    }}
-                                  />
-                                </label>
-                              </Button>
-                            </div>
-                          </CardHeader>
-                          <CardContent>
+                        <Tabs defaultValue="inventory" className="w-full">
+                          <TabsList className="mb-4">
+                            <TabsTrigger value="inventory" className="text-xs md:text-sm">
+                              <Package className="h-3 w-3 mr-1" />
+                              Inventory Overview
+                            </TabsTrigger>
+                            <TabsTrigger value="manage" className="text-xs md:text-sm">
+                              Manage Chemicals
+                            </TabsTrigger>
+                            <TabsTrigger value="stock" className="text-xs md:text-sm">
+                              Stock Management
+                            </TabsTrigger>
+                          </TabsList>
+
+                          <TabsContent value="inventory" className="mt-0">
                             <ChemicalList
-                              searchTerm={searchTerm}
+                              searchTerm={debouncedSearchTerm}
                               onStatsUpdate={loadDashboardStats}
-                              showAddDialog={showAddDialog}
-                              setShowAddDialog={setShowAddDialog}
                             />
-                          </CardContent>
-                        </Card>
+                          </TabsContent>
+
+                          <TabsContent value="manage" className="mt-0">
+                            <Card className="shadow-sm border-gray-200">
+                              <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                  <Package className="h-5 w-5 text-primary" />
+                                  Chemical Management
+                                </CardTitle>
+                                <CardDescription>Manage chemical catalog, add/edit chemicals, and import/export data</CardDescription>
+                                <div className="flex gap-2 mt-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={async () => {
+                                      const supabase = createClient();
+                                      const { data, error } = await supabase.from("chemicals").select("*");
+                                      if (error) {
+                                        alert("Error exporting chemicals: " + error.message);
+                                        return;
+                                      }
+                                      const csvRows = [
+                                        ["id", "name", "measurement_unit", "description", "safety_notes", "active", "created_at", "updated_at"],
+                                        ...(data || []).map((c) => [
+                                          c.id,
+                                          c.name,
+                                          c.measurement_unit,
+                                          c.description,
+                                          c.safety_notes,
+                                          c.active,
+                                          c.created_at,
+                                          c.updated_at,
+                                        ]),
+                                      ];
+                                      const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+                                      const blob = new Blob([csvContent], { type: "text/csv" });
+                                      const url = window.URL.createObjectURL(blob);
+                                      const a = document.createElement("a");
+                                      a.href = url;
+                                      a.download = "chemicals.csv";
+                                      document.body.appendChild(a);
+                                      a.click();
+                                      document.body.removeChild(a);
+                                      window.URL.revokeObjectURL(url);
+                                    }}
+                                  >
+                                    Export CSV
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    asChild
+                                  >
+                                    <label>
+                                      Import CSV
+                                      <input
+                                        type="file"
+                                        accept=".csv"
+                                        style={{ display: "none" }}
+                                        onChange={async (e) => {
+                                          const file = e.target.files?.[0];
+                                          if (!file) return;
+                                          const text = await file.text();
+                                          const lines = text.split("\n").filter(Boolean);
+                                          const [header, ...rows] = lines;
+                                          const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
+                                          const chemicals = rows.map((row) => {
+                                            const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
+                                            const obj = {};
+                                            columns.forEach((col, idx) => {
+                                              obj[col] = values[idx];
+                                            });
+                                            return obj;
+                                          });
+                                          const supabase = createClient();
+                                          const { error } = await supabase.from("chemicals").insert(chemicals);
+                                          if (error) {
+                                            alert("Error importing chemicals: " + error.message);
+                                          } else {
+                                            alert("Chemicals imported successfully!");
+                                            loadDashboardStats();
+                                          }
+                                        }}
+                                      />
+                                    </label>
+                                  </Button>
+                                </div>
+                              </CardHeader>
+                              <CardContent>
+                                <ChemicalList
+                                  searchTerm={searchTerm}
+                                  onStatsUpdate={loadDashboardStats}
+                                  showAddDialog={showAddDialog}
+                                  setShowAddDialog={setShowAddDialog}
+                                />
+                              </CardContent>
+                            </Card>
+                          </TabsContent>
+
+                          <TabsContent value="stock" className="mt-0">
+                            <InventoryManagementCombined />
+                          </TabsContent>
+                        </Tabs>
                       </TabsContent>
                     </>
                   )}

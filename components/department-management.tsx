@@ -98,19 +98,40 @@ export function DepartmentManagement() {
 
     setSubmitting(true)
     try {
-      const { error } = await supabase
+      // Generate code from name: first 3 letters uppercase
+      const code = formData.name.trim().substring(0, 3).toUpperCase()
+      
+      // Insert required fields
+      const insertData: Record<string, unknown> = {
+        name: formData.name.trim().toUpperCase(),
+        code: code,
+        is_active: formData.is_active,
+      }
+      
+      // Only add description if provided
+      if (formData.description.trim()) {
+        insertData.description = formData.description.trim()
+      }
+
+      console.log("[v0] Inserting department:", insertData)
+
+      const { data, error } = await supabase
         .from("departments")
-        .insert({
-          name: formData.name.trim().toUpperCase(),
-          description: formData.description.trim() || null,
-          is_active: formData.is_active
-        })
+        .insert(insertData)
+        .select()
+
+      console.log("[v0] Department insert result:", { data, error })
 
       if (error) {
+        console.error("[v0] Department insert error:", error)
         if (error.code === "23505") {
-          toast.error("Department already exists")
+          toast.error("A department with this name already exists")
+        } else if (error.code === "42501") {
+          toast.error("Permission denied. Please contact admin.")
+        } else if (error.code === "23502") {
+          toast.error(`Missing required field: ${error.message}`)
         } else {
-          throw error
+          toast.error(`Failed to add department: ${error.message}`)
         }
         return
       }
@@ -119,9 +140,9 @@ export function DepartmentManagement() {
       setShowAddDialog(false)
       setFormData({ name: "", description: "", is_active: true })
       fetchDepartments()
-    } catch (error) {
-      console.error("Error adding department:", error)
-      toast.error("Failed to add department")
+    } catch (error: any) {
+      console.error("[v0] Error adding department:", error)
+      toast.error(error?.message || "Failed to add department")
     } finally {
       setSubmitting(false)
     }

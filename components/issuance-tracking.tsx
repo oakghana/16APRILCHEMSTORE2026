@@ -825,7 +825,11 @@ setVoucherRows([emptyRow()])
           received_by: user.id,
         }))
         
-        console.log('[v0] Inserting', updates.length, 'updated receipt entries')
+        console.log('[v0] Saving receipt updates:', updates.map(u => ({
+          chemical_id: u.chemical_id,
+          qty: u.number_of_units,
+          unit_price: u.unit_price
+        })))
         const { error: insertError } = await supabase.from("chemical_receipts").insert(updates)
         if (insertError) {
           console.error('[v0] Error inserting updated receipts:', insertError)
@@ -1487,6 +1491,14 @@ setVoucherRows([emptyRow()])
                                     toast.error("Could not load receipt data for PDF")
                                     return
                                   }
+
+                                  // Debug: log what we fetched from the database
+                                  console.log("[v0] PDF freshRows from DB:", freshRows.map((r: any) => ({
+                                    id: r.id,
+                                    chemical: r.chemicals?.name,
+                                    qty: r.number_of_units,
+                                    unit_price: r.unit_price
+                                  })))
 
                                   const allItems = freshRows.map((receipt: any) => {
                                     const qty = Number(receipt.number_of_units) || 0
