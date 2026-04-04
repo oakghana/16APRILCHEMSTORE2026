@@ -63,7 +63,12 @@ interface Location {
   }
 }
 
-export function UserManagement() {
+interface UserManagementProps {
+  /** Staff mode hides Add/Export/Import but allows editing location, region, status, and deleting */
+  staffMode?: boolean
+}
+
+export function UserManagement({ staffMode = false }: UserManagementProps) {
   const [users, setUsers] = useState<User[]>([])
   const [deactivatedUsers, setDeactivatedUsers] = useState<User[]>([])
   const [deactivatedLoading, setDeactivatedLoading] = useState(false)
@@ -732,56 +737,60 @@ export function UserManagement() {
           </div>
           {/* Toolbar: Export / Import / Add User / Theme toggle — all in one row */}
           <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                const supabase = createClient()
-                const { data, error } = await supabase.from("qcc_users").select("*")
-                if (error) { toast.error("Error exporting users: " + error.message); return }
-                const csvRows = [
-                  ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
-                  ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
-                ]
-                const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
-                const blob = new Blob([csvContent], { type: "text/csv" })
-                const url = window.URL.createObjectURL(blob)
-                const a = document.createElement("a"); a.href = url; a.download = "users.csv"
-                document.body.appendChild(a); a.click(); document.body.removeChild(a)
-                window.URL.revokeObjectURL(url)
-              }}
-              className="gap-2"
-            >
-              Export CSV
-            </Button>
-
-            <Button size="sm" variant="outline" asChild className="gap-2">
-              <label className="cursor-pointer">
-                Import CSV
-                <input
-                  type="file"
-                  accept=".csv"
-                  style={{ display: "none" }}
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0]; if (!file) return
-                    const text = await file.text()
-                    const lines = text.split("\n").filter(Boolean)
-                    const [header, ...rows] = lines
-                    const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
-                    const users = rows.map((row) => {
-                      const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
-                      const obj: Record<string,string> = {}
-                      columns.forEach((col, idx) => { obj[col] = values[idx] })
-                      return obj
-                    })
+            {!staffMode && (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
                     const supabase = createClient()
-                    const { error } = await supabase.from("qcc_users").insert(users)
-                    if (error) { toast.error("Error importing users: " + error.message) }
-                    else { toast.success("Users imported successfully!"); loadUsers() }
+                    const { data, error } = await supabase.from("qcc_users").select("*")
+                    if (error) { toast.error("Error exporting users: " + error.message); return }
+                    const csvRows = [
+                      ["id","full_name","email","employee_id","role_id","location_id","department","status","created_at","updated_at"],
+                      ...(data || []).map((u) => [u.id,u.full_name,u.email,u.employee_id,u.role_id,u.location_id,u.department,u.status,u.created_at,u.updated_at]),
+                    ]
+                    const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g,'""')}"`).join(",")).join("\n")
+                    const blob = new Blob([csvContent], { type: "text/csv" })
+                    const url = window.URL.createObjectURL(blob)
+                    const a = document.createElement("a"); a.href = url; a.download = "users.csv"
+                    document.body.appendChild(a); a.click(); document.body.removeChild(a)
+                    window.URL.revokeObjectURL(url)
                   }}
-                />
-              </label>
-            </Button>
+                  className="gap-2"
+                >
+                  Export CSV
+                </Button>
+
+                <Button size="sm" variant="outline" asChild className="gap-2">
+                  <label className="cursor-pointer">
+                    Import CSV
+                    <input
+                      type="file"
+                      accept=".csv"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0]; if (!file) return
+                        const text = await file.text()
+                        const lines = text.split("\n").filter(Boolean)
+                        const [header, ...rows] = lines
+                        const columns = header.split(",").map((h) => h.replace(/"/g,"").trim())
+                        const users = rows.map((row) => {
+                          const values = row.split(",").map((v) => v.replace(/"/g,"").trim())
+                          const obj: Record<string,string> = {}
+                          columns.forEach((col, idx) => { obj[col] = values[idx] })
+                          return obj
+                        })
+                        const supabase = createClient()
+                        const { error } = await supabase.from("qcc_users").insert(users)
+                        if (error) { toast.error("Error importing users: " + error.message) }
+                        else { toast.success("Users imported successfully!"); loadUsers() }
+                      }}
+                    />
+                  </label>
+                </Button>
+              </>
+            )}
 
             <div className="flex-1" />
 
@@ -795,18 +804,20 @@ export function UserManagement() {
               {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </Button>
 
-            <Button
-              size="sm"
-              onClick={() => {
-                setEditingUser(null)
-                setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
-                setDialogOpen(true)
-              }}
-              className="gap-2 bg-primary hover:bg-primary/90"
-            >
-              <Plus className="h-4 w-4" />
-              Add User
-            </Button>
+            {!staffMode && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingUser(null)
+                  setFormData({ full_name:"", email:"", employee_id:"", role_id:"", location_id:"", department:"", password:"" })
+                  setDialogOpen(true)
+                }}
+                className="gap-2 bg-primary hover:bg-primary/90"
+              >
+                <Plus className="h-4 w-4" />
+                Add User
+              </Button>
+            )}
           </div>
         </div>
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -827,23 +838,29 @@ export function UserManagement() {
                 </div>
               </DialogHeader>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {staffMode && editingUser && (
+                  <div className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
+                    Name, email, and employee ID cannot be changed. You can update location, region, and status.
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="full_name" className="text-sm font-medium flex items-center gap-2">
                     <Users className="h-4 w-4 text-muted-foreground" />
-                    Full Name *
+                    Full Name {!staffMode && '*'}
                   </Label>
                   <Input
                     id="full_name"
                     value={formData.full_name}
                     onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required
+                    required={!staffMode}
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="email" className="text-sm font-medium flex items-center gap-2">
                     <Mail className="h-4 w-4 text-muted-foreground" />
-                    Email *
+                    Email {!staffMode && '*'}
                   </Label>
                   <Input
                     id="email"
@@ -851,20 +868,22 @@ export function UserManagement() {
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required
+                    required={!staffMode}
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="employee_id" className="text-sm font-medium flex items-center gap-2">
                     <IdCard className="h-4 w-4 text-muted-foreground" />
-                    Employee ID *
+                    Employee ID {!staffMode && '*'}
                   </Label>
                   <Input
                     id="employee_id"
                     value={formData.employee_id}
                     onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })}
                     className="bg-background/50 border-border/50 focus:bg-background transition-colors"
-                    required
+                    required={!staffMode}
+                    disabled={staffMode && !!editingUser}
                   />
                 </div>
                 <div className="space-y-2">

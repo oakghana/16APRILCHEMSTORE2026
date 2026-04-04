@@ -1092,7 +1092,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                             <ModernStaffUsageDashboard />
                           </TabsContent>
                           <TabsContent value="staff-list" className="mt-4">
-                            <UserManagement />
+                            <UserManagement staffMode={true} />
                           </TabsContent>
                         </Tabs>
                       </div>
