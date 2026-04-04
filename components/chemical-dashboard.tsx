@@ -845,6 +845,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               {/* Security Officer has read-only access */}
               {isSecurityOfficer && (
                 <>
+                  <TabsContent value="confirmations" className="mt-0 space-y-4">
+                    <IssuanceConfirmation />
+                  </TabsContent>
                   <TabsContent value="chemicals-inventory" className="mt-0 space-y-4">
                     <ChemicalList
                       searchTerm={debouncedSearchTerm}
@@ -879,11 +882,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {/* District Officer has notifications, stock, approval workflow tabs */}
+              {/* District Officer has notifications, confirmations, stock, approval workflow tabs */}
               {isDistrictOfficer && (
                 <>
                   <TabsContent value="notifications" className="mt-0 space-y-4">
                     <ModernNotificationSystem />
+                  </TabsContent>
+                  <TabsContent value="confirmations" className="mt-0 space-y-4">
+                    <IssuanceConfirmation />
                   </TabsContent>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
@@ -905,11 +911,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   </TabsContent>
                 </>
               )}
-              {/* Zonal Officer has notifications, stock, transfers, approvals, and requisitions tabs */}
+              {/* Zonal Officer has notifications, confirmations, stock, transfers, approvals, and requisitions tabs */}
               {isZonalOfficer && (
                 <>
                   <TabsContent value="notifications" className="mt-0 space-y-4">
                     <ModernNotificationSystem />
+                  </TabsContent>
+                  <TabsContent value="confirmations" className="mt-0 space-y-4">
+                    <IssuanceConfirmation />
                   </TabsContent>
                   <TabsContent value="stock-levels" className="mt-0 space-y-4">
                     <StaffStockDashboard />
@@ -941,6 +950,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {isRegionalManager && (
                     <TabsContent value="stock-levels" className="mt-0 space-y-4">
                       <StaffStockDashboard />
+                    </TabsContent>
+                  )}
+
+                  {/* Confirmations — Regional Manager */}
+                  {isRegionalManager && (
+                    <TabsContent value="confirmations" className="mt-0 space-y-4">
+                      <IssuanceConfirmation />
                     </TabsContent>
                   )}
 

@@ -179,7 +179,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 7. Deduct stock from chemical_stock
+    // 7. Deduct stock from chemical_stock (issuing location)
     const stockErrors: string[] = []
     for (const it of items) {
       if (!it.chemical_id || !it.issued_qty) continue
@@ -222,6 +222,52 @@ export async function POST(req: Request) {
             .from('chemical_stock')
             .update({ current_stock: newStock, last_updated: new Date().toISOString() })
             .eq('id', anyStock.id)
+        }
+      }
+    }
+
+    // 7b. CREATE PENDING STOCK for receiving location (until confirmation)
+    // This ensures receiving location sees the stock but cannot use it until confirmed
+    if (destinationLocationId) {
+      for (const it of items) {
+        if (!it.chemical_id || !it.issued_qty) continue
+
+        const { data: receivingStock } = await supabase
+          .from('chemical_stock')
+          .select('id, pending_stock')
+          .eq('chemical_id', it.chemical_id)
+          .eq('location_id', destinationLocationId)
+          .maybeSingle()
+
+        if (receivingStock) {
+          // Update pending_stock if row exists
+          const { error: pendingErr } = await supabase
+            .from('chemical_stock')
+            .update({
+              pending_stock: (receivingStock.pending_stock || 0) + it.issued_qty,
+              last_updated: new Date().toISOString()
+            })
+            .eq('id', receivingStock.id)
+
+          if (pendingErr) {
+            console.error('[v0] Error updating pending_stock:', pendingErr)
+          }
+        } else {
+          // Create new row with pending_stock only (active_stock = 0)
+          const { error: createErr } = await supabase
+            .from('chemical_stock')
+            .insert({
+              chemical_id: it.chemical_id,
+              location_id: destinationLocationId,
+              current_stock: 0,
+              minimum_stock: 0,
+              pending_stock: it.issued_qty,
+              last_updated: new Date().toISOString()
+            })
+
+          if (createErr) {
+            console.error('[v0] Error creating pending_stock:', createErr)
+          }
         }
       }
     }

@@ -31,7 +31,6 @@ import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatCurrency } from "@/lib/utils/currency"
-import { transferStock } from "@/lib/stock-transaction-processor"
 
 interface PendingConfirmation {
   id: number
@@ -356,85 +355,40 @@ export function IssuanceConfirmation() {
 
     try {
       setLoading(true)
-      const supabase = createClient()
 
       console.log("[v0] Confirming issuance:", selectedIssuance.id, "selected issuance:", selectedIssuance)
 
-      // Update issuance confirmation status
+      // Call the new issuance confirmation API which handles pending_stock -> current_stock transfer
+      const response = await fetch('/api/issuance/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          issuanceId: selectedIssuance.issuance_id || selectedIssuance.id,
+          receivingLocationId: user.location_id,
+          confirmedBy: user.id
+        })
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to confirm issuance')
+      }
+
+      console.log("[v0] Issuance confirmation API response:", result)
+
+      // Update issuance confirmation status for backward compatibility
+      const supabase = createClient()
       const { error: updateError } = await supabase
         .from("chemical_issuances")
         .update({
           confirmed: true,
+          confirmed_at: new Date().toISOString()
         })
         .eq("id", selectedIssuance.id)
 
       if (updateError) {
         console.error("[v0] Update error:", updateError)
-        throw updateError
-      }
-
-      console.log("[v0] Issuance updated to confirmed")
-
-      // Now deduct from sender's stock and add to receiver's stock
-      // Get chemical and location info
-      const { data: issuanceData, error: fetchError } = await supabase
-        .from("chemical_issuances")
-        .select("chemical_id, from_location_id, to_location_id, number_of_units")
-        .eq("id", selectedIssuance.id)
-        .single()
-
-      if (fetchError) {
-        console.error("[v0] Fetch error:", fetchError)
-      }
-
-      if (issuanceData) {
-        // Transfer stock from sender to receiver using stock transaction processor
-        // Wrap in try-catch so stock errors don't block confirmation
-        try {
-          console.log('[v0] Stock transfer params:', {
-            chemical_id: issuanceData.chemical_id,
-            from_location_id: issuanceData.from_location_id,
-            to_location_id: issuanceData.to_location_id,
-            units: issuanceData.number_of_units,
-            user_id: user?.id
-          })
-          
-          const result = await transferStock(
-            issuanceData.chemical_id.toString(),
-            issuanceData.from_location_id.toString(),
-            issuanceData.to_location_id.toString(),
-            issuanceData.number_of_units,
-            user?.id?.toString() || "0",
-            selectedIssuance.id.toString()
-          )
-          
-          if (!result.success) {
-            console.error("[v0] Stock transfer failed:", result.error)
-          } else {
-            console.log("[v0] Stock transferred successfully. Previous:", result.previous_stock, "New:", result.new_stock)
-          }
-        } catch (stockErr) {
-          console.error("[v0] Stock transfer error (non-blocking):", stockErr)
-        }
-      }
-
-      // Mark the chemical_requisition as fully 'inactive' now that receipt is confirmed.
-      // Find the requisition by requisition_number from the issuance record.
-      // Wrap in try-catch so errors don't block confirmation
-      try {
-        if (selectedIssuance.requisition_number) {
-          const { error: reqStatusError } = await supabase
-            .from("chemical_requisitions")
-            .update({ status: "inactive", updated_at: new Date().toISOString() })
-            .eq("requisition_number", selectedIssuance.requisition_number)
-            .eq("status", "issued") // only update if still in 'issued' state
-
-          if (reqStatusError) {
-            console.error("[v0] Error finalizing requisition status:", reqStatusError)
-          }
-        }
-      } catch (reqErr) {
-        console.error("[v0] Requisition update error (non-blocking):", reqErr)
       }
 
       // Create notification for the issuer (non-blocking)
@@ -473,7 +427,7 @@ export function IssuanceConfirmation() {
       console.log("[v0] Issuance confirmation complete")
 
       toast.success("Issuance confirmed successfully!", {
-        description: `Stock has been updated for ${selectedIssuance.chemical_name}`,
+        description: `Stock has been credited to ${user.location_name} for ${selectedIssuance.chemical_name}`,
       })
 
       setConfirmDialogOpen(false)
