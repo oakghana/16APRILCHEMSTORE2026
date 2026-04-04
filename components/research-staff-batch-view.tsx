@@ -210,8 +210,33 @@ export function ResearchStaffBatchView() {
       }
 
       toast.success('Preparation rates submitted successfully')
+      
+      // Immediately update local state to move item from pending to completed
+      if (selectedInspection) {
+        setInspections(prev =>
+          prev.map(insp =>
+            insp.id === selectedInspection.id
+              ? { ...insp, prep_rates: rateForm.preparation_rate ? [{ preparation_rate: rateForm.preparation_rate } as any] : insp.prep_rates }
+              : insp
+          )
+        )
+      }
+      
       setRateDialogOpen(false)
+      setSelectedInspection(null)
       setActiveTab('completed')
+      
+      // Reset form for next use
+      setRateForm({
+        preparation_rate: '',
+        rate_unit: 'ml/L',
+        dilution_ratio: '',
+        concentration_percentage: '',
+        application_method: '',
+        research_notes: '',
+      })
+      
+      // Fetch fresh data to ensure DB consistency
       fetchInspections()
     } catch (err: any) {
       toast.error(err?.message || 'Failed to submit rates')
@@ -257,8 +282,17 @@ export function ResearchStaffBatchView() {
 
   // For Research Staff: "pending" means no rates submitted yet,
   // "completed" means rates have been submitted (regardless of overall inspection status)
-  const pendingInspections = inspections.filter(i => i && !hasSubmittedRate(i))
-  const completedInspections = inspections.filter(i => i && hasSubmittedRate(i))
+  const pendingInspections = inspections.filter(i => {
+    if (!i) return false
+    const hasRate = (i.prep_rates?.length || 0) > 0
+    return !hasRate
+  })
+  
+  const completedInspections = inspections.filter(i => {
+    if (!i) return false
+    const hasRate = (i.prep_rates?.length || 0) > 0
+    return hasRate
+  })
 
   const statusColor = (status: string) => {
     if (status === 'completed') return 'bg-emerald-100 text-emerald-800 border-emerald-300'
