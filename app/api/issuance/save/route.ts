@@ -39,8 +39,47 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No items to issue' }, { status: 400 })
     }
 
-    // 1. Generate voucher number if not provided
-    const voucherNum = sivNumber?.trim() || `QC${Date.now().toString().slice(-6)}`
+    // 1. Generate a guaranteed-unique voucher number.
+    // If the same requisition already has a voucher, reuse it (idempotent retry).
+    if (requisitionId) {
+      const { data: existing } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('voucher_number')
+        .eq('requisition_id', requisitionId)
+        .maybeSingle()
+      if (existing?.voucher_number) {
+        // Already issued — return the existing record instead of inserting a duplicate
+        return NextResponse.json({ voucher_number: existing.voucher_number, already_issued: true })
+      }
+    }
+
+    // Build a fresh unique number: prefix from location code + auto-incrementing suffix
+    let voucherNum = sivNumber?.trim() || ''
+    if (!voucherNum) {
+      // Derive a short prefix from the issuing location name (first 2 chars, uppercase)
+      const prefix = (issuingLocationName || 'QC').slice(0, 2).toUpperCase().replace(/\s/g, '')
+      const { data: latest } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('voucher_number')
+        .ilike('voucher_number', `${prefix}-%`)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const lastNum = latest?.voucher_number
+        ? parseInt(latest.voucher_number.split('-').pop() || '0', 10)
+        : 0
+      voucherNum = `${prefix}-${lastNum + 1}`
+    }
+
+    // Ensure uniqueness even when client supplies a number — append timestamp suffix on collision
+    const { data: conflict } = await supabase
+      .from('store_issue_vouchers_new')
+      .select('id')
+      .eq('voucher_number', voucherNum)
+      .maybeSingle()
+    if (conflict) {
+      voucherNum = `${voucherNum}-${Date.now().toString().slice(-5)}`
+    }
 
     // 2. Calculate totals
     const totalGhc = items.reduce((s: number, it: any) => s + (it.issued_qty * it.rate_ghc), 0)
@@ -70,9 +109,29 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: vErr.message }, { status: 500 })
     }
 
-    // 4. Insert issuance_items rows linked to the voucher
+    // 4. Insert issuance_records row (parent for issuance_items FK)
+    const { data: issuanceRecord, error: irErr } = await supabase
+      .from('issuance_records')
+      .insert({
+        requisition_id: requisitionId || null,
+        issued_by_id: issuedByUserId || null,
+        issued_location_id: issuingLocationId || null,
+        issue_voucher_number: voucherNum,
+        issued_date: new Date().toISOString(),
+        total_amount: Math.round(totalGhc * 100) / 100,
+        status: 'issued',
+      })
+      .select('id')
+      .single()
+
+    if (irErr) {
+      console.error('[v0] insert issuance_records error:', irErr)
+      return NextResponse.json({ error: irErr.message }, { status: 500 })
+    }
+
+    // 5. Insert issuance_items rows linked to the issuance_record (not the voucher)
     const issuanceItemRows = items.map((it: any) => ({
-      issuance_id: voucher.id,
+      issuance_id: issuanceRecord.id,
       chemical_id: it.chemical_id,
       quantity_issued: it.issued_qty,
       unit_rate: it.rate_ghc || 0,
@@ -89,7 +148,8 @@ export async function POST(req: Request) {
       console.error('[v0] insert issuance_items error:', itemsErr)
     }
 
-    // 5. Insert staff_issuances rows (one per chemical item)
+    // 6. Insert staff_issuances rows (one per chemical item)
+    // Note: staff_issuances has no batch_number column — stored in siv_number/notes instead
     for (const it of items) {
       const { error: siErr } = await supabase
         .from('staff_issuances')
@@ -108,8 +168,10 @@ export async function POST(req: Request) {
           requisition_number: requisitionNumber || '',
           issue_to_station: issuingLocationName || '',
           from_location_id: issuingLocationId || null,
-          batch_number: it.batch_number || batchNumber || '',
-          notes: additionalNotes || '',
+          notes: [
+            additionalNotes,
+            it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
+          ].filter(Boolean).join(' | ') || '',
           status: 'active',
         })
       if (siErr) {
@@ -117,7 +179,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 6. Deduct stock from chemical_stock
+    // 7. Deduct stock from chemical_stock
     const stockErrors: string[] = []
     for (const it of items) {
       if (!it.chemical_id || !it.issued_qty) continue

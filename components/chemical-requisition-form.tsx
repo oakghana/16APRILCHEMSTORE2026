@@ -19,8 +19,9 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save } from 'lucide-react'
 import { toast } from 'sonner'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
 import { ConfirmChemicalReceiptModal } from '@/components/confirm-chemical-receipt-modal'
 
@@ -54,6 +55,16 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [selectedRequisitionForIssuance, setSelectedRequisitionForIssuance] = useState<any>(null)
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false)
   const [selectedRequisitionForConfirm, setSelectedRequisitionForConfirm] = useState<any>(null)
+
+  // Edit & Delete state
+  const [editModalOpen, setEditModalOpen] = useState(false)
+  const [editingReq, setEditingReq] = useState<any>(null)
+  const [editItems, setEditItems] = useState<any[]>([])
+  const [editPurpose, setEditPurpose] = useState('immediate_use')
+  const [editNotes, setEditNotes] = useState('')
+  const [isSavingEdit, setIsSavingEdit] = useState(false)
+  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
+  const [isDeletingReq, setIsDeletingReq] = useState(false)
 
   const [formData, setFormData] = useState({
     department: '',
@@ -399,6 +410,81 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     }
   }
 
+  // ── Edit & Delete handlers ─────────────────────────────────────────────
+  const openEditModal = async (req: any) => {
+    setEditingReq(req)
+    setEditPurpose(req.purpose || 'immediate_use')
+    setEditNotes(req.notes || '')
+    // Fetch existing items for this requisition
+    const { data: existingItems } = await supabase
+      .from('requisition_items')
+      .select('chemical_id, quantity_requested, works_order_no')
+      .eq('requisition_id', req.id)
+    setEditItems(
+      (existingItems || []).map((it: any) => ({
+        chemical_id: String(it.chemical_id),
+        quantity: String(it.quantity_requested),
+        works_order_no: it.works_order_no || '',
+      }))
+    )
+    setEditModalOpen(true)
+  }
+
+  const handleSaveEdit = async () => {
+    if (!editingReq) return
+    const activeItems = editItems.filter(i => i.chemical_id && Number(i.quantity) > 0)
+    if (activeItems.length === 0) {
+      toast.error('Add at least one chemical item with a valid quantity')
+      return
+    }
+    setIsSavingEdit(true)
+    try {
+      // Update header
+      const { error: headerErr } = await supabase
+        .from('chemical_requisitions')
+        .update({ purpose: editPurpose, notes: editNotes, updated_at: new Date().toISOString() })
+        .eq('id', editingReq.id)
+      if (headerErr) throw headerErr
+
+      // Replace items: delete old, insert new
+      await supabase.from('requisition_items').delete().eq('requisition_id', editingReq.id)
+      const newItems = activeItems.map(it => ({
+        requisition_id: editingReq.id,
+        chemical_id: parseInt(it.chemical_id),
+        quantity_requested: parseFloat(it.quantity),
+        works_order_no: it.works_order_no || null,
+        stock_on_hand: chemicals.find(c => c.id === parseInt(it.chemical_id))?.stock ?? 0,
+      }))
+      const { error: itemsErr } = await supabase.from('requisition_items').insert(newItems)
+      if (itemsErr) throw itemsErr
+
+      toast.success(`Requisition ${editingReq.requisition_number} updated successfully`)
+      setEditModalOpen(false)
+      setEditingReq(null)
+      fetchMyRequisitions(user.id, user.user_roles?.name)
+    } catch (err: any) {
+      toast.error('Failed to save changes: ' + (err?.message || 'Unknown error'))
+    } finally {
+      setIsSavingEdit(false)
+    }
+  }
+
+  const handleDeleteRequisition = async (reqId: number, reqNumber: string) => {
+    setIsDeletingReq(true)
+    try {
+      await supabase.from('requisition_items').delete().eq('requisition_id', reqId)
+      const { error } = await supabase.from('chemical_requisitions').delete().eq('id', reqId)
+      if (error) throw error
+      toast.success(`Requisition ${reqNumber} deleted`)
+      setDeleteConfirmId(null)
+      fetchMyRequisitions(user.id, user.user_roles?.name)
+    } catch (err: any) {
+      toast.error('Failed to delete: ' + (err?.message || 'Unknown error'))
+    } finally {
+      setIsDeletingReq(false)
+    }
+  }
+
   const handleSubmitRequisition = async () => {
     if (!formData.officer_name.trim()) {
       toast.error('Officer name is required')
@@ -712,9 +798,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
                     const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
-                    // Requester can confirm receipt when status is 'issued' and they are the requester
+                    // The "Confirm Receipt" button must ONLY appear for the receiving officer —
+                    // never for the store keeper who performed the issuance.
                     const isRequester = req.requested_by === user?.id
-                    const canConfirmReceipt = isIssued && !isConfirmed && isRequester
+                    const isIssuingStoreKeeper =
+                      (req.regional_store_keeper_id && req.regional_store_keeper_id === user?.id) ||
+                      (req.district_store_keeper_id && req.district_store_keeper_id === user?.id)
+                    const canConfirmReceipt = isIssued && !isConfirmed && isRequester && !isIssuingStoreKeeper
                     const canIssue = isApproved && !isIssued && !isConfirmed
 
                     const shouldRenderIssueButton = [
@@ -748,7 +838,31 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                               {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1">
+                            {/* Edit button: available to requester or issuing store keeper on any non-completed req */}
+                            {!isConfirmed && (isRequester || isIssuingStoreKeeper) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                title="Edit requisition"
+                                onClick={(e) => { e.stopPropagation(); openEditModal(req) }}
+                              >
+                                <Edit2 className="h-3 w-3" />
+                              </Button>
+                            )}
+                            {/* Delete button: only for own pending requests not yet in approval chain */}
+                            {req.status === 'pending' && isRequester && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
+                                title="Delete requisition"
+                                onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(req.id) }}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="ghost"
@@ -757,10 +871,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                                 // Download PDF logic
                               }}
                               title="Download PDF"
+                              className="h-7 w-7 p-0"
                             >
                               <Download className="h-3 w-3" />
                             </Button>
-                            <Badge variant={statusVariant(req.status)}>
+                            <Badge variant={statusVariant(req.status)} className="text-xs">
                               {req.status}
                             </Badge>
                           </div>
@@ -795,8 +910,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             Confirm Receipt
                           </Button>
                         )}
+                        {/* Issuing store keeper sees a status label, not a confirm button */}
+                        {isIssued && !isConfirmed && isIssuingStoreKeeper && (
+                          <Badge className="mt-2 w-full justify-center" variant="outline">
+                            Issued — Awaiting Receiver Confirmation
+                          </Badge>
+                        )}
                         {/* Show issued status when waiting for confirmation (not the requester) */}
-                        {isIssued && !isConfirmed && !canConfirmReceipt && (
+                        {isIssued && !isConfirmed && !canConfirmReceipt && !isIssuingStoreKeeper && (
                           <Badge className="mt-2" variant="outline">
                             Issued - Awaiting Confirmation
                           </Badge>
@@ -856,6 +977,171 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           }
         }}
       />
+
+      {/* ── Edit Requisition Modal ─────────────────────────────────── */}
+      <Dialog open={editModalOpen} onOpenChange={(o) => { if (!o) { setEditModalOpen(false); setEditingReq(null) } }}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit2 className="h-4 w-4" />
+              Edit Requisition — {editingReq?.requisition_number}
+            </DialogTitle>
+            <DialogDescription>
+              Update the chemical items, purpose, or notes. Only pending requisitions can be edited.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            {/* Purpose */}
+            <div className="space-y-1.5">
+              <Label>Purpose</Label>
+              <Select value={editPurpose} onValueChange={setEditPurpose}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="immediate_use">For immediate use</SelectItem>
+                  <SelectItem value="stock_replenish">Stock replenishment</SelectItem>
+                  <SelectItem value="another_store">Transfer to another store</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Chemical Items */}
+            <div className="space-y-2">
+              <Label>Chemical Items</Label>
+              {editItems.map((item, idx) => {
+                const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
+                return (
+                  <div key={idx} className="flex gap-3 items-end border rounded-md p-3">
+                    <div className="flex-1 space-y-1">
+                      <Label className="text-xs text-muted-foreground">Chemical</Label>
+                      <Select
+                        value={item.chemical_id}
+                        onValueChange={(v) => {
+                          const updated = [...editItems]
+                          updated[idx].chemical_id = v
+                          setEditItems(updated)
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select chemical" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {chemicals.map(c => (
+                            <SelectItem key={c.id} value={String(c.id)}>
+                              {c.name} (Stock: {c.stock} {c.measurement_unit})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="w-24 space-y-1">
+                      <Label className="text-xs text-muted-foreground">
+                        Qty {selectedChem ? `(${selectedChem.measurement_unit})` : ''}
+                      </Label>
+                      <Input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const updated = [...editItems]
+                          updated[idx].quantity = e.target.value
+                          setEditItems(updated)
+                        }}
+                        placeholder="0"
+                      />
+                    </div>
+                    <div className="w-28 space-y-1">
+                      <Label className="text-xs text-muted-foreground">Works Order #</Label>
+                      <Input
+                        value={item.works_order_no}
+                        onChange={(e) => {
+                          const updated = [...editItems]
+                          updated[idx].works_order_no = e.target.value
+                          setEditItems(updated)
+                        }}
+                        placeholder="Optional"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-9 w-9 p-0 text-muted-foreground hover:text-red-600 flex-shrink-0"
+                      onClick={() => setEditItems(editItems.filter((_, i) => i !== idx))}
+                      disabled={editItems.length === 1}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )
+              })}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => setEditItems([...editItems, { chemical_id: '', quantity: '', works_order_no: '' }])}
+              >
+                <Plus className="h-4 w-4" />
+                Add Item
+              </Button>
+            </div>
+
+            {/* Notes */}
+            <div className="space-y-1.5">
+              <Label>Notes</Label>
+              <Textarea
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+                placeholder="Any special instructions or notes..."
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setEditModalOpen(false); setEditingReq(null) }} disabled={isSavingEdit}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveEdit} disabled={isSavingEdit} className="gap-2">
+              {isSavingEdit ? (
+                <><Loader2 className="h-4 w-4 animate-spin" /> Saving...</>
+              ) : (
+                <><Save className="h-4 w-4" /> Save Changes</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Delete Confirmation Dialog ─────────────────────────────── */}
+      <Dialog open={deleteConfirmId !== null} onOpenChange={(o) => { if (!o) setDeleteConfirmId(null) }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Delete Requisition</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete this requisition? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeleteConfirmId(null)} disabled={isDeletingReq}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={isDeletingReq}
+              onClick={() => {
+                const req = requisitions.find((r: any) => r.id === deleteConfirmId)
+                if (req) handleDeleteRequisition(req.id, req.requisition_number)
+              }}
+            >
+              {isDeletingReq ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting...</> : 'Delete'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
