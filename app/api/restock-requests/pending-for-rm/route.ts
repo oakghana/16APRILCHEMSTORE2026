@@ -25,8 +25,9 @@ export async function POST(req: Request) {
       .select(`
         *,
         requesting_officer:requesting_officer_id(full_name),
-        requesting_location:requesting_location_id(name, type),
-        chemical:chemical_id(name, measurement_unit)
+        requesting_location:requesting_location_id(name, type, region_id),
+        chemical:chemical_id(name, measurement_unit),
+        region:requesting_location!inner(qcc_regions(name))
       `)
       .eq('regional_manager_id', userId)
       .eq('regional_status', 'pending')
@@ -46,12 +47,18 @@ export async function POST(req: Request) {
       ...r,
       id: r.id,
       type: 'restock_request',
+      request_type: 'restock_request',
       requester_name: r.requesting_officer?.full_name || 'Unknown',
       requester_role: 'District Officer', // We know restock requests come from district
       location_name: r.requesting_location?.name || 'Unknown',
       location_type: r.requesting_location?.type || '',
+      region_name: r.requesting_location?.qcc_regions?.name || 'Unknown',
+      requester_location_id: r.requesting_location_id,
       chemical_name: r.chemical?.name || 'Unknown',
       status: r.regional_status || 'pending',
+      regional_status: r.regional_status,
+      ho_status: r.ho_status,
+      created_at: r.created_at,
       current_stage: 'Regional Manager Review',
       next_approver: 'Regional Manager',
       approval_notes: r.regional_notes || '',

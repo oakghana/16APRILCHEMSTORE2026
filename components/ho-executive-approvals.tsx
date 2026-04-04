@@ -298,7 +298,6 @@ export function HOExecutiveApprovals() {
           location_name: w.location?.name || "Unknown",
           region_name: w.location?.qcc_regions?.name || "Unknown"
         }))
-        
         // CRITICAL: Add restock requests if Regional Manager
         if (isRegionalManager) {
           console.log("[v0] RM loading restock requests with regional_manager_id:", user?.id)
@@ -312,19 +311,24 @@ export function HOExecutiveApprovals() {
               }),
             })
             const json = await res.json()
-            console.log("[v0] Restock API response:", json.restock_requests?.length || 0, "error:", json.error)
+            console.log("[v0] Restock API response status:", res.status, "requests:", json.restock_requests?.length || 0, "error:", json.error)
             
-            if (res.ok && json.restock_requests) {
+            if (res.ok && json.restock_requests && Array.isArray(json.restock_requests)) {
               const mappedRestockRequests = json.restock_requests.map((r: any) => ({
                 ...r,
                 request_type: "restock_request",
                 requester_role: r.requester_role || "District Officer",
-                status: r.regional_status || "pending"
+                status: r.regional_status || "pending",
+                regional_status: r.regional_status || "pending",
+                ho_status: r.ho_status || "pending",
+                created_at: r.created_at,
+                id: r.id,
               }))
+              console.log("[v0] Mapped restock requests:", mappedRestockRequests.length, "sample:", mappedRestockRequests[0])
               mappedWorkflows.push(...mappedRestockRequests)
-              console.log("[v0] Added restock requests to workflow, total now:", mappedWorkflows.length)
+              console.log("[v0] Total workflow items now:", mappedWorkflows.length)
             } else {
-              console.error("[v0] Error from restock API:", json.error)
+              console.error("[v0] Error from restock API or invalid response:", json.error)
             }
           } catch (restockErr) {
             console.error("[v0] Error fetching restock requests:", restockErr)
