@@ -46,7 +46,7 @@ export async function GET(req: NextRequest) {
             safety_notes
           )
         )
-      `)
+      `, { count: 'exact' })
       .order('created_at', { ascending: false })
       .limit(roleHOTracker ? 100 : 20)
 
@@ -55,10 +55,15 @@ export async function GET(req: NextRequest) {
       query = query.eq('requested_by', parseInt(userId, 10))
     }
 
-    const { data, error } = await query
+    const { data, error, count } = await query
     if (error) throw error
 
-    return NextResponse.json(data || [])
+    // Add cache headers for better performance
+    const response = NextResponse.json({ data: data || [], count: count || 0 })
+    response.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120')
+    response.headers.set('X-Response-Time', new Date().toISOString())
+    
+    return response
   } catch (error: any) {
     console.error('[requisitions/list] Error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
