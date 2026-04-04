@@ -762,18 +762,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
-                        <TabsTrigger value="chemicals-inventory" className="text-xs md:text-sm py-2">
+                        <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
                           <Package className="h-3 w-3 mr-1" />
-                          Chemical Inventory
-                        </TabsTrigger>
-                        <TabsTrigger value="inventory-management" className="text-xs md:text-sm py-2">
-                          Inventory Management
+                          Chemical & Inventory
                         </TabsTrigger>
                         <TabsTrigger value="suppliers" className="text-xs md:text-sm py-2">
                           Suppliers
-                        </TabsTrigger>
-                        <TabsTrigger value="chemicals" className="text-xs md:text-sm py-2">
-                          Chemicals
                         </TabsTrigger>
                         <TabsTrigger value="users" className="text-xs md:text-sm py-2">
                           Users
@@ -1093,100 +1087,128 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsContent>
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">
-                        <Card className="shadow-sm border-gray-200">
-                          <CardHeader>
-                            <CardTitle className="flex items-center gap-2">
-                              <Package className="h-5 w-5 text-primary" />
-                              Chemical Management
-                            </CardTitle>
-                            <CardDescription>Manage chemical catalog and specifications</CardDescription>
-                            <div className="flex gap-2 mt-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={async () => {
-                                  const supabase = createClient();
-                                  const { data, error } = await supabase.from("chemicals").select("*");
-                                  if (error) {
-                                    alert("Error exporting chemicals: " + error.message);
-                                    return;
-                                  }
-                                  const csvRows = [
-                                    ["id", "name", "measurement_unit", "description", "safety_notes", "active", "created_at", "updated_at"],
-                                    ...(data || []).map((c) => [
-                                      c.id,
-                                      c.name,
-                                      c.measurement_unit,
-                                      c.description,
-                                      c.safety_notes,
-                                      c.active,
-                                      c.created_at,
-                                      c.updated_at,
-                                    ]),
-                                  ];
-                                  const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
-                                  const blob = new Blob([csvContent], { type: "text/csv" });
-                                  const url = window.URL.createObjectURL(blob);
-                                  const a = document.createElement("a");
-                                  a.href = url;
-                                  a.download = "chemicals.csv";
-                                  document.body.appendChild(a);
-                                  a.click();
-                                  document.body.removeChild(a);
-                                  window.URL.revokeObjectURL(url);
-                                }}
-                              >
-                                Export CSV
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                asChild
-                              >
-                                <label>
-                                  Import CSV
-                                  <input
-                                    type="file"
-                                    accept=".csv"
-                                    style={{ display: "none" }}
-                                    onChange={async (e) => {
-                                      const file = e.target.files?.[0];
-                                      if (!file) return;
-                                      const text = await file.text();
-                                      const lines = text.split("\n").filter(Boolean);
-                                      const [header, ...rows] = lines;
-                                      const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
-                                      const chemicals = rows.map((row) => {
-                                        const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
-                                        const obj = {};
-                                        columns.forEach((col, idx) => {
-                                          obj[col] = values[idx];
-                                        });
-                                        return obj;
-                                      });
-                                      const supabase = createClient();
-                                      const { error } = await supabase.from("chemicals").insert(chemicals);
-                                      if (error) {
-                                        alert("Error importing chemicals: " + error.message);
-                                      } else {
-                                        alert("Chemicals imported successfully!");
-                                        loadDashboardStats();
-                                      }
-                                    }}
-                                  />
-                                </label>
-                              </Button>
-                            </div>
-                          </CardHeader>
-                          <CardContent>
+                        <Tabs defaultValue="inventory" className="w-full">
+                          <TabsList className="mb-4">
+                            <TabsTrigger value="inventory" className="text-xs md:text-sm">
+                              <Package className="h-3 w-3 mr-1" />
+                              Inventory Overview
+                            </TabsTrigger>
+                            <TabsTrigger value="manage" className="text-xs md:text-sm">
+                              Manage Chemicals
+                            </TabsTrigger>
+                            <TabsTrigger value="stock" className="text-xs md:text-sm">
+                              Stock Management
+                            </TabsTrigger>
+                          </TabsList>
+
+                          <TabsContent value="inventory" className="mt-0">
                             <ChemicalList
-                              searchTerm={searchTerm}
+                              searchTerm={debouncedSearchTerm}
                               onStatsUpdate={loadDashboardStats}
-                              showAddDialog={showAddDialog}
-                              setShowAddDialog={setShowAddDialog}
                             />
-                          </CardContent>
-                        </Card>
+                          </TabsContent>
+
+                          <TabsContent value="manage" className="mt-0">
+                            <Card className="shadow-sm border-gray-200">
+                              <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                  <Package className="h-5 w-5 text-primary" />
+                                  Chemical Management
+                                </CardTitle>
+                                <CardDescription>Manage chemical catalog, add/edit chemicals, and import/export data</CardDescription>
+                                <div className="flex gap-2 mt-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={async () => {
+                                      const supabase = createClient();
+                                      const { data, error } = await supabase.from("chemicals").select("*");
+                                      if (error) {
+                                        alert("Error exporting chemicals: " + error.message);
+                                        return;
+                                      }
+                                      const csvRows = [
+                                        ["id", "name", "measurement_unit", "description", "safety_notes", "active", "created_at", "updated_at"],
+                                        ...(data || []).map((c) => [
+                                          c.id,
+                                          c.name,
+                                          c.measurement_unit,
+                                          c.description,
+                                          c.safety_notes,
+                                          c.active,
+                                          c.created_at,
+                                          c.updated_at,
+                                        ]),
+                                      ];
+                                      const csvContent = csvRows.map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+                                      const blob = new Blob([csvContent], { type: "text/csv" });
+                                      const url = window.URL.createObjectURL(blob);
+                                      const a = document.createElement("a");
+                                      a.href = url;
+                                      a.download = "chemicals.csv";
+                                      document.body.appendChild(a);
+                                      a.click();
+                                      document.body.removeChild(a);
+                                      window.URL.revokeObjectURL(url);
+                                    }}
+                                  >
+                                    Export CSV
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    asChild
+                                  >
+                                    <label>
+                                      Import CSV
+                                      <input
+                                        type="file"
+                                        accept=".csv"
+                                        style={{ display: "none" }}
+                                        onChange={async (e) => {
+                                          const file = e.target.files?.[0];
+                                          if (!file) return;
+                                          const text = await file.text();
+                                          const lines = text.split("\n").filter(Boolean);
+                                          const [header, ...rows] = lines;
+                                          const columns = header.split(",").map((h) => h.replace(/"/g, "").trim());
+                                          const chemicals = rows.map((row) => {
+                                            const values = row.split(",").map((v) => v.replace(/"/g, "").trim());
+                                            const obj = {};
+                                            columns.forEach((col, idx) => {
+                                              obj[col] = values[idx];
+                                            });
+                                            return obj;
+                                          });
+                                          const supabase = createClient();
+                                          const { error } = await supabase.from("chemicals").insert(chemicals);
+                                          if (error) {
+                                            alert("Error importing chemicals: " + error.message);
+                                          } else {
+                                            alert("Chemicals imported successfully!");
+                                            loadDashboardStats();
+                                          }
+                                        }}
+                                      />
+                                    </label>
+                                  </Button>
+                                </div>
+                              </CardHeader>
+                              <CardContent>
+                                <ChemicalList
+                                  searchTerm={searchTerm}
+                                  onStatsUpdate={loadDashboardStats}
+                                  showAddDialog={showAddDialog}
+                                  setShowAddDialog={setShowAddDialog}
+                                />
+                              </CardContent>
+                            </Card>
+                          </TabsContent>
+
+                          <TabsContent value="stock" className="mt-0">
+                            <InventoryManagementCombined />
+                          </TabsContent>
+                        </Tabs>
                       </TabsContent>
                     </>
                   )}

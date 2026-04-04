@@ -673,13 +673,18 @@ export function StoreIssueVoucherModal({
                     ) : (
                       staffList.map(staff => (
                         <SelectItem key={staff.id} value={String(staff.id)}>
-                          <div className="flex flex-col items-start">
+                          <div className="flex flex-col items-start gap-0.5">
                             <span className="font-medium">{staff.full_name}</span>
-                            {(staff.role_name || staff.location_name) && (
-                              <span className="text-xs text-muted-foreground">
-                                {[staff.role_name, staff.location_name].filter(Boolean).join(' • ')}
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 text-xs">
+                              {staff.location_name && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">
+                                  {staff.location_name}
+                                </span>
+                              )}
+                              {staff.role_name && (
+                                <span className="text-muted-foreground">{staff.role_name}</span>
+                              )}
+                            </div>
                           </div>
                         </SelectItem>
                       ))

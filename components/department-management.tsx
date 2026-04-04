@@ -98,19 +98,28 @@ export function DepartmentManagement() {
 
     setSubmitting(true)
     try {
-      const { error } = await supabase
+      const insertData = {
+        name: formData.name.trim().toUpperCase(),
+        description: formData.description.trim() || null,
+        is_active: formData.is_active,
+        status: formData.is_active ? 'active' : 'inactive',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }
+
+      const { data, error } = await supabase
         .from("departments")
-        .insert({
-          name: formData.name.trim().toUpperCase(),
-          description: formData.description.trim() || null,
-          is_active: formData.is_active
-        })
+        .insert(insertData)
+        .select()
 
       if (error) {
+        console.error("Department insert error:", error)
         if (error.code === "23505") {
           toast.error("Department already exists")
+        } else if (error.code === "42501") {
+          toast.error("Permission denied. Please contact admin.")
         } else {
-          throw error
+          toast.error(`Failed: ${error.message}`)
         }
         return
       }
@@ -119,9 +128,9 @@ export function DepartmentManagement() {
       setShowAddDialog(false)
       setFormData({ name: "", description: "", is_active: true })
       fetchDepartments()
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error adding department:", error)
-      toast.error("Failed to add department")
+      toast.error(error?.message || "Failed to add department")
     } finally {
       setSubmitting(false)
     }
