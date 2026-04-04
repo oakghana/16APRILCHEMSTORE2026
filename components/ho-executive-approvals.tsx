@@ -211,11 +211,36 @@ export function HOExecutiveApprovals() {
 
       // Filter based on user role
       if (isRegionalManager && userLocationId) {
-        // Regional Manager sees regional_requisition requests from their location with no RM approval yet
-        workflowQuery = workflowQuery
-          .eq("request_type", "regional_requisition")
-          .eq("requester_location_id", userLocationId)
-          .is("regional_manager_approval", null)
+        // Regional Manager sees requisitions from ALL districts in their region
+        // Get the RM's region first, then fetch their location's region ID
+        const { data: rmLocation } = await supabase
+          .from("qcc_locations")
+          .select("region_id, qcc_regions(id, name)")
+          .eq("id", userLocationId)
+          .single()
+
+        const rmRegionId = rmLocation?.region_id
+
+        if (rmRegionId) {
+          // Get all districts/zones in this region
+          const { data: locationsInRegion } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("region_id", rmRegionId)
+
+          const locationIds = locationsInRegion?.map(l => l.id) || []
+          console.log("[v0] RM Region ID:", rmRegionId, "Locations in region:", locationIds)
+
+          // Regional Manager sees:
+          // 1. Only REGIONAL requisitions from any location in their region (NOT district)
+          // 2. With no RM approval yet
+          if (locationIds.length > 0) {
+            workflowQuery = workflowQuery
+              .in("requester_location_id", locationIds)
+              .eq("request_type", "regional_requisition")
+              .is("regional_manager_approval", null)
+          }
+        }
       } else if (isRegionalSK && userLocationId) {
         // Regional Store Keeper sees RM-approved requests from their location not yet processed by RSK
         workflowQuery = workflowQuery
@@ -266,12 +291,49 @@ export function HOExecutiveApprovals() {
       if (wfError) {
         console.error("[v0] Error loading workflow requests:", wfError)
       } else {
+        console.log("[v0] Workflows found:", workflows?.length, "Role:", userRole, "IsRM:", isRegionalManager)
         const mappedWorkflows = (workflows || []).map(w => ({
           ...w,
           requester_name: w.requester?.full_name || "Unknown",
           location_name: w.location?.name || "Unknown",
           region_name: w.location?.qcc_regions?.name || "Unknown"
         }))
+        
+        // CRITICAL: Add restock requests if Regional Manager
+        if (isRegionalManager) {
+          console.log("[v0] RM loading restock requests with regional_manager_id:", user?.id)
+          const { data: restockRequests, error: restockError } = await supabase
+            .from("stock_restock_requests")
+            .select(`
+              *,
+              chemicals(name, measurement_unit),
+              requesting_location:qcc_locations!requesting_location_id(name, type),
+              requesting_officer:qcc_users!requesting_officer_id(full_name, user_roles(name))
+            `)
+            .eq("regional_manager_id", user?.id || 0)
+            .eq("regional_status", "pending")
+            .order("created_at", { ascending: false })
+          
+          console.log("[v0] Restock requests found:", restockRequests?.length, "error:", restockError?.message)
+          
+          if (restockError) {
+            console.error("[v0] Error loading restock requests:", restockError)
+          } else {
+            const mappedRestockRequests = (restockRequests || []).map(r => ({
+              ...r,
+              request_type: "restock_request",
+              requester_name: r.requesting_officer?.full_name || "Unknown",
+              location_name: r.requesting_location?.name || "Unknown",
+              chemical_name: r.chemicals?.name || "Unknown",
+              quantity: r.requested_quantity,
+              unit: r.chemicals?.measurement_unit || r.measurement_unit,
+              reason: r.reason,
+              status: r.regional_status
+            }))
+            mappedWorkflows.push(...mappedRestockRequests)
+          }
+        }
+        
         setWorkflowRequests(mappedWorkflows)
       }
 
@@ -1201,6 +1263,7 @@ export function HOExecutiveApprovals() {
                     <TableBody>
                       {allItems.map((req) => {
                         const isDirect = (req as any)._source === "chemical_requisitions"
+                        const isRestockRequest = req.request_type === "restock_request"
                         const needsHod = (req.request_details as any)?.needs_hod !== false
                         const ur = user?.user_roles?.name
 
@@ -1222,8 +1285,8 @@ export function HOExecutiveApprovals() {
                           directRequesterRole.toLowerCase().includes('regional')
                         )
 
-                        const isRegionalFlow = (!isDirect && req.request_type === "regional_requisition") || isDirectRegional
-                        const isDistrictFlow = (!isDirect && req.request_type === "district_requisition") || isDirectDistrict
+                        const isRegionalFlow = (!isDirect && !isRestockRequest && req.request_type === "regional_requisition") || isDirectRegional
+                        const isDistrictFlow = (!isDirect && !isRestockRequest && req.request_type === "district_requisition") || isDirectDistrict
                         const isHOFlow = (isDirect && !isDirectDistrict && !isDirectRegional) || req.request_type === "ho_staff_requisition"
 
                         // For direct requisitions, derive approval state from column IDs
@@ -1233,9 +1296,16 @@ export function HOExecutiveApprovals() {
                         const districtSKDone = isDirect ? !!(req as any).district_store_keeper_id : req.district_store_keeper_approval === "approved"
                         const regionalManagerDone = isDirect ? !!(req as any).regional_manager_id : req.regional_manager_approval === "approved"
                         const regionalSKDone = isDirect ? !!(req as any).regional_store_keeper_id : req.regional_store_keeper_approval === "approved"
+                        
+                        // For restock requests: check approval status
+                        const restockRMDone = isRestockRequest && req.regional_status === "approved"
+                        const restockHODone = isRestockRequest && req.ho_status === "approved"
+                        const restockSourceAssigned = isRestockRequest && req.status === "source_assigned"
 
                         // Determine if THIS user's approval step is still pending
                         const myApprovalPending =
+                          // Restock request
+                          (ur === "Regional Manager" && isRestockRequest && req.regional_status === "pending") ||
                           // Regional flow
                           (ur === "Regional Manager" && isRegionalFlow && !regionalManagerDone) ||
                           (ur === "Regional Store Keeper" && isRegionalFlow && regionalManagerDone && !regionalSKDone) ||
@@ -1253,7 +1323,9 @@ export function HOExecutiveApprovals() {
                         return (
                         <TableRow key={rowKey}>
                           <TableCell>
-                            {isDirect
+                            {isRestockRequest
+                              ? <Badge variant="outline" className="gap-1 bg-blue-50 text-blue-700 border-blue-200"><Package className="h-3 w-3" />Restock Req</Badge>
+                              : isDirect
                               ? <Badge variant="outline" className="gap-1"><FileText className="h-3 w-3" />Chemical Req</Badge>
                               : getRequestTypeBadge(req.request_type)}
                           </TableCell>
@@ -1279,7 +1351,14 @@ export function HOExecutiveApprovals() {
                           {/* Approval Path column — dynamic step badges per flow type */}
                           <TableCell>
                             <div className="flex items-center gap-1 flex-wrap">
-                              {isDistrictFlow ? (
+                              {isRestockRequest ? (
+                                // Restock Request workflow: RM → HO → Source Assignment
+                                <>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${restockRMDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>RM</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${restockHODone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>HO</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${restockSourceAssigned ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Source</span>
+                                </>
+                              ) : isDistrictFlow ? (
                                 // District workflow: DO → DSK
                                 <>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtOfficerDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO</span>
