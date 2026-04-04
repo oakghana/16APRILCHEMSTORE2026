@@ -196,97 +196,61 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   
   y += 10
   
-  // Table rows
+  // Table rows — one row per item, each showing its own chemical name
   pdf.setFont('times', 'normal')
   pdf.setFontSize(8)
-  
-  const rowHeight = 8
-  const actualItems = data.items?.length || 0
-  
-  // If multiple items, create a summary row with all chemicals listed in small font
-  if (actualItems > 1) {
-    const allChemicals = data.items
-      .map((item: any) => item.description || item.chemical_name || 'Unknown')
-      .join(', ')
-    
-    // Summary row for all chemicals
-    for (let j = 0; j < colWidths.length; j++) {
-      pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
-    }
-    pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
-    pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
-    
-    // Show all chemicals in small font (size 7) for compact display
-    pdf.setFontSize(7)
-    const maxChemLength = 95
-    const chemText = allChemicals.substring(0, maxChemLength)
-    const lines = pdf.splitTextToSize(chemText, colWidths[1] - 4)
-    let lineY = y + 2
-    lines.forEach((line: string) => {
-      if (lineY < y + rowHeight) {
-        pdf.text(line, colStarts[1] + 2, lineY)
-        lineY += 3
-      }
-    })
-    pdf.setFontSize(8)
-    
-    y += rowHeight
-  }
-  
-  // Now show individual items with quantities and rates
-  const numRows = actualItems
+
+  const rowHeight = 10
+  const numRows = data.items?.length || 0
+
   for (let i = 0; i < numRows; i++) {
     const item = data.items?.[i]
-    
+
     // Draw row borders
     for (let j = 0; j < colWidths.length; j++) {
       pdf.rect(colStarts[j], y, colWidths[j], rowHeight)
     }
-    
     pdf.line(colStarts[3] + colWidths[3]/2, y, colStarts[3] + colWidths[3]/2, y + rowHeight)
     pdf.line(colStarts[4] + colWidths[4]/2, y, colStarts[4] + colWidths[4]/2, y + rowHeight)
-    
-    // Fill in data if item exists
+
     if (item) {
       const quantity = item.quantity || item.quantity_figures || 0
-      const description = item.description || item.chemical_name || item.article || ''
+      const description = (item.description || item.chemical_name || item.article || '').toString()
       const rate = item.rate || item.unit_price || item.preparation_rate || 0
-      const creditHead = item.credit_to_head || ''
-      const creditItem = item.credit_to_item || ''
-      
+      const creditHead = (item.credit_to_head || '').toString()
+      const creditItem = (item.credit_to_item || '').toString()
+
       // Quantity
-      pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
-      
-      // Description - show chemical name in smaller font for consistency with summary
-      pdf.setFontSize(7)
-      const descText = description.substring(0, 60)
-      pdf.text(descText, colStarts[1] + 2, y + 5)
       pdf.setFontSize(8)
-      
-      // Rate - formatted as currency with GHS symbol
-      const rateFormatted = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
-      pdf.text(rateFormatted, colStarts[2] + 2, y + 5)
-      
+      pdf.text(quantity.toString(), colStarts[0] + 2, y + 6)
+
+      // Description — chemical name in font size 7.5 for readability
+      pdf.setFontSize(7.5)
+      const descText = description.substring(0, 65)
+      pdf.text(descText, colStarts[1] + 2, y + 6)
+      pdf.setFontSize(8)
+
+      // Rate
+      const rateFormatted = typeof rate === 'number' && !isNaN(rate)
+        ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '0.00'
+      pdf.text(rateFormatted, colStarts[2] + 2, y + 6)
+
       const amount = quantity * rate
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
-      
-      // Amount GHS - formatted as number (GHS symbol shown in header)
-      const amountFormatted = cedis.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-      pdf.text(amountFormatted, colStarts[3] + 2, y + 5)
-      // Amount Gp
-      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 5)
-      // Credit Head
-      pdf.text(creditHead, colStarts[4] + 2, y + 5)
-      // Credit Item
-      pdf.text(creditItem, colStarts[4] + colWidths[4]/2 + 2, y + 5)
+
+      pdf.text(cedis.toLocaleString('en-US'), colStarts[3] + 2, y + 6)
+      pdf.text(pesewas.toString().padStart(2, '0'), colStarts[3] + colWidths[3]/2 + 2, y + 6)
+      pdf.text(creditHead, colStarts[4] + 2, y + 6)
+      pdf.text(creditItem, colStarts[4] + colWidths[4]/2 + 2, y + 6)
     }
-    
+
     y += rowHeight
-    
+
     if (y > PAGE_HEIGHT - 60) break
   }
-  
+
   // Calculate and add subtotal row if there are items with rates
   if (data.items && data.items.length > 0 && data.items.some((item: any) => item.rate || item.unit_price)) {
     let subtotalCedis = 0

@@ -1424,17 +1424,17 @@ setVoucherRows([emptyRow()])
                               <Badge className="ml-2 bg-blue-100 text-blue-800">{group.item_count} items</Badge>
                             )}
                           </TableCell>
-                          <TableCell className="max-w-[180px]">
-                            {group.items && group.items.length > 1 ? (
-                              <div className="text-xs space-y-0.5">
-                                {group.items.map((item: any, idx: number) => (
-                                  <div key={idx} className="line-clamp-1">
-                                    {item.chemicals?.name || item.chemical_name || 'Unknown'}
-                                  </div>
+                          <TableCell className="max-w-[200px]">
+                            {(group.chemical_names && group.chemical_names.length > 1) ? (
+                              <div className="text-xs leading-tight space-y-0.5">
+                                {group.chemical_names.map((name: string, idx: number) => (
+                                  <div key={idx} className="truncate">{name}</div>
                                 ))}
                               </div>
                             ) : (
-                              <span>{group.chemical_name || group.items?.[0]?.chemicals?.name || 'Unknown'}</span>
+                              <span className="text-sm">
+                                {group.chemical_names?.[0] || group.chemical_name || group.items?.[0]?.chemicals?.name || 'Unknown'}
+                              </span>
                             )}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">{group.total_quantity}</TableCell>
@@ -1474,12 +1474,16 @@ setVoucherRows([emptyRow()])
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
-                                  // Build items FOR PDF: one row per receipt showing individual chemical names
-                                  const allItems = group.items.map((receipt: any) => {
+                                  // Build items FOR PDF: one row per receipt with correct chemical name
+                                  // Use group.chemical_names (built at grouping time) as the reliable source
+                                  const allItems = group.items.map((receipt: any, idx: number) => {
                                     const qty = Number(receipt.number_of_units) || 0
                                     const rate = Number(receipt.unit_price) || 0
+                                    // Try joined object first, then fall back to chemical_names array by index
                                     const chemName = receipt.chemicals?.name
                                       || receipt.chemical_name
+                                      || group.chemical_names?.[idx]
+                                      || group.chemical_name
                                       || 'Unknown'
                                     return {
                                       description: chemName,
@@ -1495,11 +1499,6 @@ setVoucherRows([emptyRow()])
                                     }
                                   })
 
-                                  // Also create a summary item with ALL chemicals listed compactly for the form display
-                                  const allChemicalNames = group.items
-                                    .map((r: any) => r.chemicals?.name || r.chemical_name || 'Unknown')
-                                    .join(', ')
-
                                   // suppliers is a joined object: { id, name }
                                   const firstItem = group.items[0]
                                   const supplierName = firstItem?.suppliers?.name
@@ -1511,9 +1510,6 @@ setVoucherRows([emptyRow()])
                                   const receiptDate = group.receipt_date
                                     || firstItem?.receipt_date
                                     || new Date().toISOString().split('T')[0]
-
-                                  // For display purposes, create a summary description with all chemicals listed neatly
-                                  const summaryDescription = `${allChemicalNames}`
 
                                   const receiptData = {
                                     voucher_number: group.batch_number,
