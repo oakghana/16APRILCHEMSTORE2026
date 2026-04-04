@@ -90,23 +90,34 @@ export function BatchInspectionRequest() {
       const { data: allStock, error } = await query
       if (error) throw error
 
-      // Get chemicals that have been inspected and locked in completed inspections
-      const { data: inspectedBatches } = await supabase
+      // Get chemicals that have been inspected and completed
+      // Join with inspection_requests to only get completed inspections
+      const { data: completedInspections } = await supabase
         .from('inspection_batches')
-        .select('chemical_id, location_id, is_locked, inspection_id, inspection_requests(status)')
+        .select('chemical_id, location_id')
         .eq('is_locked', true)
 
-      // Build set of inspected chemical-location combinations
-      const inspectedKeys = new Set(
-        (inspectedBatches || [])
-          .filter((b: any) => b.inspection_requests?.status === 'completed' || b.inspection_requests?.status === 'pending')
+      // Also get chemicals that are currently being inspected (in pending/scheduled requests)
+      const { data: pendingInspections } = await supabase
+        .from('inspection_batches')
+        .select('chemical_id, location_id, inspection_id, inspection_requests(status)')
+        .eq('is_locked', true)
+
+      // Build sets of inspected chemical-location combinations
+      const completedKeys = new Set(
+        (completedInspections || []).map(b => `${b.chemical_id}-${b.location_id}`)
+      )
+
+      const pendingKeys = new Set(
+        (pendingInspections || [])
+          .filter((b: any) => b.inspection_requests?.status === 'pending' || b.inspection_requests?.status === 'scheduled')
           .map(b => `${b.chemical_id}-${b.location_id}`)
       )
 
-      // Filter out already inspected chemicals
+      // Filter out chemicals that are either completed or currently being inspected
       const uninspectedBatches = (allStock || []).filter(stock => {
         const key = `${stock.chemical_id}-${stock.location_id}`
-        return !inspectedKeys.has(key)
+        return !completedKeys.has(key) && !pendingKeys.has(key)
       })
 
       setBatches(uninspectedBatches)
@@ -168,8 +179,8 @@ export function BatchInspectionRequest() {
   }
 
   const handleOpenDialog = () => {
-    const allBatchIds = batches.map((batch: any) => `${batch.chemical_id}-${batch.location_id}`)
-    setSelectedBatches(allBatchIds)
+    // Don't pre-select all batches - let user choose
+    setSelectedBatches([])
     setIsOpen(true)
   }
 
@@ -468,13 +479,12 @@ export function BatchInspectionRequest() {
               {/* Batch list */}
               <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                 {batches.map(batch => {
-                  const batchKey = `${batch.chemical_id}-${batch.location_id}`
-                  const isSelected = selectedBatches.includes(batchKey)
+                  const isSelected = selectedBatches.includes(batch.id)
                   return (
                     <button
                       key={batch.id}
                       type="button"
-                      onClick={() => handleToggleBatch(batchKey)}
+                      onClick={() => handleToggleBatch(batch.id)}
                       className={cn(
                         'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border text-left transition-all',
                         isSelected
