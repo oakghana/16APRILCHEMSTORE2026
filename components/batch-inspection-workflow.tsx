@@ -509,7 +509,7 @@ function ConfirmPreparationRates({ user }: { user: any }) {
       ) : (
         <div className="space-y-3">
           {pendingRates.map(rate => (
-            <Card key={rate.id} className="border-amber-200 bg-amber-50/40">
+            <Card key={rate.id} className="border-purple-200 bg-purple-50/40">
               <CardContent className="p-4 space-y-4">
                 {/* Rate header */}
                 <div className="flex items-start justify-between gap-2">
@@ -524,7 +524,7 @@ function ConfirmPreparationRates({ user }: { user: any }) {
                       )}
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-xs bg-amber-100 text-amber-800 border-amber-200 flex-shrink-0">
+                  <Badge variant="outline" className="text-xs bg-purple-100 text-purple-800 border-purple-200 flex-shrink-0">
                     Pending Review
                   </Badge>
                 </div>
@@ -574,7 +574,7 @@ function ConfirmPreparationRates({ user }: { user: any }) {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="flex-1 gap-1.5 border-red-200 text-red-700 hover:bg-red-50 text-xs"
+                    className="flex-1 gap-1.5 border-purple-200 text-purple-700 hover:bg-purple-50 text-xs"
                     onClick={() => handleConfirm(rate.id, false)}
                     disabled={confirming === rate.id}
                   >

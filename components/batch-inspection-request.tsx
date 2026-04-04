@@ -352,8 +352,8 @@ export function BatchInspectionRequest() {
 
                   {/* Pending workflow actor */}
                   {inspection.status === 'pending' && inspection.next_actor && (
-                    <div className="mx-4 mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800">
+                    <div className="mx-4 mb-3 rounded-lg border border-purple-200 bg-purple-50 p-3 space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-800">
                         <User className="h-3 w-3" />
                         {inspection.next_actor.role === 'Inspection Team'
                           ? 'Awaiting inspection team confirmation'
@@ -371,7 +371,7 @@ export function BatchInspectionRequest() {
                             </span>
                           ))}
                           {inspection.next_actor.departments_pending?.map((dept: string) => (
-                            <span key={dept} className="inline-flex items-center gap-1 text-xs bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full">
+                            <span key={dept} className="inline-flex items-center gap-1 text-xs bg-purple-100 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-full">
                               <Circle className="h-2.5 w-2.5" />
                               {dept}
                             </span>
@@ -441,9 +441,9 @@ export function BatchInspectionRequest() {
           </DialogHeader>
 
           {/* Smart pick notice */}
-          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3">
-            <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <p className="text-xs text-amber-800 leading-relaxed">
+          <div className="flex items-start gap-2.5 rounded-lg border border-purple-200 bg-purple-50 p-3">
+            <AlertTriangle className="h-4 w-4 text-purple-600 flex-shrink-0 mt-0.5" />
+            <p className="text-xs text-purple-800 leading-relaxed">
               Already-inspected items are hidden. Select the chemicals to lock for this inspection session.
             </p>
           </div>
@@ -591,7 +591,7 @@ export function BatchInspectionRequest() {
                     key={rate.id}
                     className={cn(
                       'rounded-xl border p-4 space-y-3',
-                      isConfirmed ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/50'
+                      isConfirmed ? 'border-emerald-200 bg-emerald-50/60' : 'border-purple-200 bg-purple-50/50'
                     )}
                   >
                     {/* Rate header */}

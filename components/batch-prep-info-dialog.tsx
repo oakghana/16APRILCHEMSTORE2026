@@ -185,9 +185,9 @@ export function BatchPrepInfoDialog({ open, onOpenChange, inspection }: BatchPre
         ) : (
           <div className="space-y-5">
             {existingInfo && (
-              <Alert className="bg-blue-50 border-blue-200">
-                <CheckCircle2 className="h-4 w-4 text-blue-600" />
-                <AlertDescription className="text-blue-800">
+              <Alert className="bg-purple-50 border-purple-200">
+                <CheckCircle2 className="h-4 w-4 text-purple-600" />
+                <AlertDescription className="text-purple-800">
                   Existing preparation information found — you can update it below.
                 </AlertDescription>
               </Alert>

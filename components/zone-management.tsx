@@ -598,13 +598,13 @@ export function ZoneManagement() {
 
       {/* Unassigned Districts */}
       {unassignedDistricts.length > 0 && (
-        <Card className="border-amber-200 bg-amber-50/50">
+        <Card className="border-purple-200 bg-purple-50/50">
           <CardHeader>
-            <CardTitle className="text-amber-800 flex items-center gap-2">
+            <CardTitle className="text-purple-800 flex items-center gap-2">
               <AlertTriangle className="h-5 w-5" />
               Unassigned Districts
             </CardTitle>
-            <CardDescription className="text-amber-700">
+            <CardDescription className="text-purple-700">
               {unassignedDistricts.length} district(s) are not assigned to any zone
             </CardDescription>
           </CardHeader>

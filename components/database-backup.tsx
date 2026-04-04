@@ -1007,7 +1007,7 @@ export function DatabaseBackup() {
           <div className="flex items-start gap-3 text-sm">
             <AlertCircle className="h-4 w-4 text-warning mt-0.5 flex-shrink-0" />
             <div className="text-muted-foreground space-y-1">
-              <p className="font-medium text-foreground">Backup &amp; Restore Notes</p>
+              <p className="font-medium text-foreground">Backup & Restore Notes</p>
               <ul className="list-disc list-inside space-y-0.5 text-xs">
                 <li>JSON backup includes all tables in one structured file suitable for restore.</li>
                 <li>CSV backup is split per table and can be opened in Excel or imported into databases.</li>
