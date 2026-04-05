@@ -2,45 +2,37 @@
 
 ## Date: April 5, 2026
 
-## Issues Fixed
-
-### 1. CRITICAL: Route Conflict Error
-**Error:** `You cannot use different slug names for the same dynamic path ('id' !== 'inspectionId')`
-
-**Cause:** Two route folders existed with different parameter names:
-- `app/api/inspections/[id]/`
-- `app/api/inspections/[inspectionId]/`
-
-**Fix:** 
-- Deleted duplicate `[inspectionId]/confirmations/route.ts`
-- Moved `[inspectionId]/add-rates/route.ts` and `[inspectionId]/detail/route.ts` to `[id]/` folder
-- All routes now consistently use `[id]` parameter
+## IMPORTANT: Zonal Officer = Zonal Head (Same Role)
 
 ---
 
-### 2. Workflow Corrections
+## Correct Workflows Per Specification
 
-The approval workflow was incorrectly implemented. Here are the correct workflows per specification:
-
-#### 2.1 HEAD OFFICE WORKFLOW
+### 1. HEAD OFFICE WORKFLOW
 ```
 Requester → HOD → HO Executive → HO Account Head → Central Store Keeper (issues)
 ```
 **Statuses:** `pending` → `hod_approved` → `ho_approved` → `account_approved` → `issued`
 
-#### 2.2 REGIONAL WORKFLOW
+### 2. REGIONAL WORKFLOW
 ```
 Requester → Regional Manager → Regional Store Keeper (issues)
 ```
 **Statuses:** `pending` → `regional_approved` → `issued`
 
-#### 2.3 DISTRICT/ZONAL WORKFLOW
+**Note:** Regional Manager ONLY sees pending requests from regional locations. NO district escalation.
+
+### 3. DISTRICT/ZONAL WORKFLOW
 ```
 Requester → District Officer/Zonal Head (approves AND issues)
 ```
 **Statuses:** `pending` → `issued`
 
-**Key Change:** District Officer now handles BOTH approval AND issuance. There is no separate District Store Keeper role.
+**Key Points:**
+- District Officer and Zonal Head/Officer are interchangeable roles
+- Both can approve AND issue chemicals (no separate store keeper)
+- Zonal Head sees pending requests from all districts in their zone
+- District Officer sees pending requests from their own district
 
 ---
 
@@ -90,31 +82,40 @@ This will migrate any requisitions stuck in old workflow states:
 
 ### 5. Who Sees What (Quick Reference)
 
-| Role | Sees Status | Action |
-|------|-------------|--------|
-| **HOD** | `pending` (HO location) | Approve → `hod_approved` |
-| **HO Executive** | `hod_approved` | Approve → `ho_approved` |
-| **Account Head** | `ho_approved` | Approve → `account_approved` |
-| **Central SK** | `account_approved` | Issue → `issued` |
-| **Regional Manager** | `pending` (regional location) | Approve → `regional_approved` |
-| **Regional SK** | `regional_approved` | Issue → `issued` |
-| **District Officer** | `pending` (district location) | Approve AND Issue → `issued` |
+| Role | Sees Status | Location Filter | Action |
+|------|-------------|-----------------|--------|
+| **District Officer** | `pending` | Own district | Approve AND Issue → `issued` |
+| **Zonal Officer/Head** | `pending` | All districts in zone | Approve AND Issue → `issued` |
+| **Regional Manager** | `pending` | Regional locations only | Approve → `regional_approved` |
+| **Regional SK** | `regional_approved` | Own regional location | Issue → `issued` |
+| **HOD** | `pending` | HO locations | Approve → `hod_approved` |
+| **HO Executive** | `hod_approved` | All HO | Approve → `ho_approved` |
+| **Account Head** | `ho_approved` | All HO | Approve → `account_approved` |
+| **Central SK** | `account_approved` | All HO | Issue → `issued` |
 
 ---
 
 ### 6. Testing Checklist
 
-- [ ] District Officer can see pending district requisitions
-- [ ] District Officer approval immediately sets status to `issued`
-- [ ] Regional Manager can see pending regional requisitions
+**District/Zonal Workflow:**
+- [ ] District Officer can see `pending` requisitions from their district
+- [ ] Zonal Officer/Head can see `pending` requisitions from all districts in zone
+- [ ] District Officer approval sets status directly to `issued`
+- [ ] Zonal Officer/Head approval sets status directly to `issued`
+
+**Regional Workflow:**
+- [ ] Regional Manager can see `pending` requisitions from regional locations ONLY
+- [ ] Regional Manager does NOT see district requisitions
 - [ ] Regional Manager approval sets status to `regional_approved`
 - [ ] Regional SK can see `regional_approved` requisitions
 - [ ] Regional SK issuance sets status to `issued`
-- [ ] HOD can see pending HO requisitions
+
+**Head Office Workflow:**
+- [ ] HOD can see `pending` HO requisitions
 - [ ] HOD approval sets status to `hod_approved`
-- [ ] HO Executive can see `hod_approved` requisitions
+- [ ] HO Executive can see `hod_approved` requisitions only
 - [ ] HO Executive approval sets status to `ho_approved`
-- [ ] Account Head can see `ho_approved` requisitions
+- [ ] Account Head can see `ho_approved` requisitions only
 - [ ] Account Head approval sets status to `account_approved`
-- [ ] Central SK can see `account_approved` requisitions
+- [ ] Central SK can see `account_approved` requisitions only
 - [ ] Central SK issuance sets status to `issued`

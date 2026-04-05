@@ -97,11 +97,12 @@ function getCurrentStage(req: any): string {
   if (status === 'rejected') return 'Rejected'
   if (status === 'issued' || status === 'inactive') return 'Issued'
   
-  // District workflow: Requester → District Officer (approves AND issues)
+  // District/Zonal workflow: Requester → District Officer/Zonal Head (approves AND issues)
   // Status: pending → issued
+  // Zonal Officer = Zonal Head (same role)
   if (isDistrictRequisition(req)) {
-    if (status === 'issued' || req.district_officer_id) return 'Issued by District Officer'
-    return 'Submitted — Awaiting District Officer'
+    if (status === 'issued' || req.district_officer_id || req.zonal_officer_id) return 'Issued by District Officer/Zonal Head'
+    return 'Submitted — Awaiting District Officer/Zonal Head'
   }
 
   // Regional workflow: Requester → Regional Manager → Regional SK (issues)
@@ -125,10 +126,11 @@ function getNextApproverRole(req: any): string | null {
   const status = (req.status || '').toLowerCase()
   if (status === 'rejected' || status === 'issued' || status === 'inactive') return null
 
-  // District workflow: Requester → District Officer (approves AND issues)
-  // No separate store keeper - District Officer handles everything
+  // District/Zonal workflow: Requester → District Officer/Zonal Head (approves AND issues)
+  // No separate store keeper - District Officer/Zonal Head handles everything
+  // Zonal Officer = Zonal Head (same role)
   if (isDistrictRequisition(req)) {
-    if (!req.district_officer_id && status === 'pending') return 'District Officer'
+    if (!req.district_officer_id && !req.zonal_officer_id && status === 'pending') return 'District Officer/Zonal Head'
     return null
   }
 
