@@ -42,7 +42,7 @@ export function AdminBatchApprovalTab() {
       const supabase = createClient()
 
       // Get batches that need admin approval from chemical_batch_inspections table
-      // Show all batches that are NOT 'Completed' (since completed means inspection is done)
+      // Show all batches that are NOT 'Completed' and NOT 'Rejected'
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
         .select(`
@@ -57,7 +57,8 @@ export function AdminBatchApprovalTab() {
           created_at,
           chemicals(id, name)
         `)
-        .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
+        .neq('inspection_status', 'Completed')
+        .neq('inspection_status', 'Rejected')
         .order('created_at', { ascending: false })
 
       if (error) {

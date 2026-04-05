@@ -33,11 +33,12 @@ export async function POST(req: NextRequest) {
     }
 
     // Get all pending batches from chemical_batch_inspections table
-    // Show all batches that are NOT 'Completed' (since completed means inspection is done)
+    // Show all batches that are NOT 'Completed' and NOT 'Rejected'
     const { data: pendingBatches, error: fetchError } = await supabase
       .from('chemical_batch_inspections')
       .select('id, batch_number, chemical_id')
-      .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
+      .neq('inspection_status', 'Completed')
+      .neq('inspection_status', 'Rejected')
 
     if (fetchError) {
       throw fetchError
@@ -61,7 +62,8 @@ export async function POST(req: NextRequest) {
       .update({
         inspection_status: 'Completed'
       })
-      .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
+      .neq('inspection_status', 'Completed')
+      .neq('inspection_status', 'Rejected')
 
     if (approveError) {
       console.error('[v0] Error bulk approving batches:', approveError)
