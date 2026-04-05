@@ -2,25 +2,23 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import {
   Loader2, CheckCircle2, AlertTriangle, Search, Package, User,
-  Calendar, Zap, Lock, LockOpen, ThumbsUp
+  Calendar, Lock, LockOpen, ThumbsUp
 } from 'lucide-react'
 
 interface PendingBatch {
-  batch_id: number
+  id: number
   batch_number: string
   chemical_id: number
   chemical_name: string
-  location_id: number | null
-  location_name: string
-  expected_quantity: number
-  inspection_status: string
+  quantity_expected: number
+  inspection_status: string | null
   created_at: string
   quality_rating: number | null
   remarks: string | null
@@ -30,7 +28,8 @@ export function AdminBatchApprovalTab() {
   const [pendingBatches, setPendingBatches] = useState<PendingBatch[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
-  const [approvingBatch, setApprovingBatch] = useState<string | null>(null)
+  const [approvingBatch, setApprovingBatch] = useState<number | null>(null)
+  const [approvingAll, setApprovingAll] = useState(false)
 
   useEffect(() => {
     fetchPendingBatches()
@@ -41,93 +40,65 @@ export function AdminBatchApprovalTab() {
       setLoading(true)
       const supabase = createClient()
 
-      // Fetch batches - match the same query as batch-inspection-workflow
-      // Storekeeper queries: .is('inspection_status', null)
-      // But we also want batches that are 'Pending' or 'In Progress' (not completed/rejected)
-      console.log('[v0] Fetching pending batches from chemical_batch_inspections...')
+      // Use exact same query as batch-inspection-workflow for pending batches
+      // Query: inspection_status IS NULL (pending inspection)
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
-        .select(`
-          id,
-          batch_number,
-          chemical_id,
-          quantity_expected,
-          inspection_status,
-          quality_rating,
-          remarks,
-          inspected_at,
-          inspected_by,
-          created_at,
-          chemicals(id, name)
-        `)
+        .select(`*, chemicals(name)`)
+        .is('inspection_status', null)
         .order('created_at', { ascending: false })
 
       if (error) {
-        console.error('[v0] Supabase fetch error:', {
-          message: error.message,
-          code: error.code,
-          details: (error as any).details
-        })
-        toast.error('Failed to load batches')
+        console.error('Error fetching batches:', error)
+        toast.error('Failed to load pending batches')
         return
       }
 
-      console.log('[v0] Total batches fetched:', data?.length)
-      console.log('[v0] Sample batch statuses:', data?.slice(0, 5).map((b: any) => ({ 
-        batch: b.batch_number, 
-        status: b.inspection_status 
-      })))
-
-      // Filter to show only batches pending inspection
-      // Include: status is null OR status is 'Pending' OR status is 'In Progress'
-      // Exclude: status is 'Completed' or 'Rejected'
-      const filtered = (data || []).filter((batch: any) => {
-        const status = batch.inspection_status
-        // Show batches that are NOT 'Completed' and NOT 'Rejected'
-        return status !== 'Completed' && status !== 'Rejected'
-      })
-
-      console.log('[v0] Filtered pending batches count:', filtered.length)
-
-      const transformed = filtered.map((batch: any) => ({
-        batch_id: batch.id,
+      const transformed = (data || []).map((batch: any) => ({
+        id: batch.id,
         batch_number: batch.batch_number,
         chemical_id: batch.chemical_id,
         chemical_name: batch.chemicals?.name || `Chemical #${batch.chemical_id}`,
-        location_id: null,
-        location_name: 'Head Office',
-        expected_quantity: batch.quantity_expected,
-        inspection_status: batch.inspection_status || 'Pending',
+        quantity_expected: batch.quantity_expected,
+        inspection_status: batch.inspection_status,
         created_at: batch.created_at,
         quality_rating: batch.quality_rating,
-        remarks: batch.remarks,
-        inspected_by: batch.inspected_by
+        remarks: batch.remarks
       }))
 
       setPendingBatches(transformed)
     } catch (err: any) {
-      console.error('[v0] Exception in fetchPendingBatches:', err.message)
+      console.error('Exception in fetchPendingBatches:', err)
       toast.error('Error loading batch data')
     } finally {
       setLoading(false)
     }
   }
 
-  const handleApproveBatch = async (batchId: string) => {
+  const handleApproveBatch = async (batch: PendingBatch) => {
     try {
-      setApprovingBatch(batchId)
-      const res = await fetch('/api/inspections/approve-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ batch_id: batchId })
-      })
+      setApprovingBatch(batch.id)
+      const supabase = createClient()
 
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Approval failed')
+      // Update inspection_status to 'Completed' (same as storekeeper does)
+      const { error } = await supabase
+        .from('chemical_batch_inspections')
+        .update({
+          inspection_status: 'Completed',
+          quality_rating: 5,
+          remarks: 'Auto-approved by Admin',
+          inspected_at: new Date().toISOString()
+        })
+        .eq('id', batch.id)
 
-      toast.success(`Batch ${data.batch_number} approved successfully! Chemicals marked for issuance.`)
+      if (error) {
+        throw error
+      }
+
+      toast.success(`Batch ${batch.batch_number} approved successfully!`)
       fetchPendingBatches()
     } catch (err: any) {
+      console.error('Error approving batch:', err)
       toast.error(err.message || 'Failed to approve batch')
     } finally {
       setApprovingBatch(null)
@@ -140,33 +111,42 @@ export function AdminBatchApprovalTab() {
       return
     }
 
-    if (!confirm(`Approve all ${pendingBatches.length} pending batches? This will mark all chemicals as approved for issuance.`)) {
+    if (!confirm(`Approve all ${pendingBatches.length} pending batches? This action cannot be undone.`)) {
       return
     }
 
     try {
-      setLoading(true)
-      const res = await fetch('/api/inspections/approve-batch-bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-      })
+      setApprovingAll(true)
+      const supabase = createClient()
 
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Bulk approval failed')
+      // Update all batches with null inspection_status to 'Completed'
+      const { error } = await supabase
+        .from('chemical_batch_inspections')
+        .update({
+          inspection_status: 'Completed',
+          quality_rating: 5,
+          remarks: 'Bulk auto-approved by Admin',
+          inspected_at: new Date().toISOString()
+        })
+        .is('inspection_status', null)
 
-      toast.success(`Successfully approved ${data.approved_count} batches! All chemicals are now approved for issuance.`)
+      if (error) {
+        throw error
+      }
+
+      toast.success(`Successfully approved all ${pendingBatches.length} batches!`)
       fetchPendingBatches()
     } catch (err: any) {
+      console.error('Error bulk approving batches:', err)
       toast.error(err.message || 'Failed to approve batches')
     } finally {
-      setLoading(false)
+      setApprovingAll(false)
     }
   }
 
   const filteredBatches = pendingBatches.filter(
     b => b.batch_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-         b.chemical_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-         b.location_name.toLowerCase().includes(searchTerm.toLowerCase())
+         b.chemical_name.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   if (loading) {
@@ -179,7 +159,7 @@ export function AdminBatchApprovalTab() {
 
   return (
     <div className="space-y-4">
-      {/* Header with approval button */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold">Batch Inspection Approval</h3>
@@ -190,10 +170,10 @@ export function AdminBatchApprovalTab() {
         {pendingBatches.length > 0 && (
           <Button
             onClick={handleApproveAll}
-            disabled={loading}
+            disabled={approvingAll}
             className="gap-2 bg-green-600 hover:bg-green-700 text-white w-full sm:w-auto"
           >
-            {loading ? (
+            {approvingAll ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ThumbsUp className="h-4 w-4" />
@@ -204,11 +184,11 @@ export function AdminBatchApprovalTab() {
       </div>
 
       {/* Search */}
-      {filteredBatches.length > 0 && (
+      {pendingBatches.length > 0 && (
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            placeholder="Search by batch, chemical, or location..."
+            placeholder="Search by batch or chemical..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-10 h-9"
@@ -232,7 +212,7 @@ export function AdminBatchApprovalTab() {
       ) : (
         <div className="grid gap-3">
           {filteredBatches.map((batch) => (
-            <Card key={batch.batch_id} className="overflow-hidden hover:shadow-sm transition-shadow">
+            <Card key={batch.id} className="overflow-hidden hover:shadow-sm transition-shadow">
               <CardContent className="p-3 sm:p-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div className="flex-1 min-w-0">
@@ -250,12 +230,8 @@ export function AdminBatchApprovalTab() {
 
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-muted-foreground">
                       <span className="flex items-center gap-1">
-                        <User className="h-3 w-3" />
-                        <span className="truncate">{batch.location_name}</span>
-                      </span>
-                      <span className="flex items-center gap-1">
                         <Package className="h-3 w-3" />
-                        {batch.expected_quantity} units
+                        {batch.quantity_expected} units
                       </span>
                       {batch.created_at && (
                         <span className="flex items-center gap-1">
@@ -270,26 +246,21 @@ export function AdminBatchApprovalTab() {
                         <AlertTriangle className="h-2.5 w-2.5 mr-1" />
                         Pending Approval
                       </Badge>
-                      {batch.inspection_status && (
-                        <Badge className="text-xs" variant="outline">
-                          {batch.inspection_status}
-                        </Badge>
-                      )}
                     </div>
                   </div>
 
                   <Button
-                    onClick={() => handleApproveBatch(batch.batch_id)}
-                    disabled={approvingBatch === batch.batch_id}
+                    onClick={() => handleApproveBatch(batch)}
+                    disabled={approvingBatch === batch.id}
                     size="sm"
                     className="gap-2 bg-green-600 hover:bg-green-700 text-white w-full sm:w-auto"
                   >
-                    {approvingBatch === batch.batch_id ? (
+                    {approvingBatch === batch.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
                       <LockOpen className="h-4 w-4" />
                     )}
-                    {approvingBatch === batch.batch_id ? 'Approving...' : 'Approve'}
+                    {approvingBatch === batch.id ? 'Approving...' : 'Approve'}
                   </Button>
                 </div>
               </CardContent>
