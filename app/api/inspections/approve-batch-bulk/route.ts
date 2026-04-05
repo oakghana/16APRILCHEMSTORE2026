@@ -32,11 +32,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
     }
 
-    // Get all pending batches
+    // Get all pending batches from chemical_batch_inspections table
+    // Show all batches that are NOT 'Completed' (since completed means inspection is done)
     const { data: pendingBatches, error: fetchError } = await supabase
-      .from('inspection_batches')
-      .select('id, batch_number, chemical_id, location_id')
-      .or('research_approval_status.is.null,research_approval_status.eq.pending')
+      .from('chemical_batch_inspections')
+      .select('id, batch_number, chemical_id')
+      .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
 
     if (fetchError) {
       throw fetchError
@@ -54,17 +55,13 @@ export async function POST(req: NextRequest) {
     let approvedCount = 0
     let failedCount = 0
 
-    // Approve all batches
+    // Approve all pending batches
     const { error: approveError } = await supabase
-      .from('inspection_batches')
+      .from('chemical_batch_inspections')
       .update({
-        research_approval_status: 'approved',
-        research_approved_by: user.id,
-        research_approved_at: now,
-        individual_inspection_status: 'completed',
-        is_locked: false
+        inspection_status: 'Completed'
       })
-      .or('research_approval_status.is.null,research_approval_status.eq.pending')
+      .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
 
     if (approveError) {
       console.error('[v0] Error bulk approving batches:', approveError)
@@ -75,10 +72,8 @@ export async function POST(req: NextRequest) {
 
     // Bulk update chemical_issuance_approval_status for all approved batches
     const statusUpdates = pendingBatches.map((batch: any) => ({
-      batch_id: batch.id,
       batch_number: batch.batch_number,
       chemical_id: batch.chemical_id,
-      location_id: batch.location_id,
       research_approval_status: 'approved',
       can_be_issued: true
     }))
@@ -87,7 +82,7 @@ export async function POST(req: NextRequest) {
       const { error: statusError } = await supabase
         .from('chemical_issuance_approval_status')
         .upsert(statusUpdates, {
-          onConflict: 'batch_id'
+          onConflict: 'batch_number'
         })
 
       if (statusError) {

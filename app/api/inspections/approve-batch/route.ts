@@ -39,8 +39,8 @@ export async function POST(req: NextRequest) {
 
     // Get batch details
     const { data: batch, error: batchError } = await supabase
-      .from('inspection_batches')
-      .select('id, batch_number, chemical_id, location_id, inspection_id')
+      .from('chemical_batch_inspections')
+      .select('id, batch_number, chemical_id')
       .eq('id', batch_id)
       .maybeSingle()
 
@@ -50,15 +50,11 @@ export async function POST(req: NextRequest) {
 
     const now = new Date().toISOString()
 
-    // Approve the batch - update research_approval_status to 'approved'
+    // Approve the batch - update inspection_status to 'Completed'
     const { error: approveError } = await supabase
-      .from('inspection_batches')
+      .from('chemical_batch_inspections')
       .update({
-        research_approval_status: 'approved',
-        research_approved_by: user.id,
-        research_approved_at: now,
-        individual_inspection_status: 'completed',
-        is_locked: false
+        inspection_status: 'Completed'
       })
       .eq('id', batch_id)
 
@@ -71,14 +67,12 @@ export async function POST(req: NextRequest) {
     const { error: statusError } = await supabase
       .from('chemical_issuance_approval_status')
       .upsert({
-        batch_id: batch.id,
         batch_number: batch.batch_number,
         chemical_id: batch.chemical_id,
-        location_id: batch.location_id,
         research_approval_status: 'approved',
         can_be_issued: true
       }, {
-        onConflict: 'batch_id'
+        onConflict: 'batch_number'
       })
 
     if (statusError) {
@@ -91,10 +85,9 @@ export async function POST(req: NextRequest) {
       await supabase
         .from('chemical_batch_inspections')
         .update({
-          inspection_status: 'approved'
+          inspection_status: 'Completed'
         })
-        .eq('batch_number', batch.batch_number)
-        .eq('chemical_id', batch.chemical_id)
+        .eq('id', batch_id)
     } catch (legacyErr) {
       console.error('[v0] Error updating legacy table:', legacyErr)
     }
