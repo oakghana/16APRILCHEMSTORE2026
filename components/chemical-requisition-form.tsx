@@ -3,6 +3,7 @@
 // Build cache buster: pragmatic-plan-complete-20260331-v9
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { useAppData } from '@/lib/use-app-data'
 import { getApprovalWorkflow, getWorkflowSummary } from '@/utils/location-approval-workflow'
 import { generateRequisitionPDF, downloadPDF } from '@/lib/pdf-generator'
 import { Button } from '@/components/ui/button'
@@ -46,6 +47,10 @@ interface ChemicalRequisitionFormProps {
 
 export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: ChemicalRequisitionFormProps = {}) {
   const supabase = createClient()
+
+  // ── Shared cached data — no per-component Supabase round-trips ───────────
+  const { user: cachedUser, chemicals: cachedChemicals, locations: cachedLocations, loading: appDataLoading } = useAppData()
+
   const [user, setUser] = useState<any>(null)
   const [chemicals, setChemicals] = useState<ChemicalWithStock[]>([])
   const [locations, setLocations] = useState<any[]>([])
@@ -79,73 +84,44 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     { chemical_id: '', quantity: '', works_order_no: '' },
   ])
 
-  // ── Load user from localStorage (custom auth) ──────────────────────────
-  const loadUser = useCallback(async () => {
-    const stored = localStorage.getItem('qcc_user')
-    if (!stored) return
-    const parsed = JSON.parse(stored)
-    // Fetch full profile with role join
-    const { data: full } = await supabase
-      .from('qcc_users')
-      .select('*, user_roles(name), qcc_locations(name, type)')
-      .eq('id', parsed.id)
-      .single()
-    const userData = full || parsed
-    setUser(userData)
-    // Auto-fill form fields from user profile
+  // ── Populate from shared cache — zero extra Supabase round-trips ─────────
+  useEffect(() => {
+    if (!cachedUser) return
+    setUser(cachedUser)
     setFormData(prev => ({
       ...prev,
-      officer_name: userData.full_name || prev.officer_name,
-      officer_rank: userData.user_roles?.name || userData.department || prev.officer_rank,
-      department: userData.department || prev.department,
+      officer_name: cachedUser.full_name || prev.officer_name,
+      officer_rank: cachedUser.user_roles?.name || cachedUser.department || prev.officer_rank,
+      department: cachedUser.department || prev.department,
     }))
-  }, [])
+  }, [cachedUser])
 
-  // ── Fetch all active chemicals, with stock levels at user's location ──
+  useEffect(() => {
+    if (!cachedLocations.length) return
+    setLocations(cachedLocations)
+  }, [cachedLocations])
+
+  // Enrich cached chemicals with stock levels at user's location (one small query)
   const fetchChemicalsWithStock = useCallback(async (locationId: number | null) => {
-    // Always fetch all active chemicals — users may request any chemical
-    const { data: chems, error } = await supabase
-      .from('chemicals')
-      .select('id, name, measurement_unit')
-      .eq('active', true)
-      .order('name')
-
-    if (error || !chems) {
-      setChemicals([])
-      return
-    }
-
-    // Optionally enrich with current stock at user's location (informational only)
+    if (!cachedChemicals.length) return
     let stockMap: Record<number, number> = {}
     if (locationId) {
       const { data: stock } = await supabase
         .from('chemical_stock')
         .select('chemical_id, current_stock')
         .eq('location_id', locationId)
-
-      ;(stock || []).forEach((s: any) => {
-        stockMap[s.chemical_id] = s.current_stock
-      })
+        .limit(500)
+      ;(stock || []).forEach((s: any) => { stockMap[s.chemical_id] = s.current_stock })
     }
-
     setChemicals(
-      chems.map((c: any) => ({
+      cachedChemicals.map((c: any) => ({
         id: c.id,
         name: c.name,
         measurement_unit: c.measurement_unit || '',
         stock: stockMap[c.id] ?? 0,
       }))
     )
-  }, [])
-
-  const fetchLocations = useCallback(async () => {
-    const { data } = await supabase
-      .from('qcc_locations')
-      .select('*')
-      .eq('active', true)
-      .order('name')
-    setLocations(data || [])
-  }, [])
+  }, [cachedChemicals])
 
   const fetchMyRequisitions = useCallback(async (userId: number, roleName?: string) => {
     // HO Central SK, HO Executive, HO Accounts Head, and Admin see ALL requisitions for tracking
@@ -174,11 +150,6 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const fetchRequisitions = useCallback(async (userId: number, roleName?: string) => {
     fetchMyRequisitions(userId, roleName)
   }, [fetchMyRequisitions])
-
-  useEffect(() => {
-    loadUser()
-    fetchLocations()
-  }, [])
 
   useEffect(() => {
     if (user) {

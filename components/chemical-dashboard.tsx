@@ -110,6 +110,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     expiringItems: 0,
     totalLocations: 0,
   })
+  const [statsLoading, setStatsLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const debouncedSearchTerm = useDebounce(searchTerm, 300)
   const [showAddDialog, setShowAddDialog] = useState(false)
@@ -339,6 +340,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       })
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
+    } finally {
+      setStatsLoading(false)
     }
   }, [user, isKeeperRole])
 
@@ -442,8 +445,21 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       <main className="flex-1 p-3 md:p-6 space-y-4 md:space-y-6">
         {/* Stats Grid - Optimized for mobile - Now Clickable */}
         <div className="grid gap-3 md:gap-4 grid-cols-2 lg:grid-cols-4">
+          {statsLoading && [...Array(4)].map((_, i) => (
+            <Card key={i} className="shadow-sm border-border bg-card">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 md:pb-3">
+                <div className="h-3 w-24 rounded bg-muted animate-pulse" />
+                <div className="h-7 w-7 rounded-lg bg-muted animate-pulse" />
+              </CardHeader>
+              <CardContent className="pt-0 space-y-2">
+                <div className="h-7 w-16 rounded bg-muted animate-pulse" />
+                <div className="h-2.5 w-28 rounded bg-muted animate-pulse" />
+                <div className="h-2.5 w-20 rounded bg-muted animate-pulse mt-2" />
+              </CardContent>
+            </Card>
+          ))}
           {/* Total Chemicals Card */}
-          <Card 
+          {!statsLoading && <Card 
             className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
             onClick={() => { setSelectedMetric('chemicals'); setMetricsDialogOpen(true) }}
           >
@@ -462,10 +478,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               <p className="text-xs text-muted-foreground line-clamp-1">Active in inventory</p>
               <p className="text-xs text-primary font-medium mt-2">Click for details →</p>
             </CardContent>
-          </Card>
+          </Card>}
 
           {/* Low Stock Card */}
-          <Card 
+          {!statsLoading && <Card 
             className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
             onClick={() => { setSelectedMetric('lowstock'); setMetricsDialogOpen(true) }}
           >
@@ -480,10 +496,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               <p className="text-xs text-muted-foreground line-clamp-1">Below minimum</p>
               <p className="text-xs text-destructive font-medium mt-2">Click for details →</p>
             </CardContent>
-          </Card>
+          </Card>}
 
           {/* Expiring Card */}
-          <Card 
+          {!statsLoading && <Card 
             className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
             onClick={() => { setSelectedMetric('expiring'); setMetricsDialogOpen(true) }}
           >
@@ -498,10 +514,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               <p className="text-xs text-muted-foreground line-clamp-1">In 30 days</p>
               <p className="text-xs text-warning font-medium mt-2">Click for details →</p>
             </CardContent>
-          </Card>
+          </Card>}
 
           {/* Locations Card */}
-          <Card 
+          {!statsLoading && <Card 
             className="shadow-sm hover:shadow-lg transition-all duration-200 border-border bg-card cursor-pointer hover:scale-105 transform"
             onClick={() => { setSelectedMetric('locations'); setMetricsDialogOpen(true) }}
           >
@@ -516,7 +532,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               <p className="text-xs text-muted-foreground line-clamp-1">Active storage</p>
               <p className="text-xs text-secondary font-medium mt-2">Click for details →</p>
             </CardContent>
-          </Card>
+          </Card>}
         </div>
 
         {/* Modules & Content */}
