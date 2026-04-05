@@ -171,44 +171,60 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
         if (locId) locationIds = [locId]
       }
       
-      // Query chemical_stock joined with chemicals — no joined-column ordering/filtering in Supabase
-      let stockQuery = supabase
-        .from("chemical_stock")
-        .select("chemical_id, current_stock, unit_price, location_id, chemicals(id, name, description, measurement_unit, safety_notes, active, created_at, updated_at)")
+      // Query chemicals directly with optional name filter, then join stock separately
+      let chemQuery = supabase
+        .from("chemicals")
+        .select("id, name, description, measurement_unit, safety_notes, active, created_at, updated_at")
+        .eq("active", true)
+        .order("name")
+        .limit(200)
 
-      // Apply location filter if we have specific locations
-      if (locationIds.length > 0) {
-        stockQuery = stockQuery.in("location_id", locationIds)
+      if (searchTerm) {
+        chemQuery = chemQuery.ilike("name", `%${searchTerm}%`)
       }
 
-      const { data: stockData, error } = await stockQuery
-      
+      // Run chemicals query and stock query in parallel
+      let stockBaseQuery = supabase
+        .from("chemical_stock")
+        .select("chemical_id, current_stock, unit_price, location_id")
+
+      if (locationIds.length > 0) {
+        stockBaseQuery = stockBaseQuery.in("location_id", locationIds)
+      }
+
+      const [{ data: chemsData, error }, { data: stockData }] = await Promise.all([
+        chemQuery,
+        stockBaseQuery,
+      ])
+
       if (error) {
-        console.error("[v0] Error loading chemicals with stock:", error)
+        console.error("[v0] Error loading chemicals:", error)
         toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
         return
       }
-      
-      // Extract unique chemicals from stock data, applying client-side search + sort
+
+      // Build stock lookup map for O(1) access
+      const stockMap = new Map<number, any>()
+      for (const s of (stockData || [])) {
+        if (!stockMap.has(s.chemical_id)) stockMap.set(s.chemical_id, s)
+      }
+
+      // Merge chemicals with stock data
       const uniqueChemicals = new Map<number, any>()
-      ;(stockData || []).forEach(stock => {
-        const chem = stock.chemicals as any
-        if (!chem) return
-        // Client-side search filter
-        if (searchTerm && !chem.name?.toLowerCase().includes(searchTerm.toLowerCase())) return
+      ;(chemsData || []).forEach(chem => {
+        const stock = stockMap.get(chem.id)
         if (!uniqueChemicals.has(chem.id)) {
           uniqueChemicals.set(chem.id, {
             ...chem,
-            current_stock: stock.current_stock,
-            unit_price: stock.unit_price,
-            location_id: stock.location_id,
+            current_stock: stock?.current_stock ?? 0,
+            unit_price: stock?.unit_price ?? 0,
+            location_id: stock?.location_id ?? null,
           })
         }
       })
 
-      // Sort by name client-side
-      const sorted = Array.from(uniqueChemicals.values()).sort((a, b) => a.name.localeCompare(b.name))
-      setChemicals(sorted)
+      // Already sorted server-side via .order("name")
+      setChemicals(Array.from(uniqueChemicals.values()))
     } catch (error) {
       console.error("[v0] Error loading chemicals:", error)
       toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })

@@ -307,60 +307,46 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const loadReferenceData = useCallback(async () => {
     if (!user) return
     const supabase = createClient()
+    const hoUser = isHOUser()
 
-    // Chemicals - get measurement_unit from chemicals table
-    const chemRes = await supabase
-      .from("chemicals")
-      .select("id, name, measurement_unit")
-      .eq("active", true)
-      .order("name")
-
-    // Chemical stock - get only unit_price and current_stock (no unit_type here)
+    // Build all queries before awaiting — run them ALL in parallel
     let stockQuery = supabase
       .from("chemical_stock")
       .select("chemical_id, unit_price, current_stock, location_id")
-    
-    // HO users see all locations' stock; others see only their location
-    if (!isHOUser() && userLocationId) {
+    if (!hoUser && userLocationId) {
       stockQuery = stockQuery.eq("location_id", userLocationId)
     }
-    const stockRes = await stockQuery
 
-    // Suppliers
-    const suppRes = await supabase
-      .from("suppliers")
-      .select("id, name")
+    let locQuery = supabase
+      .from("qcc_locations")
+      .select("id, name, region_id")
       .eq("active", true)
-      .eq("is_deactivated", false)
       .order("name")
-
-    // Locations: HO users see all; others see only their region's locations
-    let locQuery = supabase.from("qcc_locations").select("id, name, region_id").eq("active", true).order("name")
-    if (!isHOUser() && userRegionId) {
+    if (!hoUser && userRegionId) {
       locQuery = locQuery.eq("region_id", userRegionId)
     }
-    const locRes = await locQuery
 
-// Users: HO Central SK sees Regional Store Keepers + HO staff only.
-  // Regional SK sees region users; District SK sees location users.
-  // Include user_roles and qcc_locations to filter by role and location type.
-  let userQuery = supabase
-    .from("qcc_users")
-    .select("id, full_name, location_id, user_roles(name), qcc_locations(name, type)")
-    .eq("status", "active")
-    .order("full_name")
-
-    if (userRole === "Head Office Central Stores Keeper") {
-      // Only show Regional Store Keepers and Head Office staff (any HO role)
-      // We filter client-side after fetch since Supabase can't OR across joined tables easily
-    } else if (!isHOUser()) {
+    let userQuery = supabase
+      .from("qcc_users")
+      .select("id, full_name, location_id, user_roles(name), qcc_locations(name, type)")
+      .eq("status", "active")
+      .order("full_name")
+    if (userRole !== "Head Office Central Stores Keeper" && !hoUser) {
       if (userRole === "Regional Store Keeper" && userRegionId) {
         userQuery = userQuery.eq("region_id", userRegionId)
       } else if (userLocationId) {
         userQuery = userQuery.eq("location_id", userLocationId)
       }
     }
-    const userRes = await userQuery
+
+    // All five queries fire at the same time
+    const [chemRes, stockRes, suppRes, locRes, userRes] = await Promise.all([
+      supabase.from("chemicals").select("id, name, measurement_unit").eq("active", true).order("name"),
+      stockQuery,
+      supabase.from("suppliers").select("id, name").eq("active", true).eq("is_deactivated", false).order("name"),
+      locQuery,
+      userQuery,
+    ])
 
     // For HO Central Store Keeper: filter to Regional Store Keepers + HO staff only
     let filteredUsers = userRes.data || []
@@ -376,9 +362,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     }
 
     if (chemRes.data) setChemicals(chemRes.data)
-    if (stockRes.data) {
-      setChemicalStocks(stockRes.data as any)
-    }
+    if (stockRes.data) setChemicalStocks(stockRes.data as any)
     if (suppRes.data) setSuppliers(suppRes.data as any)
     if (locRes.data) setLocations(locRes.data as any)
     setUsers(filteredUsers as any)
@@ -2315,7 +2299,7 @@ setVoucherRows([emptyRow()])
         </DialogContent>
       </Dialog>
 
-      {/* ── View Record Dialog ── */}
+      {/* ���─ View Record Dialog ── */}
       {viewRecord && (
         <Dialog open={!!viewRecord} onOpenChange={() => setViewRecord(null)}>
           <DialogContent className="max-w-lg">

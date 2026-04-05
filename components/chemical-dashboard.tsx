@@ -243,36 +243,50 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       const supabase = createClient()
       const isCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
       const isLocationRestricted = !isCentralKeeper && isKeeperRole
+      const thirtyDaysFromNow = new Date()
+      thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30)
 
-      // Count unique chemicals from chemical_receipts table (actual receipts in system)
+      // Build all four queries before awaiting — run them ALL in parallel
       let chemicalQuery = supabase
         .from("chemical_receipts")
         .select("chemical_id", { count: "exact", head: true })
-      
-      if (isLocationRestricted && user?.location_id) {
-        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
-      }
-      
-      const chemicalResult = await chemicalQuery
-      const { count: chemicalCount } = chemicalResult
 
-      // Low stock — count + details
       let stockDetailQuery = supabase
         .from("chemical_stock")
-        .select(`
-          current_stock,
-          minimum_stock,
-          location_id,
+        .select(`current_stock, minimum_stock, location_id,
           chemicals!chemical_stock_chemical_id_fkey(name, measurement_unit),
-          qcc_locations!chemical_stock_location_id_fkey(name)
-        `)
+          qcc_locations!chemical_stock_location_id_fkey(name)`)
         .lt("current_stock", "minimum_stock")
+
+      let expiringDetailQuery = supabase
+        .from("chemical_receipts")
+        .select(`expiry_date, number_of_units, unit_type, location_id, batch_number,
+          chemicals!chemical_receipts_chemical_id_fkey(name, measurement_unit),
+          qcc_locations!chemical_receipts_location_id_fkey(name)`)
+        .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
+        .order("expiry_date", { ascending: true })
+
+      let locationDetailQuery = supabase
+        .from("qcc_locations")
+        .select("id, name, type, qcc_regions!qcc_locations_region_id_fkey(name)")
+        .eq("active", true)
+
       if (isLocationRestricted && user?.location_id) {
+        chemicalQuery = chemicalQuery.eq("location_id", user.location_id)
         stockDetailQuery = stockDetailQuery.eq("location_id", user.location_id)
+        expiringDetailQuery = expiringDetailQuery.eq("location_id", user.location_id)
+        locationDetailQuery = locationDetailQuery.eq("id", user.location_id)
       }
-      const { data: stockDetailData } = await stockDetailQuery
-      const lowStockCount = stockDetailData?.length || 0
-      const lowStockDetails = (stockDetailData || []).map((s: any) => ({
+
+      // Single parallel fetch — replaces 4 sequential round-trips + 10 N+1 queries
+      const [chemicalResult, stockResult, expiringResult, locationResult] = await Promise.all([
+        chemicalQuery,
+        stockDetailQuery,
+        expiringDetailQuery,
+        locationDetailQuery,
+      ])
+
+      const lowStockDetails = (stockResult.data || []).map((s: any) => ({
         name: s.chemicals?.name || 'Unknown',
         location: s.qcc_locations?.name || `Location ${s.location_id}`,
         current_stock: s.current_stock,
@@ -280,29 +294,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         unit: s.chemicals?.measurement_unit || '',
       }))
 
-      const thirtyDaysFromNow = new Date()
-      thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30)
-
-      // Expiring — count + details with chemical names and location names
-      let expiringDetailQuery = supabase
-        .from("chemical_receipts")
-        .select(`
-          expiry_date,
-          number_of_units,
-          unit_type,
-          location_id,
-          batch_number,
-          chemicals!chemical_receipts_chemical_id_fkey(name, measurement_unit),
-          qcc_locations!chemical_receipts_location_id_fkey(name)
-        `)
-        .lte("expiry_date", thirtyDaysFromNow.toISOString().split("T")[0])
-        .order("expiry_date", { ascending: true })
-      if (isLocationRestricted && user?.location_id) {
-        expiringDetailQuery = expiringDetailQuery.eq("location_id", user.location_id)
-      }
-      const { data: expiringDetailData } = await expiringDetailQuery
-      const expiringCount = expiringDetailData?.length || 0
-      const expiringDetails = (expiringDetailData || []).map((r: any) => ({
+      const expiringDetails = (expiringResult.data || []).map((r: any) => ({
         name: r.chemicals?.name || 'Unknown',
         expiry_date: r.expiry_date,
         location: r.qcc_locations?.name || `Location ${r.location_id}`,
@@ -312,43 +304,35 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         days_remaining: Math.ceil((new Date(r.expiry_date).getTime() - Date.now()) / 86400000),
       }))
 
-      // Locations — count + details
-      let locationDetailQuery = supabase
-        .from("qcc_locations")
-        .select(`
-          id,
-          name,
-          type,
-          qcc_regions!qcc_locations_region_id_fkey(name)
-        `)
-        .eq("active", true)
-      if (isLocationRestricted && user?.location_id) {
-        locationDetailQuery = locationDetailQuery.eq("id", user.location_id)
-      }
-      const { data: locationDetailData } = await locationDetailQuery
-      const locationCount = locationDetailData?.length || 0
+      const locationData = locationResult.data || []
 
-      // For each location, count chemicals stored
-      const locationDetails = await Promise.all(
-        (locationDetailData || []).slice(0, 10).map(async (loc: any) => {
-          const { count: chemCount } = await supabase
+      // Fetch all location chemical counts in one query instead of N+1 individual queries
+      const locationIds = locationData.slice(0, 10).map((l: any) => l.id)
+      const { data: locChemCounts } = locationIds.length > 0
+        ? await supabase
             .from("chemical_receipts")
-            .select("id", { count: "exact", head: true })
-            .eq("location_id", loc.id)
-          return {
-            name: loc.name,
-            type: loc.type || 'Store',
-            region: loc.qcc_regions?.name || 'N/A',
-            chemical_count: chemCount || 0,
-          }
-        })
-      )
+            .select("location_id")
+            .in("location_id", locationIds)
+        : { data: [] }
+
+      // Build count map from the single batch query result
+      const countMap: Record<number, number> = {}
+      for (const row of (locChemCounts || [])) {
+        countMap[row.location_id] = (countMap[row.location_id] || 0) + 1
+      }
+
+      const locationDetails = locationData.slice(0, 10).map((loc: any) => ({
+        name: loc.name,
+        type: loc.type || 'Store',
+        region: loc.qcc_regions?.name || 'N/A',
+        chemical_count: countMap[loc.id] || 0,
+      }))
 
       setStats({
-        totalChemicals: chemicalCount || 0,
-        lowStockItems: lowStockCount,
-        expiringItems: expiringCount,
-        totalLocations: locationCount,
+        totalChemicals: chemicalResult.count || 0,
+        lowStockItems: lowStockDetails.length,
+        expiringItems: expiringDetails.length,
+        totalLocations: locationData.length,
         lowStockDetails,
         expiringDetails,
         locationDetails,
@@ -356,7 +340,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     } catch (error) {
       console.error("Error loading dashboard stats:", error)
     }
-    }, [user, isKeeperRole])
+  }, [user, isKeeperRole])
 
   return (
     <div className="flex flex-col min-h-screen bg-background">

@@ -79,31 +79,35 @@ export function ExpirationMonitoring() {
 
       const supabaseClient = createClient()
 
-      // Fetch chemical receipts without foreign key joins
-      let query = supabaseClient
+      // Fetch receipts AND reference data in parallel — no need to wait for receipts first
+      let receiptsQuery = supabaseClient
         .from("chemical_receipts")
         .select("*")
         .not("expiry_date", "is", null)
         .order("expiry_date", { ascending: true })
-      
-      // Apply location filtering based on user permissions
-      query = dataFilter.applyLocationFilter(query, "location_id")
-      
-      const { data: receiptsData, error: receiptsError } = await query
+        .limit(500)
+
+      receiptsQuery = dataFilter.applyLocationFilter(receiptsQuery, "location_id")
+
+      const [
+        { data: receiptsData, error: receiptsError },
+        chemicalsResult,
+        suppliersResult,
+        locationsResult,
+        usersResult,
+      ] = await Promise.all([
+        receiptsQuery,
+        supabaseClient.from("chemicals").select("id, name, measurement_unit"),
+        supabaseClient.from("suppliers").select("id, name"),
+        supabaseClient.from("qcc_locations").select("id, name"),
+        supabaseClient.from("qcc_users").select("id, full_name"),
+      ])
 
       if (receiptsError) {
         console.error("Error loading chemical receipts:", receiptsError)
         showErrorToast.operationFailed("Failed to load expiring chemicals. Please try again.")
         return
       }
-
-      // Fetch related data separately
-      const [chemicalsResult, suppliersResult, locationsResult, usersResult] = await Promise.all([
-        supabaseClient.from("chemicals").select("id, name, measurement_unit"),
-        supabaseClient.from("suppliers").select("id, name"),
-        supabaseClient.from("qcc_locations").select("id, name"),
-        supabaseClient.from("qcc_users").select("id, full_name"),
-      ])
 
       // Create lookup maps
       const chemicalsMap = new Map(chemicalsResult.data?.map((c) => [c.id, c]) || [])
