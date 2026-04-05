@@ -41,8 +41,7 @@ export function AdminBatchApprovalTab() {
       setLoading(true)
       const supabase = createClient()
 
-      // Get batches that need admin approval from chemical_batch_inspections table
-      // Show all batches that are NOT 'Completed' and NOT 'Rejected'
+      // Get all batches and filter client-side
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
         .select(`
@@ -57,17 +56,21 @@ export function AdminBatchApprovalTab() {
           created_at,
           chemicals(id, name)
         `)
-        .neq('inspection_status', 'Completed')
-        .neq('inspection_status', 'Rejected')
         .order('created_at', { ascending: false })
 
       if (error) {
-        console.error('[v0] Error fetching pending batches:', error)
+        console.error('[v0] Error fetching batches:', error)
         toast.error('Failed to load pending batches')
         return
       }
 
-      const transformed = (data || []).map((batch: any) => ({
+      // Filter batches on the client side - only show those NOT 'Completed' and NOT 'Rejected'
+      const filtered = (data || []).filter((batch: any) => {
+        const status = batch.inspection_status
+        return status !== 'Completed' && status !== 'Rejected'
+      })
+
+      const transformed = filtered.map((batch: any) => ({
         batch_id: batch.id,
         batch_number: batch.batch_number,
         chemical_id: batch.chemical_id,
@@ -84,6 +87,7 @@ export function AdminBatchApprovalTab() {
       setPendingBatches(transformed)
     } catch (err) {
       console.error('[v0] Error in fetchPendingBatches:', err)
+      toast.error('Error loading batch data')
     } finally {
       setLoading(false)
     }
