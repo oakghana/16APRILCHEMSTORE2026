@@ -1,5 +1,4 @@
 import React, { Suspense, ReactNode } from 'react'
-import { Skeleton } from '@/components/ui/skeleton'
 
 export interface LazyLoadProps {
   children: ReactNode
@@ -10,11 +9,6 @@ export interface LazyLoadProps {
 /**
  * LazyLoadBoundary - Suspense boundary with customizable fallback
  * Wraps lazy-loaded components with proper error and loading states
- * 
- * @example
- * <LazyLoadBoundary fallback={<div>Loading...</div>}>
- *   <LazyComponent />
- * </LazyLoadBoundary>
  */
 export function LazyLoadBoundary({
   children,
@@ -22,9 +16,10 @@ export function LazyLoadBoundary({
   height = '200px',
 }: LazyLoadProps) {
   const defaultFallback = (
-    <div style={{ height }}>
-      <Skeleton className="w-full h-full" />
-    </div>
+    <div
+      style={{ height }}
+      className="w-full animate-pulse rounded-md bg-muted"
+    />
   )
 
   return (

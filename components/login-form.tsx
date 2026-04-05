@@ -68,9 +68,9 @@ export function LoginForm() {
     setFormData(prev => ({ ...prev, [field]: value }))
   }, [])
 
-  // Email change handler - sanitize input
+  // Email change handler - only lowercase, do not trim while typing
   const handleEmailChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    updateFormData("email", e.target.value.toLowerCase().trim())
+    updateFormData("email", e.target.value.toLowerCase())
   }, [updateFormData])
 
   // Password change handler
@@ -154,9 +154,7 @@ export function LoginForm() {
     }, OTP_TIMEOUT_MS)
 
     try {
-      console.log("[v0] Login attempt - Creating Supabase client")
       const supabase = createClient()
-      console.log("[v0] Supabase client created:", supabase ? "OK" : "FAILED")
 
       if (loginMethod === "otp") {
         if (!formData.otp || formData.otp.length !== 6) {
@@ -264,21 +262,11 @@ export function LoginForm() {
         }
       } else {
         // Password login
-        console.log("[v0] Starting password login for:", formData.email)
-        
-        // First, try a simple lookup without joins to avoid relationship issues
         const { data: user, error: userError } = await supabase
           .from("qcc_users")
-          .select("id, email, full_name, password_hash, status, is_deactivated, role_id, user_roles(name, permissions), qcc_locations(id, name, type, region_id)")
-          .eq("email", formData.email.toLowerCase().trim())
+          .select("id, email, full_name, password_hash, status, is_deactivated, role_id, location_id, region_id, department, employee_id, user_roles(name, permissions), qcc_locations(id, name, type, region_id)")
+          .eq("email", formData.email.trim())
           .single()
-
-        if (userError) {
-          console.error("[v0] User lookup error:", userError)
-          console.error("[v0] Error code:", userError.code)
-          console.error("[v0] Error message:", userError.message)
-        }
-        console.log("[v0] User lookup result:", { user: user ? "found" : "not found", error: userError })
 
         if (userError || !user) {
           setError("Invalid email or password")
@@ -301,16 +289,12 @@ export function LoginForm() {
 
         // Validate password_hash exists
         if (!userData.password_hash) {
-          console.error("[v0] User has no password set:", userData.email)
           setError("Your account has not been configured with a password. Please contact the administrator.")
           return
         }
 
-        // Password comparison (TODO: implement bcrypt hashing)
-        console.log("[v0] Comparing passwords - entered password length:", formData.password.length)
-        console.log("[v0] Database password_hash length:", userData.password_hash.length)
+        // Plain-text comparison (passwords stored as plain text in this system)
         if (userData.password_hash !== formData.password) {
-          console.log("[v0] Password mismatch!")
           setError("Invalid email or password")
           return
         }
@@ -340,11 +324,8 @@ export function LoginForm() {
           router.push("/")
         }
       }
-    } catch (error: any) {
-      console.error("[v0] Login error:", error)
-      console.error("[v0] Error message:", error?.message)
-      console.error("[v0] Error stack:", error?.stack)
-      setError(error?.message || "An unexpected error occurred. Please try again.")
+    } catch {
+      setError("An unexpected error occurred. Please try again.")
     } finally {
       setLoading(false)
       if (timeoutIdRef.current) {
