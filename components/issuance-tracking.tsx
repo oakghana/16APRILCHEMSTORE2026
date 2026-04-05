@@ -779,11 +779,27 @@ setVoucherRows([emptyRow()])
 
   // ── Submit Store Receipt Voucher ──
   const submitReceipt = async () => {
+    // Immediate feedback to user that button was clicked
+    toast.info("Processing receipt...")
+    
     const activeRows = receiptRows.filter((r) => r.chemical_id && r.quantity > 0)
-    if (!activeRows.length) { toast.error("Add at least one item"); return }
-    if (!receiptLocationId) { toast.error("Select receiving location"); return }
-    if (!receiptSupplierId) { toast.error("Select a supplier"); return }
-    if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
+    
+    if (!activeRows.length) { 
+      toast.error("Add at least one item with a chemical selected and quantity > 0")
+      return 
+    }
+    if (!receiptLocationId) { 
+      toast.error("Select receiving location")
+      return 
+    }
+    if (!receiptSupplierId) { 
+      toast.error("Select a supplier")
+      return 
+    }
+    if (!receiptBatchNumber) { 
+      toast.error("Enter batch number")
+      return 
+    }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -856,7 +872,12 @@ setVoucherRows([emptyRow()])
         }))
 
         const { error } = await supabase.from("chemical_receipts").insert(inserts)
-        if (error) throw error
+        if (error) {
+          console.error('[v0] Supabase insert error:', error)
+          console.error('[v0] Error code:', error.code)
+          console.error('[v0] Tried to insert:', inserts)
+          throw error
+        }
 
         // Also create transaction records for audit trail
         const transactionInserts = activeRows.map((r) => ({
@@ -896,12 +917,13 @@ setVoucherRows([emptyRow()])
       setShowReceiptDialog(false)
       resetReceiptForm()
       await loadRecords()
-    } catch (err: any) {
-      console.error("[v0] Receipt save error:", err)
-      toast.error(err.message || "Failed to save receipt")
-    } finally {
-      setSubmitting(false)
-    }
+  } catch (err: any) {
+  console.error("[v0] Receipt save error:", err)
+  const errorMsg = err?.message || err?.details || "Unknown error"
+  toast.error(`Failed to save receipt: ${errorMsg}`)
+  } finally {
+  setSubmitting(false)
+  }
   }
 
   const resetReceiptForm = () => {
