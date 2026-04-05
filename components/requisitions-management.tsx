@@ -2,20 +2,25 @@
 
 import { useState, useEffect } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Package, FileText } from "lucide-react"
+import { Package, FileText, CheckCircle2 } from "lucide-react"
 import { StorekeeperIssuanceDashboard } from "@/components/storekeeper-issuance-dashboard"
 import { ChemicalRequisitionForm } from "@/components/chemical-requisition-form"
+import { HODApprovals } from "@/components/hod-approvals"
 
 interface RequisitionsManagementProps {
   isHOD?: boolean
   onStartIssuance?: (requisitionId: string) => void
   preselectedRequisitionId?: number
+  user?: any
+  department?: string
 }
 
 export function RequisitionsManagement({ 
   isHOD = false, 
   onStartIssuance,
-  preselectedRequisitionId 
+  preselectedRequisitionId,
+  user,
+  department
 }: RequisitionsManagementProps) {
   const [activeTab, setActiveTab] = useState<string>("issue-chemicals")
 
@@ -28,7 +33,13 @@ export function RequisitionsManagement({
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-      <TabsList className="grid w-full grid-cols-2 bg-muted/50">
+      <TabsList className={`grid w-full ${isHOD ? "grid-cols-3" : "grid-cols-2"} bg-muted/50`}>
+        {isHOD && (
+          <TabsTrigger value="approvals" className="text-sm">
+            <CheckCircle2 className="h-4 w-4 mr-2" />
+            Approvals
+          </TabsTrigger>
+        )}
         <TabsTrigger value="issue-chemicals" className="text-sm">
           <Package className="h-4 w-4 mr-2" />
           Issue Chemicals
@@ -40,6 +51,12 @@ export function RequisitionsManagement({
       </TabsList>
 
       <div className="mt-4">
+        {isHOD && (
+          <TabsContent value="approvals" className="mt-0">
+            <HODApprovals user={user} department={department || ""} />
+          </TabsContent>
+        )}
+
         <TabsContent value="issue-chemicals" className="mt-0">
           <StorekeeperIssuanceDashboard 
             preselectedRequisitionId={preselectedRequisitionId}

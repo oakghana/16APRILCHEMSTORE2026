@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save, Eye } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
@@ -65,6 +65,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [isDeletingReq, setIsDeletingReq] = useState(false)
+  const [selectedReqForView, setSelectedReqForView] = useState<any>(null)
 
   const [formData, setFormData] = useState({
     department: '',
@@ -422,19 +423,37 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setEditingReq(req)
     setEditPurpose(req.purpose || 'immediate_use')
     setEditNotes(req.notes || '')
+    setEditItems([]) // Reset items first so loading state is visible
+    setEditModalOpen(true) // Open modal before fetching items
+    
     // Fetch existing items for this requisition
-    const { data: existingItems } = await supabase
-      .from('requisition_items')
-      .select('chemical_id, quantity_requested, works_order_no')
-      .eq('requisition_id', req.id)
-    setEditItems(
-      (existingItems || []).map((it: any) => ({
-        chemical_id: String(it.chemical_id),
-        quantity: String(it.quantity_requested),
-        works_order_no: it.works_order_no || '',
-      }))
-    )
-    setEditModalOpen(true)
+    try {
+      const { data: existingItems } = await supabase
+        .from('requisition_items')
+        .select(`
+          id,
+          chemical_id,
+          quantity_figures,
+          quantity_requested,
+          unit_type,
+          works_order_no,
+          chemicals(id, name, measurement_unit)
+        `)
+        .eq('requisition_id', req.id)
+      
+      setEditItems(
+        (existingItems || []).map((it: any) => ({
+          chemical_id: String(it.chemical_id),
+          quantity: String(it.quantity_figures || it.quantity_requested || 0),
+          unit_type: it.unit_type || '',
+          works_order_no: it.works_order_no || '',
+          chemical_name: it.chemicals?.name || `Chemical ${it.chemical_id}`,
+        }))
+      )
+    } catch (err) {
+      console.error('Error fetching edit items:', err)
+      toast.error('Failed to load requisition items')
+    }
   }
 
   const handleSaveEdit = async () => {
@@ -521,6 +540,117 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       console.error('Delete error:', err)
     } finally {
       setIsDeletingReq(false)
+    }
+  }
+
+  // Download requisition as PDF
+  const downloadRequisitionPDF = async (req: any) => {
+    try {
+      const { data: items } = await supabase
+        .from('requisition_items')
+        .select('chemical_id, quantity_figures, unit_type, chemicals(name, measurement_unit)')
+        .eq('requisition_id', req.id)
+
+      // Simple HTML to PDF approach (can be enhanced with jsPDF library)
+      const htmlContent = `
+        <html>
+          <head>
+            <title>${req.requisition_number}</title>
+            <style>
+              body { font-family: Arial, sans-serif; margin: 20px; color: #333; }
+              .header { border-bottom: 2px solid #333; padding-bottom: 10px; margin-bottom: 20px; }
+              .header h1 { margin: 0; font-size: 24px; }
+              .requisition-details { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px; }
+              .detail { margin-bottom: 10px; }
+              .label { font-weight: bold; color: #666; font-size: 12px; }
+              .value { font-size: 14px; margin-top: 3px; }
+              table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+              th { background: #f0f0f0; padding: 10px; text-align: left; font-weight: bold; border: 1px solid #ddd; }
+              td { padding: 10px; border: 1px solid #ddd; }
+              .total { background: #f0f0f0; font-weight: bold; }
+            </style>
+          </head>
+          <body>
+            <div class="header">
+              <h1>Chemical Requisition</h1>
+              <p style="margin: 5px 0; color: #666;">Reference: ${req.requisition_number}</p>
+            </div>
+            
+            <div class="requisition-details">
+              <div>
+                <div class="detail">
+                  <div class="label">Requisition #</div>
+                  <div class="value">${req.requisition_number}</div>
+                </div>
+                <div class="detail">
+                  <div class="label">Status</div>
+                  <div class="value">${req.status || 'Pending'}</div>
+                </div>
+                <div class="detail">
+                  <div class="label">Department</div>
+                  <div class="value">${req.department}</div>
+                </div>
+              </div>
+              <div>
+                <div class="detail">
+                  <div class="label">Submitted</div>
+                  <div class="value">${new Date(req.created_at).toLocaleDateString()}</div>
+                </div>
+                <div class="detail">
+                  <div class="label">Submitted By</div>
+                  <div class="value">${req.requester_name || user?.full_name}</div>
+                </div>
+                <div class="detail">
+                  <div class="label">Purpose</div>
+                  <div class="value">${req.purpose || 'N/A'}</div>
+                </div>
+              </div>
+            </div>
+
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Chemical Name</th>
+                  <th>Quantity Requested</th>
+                  <th>Unit</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${items?.map((item: any, idx: number) => `
+                  <tr>
+                    <td>${idx + 1}</td>
+                    <td>${item.chemicals?.name || 'Unknown'}</td>
+                    <td>${item.quantity_figures}</td>
+                    <td>${item.unit_type || item.chemicals?.measurement_unit}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+
+            <div style="margin-top: 30px; font-size: 12px; color: #666;">
+              <p>Generated on ${new Date().toLocaleString()}</p>
+              <p>This is a system-generated document.</p>
+            </div>
+          </body>
+        </html>
+      `
+
+      // Create blob and download
+      const blob = new Blob([htmlContent], { type: 'text/html' })
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${req.requisition_number}.html`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+
+      toast.success('Requisition downloaded')
+    } catch (err) {
+      console.error('PDF download error:', err)
+      toast.error('Failed to download requisition')
     }
   }
 
@@ -892,6 +1022,32 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             </div>
                           </div>
                           <div className="flex items-center gap-1 flex-shrink-0">
+                            {/* View button: always available */}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-primary hover:bg-accent"
+                              title="View requisition details"
+                              onClick={(e) => { 
+                                e.stopPropagation()
+                                setSelectedReqForView(req)
+                              }}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                            {/* PDF download button: always available */}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600 hover:bg-red-50"
+                              title="Download as PDF"
+                              onClick={(e) => { 
+                                e.stopPropagation()
+                                downloadRequisitionPDF(req)
+                              }}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </Button>
                             {/* Edit button: only available when status is "pending" */}
                             {canEdit && (
                               <Button

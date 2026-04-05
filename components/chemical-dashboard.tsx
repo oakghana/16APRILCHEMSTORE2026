@@ -48,6 +48,7 @@ const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-
 const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
+const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
 const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
 const AdminBatchApprovalTab = dynamic(() => import("@/components/admin-batch-approval-tab").then(mod => ({ default: mod.AdminBatchApprovalTab })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
@@ -133,6 +134,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "District Staff"
 
   const isHeadOfficeExecutive = user?.user_roles?.name === "Head Office Executive"
+  
+  const isHeadOfDepartment = user?.user_roles?.name === "Head Office Head of Department"
 
   // Filter users by location/region for dropdowns
   const getFilteredUsersForDropdown = useCallback((allUsers: any[]) => {
