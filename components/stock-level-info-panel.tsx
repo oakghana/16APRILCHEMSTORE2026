@@ -12,11 +12,13 @@ interface ChemicalStockInfo {
   chemical_name: string
   measurement_unit: string
   current_stock: number
+  reserved_stock: number  // Approved but not yet issued
   minimum_stock: number | null
   maximum_stock: number | null
   pending_requisitions: number
   pending_transfers: number
-  available_stock: number
+  available_stock: number  // current_stock - reserved_stock
+  available_for_approval: number  // What can still be approved
   stock_status: "critical" | "low" | "adequate" | "high"
 }
 
@@ -55,12 +57,13 @@ export function StockLevelInfoPanel({
     try {
       const supabase = createClient()
 
-      // Fetch stock levels for specified chemicals
+      // Fetch stock levels for specified chemicals (including reserved_stock)
       let stockQuery = supabase
         .from("chemical_stock")
         .select(`
           chemical_id,
           current_stock,
+          reserved_stock,
           minimum_stock,
           maximum_stock,
           chemicals(id, name, measurement_unit)
@@ -100,24 +103,27 @@ export function StockLevelInfoPanel({
       // Calculate stock info for each chemical
       const stockInfoMap = new Map<number, ChemicalStockInfo>()
 
-      // Aggregate stock data
+      // Aggregate stock data (including reserved_stock for approved but not issued)
       stockData?.forEach((stock: any) => {
         const chemId = stock.chemical_id
         const existing = stockInfoMap.get(chemId)
         
         if (existing) {
           existing.current_stock += stock.current_stock || 0
+          existing.reserved_stock += stock.reserved_stock || 0
         } else {
           stockInfoMap.set(chemId, {
             chemical_id: chemId,
             chemical_name: stock.chemicals?.name || `Chemical #${chemId}`,
             measurement_unit: stock.chemicals?.measurement_unit || "units",
             current_stock: stock.current_stock || 0,
+            reserved_stock: stock.reserved_stock || 0,
             minimum_stock: stock.minimum_stock,
             maximum_stock: stock.maximum_stock,
             pending_requisitions: 0,
             pending_transfers: 0,
             available_stock: 0,
+            available_for_approval: 0,
             stock_status: "adequate",
           })
         }
@@ -140,10 +146,16 @@ export function StockLevelInfoPanel({
       })
 
       // Calculate available stock and status
+      // available_stock = current_stock - reserved_stock (what SK can actually issue)
+      // available_for_approval = current_stock - reserved_stock - pending_requisitions (what approvers can approve)
       stockInfoMap.forEach((info) => {
-        info.available_stock = info.current_stock - info.pending_requisitions - info.pending_transfers
+        // Reserved stock is already approved - subtract from current
+        info.available_stock = Math.max(0, info.current_stock - info.reserved_stock)
         
-        // Determine status
+        // For approvers: also subtract pending requisitions (not yet approved)
+        info.available_for_approval = Math.max(0, info.available_stock - info.pending_requisitions - info.pending_transfers)
+        
+        // Determine status based on what's truly available
         const minStock = info.minimum_stock || 0
         if (info.available_stock <= 0) {
           info.stock_status = "critical"
@@ -164,11 +176,13 @@ export function StockLevelInfoPanel({
             chemical_name: `Chemical #${chemId}`,
             measurement_unit: "units",
             current_stock: 0,
+            reserved_stock: 0,
             minimum_stock: null,
             maximum_stock: null,
             pending_requisitions: 0,
             pending_transfers: 0,
             available_stock: 0,
+            available_for_approval: 0,
             stock_status: "critical",
           })
         }
@@ -228,8 +242,10 @@ export function StockLevelInfoPanel({
   // Aggregated view
   if (showAggregated) {
     const totalStock = stockInfo.reduce((sum, s) => sum + s.current_stock, 0)
+    const totalReserved = stockInfo.reduce((sum, s) => sum + s.reserved_stock, 0)
     const totalPending = stockInfo.reduce((sum, s) => sum + s.pending_requisitions, 0)
     const totalAvailable = stockInfo.reduce((sum, s) => sum + s.available_stock, 0)
+    const totalForApproval = stockInfo.reduce((sum, s) => sum + s.available_for_approval, 0)
     const criticalCount = stockInfo.filter(s => s.stock_status === "critical").length
     const lowCount = stockInfo.filter(s => s.stock_status === "low").length
 
@@ -237,23 +253,30 @@ export function StockLevelInfoPanel({
       <div className={cn("p-3 bg-muted/30 rounded-lg border space-y-2", className)}>
         <div className="flex items-center gap-2 text-sm font-medium">
           <BarChart3 className="h-4 w-4 text-primary" />
-          Stock Overview
+          Stock Overview (For Decision Making)
         </div>
-        <div className="grid grid-cols-3 gap-2 text-xs">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
           <div className="p-2 bg-background rounded border">
-            <p className="text-muted-foreground">Total Stock</p>
+            <p className="text-muted-foreground">Physical Stock</p>
             <p className="font-semibold text-base">{totalStock.toLocaleString()}</p>
           </div>
-          <div className="p-2 bg-background rounded border">
-            <p className="text-muted-foreground">Pending</p>
+          <div className="p-2 bg-background rounded border border-orange-200 bg-orange-50">
+            <p className="text-muted-foreground">Approved (Not Issued)</p>
+            <p className="font-semibold text-base text-orange-600">{totalReserved.toLocaleString()}</p>
+          </div>
+          <div className="p-2 bg-background rounded border border-amber-200 bg-amber-50">
+            <p className="text-muted-foreground">Pending Approval</p>
             <p className="font-semibold text-base text-amber-600">{totalPending.toLocaleString()}</p>
           </div>
-          <div className="p-2 bg-background rounded border">
-            <p className="text-muted-foreground">Available</p>
-            <p className={cn("font-semibold text-base", totalAvailable <= 0 ? "text-red-600" : "text-green-600")}>
-              {totalAvailable.toLocaleString()}
+          <div className="p-2 bg-background rounded border border-green-200 bg-green-50">
+            <p className="text-muted-foreground">Available for Approval</p>
+            <p className={cn("font-semibold text-base", totalForApproval <= 0 ? "text-red-600" : "text-green-600")}>
+              {totalForApproval.toLocaleString()}
             </p>
           </div>
+        </div>
+        <div className="text-[10px] text-muted-foreground bg-blue-50 p-2 rounded border border-blue-100">
+          <strong>Note:</strong> Available for Approval = Physical Stock - Approved (Not Issued) - Pending Approval
         </div>
         {(criticalCount > 0 || lowCount > 0) && (
           <div className="flex gap-2">
@@ -324,23 +347,35 @@ export function StockLevelInfoPanel({
                 />
               </div>
 
-              <div className="grid grid-cols-4 gap-1 text-xs">
+              <div className="grid grid-cols-3 md:grid-cols-5 gap-1 text-xs">
                 <div>
-                  <p className="text-muted-foreground">Current</p>
+                  <p className="text-muted-foreground">Physical</p>
                   <p className="font-semibold">{info.current_stock} {info.measurement_unit}</p>
                 </div>
                 <div>
+                  <p className="text-muted-foreground">Reserved</p>
+                  <p className="font-semibold text-orange-600" title="Approved but not yet issued">
+                    {info.reserved_stock}
+                  </p>
+                </div>
+                <div>
                   <p className="text-muted-foreground">Pending</p>
-                  <p className="font-semibold text-amber-600">{info.pending_requisitions}</p>
+                  <p className="font-semibold text-amber-600" title="Awaiting approval">
+                    {info.pending_requisitions}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-muted-foreground">Transfers</p>
-                  <p className="font-semibold text-blue-600">{info.pending_transfers}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Available</p>
-                  <p className={cn("font-semibold", info.available_stock <= 0 ? "text-red-600" : "text-green-600")}>
+                  <p className="text-muted-foreground">For Issuance</p>
+                  <p className={cn("font-semibold", info.available_stock <= 0 ? "text-red-600" : "text-green-600")}
+                     title="Physical - Reserved">
                     {info.available_stock}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">For Approval</p>
+                  <p className={cn("font-semibold", info.available_for_approval <= 0 ? "text-red-600" : "text-green-600")}
+                     title="Physical - Reserved - Pending">
+                    {info.available_for_approval}
                   </p>
                 </div>
               </div>
@@ -358,7 +393,7 @@ export function StockLevelInfoPanel({
   )
 }
 
-// Helper hook to get stock info for specific chemicals
+// Helper hook to get stock info for specific chemicals (includes reserved_stock)
 export function useStockLevels(chemicalIds: number[], locationId?: number) {
   const [stockInfo, setStockInfo] = useState<Map<number, ChemicalStockInfo>>(new Map())
   const [loading, setLoading] = useState(true)
@@ -378,6 +413,7 @@ export function useStockLevels(chemicalIds: number[], locationId?: number) {
           .select(`
             chemical_id,
             current_stock,
+            reserved_stock,
             minimum_stock,
             maximum_stock,
             chemicals(id, name, measurement_unit)
@@ -394,20 +430,29 @@ export function useStockLevels(chemicalIds: number[], locationId?: number) {
         data?.forEach((stock: any) => {
           const chemId = stock.chemical_id
           const existing = map.get(chemId)
+          const currentStock = stock.current_stock || 0
+          const reservedStock = stock.reserved_stock || 0
+          const availableStock = Math.max(0, currentStock - reservedStock)
+          
           if (existing) {
-            existing.current_stock += stock.current_stock || 0
+            existing.current_stock += currentStock
+            existing.reserved_stock += reservedStock
+            existing.available_stock = Math.max(0, existing.current_stock - existing.reserved_stock)
+            existing.available_for_approval = existing.available_stock
           } else {
             map.set(chemId, {
               chemical_id: chemId,
               chemical_name: stock.chemicals?.name || `Chemical #${chemId}`,
               measurement_unit: stock.chemicals?.measurement_unit || "units",
-              current_stock: stock.current_stock || 0,
+              current_stock: currentStock,
+              reserved_stock: reservedStock,
               minimum_stock: stock.minimum_stock,
               maximum_stock: stock.maximum_stock,
               pending_requisitions: 0,
               pending_transfers: 0,
-              available_stock: stock.current_stock || 0,
-              stock_status: "adequate",
+              available_stock: availableStock,
+              available_for_approval: availableStock,
+              stock_status: availableStock <= 0 ? "critical" : "adequate",
             })
           }
         })

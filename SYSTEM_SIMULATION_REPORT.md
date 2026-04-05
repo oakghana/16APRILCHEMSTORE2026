@@ -1,6 +1,40 @@
 # COMPREHENSIVE SYSTEM SIMULATION & COMPLIANCE REPORT
 **Generated: 2026-04-05**
-**Status: FULL AUDIT**
+**Last Updated: 2026-04-05**
+**Status: FIXES APPLIED - AWAITING VERIFICATION**
+
+---
+
+## FIXES APPLIED ON 2026-04-05
+
+### NEW: Reserved Stock Tracking System
+The following changes were implemented to ensure approvers see TRUE stock availability:
+
+1. **`/app/api/stock/reserve/route.ts`** (NEW)
+   - Reserves stock when requisition is fully approved
+   - Releases reserved stock when requisition is rejected
+   - Updates `chemical_stock.reserved_stock` field
+
+2. **`/app/api/stock/availability/route.ts`** (NEW)
+   - Returns stock availability info for approvers
+   - Shows: `current_stock`, `reserved_stock`, `available_for_approval`, `available_for_issuance`
+
+3. **`/app/api/requisitions/approve/route.ts`** (UPDATED)
+   - Now calls reserve stock logic when requisition reaches final approval
+   - Prevents over-approval by tracking reserved quantities
+
+4. **`/app/api/issuance/save/route.ts`** (UPDATED)
+   - Deducts from `reserved_stock` when issuing (was reserved on approval)
+   - Removed invalid `pending_stock` column references
+
+5. **`/components/stock-level-info-panel.tsx`** (UPDATED)
+   - Now shows `reserved_stock` (approved but not issued)
+   - Displays `available_for_approval` (physical - reserved - pending)
+   - Approvers can make informed decisions based on TRUE availability
+
+6. **`/components/ho-executive-approvals.tsx`** (UPDATED)
+   - Approval dialog now shows stock availability panel
+   - Explains reserved vs pending vs available quantities
 
 ---
 

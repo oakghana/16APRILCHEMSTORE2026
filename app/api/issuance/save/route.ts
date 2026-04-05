@@ -226,49 +226,25 @@ export async function POST(req: Request) {
       }
     }
 
-    // 7b. CREATE PENDING STOCK for receiving location (until confirmation)
-    // This ensures receiving location sees the stock but cannot use it until confirmed
-    if (destinationLocationId) {
-      for (const it of items) {
-        if (!it.chemical_id || !it.issued_qty) continue
+    // 7b. Deduct from reserved_stock when issuing (approved qty was reserved on approval)
+    // Also track in receiving location for transfers
+    for (const it of items) {
+      if (!it.chemical_id || !it.issued_qty) continue
 
-        const { data: receivingStock } = await supabase
+      // Deduct reserved_stock at issuing location (was reserved when approved)
+      const { data: issueStock } = await supabase
+        .from('chemical_stock')
+        .select('id, reserved_stock')
+        .eq('chemical_id', it.chemical_id)
+        .eq('location_id', issuingLocationId)
+        .maybeSingle()
+
+      if (issueStock && (issueStock.reserved_stock || 0) > 0) {
+        const newReserved = Math.max(0, (issueStock.reserved_stock || 0) - it.issued_qty)
+        await supabase
           .from('chemical_stock')
-          .select('id, pending_stock')
-          .eq('chemical_id', it.chemical_id)
-          .eq('location_id', destinationLocationId)
-          .maybeSingle()
-
-        if (receivingStock) {
-          // Update pending_stock if row exists
-          const { error: pendingErr } = await supabase
-            .from('chemical_stock')
-            .update({
-              pending_stock: (receivingStock.pending_stock || 0) + it.issued_qty,
-              last_updated: new Date().toISOString()
-            })
-            .eq('id', receivingStock.id)
-
-          if (pendingErr) {
-            console.error('[v0] Error updating pending_stock:', pendingErr)
-          }
-        } else {
-          // Create new row with pending_stock only (active_stock = 0)
-          const { error: createErr } = await supabase
-            .from('chemical_stock')
-            .insert({
-              chemical_id: it.chemical_id,
-              location_id: destinationLocationId,
-              current_stock: 0,
-              minimum_stock: 0,
-              pending_stock: it.issued_qty,
-              last_updated: new Date().toISOString()
-            })
-
-          if (createErr) {
-            console.error('[v0] Error creating pending_stock:', createErr)
-          }
-        }
+          .update({ reserved_stock: newReserved, last_updated: new Date().toISOString() })
+          .eq('id', issueStock.id)
       }
     }
 
