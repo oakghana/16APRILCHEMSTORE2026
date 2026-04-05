@@ -12,13 +12,17 @@ function getSupabaseAdmin() {
 /**
  * Requisitions Fetch API
  * 
- * Updated workflow per spec:
- * - District: Staff → District Officer → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
- * - Regional: Staff → Regional Manager → HO Executive → HO Central SK (issues)
- * - HO: Staff → HOD → HO Executive → HO Account Head → HO Central SK (issues)
+ * Correct workflow per spec:
  * 
- * NOTE: District Store Keeper role has been REMOVED. District Officer now handles
- * district-level approvals. HO Central SK handles ALL issuance.
+ * 1. HEAD OFFICE WORKFLOW:
+ *    Requester → HOD → HO Executive → HO Account Head → Central Store Keeper (issues)
+ * 
+ * 2. REGIONAL WORKFLOW:
+ *    Requester → Regional Manager → Regional Store Keeper (issues)
+ * 
+ * 3. DISTRICT/ZONAL WORKFLOW:
+ *    Requester → District Officer/Zonal Head → District Officer (issues)
+ *    NOTE: No separate store keeper - District Officer handles approval AND issuance
  */
 export async function POST(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin()
@@ -189,33 +193,32 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Head Office Executive':
-        // HO Executive sees HO and District requisitions that need executive approval
-        // - hod_approved: HO staff after HOD review
-        // - zonal_approved: District requisitions escalated to HO
-        // NOTE: regional_approved is handled by Regional SK only
-        // Also see account_approved that need executive sign-off (HO flow may skip to Account Head)
-        console.log('[v0] HO Executive fetch - looking for hod_approved, zonal_approved, account_approved statuses')
+        // HO Executive sees ONLY HO requisitions after HOD approval
+        // Per spec: Requester → HOD → HO Executive → HO Accounts Head → Central SK
+        // HO Executive sees hod_approved status (awaiting their approval)
+        console.log('[v0] HO Executive fetch - looking for hod_approved status')
         query = query
           .is('executive_id', null)
-          .in('status', ['hod_approved', 'zonal_approved', 'account_approved', 'multi_approval_pending'])
+          .eq('status', 'hod_approved')
         break
 
       case 'Head Office Account Head':
         // Account Head sees ho_approved requisitions awaiting their sign-off
-        // Also check for hod_approved for backward compatibility with existing data
-        console.log('[v0] Account Head fetch - userId:', userId, 'status values to check: ho_approved, hod_approved')
+        // Per spec: HOD → HO Executive → HO Account Head → Central SK
+        // Account Head sees ho_approved (after HO Executive approval)
+        console.log('[v0] Account Head fetch - looking for ho_approved status')
         query = query
-          .in('status', ['ho_approved', 'hod_approved'])
+          .eq('status', 'ho_approved')
           .is('account_head_id', null)
         break
 
       case 'Head Office Central Stores Keeper':
-        // HO Central SK issues ALL requisitions from all locations
-        // They see account_approved, ho_approved, OR 'Approved' (legacy/combined status)
-        // EXCLUDING already issued requisitions
+        // HO Central SK issues HO requisitions after Account Head approval
+        // Per spec: HOD → HO Executive → HO Account Head → Central SK (issues)
+        // They see account_approved status only
+        console.log('[v0] Central SK fetch - looking for account_approved status')
         query = query
-          .in('status', ['account_approved', 'ho_approved', 'Approved', 'approved'])
-          .not('status', 'in', '(issued,inactive,rejected)')
+          .eq('status', 'account_approved')
         break
 
       default:

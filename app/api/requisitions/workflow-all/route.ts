@@ -95,64 +95,54 @@ function isRegionalRequisition(req: any): boolean {
 function getCurrentStage(req: any): string {
   const status = (req.status || '').toLowerCase()
   if (status === 'rejected') return 'Rejected'
-  if (status === 'inactive') return 'Issued'
-  if (status === 'approved') return 'Approved — Awaiting Issuance'
-
-  // District workflow stages
+  if (status === 'issued' || status === 'inactive') return 'Issued'
+  
+  // District workflow: Requester → District Officer (approves AND issues)
+  // Status: pending → issued
   if (isDistrictRequisition(req)) {
-    if (req.district_store_keeper_id) return 'District Storekeeper Approved'
-    if (req.district_officer_id) return 'District Officer Approved'
+    if (status === 'issued' || req.district_officer_id) return 'Issued by District Officer'
     return 'Submitted — Awaiting District Officer'
   }
 
-  // Regional workflow stages
+  // Regional workflow: Requester → Regional Manager → Regional SK (issues)
+  // Status: pending → regional_approved → issued
   if (isRegionalRequisition(req)) {
-    if (req.regional_store_keeper_id) return 'Regional Storekeeper Approved'
-    if (req.regional_manager_id) return 'Regional Manager Approved'
+    if (status === 'issued' || req.regional_store_keeper_id) return 'Issued by Regional Store Keeper'
+    if (status === 'regional_approved' || req.regional_manager_id) return 'Regional Manager Approved — Awaiting Issuance'
     return 'Submitted — Awaiting Regional Manager'
   }
 
-  // HO workflow stages
-  if (req.account_head_id) return 'Account Head Approved'
-  if (req.executive_id) return 'Executive Approved'
-  if (req.hod_id) return 'HOD Approved'
-  return 'Submitted — Awaiting Approval'
+  // HO workflow: Requester → HOD → HO Executive → Account Head → Central SK (issues)
+  // Status: pending → hod_approved → ho_approved → account_approved → issued
+  if (status === 'issued') return 'Issued by Central Store Keeper'
+  if (status === 'account_approved' || req.account_head_id) return 'Account Head Approved — Awaiting Issuance'
+  if (status === 'ho_approved' || req.executive_id) return 'HO Executive Approved — Awaiting Account Head'
+  if (status === 'hod_approved' || req.hod_id) return 'HOD Approved — Awaiting HO Executive'
+  return 'Submitted — Awaiting HOD'
 }
 
 function getNextApproverRole(req: any): string | null {
   const status = (req.status || '').toLowerCase()
-  if (status === 'rejected' || status === 'inactive') return null
+  if (status === 'rejected' || status === 'issued' || status === 'inactive') return null
 
-  if (status === 'approved') {
-    if (isDistrictRequisition(req)) return 'District Store Keeper (Issuance)'
-    if (isRegionalRequisition(req)) return 'Regional Store Keeper (Issuance)'
-    return 'Central Store Keeper (Issuance)'
-  }
-
-  // District workflow: District Officer → District SK → done
+  // District workflow: Requester → District Officer (approves AND issues)
+  // No separate store keeper - District Officer handles everything
   if (isDistrictRequisition(req)) {
-    if (!req.district_officer_id) return 'District Officer'
-    if (!req.district_store_keeper_id) return 'District Store Keeper'
+    if (!req.district_officer_id && status === 'pending') return 'District Officer'
     return null
   }
 
-  // Regional workflow: Regional Manager → Regional SK → done
+  // Regional workflow: Requester → Regional Manager → Regional SK (issues)
   if (isRegionalRequisition(req)) {
-    if (!req.regional_manager_id) return 'Regional Manager'
-    if (!req.regional_store_keeper_id) return 'Regional Store Keeper'
+    if (!req.regional_manager_id && status === 'pending') return 'Regional Manager'
+    if (status === 'regional_approved') return 'Regional Store Keeper (Issuance)'
     return null
   }
 
-  // HO workflow: HOD → Executive → Account Head → Central SK
-  const dept = (req.department || '').toLowerCase()
-  const reqRole = req.requester?.user_roles?.name || ''
-  const isAccountsOrSK = dept === 'accounts' || dept === 'finance' || reqRole === 'Head Office Central Stores Keeper'
-
-  if (!req.hod_id && !req.executive_id) {
-    return isAccountsOrSK ? 'HO Executive' : 'HO Head of Department'
-  }
-  if (req.hod_id && !req.executive_id) return 'HO Executive'
-  if (req.executive_id && !req.account_head_id) return 'HO Account Head'
-  if (req.account_head_id) return 'Central Store Keeper'
+  // HO workflow: Requester → HOD → HO Executive → Account Head → Central SK (issues)
+  if (status === 'pending' && !req.hod_id) return 'HO Head of Department'
+  if (status === 'hod_approved' && !req.executive_id) return 'HO Executive'
+  if (status === 'ho_approved' && !req.account_head_id) return 'HO Account Head'
+  if (status === 'account_approved') return 'Central Store Keeper (Issuance)'
   return null
 }
