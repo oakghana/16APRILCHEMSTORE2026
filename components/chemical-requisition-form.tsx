@@ -435,31 +435,39 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     }
     setIsSavingEdit(true)
     try {
-      // Update header
-      const { error: headerErr } = await supabase
-        .from('chemical_requisitions')
-        .update({ purpose: editPurpose, notes: editNotes, updated_at: new Date().toISOString() })
-        .eq('id', editingReq.id)
-      if (headerErr) throw headerErr
+      // Call the improved API endpoint
+      const response = await fetch('/api/requisitions/edit', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requisition_id: editingReq.id,
+          items: activeItems.map(item => ({
+            chemical_id: parseInt(item.chemical_id),
+            quantity: parseFloat(item.quantity),
+            works_order_no: item.works_order_no || null,
+            stock_on_hand: chemicals.find(c => c.id === parseInt(item.chemical_id))?.stock ?? 0,
+          })),
+          purpose: editPurpose,
+          notes: editNotes,
+          edited_by_id: user.id,
+        }),
+      })
 
-      // Replace items: delete old, insert new
-      await supabase.from('requisition_items').delete().eq('requisition_id', editingReq.id)
-      const newItems = activeItems.map(it => ({
-        requisition_id: editingReq.id,
-        chemical_id: parseInt(it.chemical_id),
-        quantity_requested: parseFloat(it.quantity),
-        works_order_no: it.works_order_no || null,
-        stock_on_hand: chemicals.find(c => c.id === parseInt(it.chemical_id))?.stock ?? 0,
-      }))
-      const { error: itemsErr } = await supabase.from('requisition_items').insert(newItems)
-      if (itemsErr) throw itemsErr
+      const result = await response.json()
+      
+      if (!response.ok) {
+        throw new Error(result.error || 'Failed to save changes')
+      }
 
       toast.success(`Requisition ${editingReq.requisition_number} updated successfully`)
       setEditModalOpen(false)
       setEditingReq(null)
+      
+      // Refresh the requisitions list
       fetchMyRequisitions(user.id, user.user_roles?.name)
     } catch (err: any) {
       toast.error('Failed to save changes: ' + (err?.message || 'Unknown error'))
+      console.error('[v0] Edit error:', err)
     } finally {
       setIsSavingEdit(false)
     }
@@ -468,14 +476,38 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const handleDeleteRequisition = async (reqId: number, reqNumber: string) => {
     setIsDeletingReq(true)
     try {
+      // Only allow deleting if the requisition is pending and belongs to the user
+      const { data: req, error: fetchError } = await supabase
+        .from('chemical_requisitions')
+        .select('status, requested_by')
+        .eq('id', reqId)
+        .single()
+
+      if (fetchError || !req) {
+        throw new Error('Requisition not found')
+      }
+
+      if (req.status !== 'pending') {
+        toast.error('Only pending requisitions can be deleted')
+        return
+      }
+
+      if (req.requested_by !== user?.id) {
+        toast.error('You can only delete your own requisitions')
+        return
+      }
+
+      // Delete items first, then the requisition
       await supabase.from('requisition_items').delete().eq('requisition_id', reqId)
       const { error } = await supabase.from('chemical_requisitions').delete().eq('id', reqId)
       if (error) throw error
+      
       toast.success(`Requisition ${reqNumber} deleted`)
       setDeleteConfirmId(null)
       fetchMyRequisitions(user.id, user.user_roles?.name)
     } catch (err: any) {
       toast.error('Failed to delete: ' + (err?.message || 'Unknown error'))
+      console.error('[v0] Delete error:', err)
     } finally {
       setIsDeletingReq(false)
     }
@@ -779,8 +811,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         <div>
           <Card className="sticky top-4">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">All Requisitions</CardTitle>
-              <CardDescription>Latest submissions across all users</CardDescription>
+              <CardTitle className="text-base">Your Requisitions</CardTitle>
+              <CardDescription>View and manage your pending requests</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 max-h-96 overflow-y-auto">
               {requisitions && requisitions.length > 0 ? (
@@ -790,14 +822,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
                     const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
-                    // The "Confirm Receipt" button must ONLY appear for the receiving officer —
-                    // never for the store keeper who performed the issuance.
                     const isRequester = req.requested_by === user?.id
                     const isIssuingStoreKeeper =
                       (req.regional_store_keeper_id && req.regional_store_keeper_id === user?.id) ||
                       (req.district_store_keeper_id && req.district_store_keeper_id === user?.id)
                     const canConfirmReceipt = isIssued && !isConfirmed && isRequester && !isIssuingStoreKeeper
                     const canIssue = isApproved && !isIssued && !isConfirmed
+                    const canEdit = req.status === 'pending' && isRequester
 
                     const shouldRenderIssueButton = [
                       'Head Office Central Stores Keeper',
@@ -810,10 +841,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     return (
                       <div
                         key={req.requisition_number}
-                        className={`py-2 border-b last:border-0 transition-colors rounded
-                          ${isApproved && canIssue && shouldRenderIssueButton ? 'hover:bg-accent/30 px-2 -mx-2 cursor-pointer' : ''}
-                          ${canConfirmReceipt ? 'hover:bg-blue-50 px-2 -mx-2 cursor-pointer border-blue-200' : ''}
-                          ${isConfirmed ? 'opacity-60 px-2 -mx-2 bg-green-50' : ''}
+                        className={`py-3 px-3 -mx-3 border-b last:border-0 transition-colors rounded
+                          ${canEdit ? 'hover:bg-amber-50/60 cursor-default' : ''}
+                          ${isApproved && canIssue && shouldRenderIssueButton ? 'hover:bg-accent/30 cursor-pointer' : ''}
+                          ${canConfirmReceipt ? 'hover:bg-blue-50 cursor-pointer border-b border-blue-200' : ''}
+                          ${isConfirmed ? 'opacity-60 bg-green-50' : ''}
                         `}
                         onClick={isApproved && canIssue && shouldRenderIssueButton ? () => {
                           setSelectedRequisitionForIssuance(req)
@@ -823,114 +855,72 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           setIsConfirmModalOpen(true)
                         } : undefined}
                       >
-                        <div className="flex items-center justify-between">
-                          <div className="flex-1">
-                            <p className="font-mono text-xs font-semibold">{req.requisition_number}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {req.officer_name ? `${req.officer_name} · ` : ''}{req.department} · {new Date(req.created_at).toLocaleDateString()}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1 min-w-0">
+                            <p className="font-mono text-xs font-semibold truncate">{req.requisition_number}</p>
+                            <p className="text-xs text-muted-foreground line-clamp-2">
+                              {req.department} · {new Date(req.created_at).toLocaleDateString()}
                             </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <Badge 
+                                variant={
+                                  req.status === 'pending' ? 'secondary' :
+                                  isApproved ? 'default' :
+                                  req.status === 'rejected' ? 'destructive' :
+                                  req.status === 'issued' ? 'outline' :
+                                  'secondary'
+                                }
+                                className="text-xs"
+                              >
+                                {req.status === 'pending' ? 'Pending' :
+                                 isApproved ? 'Approved' :
+                                 req.status === 'rejected' ? 'Rejected' :
+                                 req.status === 'issued' ? 'Issued' :
+                                 req.status}
+                              </Badge>
+                            </div>
                           </div>
-                        <div className="flex items-center gap-1">
-                            {/* Edit button: only available when status is "pending" (before any approval) */}
-                            {/* Once approved by any authority, requester cannot edit */}
-                            {req.status === 'pending' && isRequester && (
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            {/* Edit button: only available when status is "pending" */}
+                            {canEdit && (
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-blue-600 hover:bg-blue-50"
                                 title="Edit requisition"
-                                onClick={(e) => { e.stopPropagation(); openEditModal(req) }}
+                                onClick={(e) => { 
+                                  e.stopPropagation()
+                                  openEditModal(req)
+                                }}
                               >
-                                <Edit2 className="h-3 w-3" />
+                                <Edit2 className="h-3.5 w-3.5" />
                               </Button>
                             )}
-                            {/* Delete button: only for own pending requests not yet in approval chain */}
-                            {req.status === 'pending' && isRequester && (
+                            {/* Delete button: only for own pending requests */}
+                            {canEdit && (
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600 hover:bg-red-50"
                                 title="Delete requisition"
-                                onClick={(e) => { e.stopPropagation(); setDeleteConfirmId(req.id) }}
+                                onClick={(e) => { 
+                                  e.stopPropagation()
+                                  setDeleteConfirmId(req.id)
+                                }}
                               >
-                                <Trash2 className="h-3 w-3" />
+                                <Trash2 className="h-3.5 w-3.5" />
                               </Button>
                             )}
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={async (e) => {
-                                e.stopPropagation()
-                                // Download PDF logic
-                              }}
-                              title="Download PDF"
-                              className="h-7 w-7 p-0"
-                            >
-                              <Download className="h-3 w-3" />
-                            </Button>
-                            <Badge variant={statusVariant(req.status)} className="text-xs">
-                              {req.status}
-                            </Badge>
                           </div>
                         </div>
-
-                        {/* Only show click-to-issue for approved (not yet issued) requisitions */}
-                        {isApproved && canIssue && shouldRenderIssueButton && (
-                          <Button
-                            size="sm"
-                            className="mt-2 w-full bg-green-600 hover:bg-green-700"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setSelectedRequisitionForIssuance(req)
-                              setIsVoucherModalOpen(true)
-                            }}
-                          >
-                            Start Chemical Issuance
-                          </Button>
-                        )}
-                        {/* Requester can confirm receipt when chemicals have been issued */}
-                        {canConfirmReceipt && (
-                          <Button
-                            size="sm"
-                            className="mt-2 w-full bg-blue-600 hover:bg-blue-700"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setSelectedRequisitionForConfirm(req)
-                              setIsConfirmModalOpen(true)
-                            }}
-                          >
-                            <CheckCircle className="h-4 w-4 mr-2" />
-                            Confirm Receipt
-                          </Button>
-                        )}
-                        {/* Issuing store keeper sees a status label, not a confirm button */}
-                        {isIssued && !isConfirmed && isIssuingStoreKeeper && (
-                          <Badge className="mt-2 w-full justify-center" variant="outline">
-                            Issued — Awaiting Receiver Confirmation
-                          </Badge>
-                        )}
-                        {/* Show issued status when waiting for confirmation (not the requester) */}
-                        {isIssued && !isConfirmed && !canConfirmReceipt && !isIssuingStoreKeeper && (
-                          <Badge className="mt-2" variant="outline">
-                            Issued - Awaiting Confirmation
-                          </Badge>
-                        )}
-                        {isConfirmed && (
-                          <Button
-                            size="sm"
-                            disabled
-                            className="mt-2 w-full bg-green-100"
-                            variant="outline"
-                          >
-                            ✓ Receipt Confirmed
-                          </Button>
-                        )}
                       </div>
                     )
                   })}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground py-4 text-center">No requisitions</p>
+                <p className="text-sm text-muted-foreground text-center py-4">
+                  No requisitions yet. Submit one above to get started.
+                </p>
               )}
             </CardContent>
           </Card>

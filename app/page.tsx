@@ -1,17 +1,28 @@
 "use client"
 
-// Build cache buster: pragmatic-plan-complete-20260331-v9
-import { useEffect, useState } from "react"
+import { useEffect, useState, Suspense } from "react"
 import { useRouter } from "next/navigation"
-import { ChemicalDashboard } from "@/components/chemical-dashboard"
-import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
-import { WorkflowGuideDialog } from "@/components/workflow-guide-dialog"
 import { useAuth } from "@/lib/auth"
 import { useMessageDelivery } from "@/lib/hooks/use-message-delivery"
+import { lazyComponent, LazyLoadBoundary } from "@/lib/lazy-load"
 import { Loader2, AlertTriangle } from 'lucide-react'
 import Image from "next/image"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+
+// Lazy-load heavy components for better initial page load
+const ChemicalDashboard = lazyComponent(
+  () => import("@/components/chemical-dashboard").then(m => ({ default: m.ChemicalDashboard })),
+  { displayName: 'ChemicalDashboard' }
+)
+const UserOnboardingWorkflow = lazyComponent(
+  () => import("@/components/user-onboarding-workflow").then(m => ({ default: m.UserOnboardingWorkflow })),
+  { displayName: 'UserOnboardingWorkflow' }
+)
+const WorkflowGuideDialog = lazyComponent(
+  () => import("@/components/workflow-guide-dialog").then(m => ({ default: m.WorkflowGuideDialog })),
+  { displayName: 'WorkflowGuideDialog' }
+)
 
 export default function HomePage() {
   const { user, loading } = useAuth()
@@ -125,24 +136,39 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <ChemicalDashboard onShowWorkflowGuide={() => setShowWorkflowGuide(true)} />
+      <LazyLoadBoundary
+        fallback={
+          <div className="min-h-screen flex items-center justify-center">
+            <div className="flex flex-col items-center gap-4">
+              <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+              <p className="text-sm text-gray-600">Loading dashboard...</p>
+            </div>
+          </div>
+        }
+      >
+        <ChemicalDashboard onShowWorkflowGuide={() => setShowWorkflowGuide(true)} />
+      </LazyLoadBoundary>
       
       {/* Workflow Guide — only for admin users, triggered by HelpCircle button in navbar */}
       {user?.user_roles?.name === 'Admin' && (
-        <WorkflowGuideDialog
-          open={showWorkflowGuide}
-          onOpenChange={setShowWorkflowGuide}
-        />
+        <LazyLoadBoundary>
+          <WorkflowGuideDialog
+            open={showWorkflowGuide}
+            onOpenChange={setShowWorkflowGuide}
+          />
+        </LazyLoadBoundary>
       )}
 
       {/* Onboarding workflow dialog - accessible via notification bell */}
-      <UserOnboardingWorkflow
-        open={showOnboarding}
-        onOpenChange={handleOnboardingClose}
-        userRole={user?.user_roles?.name || "Unknown"}
-        userLocation={user?.qcc_locations?.name || user?.location_id ? `Location ${user.location_id}` : "Central Store"}
-        locationRegion={user?.qcc_regions?.name || user?.region_id ? `Region ${user.region_id}` : "National"}
-      />
+      <LazyLoadBoundary>
+        <UserOnboardingWorkflow
+          open={showOnboarding}
+          onOpenChange={handleOnboardingClose}
+          userRole={user?.user_roles?.name || "Unknown"}
+          userLocation={user?.qcc_locations?.name || user?.location_id ? `Location ${user.location_id}` : "Central Store"}
+          locationRegion={user?.qcc_regions?.name || user?.region_id ? `Region ${user.region_id}` : "National"}
+        />
+      </LazyLoadBoundary>
     </div>
   )
 }
