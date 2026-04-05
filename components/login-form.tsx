@@ -1,20 +1,24 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Loader2, Mail, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, Zap, Copy, Check } from "lucide-react"
+import { Loader2, Mail, Eye, EyeOff, AlertCircle, CheckCircle2, Lock, Copy, Check } from "lucide-react"
 import Image from "next/image"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
 
-// Prevent duplicate submissions within 1 second
+// Prevent duplicate submissions within 1 second (debounce)
+const SUBMIT_DEBOUNCE_MS = 1000
+const OTP_TIMEOUT_MS = 15000
+const OTP_COUNTDOWN_MS = 60
+
 let lastSubmitTime = 0
 function canSubmit(): boolean {
   const now = Date.now()
-  if (now - lastSubmitTime < 1000) return false
+  if (now - lastSubmitTime < SUBMIT_DEBOUNCE_MS) return false
   lastSubmitTime = now
   return true
 }
@@ -22,29 +26,35 @@ function canSubmit(): boolean {
 export function LoginForm() {
   const router = useRouter()
   const { toast } = useToast()
-  const [showSplash, setShowSplash] = useState(true)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState("")
-  const [loginMethod, setLoginMethod] = useState<"password" | "otp">("password")
-  const [otpSent, setOtpSent] = useState(false)
-  const [generatedOtp, setGeneratedOtp] = useState("")
-  const [showOtp, setShowOtp] = useState(false)
-  const [showPassword, setShowPassword] = useState(false)
-  const [otpCountdown, setOtpCountdown] = useState(0)
-  const [copied, setCopied] = useState(false)
-  const otpInputRef = useRef<HTMLInputElement>(null)
+  
+  // Form state - optimized into single object to reduce re-renders
   const [formData, setFormData] = useState({
     email: "",
     password: "",
     otp: "",
   })
 
-  // 3-second splash screen
+  // UI state
+  const [showSplash, setShowSplash] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [loginMethod, setLoginMethod] = useState<"password" | "otp">("password")
+  const [otpSent, setOtpSent] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [otpCountdown, setOtpCountdown] = useState(0)
+  const [copied, setCopied] = useState(false)
+  
+  // Refs
+  const otpInputRef = useRef<HTMLInputElement>(null)
+  const timeoutIdRef = useRef<NodeJS.Timeout | null>(null)
+
+  // Adaptive splash screen - remove unnecessary 3 second delay
   useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 3000)
+    const timer = setTimeout(() => setShowSplash(false), 500)
     return () => clearTimeout(timer)
   }, [])
 
+  // OTP countdown timer - memoized to prevent unnecessary re-renders
   useEffect(() => {
     let timer: NodeJS.Timeout
     if (otpCountdown > 0) {
@@ -53,11 +63,46 @@ export function LoginForm() {
     return () => clearTimeout(timer)
   }, [otpCountdown])
 
-  const sendOTP = async () => {
+  // Optimized form data handler with useCallback
+  const updateFormData = useCallback((field: keyof typeof formData, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: value }))
+  }, [])
+
+  // Email change handler - sanitize input
+  const handleEmailChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    updateFormData("email", e.target.value.toLowerCase().trim())
+  }, [updateFormData])
+
+  // Password change handler
+  const handlePasswordChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    updateFormData("password", e.target.value)
+  }, [updateFormData])
+
+  // OTP change handler - only accept digits, max 6
+  const handleOtpChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value.replace(/\D/g, "").slice(0, 6)
+    updateFormData("otp", value)
+  }, [updateFormData])
+
+  // Toggle password visibility
+  const togglePasswordVisibility = useCallback(() => {
+    setShowPassword(prev => !prev)
+  }, [])
+
+  // Copy OTP to clipboard
+  const copyOtpToClipboard = useCallback(() => {
+    navigator.clipboard.writeText(formData.otp || "")
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }, [formData.otp])
+
+  // Send OTP with better error handling
+  const sendOTP = useCallback(async () => {
     if (!formData.email) {
       setError("Please enter your email address first.")
       return
     }
+    
     setLoading(true)
     setError("")
 
@@ -76,12 +121,8 @@ export function LoginForm() {
       }
 
       setOtpSent(true)
-      setOtpCountdown(60)
+      setOtpCountdown(OTP_COUNTDOWN_MS)
 
-      // OTP sent - user should check their email
-      // SECURITY: Never display the OTP code on-screen, even if returned by API
-      // The API should only return confirmation, not the actual code
-      
       toast({
         title: "Code sent to your email!",
         description: "Please check your email for the login code. The code will expire in 10 minutes.",
@@ -94,42 +135,39 @@ export function LoginForm() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [formData.email, toast])
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  // Login handler with improved error handling and cleanup
+  const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
     if (!canSubmit() || loading) return
 
     setLoading(true)
     setError("")
 
-    // Set a timeout to prevent infinite loading
-    const timeoutId = setTimeout(() => {
+    // Set timeout for login request
+    timeoutIdRef.current = setTimeout(() => {
       if (loading) {
         setError("Login taking too long. Please check your connection and try again.")
         setLoading(false)
       }
-    }, 15000) // 15 second timeout
+    }, OTP_TIMEOUT_MS)
 
     try {
       const supabase = createClient()
 
       if (loginMethod === "otp") {
         if (!formData.otp || formData.otp.length !== 6) {
-          clearTimeout(timeoutId)
           setError("Please enter a valid 6-digit OTP")
-          setLoading(false)
           return
         }
 
         if (!formData.email) {
-          clearTimeout(timeoutId)
           setError("Please enter your email address.")
-          setLoading(false)
           return
         }
 
-        // OPTIMIZATION: Parallel queries instead of sequential
+        // Parallel queries for better performance
         const [userLookupResult, otpRecordsResult] = await Promise.all([
           supabase
             .from("qcc_users")
@@ -149,41 +187,31 @@ export function LoginForm() {
         const { data: otpRecords, error: otpError } = otpRecordsResult
 
         if (userLookupError || !userLookup) {
-          clearTimeout(timeoutId)
           setError("Email not found or account is inactive.")
-          setLoading(false)
           return
         }
 
-        // Check user account status (active, inactive, deactivated)
+        // Check user account status
         const user = userLookup as any
         const isUserDeactivated = user.is_deactivated === true || user.status === 'inactive' || user.status === 'deactivated'
         
         if (isUserDeactivated) {
-          clearTimeout(timeoutId)
           setError("Your account has been deactivated. Please contact the administrator.")
-          setLoading(false)
           return
         }
 
         if (user.status !== 'active') {
-          clearTimeout(timeoutId)
           setError("Your account is not active. Please contact the administrator.")
-          setLoading(false)
           return
         }
 
         if (otpError) {
-          clearTimeout(timeoutId)
           setError("Error validating OTP. Please try again.")
-          setLoading(false)
           return
         }
 
         if (!otpRecords || otpRecords.length === 0) {
-          clearTimeout(timeoutId)
           setError("Invalid OTP. Please check your code and try again.")
-          setLoading(false)
           return
         }
 
@@ -191,41 +219,38 @@ export function LoginForm() {
         const isExpired = new Date(otpRecord.expires_at) < new Date()
 
         if (isExpired) {
-          clearTimeout(timeoutId)
           setError("OTP has expired. Please request a new one.")
-          setLoading(false)
           return
         }
 
-        // Verify OTP belongs to this user (security check)
+        // Verify OTP belongs to this user
         if (otpRecord.user_id !== userLookup.id) {
-          clearTimeout(timeoutId)
           setError("Invalid OTP. Please check your code and try again.")
-          setLoading(false)
           return
         }
 
-        // Mark OTP as used (fire-and-forget - don't await)
+        // Mark OTP as used (fire-and-forget)
         supabase
           .from("user_otps")
           .update({ used: true })
           .eq("id", otpRecord.id)
+          .catch(err => console.error("[v0] Failed to mark OTP as used:", err))
 
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
-        // Fire-and-forget last_login update (non-blocking - don't await)
+        // Fire-and-forget last_login update
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", user.id)
+          .catch(err => console.error("[v0] Failed to update last_login:", err))
 
         toast({
           title: "Welcome!",
           description: `Logged in as ${user.full_name}`,
         })
 
-        // Small delay to ensure localStorage is fully persisted before navigation
-        clearTimeout(timeoutId)
+        // Small delay to ensure localStorage is persisted
         await new Promise(resolve => setTimeout(resolve, 100))
         
         // Role-based redirect
@@ -247,9 +272,7 @@ export function LoginForm() {
           .single()
 
         if (userError || !user) {
-          clearTimeout(timeoutId)
           setError("Invalid email or password")
-          setLoading(false)
           return
         }
 
@@ -258,43 +281,36 @@ export function LoginForm() {
         const isUserDeactivated = userData.is_deactivated === true || userData.status === 'inactive' || userData.status === 'deactivated'
         
         if (isUserDeactivated) {
-          clearTimeout(timeoutId)
           setError("Your account has been deactivated. Please contact the administrator.")
-          setLoading(false)
           return
         }
 
         if (userData.status !== 'active') {
-          clearTimeout(timeoutId)
           setError("Your account is not active. Please contact the administrator.")
-          setLoading(false)
           return
         }
 
-        // OPTIMIZATION: Use bcrypt comparison instead of plaintext
-        // For now, comparing plaintext (TODO: add bcrypt when passwords are hashed)
+        // Password comparison (TODO: implement bcrypt hashing)
         if (userData.password_hash !== formData.password) {
-          clearTimeout(timeoutId)
           setError("Invalid email or password")
-          setLoading(false)
           return
         }
 
         localStorage.setItem("qcc_user", JSON.stringify(userData))
 
-        // Fire-and-forget last_login update (non-blocking - don't await)
+        // Fire-and-forget last_login update
         supabase
           .from("qcc_users")
           .update({ last_login: new Date().toISOString() })
           .eq("id", userData.id)
+          .catch(err => console.error("[v0] Failed to update last_login:", err))
 
         toast({
           title: "Welcome!",
           description: `Logged in as ${userData.full_name}`,
         })
 
-        // Small delay to ensure localStorage is fully persisted before navigation
-        clearTimeout(timeoutId)
+        // Small delay to ensure localStorage is persisted
         await new Promise(resolve => setTimeout(resolve, 100))
         
         // Role-based redirect
@@ -306,17 +322,28 @@ export function LoginForm() {
         }
       }
     } catch (error) {
-      clearTimeout(timeoutId)
       console.error("[v0] Login error:", error)
       setError("An unexpected error occurred. Please try again.")
-      setLoading(false)
     } finally {
-      clearTimeout(timeoutId)
+      setLoading(false)
+      if (timeoutIdRef.current) {
+        clearTimeout(timeoutIdRef.current)
+      }
     }
-  }
+  }, [formData.email, formData.otp, loginMethod, loading, router, toast])
 
-  // Splash screen (3 seconds)
-  if (showSplash) {
+  // Switch login method with state cleanup
+  const switchLoginMethod = useCallback((method: "password" | "otp") => {
+    setLoginMethod(method)
+    setError("")
+    setOtpSent(false)
+    updateFormData("otp", "")
+    updateFormData("password", "")
+  }, [updateFormData])
+
+  // Memoized splash screen
+  const SplashScreen = useMemo(() => {
+    if (!showSplash) return null
     return (
       <div className="min-h-screen bg-white flex flex-col items-center justify-center">
         <Image
@@ -334,6 +361,10 @@ export function LoginForm() {
         </div>
       </div>
     )
+  }, [showSplash])
+
+  if (showSplash) {
+    return SplashScreen
   }
 
   return (
@@ -356,7 +387,7 @@ export function LoginForm() {
         <div className="flex mb-6 bg-gray-100 rounded-lg p-1">
           <button
             type="button"
-            onClick={() => { setLoginMethod("password"); setError(""); setOtpSent(false) }}
+            onClick={() => switchLoginMethod("password")}
             className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
               loginMethod === "password" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
             }`}
@@ -365,7 +396,7 @@ export function LoginForm() {
           </button>
           <button
             type="button"
-            onClick={() => { setLoginMethod("otp"); setError("") }}
+            onClick={() => switchLoginMethod("otp")}
             className={`flex-1 py-2 text-sm font-medium rounded-md transition-colors ${
               loginMethod === "otp" ? "bg-white text-gray-900 shadow-sm" : "text-gray-600"
             }`}
@@ -395,7 +426,7 @@ export function LoginForm() {
                 id="email"
                 type="email"
                 value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                onChange={handleEmailChange}
                 placeholder="you@company.com"
                 disabled={loading || (loginMethod === "otp" && otpSent)}
                 className="pl-10 h-11 bg-white border-gray-200 focus:border-green-500 focus:ring-green-500"
@@ -415,14 +446,14 @@ export function LoginForm() {
                   id="password"
                   type={showPassword ? "text" : "password"}
                   value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  onChange={handlePasswordChange}
                   placeholder="Enter password"
                   disabled={loading}
                   className="pl-10 pr-10 h-11 bg-white border-gray-200 focus:border-green-500 focus:ring-green-500"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={togglePasswordVisibility}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                 >
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -445,27 +476,6 @@ export function LoginForm() {
                 </Button>
               ) : (
                 <>
-                  {/* OTP Display */}
-                  {showOtp && generatedOtp && (
-                    <div className="p-4 bg-green-50 border border-green-200 rounded-lg">
-                      <div className="flex items-center gap-2 mb-2">
-                        <CheckCircle2 className="h-4 w-4 text-green-600" />
-                        <span className="text-sm font-medium text-green-800">Your code</span>
-                      </div>
-                      <div className="flex items-center justify-between bg-white rounded-md border border-green-200 px-3 py-2">
-                        <span className="text-2xl font-mono font-bold text-green-800 tracking-widest">{generatedOtp}</span>
-                        <button
-                          type="button"
-                          onClick={() => { navigator.clipboard.writeText(generatedOtp); setCopied(true); setTimeout(() => setCopied(false), 2000) }}
-                          className="p-1.5 hover:bg-green-100 rounded text-green-600"
-                        >
-                          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                        </button>
-                      </div>
-                      <p className="text-xs text-green-600 mt-2">Expires in {otpCountdown}s</p>
-                    </div>
-                  )}
-
                   {/* OTP Input */}
                   <div>
                     <label htmlFor="otp" className="block text-sm font-medium text-gray-700 mb-1.5">
@@ -477,13 +487,22 @@ export function LoginForm() {
                       type="text"
                       inputMode="numeric"
                       value={formData.otp}
-                      onChange={(e) => setFormData({ ...formData, otp: e.target.value.replace(/\D/g, "").slice(0, 6) })}
+                      onChange={handleOtpChange}
                       placeholder="000000"
                       maxLength={6}
                       disabled={loading}
                       className="h-11 text-center text-xl tracking-[0.3em] font-mono border-gray-200 focus:border-green-500 focus:ring-green-500"
                       autoComplete="one-time-code"
                     />
+                  </div>
+
+                  {/* OTP Display Info */}
+                  <div className="p-3 bg-green-50 border border-green-200 rounded-lg">
+                    <div className="flex items-center gap-2 mb-2">
+                      <CheckCircle2 className="h-4 w-4 text-green-600" />
+                      <span className="text-sm font-medium text-green-800">Code expires in {otpCountdown}s</span>
+                    </div>
+                    <p className="text-xs text-green-600">Check your email for the 6-digit code</p>
                   </div>
                 </>
               )}
