@@ -57,9 +57,8 @@ export async function POST(req: NextRequest) {
 
       case 'Zonal Officer':
         // Zonal Officer sees district_approved requisitions in their zone
-        // They need to see all districts within their zone
         if (zoneId) {
-          // Get all locations in this zone first
+          // Get all locations in this zone
           const { data: zoneLocations } = await supabaseAdmin
             .from('qcc_locations')
             .select('id')
@@ -84,11 +83,10 @@ export async function POST(req: NextRequest) {
       case 'Regional Manager':
         // Regional Manager sees:
         // 1. Zonal-approved requisitions from districts in their region (district workflow)
-        // 2. Pending requisitions from their OWN regional office (regional workflow - e.g., from Regional SK)
-        // This allows RM to approve both district escalations and direct regional submissions
+        // 2. Pending requisitions from their OWN regional office (regional workflow)
         console.log('[v0] Regional Manager fetch - looking for zonal_approved AND pending regional requisitions, locationId:', locationId)
         
-        // Get the region info for this RM's location to filter regional requisitions
+        // Get the region info for this RM's location
         const { data: rmLocation } = await supabaseAdmin
           .from('qcc_locations')
           .select('id, type, region_id, qcc_regions(id, name)')
@@ -97,7 +95,7 @@ export async function POST(req: NextRequest) {
         
         const regionId = rmLocation?.region_id || rmLocation?.qcc_regions?.id
         
-        // Get all regional office locations in the same region (for regional requisitions)
+        // Get all regional office locations in the same region
         const { data: regionalLocations } = await supabaseAdmin
           .from('qcc_locations')
           .select('id')
@@ -105,17 +103,41 @@ export async function POST(req: NextRequest) {
           .in('type', ['Regional Office', 'Region', 'regional', 'Regional'])
         
         const regionalLocationIds = (regionalLocations || []).map((l: any) => l.id)
-        // Also include the RM's own location if not in the list
         if (!regionalLocationIds.includes(locationId)) {
           regionalLocationIds.push(locationId)
         }
         
-        // Query for both:
-        // - zonal_approved (district escalations) 
-        // - pending from regional locations (direct regional submissions)
-        query = query
+        // Query for both district escalations AND regional submissions
+        // Must not have RM approval yet
+        const { data: rmRequisitions, error: rmError } = await supabaseAdmin
+          .from('chemical_requisitions')
+          .select(`
+            *,
+            requester:qcc_users!chemical_requisitions_requested_by_fkey(full_name, department, phone, employee_id, user_roles(name)),
+            location:qcc_locations!chemical_requisitions_location_id_fkey(name, type, zone_id, qcc_regions(name)),
+            requisition_items(
+              id, item_number, description, quantity_figures, quantity_words,
+              unit_rate, amount_ghc, works_order_no, ledger_folio, stock_on_hand,
+              chemical_id,
+              chemical:chemicals!requisition_items_chemical_id_fkey(id, name, measurement_unit)
+            )
+          `)
           .is('regional_manager_id', null)
-          .or(`status.eq.zonal_approved,and(status.eq.pending,location_id.in.(${regionalLocationIds.join(',')}))`)
+        
+        if (rmError) {
+          console.error('[v0] RM query error:', rmError)
+        } else {
+          // Filter locally for both statuses
+          const rmReqs = (rmRequisitions || []).filter((r: any) => 
+            (r.status === 'zonal_approved') ||
+            (r.status === 'pending' && regionalLocationIds.includes(r.location_id))
+          )
+          console.log('[v0] RM found', rmReqs.length, 'requisitions')
+          return NextResponse.json({ requisitions: rmReqs || [] })
+        }
+        
+        // Fallback to just zonal_approved
+        query = query.eq('status', 'zonal_approved')
         break
 
       case 'Regional Store Keeper':
@@ -170,11 +192,12 @@ export async function POST(req: NextRequest) {
         // HO Executive sees HO and District requisitions that need executive approval
         // - hod_approved: HO staff after HOD review
         // - zonal_approved: District requisitions escalated to HO
-        // NOTE: regional_approved is final for Regional SK — NOT escalated to HO Executive
-        console.log('[v0] HO Executive fetch - looking for hod_approved, zonal_approved statuses')
+        // NOTE: regional_approved is handled by Regional SK only
+        // Also see account_approved that need executive sign-off (HO flow may skip to Account Head)
+        console.log('[v0] HO Executive fetch - looking for hod_approved, zonal_approved, account_approved statuses')
         query = query
           .is('executive_id', null)
-          .in('status', ['hod_approved', 'zonal_approved'])
+          .in('status', ['hod_approved', 'zonal_approved', 'account_approved', 'multi_approval_pending'])
         break
 
       case 'Head Office Account Head':

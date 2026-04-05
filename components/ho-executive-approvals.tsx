@@ -348,6 +348,7 @@ export function HOExecutiveApprovals() {
             roleName: user?.user_roles?.name || '',
             userId: user?.id,
             locationId: userLocationId,
+            zoneId: user?.zone_id,
             department: user?.department || '',
           }),
         })
