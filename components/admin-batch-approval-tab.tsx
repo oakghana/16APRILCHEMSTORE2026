@@ -41,8 +41,10 @@ export function AdminBatchApprovalTab() {
       setLoading(true)
       const supabase = createClient()
 
-      // Get batches that need admin approval from chemical_batch_inspections table
-      // Show all batches that are NOT 'Completed' and NOT 'Rejected'
+      // Fetch batches - match the same query as batch-inspection-workflow
+      // Storekeeper queries: .is('inspection_status', null)
+      // But we also want batches that are 'Pending' or 'In Progress' (not completed/rejected)
+      console.log('[v0] Fetching pending batches from chemical_batch_inspections...')
       const { data, error } = await supabase
         .from('chemical_batch_inspections')
         .select(`
@@ -54,20 +56,40 @@ export function AdminBatchApprovalTab() {
           quality_rating,
           remarks,
           inspected_at,
+          inspected_by,
           created_at,
           chemicals(id, name)
         `)
-        .neq('inspection_status', 'Completed')
-        .neq('inspection_status', 'Rejected')
         .order('created_at', { ascending: false })
 
       if (error) {
-        console.error('[v0] Error fetching pending batches:', error)
-        toast.error('Failed to load pending batches')
+        console.error('[v0] Supabase fetch error:', {
+          message: error.message,
+          code: error.code,
+          details: (error as any).details
+        })
+        toast.error('Failed to load batches')
         return
       }
 
-      const transformed = (data || []).map((batch: any) => ({
+      console.log('[v0] Total batches fetched:', data?.length)
+      console.log('[v0] Sample batch statuses:', data?.slice(0, 5).map((b: any) => ({ 
+        batch: b.batch_number, 
+        status: b.inspection_status 
+      })))
+
+      // Filter to show only batches pending inspection
+      // Include: status is null OR status is 'Pending' OR status is 'In Progress'
+      // Exclude: status is 'Completed' or 'Rejected'
+      const filtered = (data || []).filter((batch: any) => {
+        const status = batch.inspection_status
+        // Show batches that are NOT 'Completed' and NOT 'Rejected'
+        return status !== 'Completed' && status !== 'Rejected'
+      })
+
+      console.log('[v0] Filtered pending batches count:', filtered.length)
+
+      const transformed = filtered.map((batch: any) => ({
         batch_id: batch.id,
         batch_number: batch.batch_number,
         chemical_id: batch.chemical_id,
@@ -78,12 +100,14 @@ export function AdminBatchApprovalTab() {
         inspection_status: batch.inspection_status || 'Pending',
         created_at: batch.created_at,
         quality_rating: batch.quality_rating,
-        remarks: batch.remarks
+        remarks: batch.remarks,
+        inspected_by: batch.inspected_by
       }))
 
       setPendingBatches(transformed)
-    } catch (err) {
-      console.error('[v0] Error in fetchPendingBatches:', err)
+    } catch (err: any) {
+      console.error('[v0] Exception in fetchPendingBatches:', err.message)
+      toast.error('Error loading batch data')
     } finally {
       setLoading(false)
     }

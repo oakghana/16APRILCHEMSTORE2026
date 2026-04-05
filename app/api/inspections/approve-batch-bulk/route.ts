@@ -32,17 +32,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Admin access required' }, { status: 403 })
     }
 
-    // Get all pending batches from chemical_batch_inspections table
-    // Show all batches that are NOT 'Completed' and NOT 'Rejected'
-    const { data: pendingBatches, error: fetchError } = await supabase
+    // Get all batches and filter on server
+    const { data: allBatches, error: fetchError } = await supabase
       .from('chemical_batch_inspections')
-      .select('id, batch_number, chemical_id')
-      .neq('inspection_status', 'Completed')
-      .neq('inspection_status', 'Rejected')
+      .select('id, batch_number, chemical_id, inspection_status')
+      .order('created_at', { ascending: false })
 
     if (fetchError) {
       throw fetchError
     }
+
+    // Filter batches - only approve those NOT 'Completed' and NOT 'Rejected'
+    const pendingBatches = (allBatches || []).filter((batch: any) => 
+      batch.inspection_status !== 'Completed' && batch.inspection_status !== 'Rejected'
+    )
 
     if (!pendingBatches || pendingBatches.length === 0) {
       return NextResponse.json({
@@ -56,18 +59,21 @@ export async function POST(req: NextRequest) {
     let approvedCount = 0
     let failedCount = 0
 
-    // Approve all pending batches
-    const { error: approveError } = await supabase
-      .from('chemical_batch_inspections')
-      .update({
-        inspection_status: 'Completed'
-      })
-      .neq('inspection_status', 'Completed')
-      .neq('inspection_status', 'Rejected')
+    // Approve all pending batches by ID
+    if (pendingBatches.length > 0) {
+      const batchIds = pendingBatches.map((b: any) => b.id)
+      
+      const { error: approveError } = await supabase
+        .from('chemical_batch_inspections')
+        .update({
+          inspection_status: 'Completed'
+        })
+        .in('id', batchIds)
 
-    if (approveError) {
-      console.error('[v0] Error bulk approving batches:', approveError)
-      throw approveError
+      if (approveError) {
+        console.error('[v0] Error bulk approving batches:', approveError)
+        throw approveError
+      }
     }
 
     approvedCount = pendingBatches.length
