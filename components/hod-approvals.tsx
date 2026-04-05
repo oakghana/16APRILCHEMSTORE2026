@@ -124,19 +124,21 @@ export function HODApprovals({ user, department }: HODApprovalsProps) {
 
   const columns = [
     {
-      header: 'Requisition #',
-      accessor: (row: Requisition) => (
+      key: 'requisition_number' as const,
+      label: 'Requisition #',
+      render: (value: string, row: Requisition) => (
         <button
           onClick={() => setSelectedReq(row)}
           className="text-primary hover:underline font-medium"
         >
-          {row.requisition_number}
+          {value}
         </button>
       ),
     },
     {
-      header: 'Requester',
-      accessor: (row: Requisition) => (
+      key: 'requester_name' as const,
+      label: 'Requester',
+      render: (_: any, row: Requisition) => (
         <div>
           <div className="font-medium">{row.requester_name}</div>
           <div className="text-xs text-muted-foreground">{row.requester_rank}</div>
@@ -144,22 +146,26 @@ export function HODApprovals({ user, department }: HODApprovalsProps) {
       ),
     },
     {
-      header: 'Purpose',
-      accessor: (row: Requisition) => <span className="line-clamp-2">{row.purpose}</span>,
+      key: 'purpose' as const,
+      label: 'Purpose',
+      render: (value: string) => <span className="line-clamp-2">{value}</span>,
     },
     {
-      header: 'Items',
-      accessor: (row: Requisition) => (
+      key: 'requisition_items' as const,
+      label: 'Items',
+      render: (_: any, row: Requisition) => (
         <Badge variant="outline">{row.requisition_items?.length || 0} chemicals</Badge>
       ),
     },
     {
-      header: 'Submitted',
-      accessor: (row: Requisition) => new Date(row.created_at).toLocaleDateString(),
+      key: 'created_at' as const,
+      label: 'Submitted',
+      render: (value: string) => new Date(value).toLocaleDateString(),
     },
     {
-      header: 'Action',
-      accessor: (row: Requisition) => (
+      key: 'id' as const,
+      label: 'Action',
+      render: (_: any, row: Requisition) => (
         <Button
           size="sm"
           variant="outline"
@@ -181,7 +187,7 @@ export function HODApprovals({ user, department }: HODApprovalsProps) {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <DataTable
+          <DataTable<Requisition>
             columns={columns}
             data={requisitions}
             title="Department Requisition Approvals"
