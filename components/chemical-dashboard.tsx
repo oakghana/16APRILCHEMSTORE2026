@@ -38,6 +38,7 @@ const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashbo
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
 const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
+const AllRequisitionsView = dynamic(() => import("@/components/all-requisitions-view").then(mod => ({ default: mod.AllRequisitionsView })), { loading: LoadingFallback, ssr: false })
 const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
@@ -47,6 +48,7 @@ const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-
 const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
+const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
 const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
 const AdminBatchApprovalTab = dynamic(() => import("@/components/admin-batch-approval-tab").then(mod => ({ default: mod.AdminBatchApprovalTab })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
@@ -60,6 +62,7 @@ const RestockTransferConfirmation = dynamic(() => import("@/components/restock-t
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
 const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
+const StockTab = dynamic(() => import("@/components/stock-tab").then(mod => ({ default: mod.StockTab })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -132,6 +135,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     user?.user_roles?.name === "District Staff"
 
   const isHeadOfficeExecutive = user?.user_roles?.name === "Head Office Executive"
+  
+  const isHeadOfDepartment = user?.user_roles?.name === "Head Office Head of Department"
 
   // Filter users by location/region for dropdowns
   const getFilteredUsersForDropdown = useCallback((allUsers: any[]) => {
@@ -781,6 +786,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
+                    {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
+                      <TabsTrigger value="all-requisitions" className="text-xs md:text-sm py-2">
+                        All Requisitions <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>
+                      </TabsTrigger>
+                    )}
+
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
@@ -1001,10 +1013,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Approval Tab — Regional Manager, HO Executive, HO Account Head */}
+                  {/* Approval Tab — Role-based component rendering */}
+                  {/* HOD sees HODApprovals for department staff requisitions */}
+                  {/* Other approvers (HO Executive, HO Account Head, Regional Manager, etc.) see HOExecutiveApprovals */}
                   {canSeeApprovalTab && (
                     <TabsContent value="approval" className="mt-0 space-y-4">
-                      <HOExecutiveApprovals />
+                      {isHOHeadOfDepartment ? (
+                        <HODApprovals user={user} department={user?.department || ""} />
+                      ) : (
+                        <HOExecutiveApprovals />
+                      )}
                     </TabsContent>
                   )}
 
@@ -1036,6 +1054,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <ChemicalRequisitionForm
                         onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
                         isHOD={isHOHeadOfDepartment}
+                      />
+                    </TabsContent>
+                  )}
+
+                  {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
+                  {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
+                    <TabsContent value="all-requisitions" className="mt-0 space-y-4">
+                      <AllRequisitionsView
+                        user={user}
+                        isHeadOfficeKeeper={isHOCentralKeeper}
+                        isRegionalKeeper={isRegionalKeeper}
                       />
                     </TabsContent>
                   )}
@@ -1114,6 +1143,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         isHOD={isHOHeadOfDepartment}
                         onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
                         preselectedRequisitionId={preselectedRequisitionId}
+                        user={user}
+                        department={user?.department}
                       />
                     </TabsContent>
                   )}

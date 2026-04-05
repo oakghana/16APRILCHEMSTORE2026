@@ -562,16 +562,6 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   // ── Auto-populate form from prePopulateRequisition ──
   useEffect(() => {
     if (prePopulateRequisition && chemicals.length > 0) {
-      console.log('[v0] Auto-populate requisition data:', {
-        requisition_number: prePopulateRequisition.requisition_number,
-        department: prePopulateRequisition.department,
-        items: prePopulateRequisition.requisition_items?.map((i: any) => ({
-          chemical_id: i.chemical_id,
-          quantity: i.quantity_figures,
-          chemicals: i.chemicals
-        }))
-      })
-      
       // Set basic fields
       setRequisitionNo(prePopulateRequisition.requisition_number)
       setDepartment(prePopulateRequisition.department || "")
@@ -598,7 +588,6 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         filledRows.push(emptyRow())
       }
       
-      console.log('[v0] Filled voucher rows:', filledRows)
       setVoucherRows(filledRows)
       setIsPrePopulated(true) // Lock department, requisition no, quantities
       

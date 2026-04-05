@@ -464,18 +464,25 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
 
   if (loading) {
     return (
-      <Card className="border-0 shadow-sm bg-white">
-        <CardHeader className="pb-4">
-          <div className="h-6 w-48 bg-gray-100 rounded animate-pulse" />
+      <Card className="border shadow-sm">
+        <CardHeader className="pb-3 space-y-1.5">
+          <div className="h-5 w-40 rounded-md bg-muted animate-pulse" />
+          <div className="h-3 w-64 rounded-md bg-muted animate-pulse" />
         </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="flex items-center gap-4 py-2">
-                <div className="h-4 w-32 bg-gray-100 rounded animate-pulse" />
-                <div className="h-4 w-48 bg-gray-100 rounded animate-pulse" />
-                <div className="h-4 w-16 bg-gray-100 rounded animate-pulse" />
-                <div className="ml-auto h-4 w-20 bg-gray-100 rounded animate-pulse" />
+        <CardContent className="pt-0">
+          <div className="mb-3 h-8 w-56 rounded-md bg-muted animate-pulse" />
+          <div className="rounded-md border overflow-hidden">
+            <div className="flex gap-4 px-4 py-3 border-b bg-muted/40">
+              {["Chemical", "Unit", "Stock", "Actions"].map((h) => (
+                <div key={h} className="h-3 flex-1 rounded bg-muted animate-pulse" />
+              ))}
+            </div>
+            {[...Array(8)].map((_, i) => (
+              <div key={i} className="flex gap-4 px-4 py-3 border-b last:border-0">
+                <div className="h-3 flex-1 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-16 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-16 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-20 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
               </div>
             ))}
           </div>

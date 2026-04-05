@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save, Eye } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
@@ -65,6 +65,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [isDeletingReq, setIsDeletingReq] = useState(false)
+  const [selectedReqForView, setSelectedReqForView] = useState<any>(null)
 
   const [formData, setFormData] = useState({
     department: '',
@@ -164,8 +165,9 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       })
       const res = await fetch(`/api/requisitions/list?${params}`)
       if (!res.ok) throw new Error('Failed to fetch requisitions')
-      const data = await res.json()
-      setRequisitions(data || [])
+      const json = await res.json()
+      // API returns { data: [...], count: N }
+      setRequisitions(Array.isArray(json) ? json : (json.data || []))
     } catch (err) {
       console.error('[v0] fetchMyRequisitions error:', err)
     }
@@ -175,16 +177,26 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     fetchMyRequisitions(userId, roleName)
   }, [fetchMyRequisitions])
 
+  // Load user from localStorage on mount — no Supabase round-trip needed
   useEffect(() => {
-    loadUser()
-    fetchLocations()
+    const stored = localStorage.getItem('qcc_user')
+    if (!stored) return
+    try {
+      const parsed = JSON.parse(stored)
+      setUser(parsed)
+      setFormData(prev => ({
+        ...prev,
+        officer_name: parsed.full_name || prev.officer_name,
+        officer_rank: parsed.user_roles?.name || parsed.department || prev.officer_rank,
+        department: parsed.department || prev.department,
+      }))
+    } catch {}
   }, [])
 
   useEffect(() => {
-    if (user) {
-      fetchChemicalsWithStock(user.location_id || null)
-      fetchRequisitions(user.id, user.user_roles?.name)
-    }
+    if (!user) return
+    fetchChemicalsWithStock(user.location_id || null)
+    fetchRequisitions(user.id, user.user_roles?.name)
   }, [user])
 
   const handleAddItem = () => {
@@ -411,19 +423,42 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setEditingReq(req)
     setEditPurpose(req.purpose || 'immediate_use')
     setEditNotes(req.notes || '')
+    setEditItems([]) // Reset items first so loading state is visible
+    setEditModalOpen(true) // Open modal before fetching items
+    
     // Fetch existing items for this requisition
-    const { data: existingItems } = await supabase
-      .from('requisition_items')
-      .select('chemical_id, quantity_requested, works_order_no')
-      .eq('requisition_id', req.id)
-    setEditItems(
-      (existingItems || []).map((it: any) => ({
+    try {
+      const { data: existingItems, error } = await supabase
+        .from('requisition_items')
+        .select(`
+          id,
+          chemical_id,
+          quantity_figures,
+          description,
+          works_order_no,
+          chemicals(id, name, measurement_unit)
+        `)
+        .eq('requisition_id', req.id)
+      
+      if (error) {
+        console.error('Error fetching items:', error)
+        toast.error('Failed to load requisition items: ' + error.message)
+        return
+      }
+      
+      const mappedItems = (existingItems || []).map((it: any) => ({
         chemical_id: String(it.chemical_id),
-        quantity: String(it.quantity_requested),
+        quantity: String(it.quantity_figures || 0),
+        unit_type: '',
         works_order_no: it.works_order_no || '',
+        chemical_name: it.chemicals?.name || `Chemical ${it.chemical_id}`,
       }))
-    )
-    setEditModalOpen(true)
+      
+      setEditItems(mappedItems)
+    } catch (err) {
+      console.error('Error fetching edit items:', err)
+      toast.error('Failed to load requisition items')
+    }
   }
 
   const handleSaveEdit = async () => {
@@ -467,7 +502,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       fetchMyRequisitions(user.id, user.user_roles?.name)
     } catch (err: any) {
       toast.error('Failed to save changes: ' + (err?.message || 'Unknown error'))
-      console.error('[v0] Edit error:', err)
+      console.error('Edit error:', err)
     } finally {
       setIsSavingEdit(false)
     }
@@ -507,9 +542,228 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       fetchMyRequisitions(user.id, user.user_roles?.name)
     } catch (err: any) {
       toast.error('Failed to delete: ' + (err?.message || 'Unknown error'))
-      console.error('[v0] Delete error:', err)
+      console.error('Delete error:', err)
     } finally {
       setIsDeletingReq(false)
+    }
+  }
+
+  // Download requisition as PDF (HTML format for now - can print to PDF)
+  const downloadRequisitionPDF = async (req: any) => {
+    try {
+      // Fetch items with chemical details
+      const { data: items, error: itemsError } = await supabase
+        .from('requisition_items')
+        .select(`
+          id,
+          chemical_id,
+          quantity_figures,
+          description,
+          chemicals(id, name, measurement_unit)
+        `)
+        .eq('requisition_id', req.id)
+
+      if (itemsError) {
+        console.error('Error fetching requisition items:', itemsError)
+      }
+
+      // Build items HTML rows
+      const itemRows = items && items.length > 0 
+        ? items.map((item: any, idx: number) => `
+            <tr>
+              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${idx + 1}</td>
+              <td style="padding: 10px; border: 1px solid #ddd;">${item.chemicals?.name || item.description || 'Unknown Chemical'}</td>
+              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.quantity_figures || 0}</td>
+              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.chemicals?.measurement_unit || 'Units'}</td>
+            </tr>
+          `).join('')
+        : `<tr><td colspan="4" style="padding: 10px; border: 1px solid #ddd; text-align: center; color: #666;">No items found</td></tr>`
+
+      // Get requester name from nested data or fallback
+      const requesterName = req.officer_name || req.qcc_users?.full_name || user?.full_name || 'Unknown'
+      const requesterRank = req.officer_rank || ''
+
+      const htmlContent = `
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Chemical Requisition - ${req.requisition_number}</title>
+    <meta charset="UTF-8">
+    <style>
+      @media print {
+        body { margin: 0; padding: 20px; }
+        .no-print { display: none; }
+      }
+      body { 
+        font-family: 'Segoe UI', Arial, sans-serif; 
+        margin: 0; 
+        padding: 30px; 
+        color: #333; 
+        background: #fff;
+        line-height: 1.5;
+      }
+      .header { 
+        border-bottom: 3px solid #2c5530; 
+        padding-bottom: 15px; 
+        margin-bottom: 25px; 
+      }
+      .header h1 { 
+        margin: 0 0 5px 0; 
+        font-size: 26px; 
+        color: #2c5530;
+      }
+      .header .ref { 
+        color: #666; 
+        font-size: 14px;
+      }
+      .requisition-details { 
+        display: grid; 
+        grid-template-columns: 1fr 1fr; 
+        gap: 25px; 
+        margin-bottom: 25px; 
+        background: #f9f9f9;
+        padding: 20px;
+        border-radius: 8px;
+      }
+      .detail { margin-bottom: 12px; }
+      .label { 
+        font-weight: 600; 
+        color: #555; 
+        font-size: 11px; 
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+      }
+      .value { 
+        font-size: 15px; 
+        margin-top: 3px; 
+        color: #222;
+      }
+      .section-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: #2c5530;
+        margin-bottom: 10px;
+        padding-bottom: 5px;
+        border-bottom: 1px solid #ddd;
+      }
+      table { 
+        width: 100%; 
+        border-collapse: collapse; 
+        margin: 10px 0 25px 0; 
+      }
+      th { 
+        background: #2c5530; 
+        color: white;
+        padding: 12px 10px; 
+        text-align: left; 
+        font-weight: 600; 
+        font-size: 13px;
+      }
+      td { 
+        padding: 10px; 
+        border: 1px solid #ddd; 
+      }
+      tbody tr:nth-child(even) { background: #f9f9f9; }
+      .footer { 
+        margin-top: 40px; 
+        padding-top: 15px;
+        border-top: 1px solid #ddd;
+        font-size: 11px; 
+        color: #888; 
+      }
+      .print-btn {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 10px 20px;
+        background: #2c5530;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 14px;
+      }
+      .print-btn:hover { background: #1e3d21; }
+    </style>
+  </head>
+  <body>
+    <button class="print-btn no-print" onclick="window.print()">Print / Save as PDF</button>
+    
+    <div class="header">
+      <h1>Chemical Requisition</h1>
+      <p class="ref">Reference: ${req.requisition_number}</p>
+    </div>
+    
+    <div class="requisition-details">
+      <div>
+        <div class="detail">
+          <div class="label">Requisition Number</div>
+          <div class="value">${req.requisition_number}</div>
+        </div>
+        <div class="detail">
+          <div class="label">Status</div>
+          <div class="value" style="text-transform: capitalize;">${(req.status || 'pending').replace(/_/g, ' ')}</div>
+        </div>
+        <div class="detail">
+          <div class="label">Department</div>
+          <div class="value">${req.department || 'N/A'}</div>
+        </div>
+      </div>
+      <div>
+        <div class="detail">
+          <div class="label">Date Submitted</div>
+          <div class="value">${new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+        </div>
+        <div class="detail">
+          <div class="label">Submitted By</div>
+          <div class="value">${requesterName}${requesterRank ? ` (${requesterRank})` : ''}</div>
+        </div>
+        <div class="detail">
+          <div class="label">Purpose</div>
+          <div class="value">${req.purpose || 'N/A'}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">Requested Items</div>
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 60px; text-align: center;">#</th>
+          <th>Chemical Name</th>
+          <th style="width: 150px; text-align: center;">Quantity</th>
+          <th style="width: 100px; text-align: center;">Unit</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemRows}
+      </tbody>
+    </table>
+
+    <div class="footer">
+      <p>Generated on ${new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+      <p>This is a system-generated document from QCC CHEMSTORE.</p>
+      <p style="margin-top: 10px;"><strong>Tip:</strong> Click "Print / Save as PDF" or use Ctrl+P to save this as a PDF file.</p>
+    </div>
+  </body>
+</html>
+      `
+
+      // Create blob and download as HTML (user can print to PDF)
+      const blob = new Blob([htmlContent], { type: 'text/html' })
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${req.requisition_number}.html`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(url)
+      document.body.removeChild(a)
+
+      toast.success('Requisition downloaded - Open the file and click Print to save as PDF')
+    } catch (err) {
+      console.error('PDF download error:', err)
+      toast.error('Failed to download requisition')
     }
   }
 
@@ -577,7 +831,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       
       // Refetch requisitions to update the "Your Requisitions" list
       if (user?.id) {
-        fetchRequisitions(user.id)
+        fetchMyRequisitions(user.id, user.user_roles?.name)
       }
       
       // Show brief success toast (not a full-screen overlay)
@@ -881,6 +1135,32 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             </div>
                           </div>
                           <div className="flex items-center gap-1 flex-shrink-0">
+                            {/* View button: always available */}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-primary hover:bg-accent"
+                              title="View requisition details"
+                              onClick={(e) => { 
+                                e.stopPropagation()
+                                setSelectedReqForView(req)
+                              }}
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </Button>
+                            {/* PDF download button: always available */}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 w-7 p-0 text-muted-foreground hover:text-red-600 hover:bg-red-50"
+                              title="Download as PDF"
+                              onClick={(e) => { 
+                                e.stopPropagation()
+                                downloadRequisitionPDF(req)
+                              }}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </Button>
                             {/* Edit button: only available when status is "pending" */}
                             {canEdit && (
                               <Button
