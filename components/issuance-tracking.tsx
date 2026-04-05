@@ -780,10 +780,28 @@ setVoucherRows([emptyRow()])
   // ── Submit Store Receipt Voucher ──
   const submitReceipt = async () => {
     const activeRows = receiptRows.filter((r) => r.chemical_id && r.quantity > 0)
-    if (!activeRows.length) { toast.error("Add at least one item"); return }
-    if (!receiptLocationId) { toast.error("Select receiving location"); return }
-    if (!receiptSupplierId) { toast.error("Select a supplier"); return }
-    if (!receiptBatchNumber) { toast.error("Enter batch number"); return }
+    console.log('[v0] submitReceipt called - activeRows:', activeRows.length, 'location:', receiptLocationId, 'supplier:', receiptSupplierId, 'batch:', receiptBatchNumber)
+    
+    if (!activeRows.length) { 
+      console.log('[v0] Validation failed: No active rows')
+      toast.error("Add at least one item"); 
+      return 
+    }
+    if (!receiptLocationId) { 
+      console.log('[v0] Validation failed: No receiving location')
+      toast.error("Select receiving location"); 
+      return 
+    }
+    if (!receiptSupplierId) { 
+      console.log('[v0] Validation failed: No supplier')
+      toast.error("Select a supplier"); 
+      return 
+    }
+    if (!receiptBatchNumber) { 
+      console.log('[v0] Validation failed: No batch number')
+      toast.error("Enter batch number"); 
+      return 
+    }
 
     setSubmitting(true)
     const supabase = createClient()
@@ -856,7 +874,12 @@ setVoucherRows([emptyRow()])
         }))
 
         const { error } = await supabase.from("chemical_receipts").insert(inserts)
-        if (error) throw error
+        if (error) {
+          console.error('[v0] Supabase insert error:', error)
+          console.error('[v0] Error code:', error.code)
+          console.error('[v0] Tried to insert:', inserts)
+          throw error
+        }
 
         // Also create transaction records for audit trail
         const transactionInserts = activeRows.map((r) => ({
