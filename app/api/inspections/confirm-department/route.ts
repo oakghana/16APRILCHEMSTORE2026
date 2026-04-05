@@ -20,6 +20,41 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
+    // Verify user exists, is active, and has inspector role
+    const { data: user, error: userError } = await supabaseAdmin
+      .from('qcc_users')
+      .select('id, email, status, is_deactivated, user_roles(name)')
+      .eq('id', userId)
+      .single()
+
+    if (userError || !user) {
+      console.log('[v0] User not found:', userError)
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    // Check if user is active
+    const isUserDeactivated = user.is_deactivated === true || user.status === 'inactive' || user.status === 'deactivated'
+    if (isUserDeactivated) {
+      console.log('[v0] User account is deactivated')
+      return NextResponse.json({ error: 'Your account has been deactivated' }, { status: 403 })
+    }
+
+    if (user.status !== 'active') {
+      console.log('[v0] User account is not active:', user.status)
+      return NextResponse.json({ error: 'Your account is not active. Please contact the administrator.' }, { status: 403 })
+    }
+
+    // Verify user has an inspector or audit role (any department inspector role)
+    const userRole = (user as any).user_roles?.name || ''
+    const isInspector = userRole.includes('Inspector') || userRole.includes('Audit') || userRole.includes('Security') || userRole.includes('Procurement')
+    
+    if (!isInspector) {
+      console.log('[v0] User does not have inspector role:', userRole)
+      return NextResponse.json({ error: 'Only inspectors can confirm inspections' }, { status: 403 })
+    }
+
+    console.log('[v0] User verified - role:', userRole)
+
     // Normalize department names: map long form to short form
     // "Audit Inspector" → "Audit", "Procurement Inspector" → "Procurement", etc.
     // Also handle role variants like "Security Manager", "Security Role"

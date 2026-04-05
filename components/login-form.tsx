@@ -133,9 +133,8 @@ export function LoginForm() {
         const [userLookupResult, otpRecordsResult] = await Promise.all([
           supabase
             .from("qcc_users")
-            .select("id, email, full_name, status, location_id, region_id, department, employee_id, user_roles (name, permissions), qcc_locations (id, name, type, region_id)")
+            .select("id, email, full_name, status, is_deactivated, location_id, region_id, department, employee_id, user_roles (name, permissions), qcc_locations (id, name, type, region_id)")
             .eq("email", formData.email.toLowerCase().trim())
-            .eq("status", "active")
             .single(),
           supabase
             .from("user_otps")
@@ -152,6 +151,24 @@ export function LoginForm() {
         if (userLookupError || !userLookup) {
           clearTimeout(timeoutId)
           setError("Email not found or account is inactive.")
+          setLoading(false)
+          return
+        }
+
+        // Check user account status (active, inactive, deactivated)
+        const user = userLookup as any
+        const isUserDeactivated = user.is_deactivated === true || user.status === 'inactive' || user.status === 'deactivated'
+        
+        if (isUserDeactivated) {
+          clearTimeout(timeoutId)
+          setError("Your account has been deactivated. Please contact the administrator.")
+          setLoading(false)
+          return
+        }
+
+        if (user.status !== 'active') {
+          clearTimeout(timeoutId)
+          setError("Your account is not active. Please contact the administrator.")
           setLoading(false)
           return
         }
@@ -230,7 +247,6 @@ export function LoginForm() {
             qcc_locations (id, name, type, region_id)
           `)
           .eq("email", formData.email.toLowerCase().trim())
-          .eq("status", "active")
           .single()
 
         if (userError || !user) {
@@ -240,16 +256,33 @@ export function LoginForm() {
           return
         }
 
+        // Check user account status
+        const userData = user as any
+        const isUserDeactivated = userData.is_deactivated === true || userData.status === 'inactive' || userData.status === 'deactivated'
+        
+        if (isUserDeactivated) {
+          clearTimeout(timeoutId)
+          setError("Your account has been deactivated. Please contact the administrator.")
+          setLoading(false)
+          return
+        }
+
+        if (userData.status !== 'active') {
+          clearTimeout(timeoutId)
+          setError("Your account is not active. Please contact the administrator.")
+          setLoading(false)
+          return
+        }
+
         // OPTIMIZATION: Use bcrypt comparison instead of plaintext
         // For now, comparing plaintext (TODO: add bcrypt when passwords are hashed)
-        if ((user as any).password_hash !== formData.password) {
+        if (userData.password_hash !== formData.password) {
           clearTimeout(timeoutId)
           setError("Invalid email or password")
           setLoading(false)
           return
         }
 
-        const userData = user as any
         localStorage.setItem("qcc_user", JSON.stringify(userData))
 
         // Fire-and-forget last_login update (non-blocking - don't await)
