@@ -779,27 +779,25 @@ setVoucherRows([emptyRow()])
 
   // ── Submit Store Receipt Voucher ──
   const submitReceipt = async () => {
+    // Immediate feedback to user that button was clicked
+    toast.info("Processing receipt...")
+    
     const activeRows = receiptRows.filter((r) => r.chemical_id && r.quantity > 0)
-    console.log('[v0] submitReceipt called - activeRows:', activeRows.length, 'location:', receiptLocationId, 'supplier:', receiptSupplierId, 'batch:', receiptBatchNumber)
     
     if (!activeRows.length) { 
-      console.log('[v0] Validation failed: No active rows')
-      toast.error("Add at least one item"); 
+      toast.error("Add at least one item with a chemical selected and quantity > 0")
       return 
     }
     if (!receiptLocationId) { 
-      console.log('[v0] Validation failed: No receiving location')
-      toast.error("Select receiving location"); 
+      toast.error("Select receiving location")
       return 
     }
     if (!receiptSupplierId) { 
-      console.log('[v0] Validation failed: No supplier')
-      toast.error("Select a supplier"); 
+      toast.error("Select a supplier")
       return 
     }
     if (!receiptBatchNumber) { 
-      console.log('[v0] Validation failed: No batch number')
-      toast.error("Enter batch number"); 
+      toast.error("Enter batch number")
       return 
     }
 
@@ -919,12 +917,13 @@ setVoucherRows([emptyRow()])
       setShowReceiptDialog(false)
       resetReceiptForm()
       await loadRecords()
-    } catch (err: any) {
-      console.error("[v0] Receipt save error:", err)
-      toast.error(err.message || "Failed to save receipt")
-    } finally {
-      setSubmitting(false)
-    }
+  } catch (err: any) {
+  console.error("[v0] Receipt save error:", err)
+  const errorMsg = err?.message || err?.details || "Unknown error"
+  toast.error(`Failed to save receipt: ${errorMsg}`)
+  } finally {
+  setSubmitting(false)
+  }
   }
 
   const resetReceiptForm = () => {
