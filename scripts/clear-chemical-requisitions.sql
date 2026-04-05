@@ -16,4 +16,4 @@ SELECT COUNT(*) as remaining_items FROM public.requisition_items;
 SELECT COUNT(*) as remaining_vouchers FROM public.store_issue_vouchers_new WHERE requisition_id IS NOT NULL;
 
 -- Success message
-SELECT 'All chemical requisitions, items, and related vouchers have been deleted successfully. Ready for fresh start.' as message;
+SELECT 'All chemical requisitions cleared. Ready for fresh start.' as message;
