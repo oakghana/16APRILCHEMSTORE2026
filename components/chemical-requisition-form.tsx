@@ -101,45 +101,41 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     }))
   }, [])
 
-  // ── Fetch chemicals with stock at user's location ──────────────────────
+  // ── Fetch all active chemicals, with stock levels at user's location ──
   const fetchChemicalsWithStock = useCallback(async (locationId: number | null) => {
+    // Always fetch all active chemicals — users may request any chemical
     const { data: chems, error } = await supabase
       .from('chemicals')
       .select('id, name, measurement_unit')
       .eq('active', true)
       .order('name')
 
-    if (error || !chems) return
+    if (error || !chems) {
+      setChemicals([])
+      return
+    }
 
+    // Optionally enrich with current stock at user's location (informational only)
+    let stockMap: Record<number, number> = {}
     if (locationId) {
       const { data: stock } = await supabase
         .from('chemical_stock')
         .select('chemical_id, current_stock')
         .eq('location_id', locationId)
 
-      const stockMap: Record<number, number> = {}
-      ;(stock || []).forEach((s: StockEntry) => {
+      ;(stock || []).forEach((s: any) => {
         stockMap[s.chemical_id] = s.current_stock
       })
-
-      setChemicals(
-        chems.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          measurement_unit: c.measurement_unit || '',
-          stock: stockMap[c.id] ?? 0,
-        }))
-      )
-    } else {
-      setChemicals(
-        chems.map((c: any) => ({
-          id: c.id,
-          name: c.name,
-          measurement_unit: c.measurement_unit || '',
-          stock: 0,
-        }))
-      )
     }
+
+    setChemicals(
+      chems.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        measurement_unit: c.measurement_unit || '',
+        stock: stockMap[c.id] ?? 0,
+      }))
+    )
   }, [])
 
   const fetchLocations = useCallback(async () => {
@@ -666,16 +662,15 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           <Card>
             <CardHeader className="pb-4">
               <CardTitle className="text-base">Chemical Items *</CardTitle>
-              <CardDescription>Stock shown is current level at {user?.qcc_locations?.name}. Only chemicals with available stock can be selected.</CardDescription>
+              <CardDescription>
+                Select any chemical to request. Stock levels shown are for reference only. The approval workflow will proceed regardless of stock, and the final issuance decision is made by the storekeeper.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               {items.map((item, idx) => {
-                // Get the selected chemical to show current stock
                 const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
-                // Filter to only show chemicals with stock > 0
-                const availableChemicals = chemicals.filter(c => c.stock > 0)
-                const unavailableCount = chemicals.length - availableChemicals.length
-                
+                const sortedChemicals = [...chemicals].sort((a, b) => a.name.localeCompare(b.name))
+
                 return (
                   <div key={idx} className="flex gap-4 items-end border-b pb-4 last:border-0">
                     <div className="flex-1">
@@ -685,24 +680,22 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           <SelectValue placeholder="Select chemical" />
                         </SelectTrigger>
                         <SelectContent>
-                          {availableChemicals.length > 0 ? (
-                            availableChemicals.map(chem => (
+                          {sortedChemicals.length > 0 ? (
+                            sortedChemicals.map(chem => (
                               <SelectItem key={chem.id} value={String(chem.id)}>
-                                {chem.name} (Stock: {chem.stock} {chem.measurement_unit})
+                                {chem.name}
+                                {chem.stock > 0
+                                  ? ` — Stock: ${chem.stock} ${chem.measurement_unit}`
+                                  : ' — No stock'}
                               </SelectItem>
                             ))
                           ) : (
-                            <div className="px-2 py-1.5 text-sm text-muted-foreground">
-                              No chemicals with available stock
+                            <div className="px-2 py-3 text-sm text-muted-foreground text-center">
+                              No chemicals available at your location
                             </div>
                           )}
                         </SelectContent>
                       </Select>
-                      {unavailableCount > 0 && (
-                        <p className="text-xs text-amber-600 mt-1">
-                          {unavailableCount} chemical{unavailableCount !== 1 ? 's' : ''} with zero stock hidden
-                        </p>
-                      )}
                     </div>
 
                     <div className="w-24">
@@ -714,11 +707,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                         value={item.quantity}
                         onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
                         placeholder="Qty"
-                        max={selectedChem ? selectedChem.stock : undefined}
                       />
-                      {selectedChem && item.quantity && (
+                      {selectedChem && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          Available: {selectedChem.stock}
+                          {selectedChem.stock > 0 ? `Stock: ${selectedChem.stock} ${selectedChem.measurement_unit}` : 'No stock currently'}
                         </p>
                       )}
                     </div>

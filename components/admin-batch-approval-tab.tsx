@@ -1,0 +1,273 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { toast } from 'sonner'
+import {
+  Loader2, CheckCircle2, AlertTriangle, Search, Package, User,
+  Calendar, Zap, Lock, LockOpen, ThumbsUp
+} from 'lucide-react'
+
+interface PendingBatch {
+  batch_id: string
+  batch_number: string
+  chemical_id: number
+  chemical_name: string
+  location_id: number
+  location_name: string
+  expected_quantity: number
+  inspection_status: string
+  created_at: string
+}
+
+export function AdminBatchApprovalTab() {
+  const [pendingBatches, setPendingBatches] = useState<PendingBatch[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchTerm, setSearchTerm] = useState('')
+  const [approvingBatch, setApprovingBatch] = useState<string | null>(null)
+
+  useEffect(() => {
+    fetchPendingBatches()
+  }, [])
+
+  const fetchPendingBatches = async () => {
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      // Get batches that need admin approval
+      const { data, error } = await supabase
+        .from('inspection_batches')
+        .select(`
+          id,
+          batch_number,
+          chemical_id,
+          location_id,
+          expected_quantity,
+          individual_inspection_status,
+          research_approval_status,
+          created_at,
+          chemicals(id, name),
+          qcc_locations(id, name)
+        `)
+        .eq('research_approval_status', 'pending')
+        .or('research_approval_status.is.null')
+        .order('created_at', { ascending: false })
+
+      if (error) {
+        console.error('[v0] Error fetching pending batches:', error)
+        toast.error('Failed to load pending batches')
+        return
+      }
+
+      const transformed = (data || []).map((batch: any) => ({
+        batch_id: batch.id,
+        batch_number: batch.batch_number,
+        chemical_id: batch.chemical_id,
+        chemical_name: batch.chemicals?.name || `Chemical #${batch.chemical_id}`,
+        location_id: batch.location_id,
+        location_name: batch.qcc_locations?.name || `Location #${batch.location_id}`,
+        expected_quantity: batch.expected_quantity,
+        inspection_status: batch.individual_inspection_status || 'pending',
+        created_at: batch.created_at
+      }))
+
+      setPendingBatches(transformed)
+    } catch (err) {
+      console.error('[v0] Error in fetchPendingBatches:', err)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleApproveBatch = async (batchId: string) => {
+    try {
+      setApprovingBatch(batchId)
+      const res = await fetch('/api/inspections/approve-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batch_id: batchId })
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Approval failed')
+
+      toast.success(`Batch ${data.batch_number} approved successfully! Chemicals marked for issuance.`)
+      fetchPendingBatches()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to approve batch')
+    } finally {
+      setApprovingBatch(null)
+    }
+  }
+
+  const handleApproveAll = async () => {
+    if (pendingBatches.length === 0) {
+      toast.error('No pending batches to approve')
+      return
+    }
+
+    if (!confirm(`Approve all ${pendingBatches.length} pending batches? This will mark all chemicals as approved for issuance.`)) {
+      return
+    }
+
+    try {
+      setLoading(true)
+      const res = await fetch('/api/inspections/approve-batch-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Bulk approval failed')
+
+      toast.success(`Successfully approved ${data.approved_count} batches! All chemicals are now approved for issuance.`)
+      fetchPendingBatches()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to approve batches')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const filteredBatches = pendingBatches.filter(
+    b => b.batch_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
+         b.chemical_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+         b.location_name.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header with approval button */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-semibold">Batch Inspection Approval</h3>
+          <p className="text-sm text-muted-foreground mt-1">
+            Approve batches to mark chemicals as approved for use
+          </p>
+        </div>
+        {pendingBatches.length > 0 && (
+          <Button
+            onClick={handleApproveAll}
+            disabled={loading}
+            className="gap-2 bg-green-600 hover:bg-green-700 text-white w-full sm:w-auto"
+          >
+            {loading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ThumbsUp className="h-4 w-4" />
+            )}
+            Approve All ({pendingBatches.length})
+          </Button>
+        )}
+      </div>
+
+      {/* Search */}
+      {filteredBatches.length > 0 && (
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Input
+            placeholder="Search by batch, chemical, or location..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10 h-9"
+          />
+        </div>
+      )}
+
+      {/* Pending batches */}
+      {filteredBatches.length === 0 ? (
+        <Card className="border-dashed">
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <CheckCircle2 className="h-12 w-12 text-green-600 mb-3" />
+            <p className="text-lg font-medium">All batches approved!</p>
+            <p className="text-sm text-muted-foreground mt-1">
+              {pendingBatches.length === 0 && searchTerm === ''
+                ? 'No pending batch approvals at this time.'
+                : 'No batches match your search.'}
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-3">
+          {filteredBatches.map((batch) => (
+            <Card key={batch.batch_id} className="overflow-hidden hover:shadow-sm transition-shadow">
+              <CardContent className="p-3 sm:p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start gap-2 mb-2">
+                      <Lock className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-foreground truncate">
+                          {batch.chemical_name}
+                        </p>
+                        <p className="text-xs text-muted-foreground font-mono">
+                          Batch: {batch.batch_number}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <User className="h-3 w-3" />
+                        <span className="truncate">{batch.location_name}</span>
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Package className="h-3 w-3" />
+                        {batch.expected_quantity} units
+                      </span>
+                      {batch.created_at && (
+                        <span className="flex items-center gap-1">
+                          <Calendar className="h-3 w-3" />
+                          {new Date(batch.created_at).toLocaleDateString('en-GB')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-xs">
+                        <AlertTriangle className="h-2.5 w-2.5 mr-1" />
+                        Pending Approval
+                      </Badge>
+                      {batch.inspection_status && (
+                        <Badge className="text-xs" variant="outline">
+                          {batch.inspection_status}
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  <Button
+                    onClick={() => handleApproveBatch(batch.batch_id)}
+                    disabled={approvingBatch === batch.batch_id}
+                    size="sm"
+                    className="gap-2 bg-green-600 hover:bg-green-700 text-white w-full sm:w-auto"
+                  >
+                    {approvingBatch === batch.batch_id ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <LockOpen className="h-4 w-4" />
+                    )}
+                    {approvingBatch === batch.batch_id ? 'Approving...' : 'Approve'}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

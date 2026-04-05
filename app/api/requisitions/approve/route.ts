@@ -161,6 +161,7 @@ export async function POST(request: Request) {
     console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
     // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
+    let shouldReserveStock = false
     if (requisition.type === 'HO' || requisition.department === 'Head Office') {
       const hodApproved = requisition.hod_approval === 'approved' || updateData.hod_approval === 'approved'
       const execApproved = requisition.executive_approval === 'approved' || updateData.executive_approval === 'approved'
@@ -172,6 +173,8 @@ export async function POST(request: Request) {
           .from('chemical_requisitions')
           .update({ status: 'approved' })
           .eq('id', requisitionId)
+        // RESERVE STOCK when fully approved (prevents over-approval)
+        shouldReserveStock = true
       } else {
         // Still pending - at least one approver hasn't approved yet
         await supabaseAdmin
@@ -179,9 +182,53 @@ export async function POST(request: Request) {
           .update({ status: 'multi_approval_pending' })
           .eq('id', requisitionId)
       }
-    } else if (approve && updateData.status !== 'issued' && updateData.status !== 'rejected') {
-      // For non-HO requisitions, use the status from updateData
-      // (already set in the switch statement above)
+    } else if (approve && (updateData.status === 'account_approved' || updateData.status === 'approved')) {
+      // For non-HO requisitions that reach final approval, reserve stock
+      shouldReserveStock = true
+    }
+
+    // Reserve stock when requisition is fully approved (before issuance)
+    // This ensures approvers see true available stock for decision-making
+    if (approve && shouldReserveStock) {
+      try {
+        // Get requisition items to reserve
+        const { data: items } = await supabaseAdmin
+          .from('requisition_items')
+          .select('chemical_id, quantity_figures')
+          .eq('requisition_id', requisitionId)
+
+        if (items && items.length > 0) {
+          const locationId = requisition.location_id || requisition.target_store_id
+
+          for (const item of items) {
+            if (!item.chemical_id || !item.quantity_figures) continue
+
+            // Get current stock and add to reserved_stock
+            const { data: stockRow } = await supabaseAdmin
+              .from('chemical_stock')
+              .select('id, reserved_stock')
+              .eq('chemical_id', item.chemical_id)
+              .eq('location_id', locationId)
+              .maybeSingle()
+
+            if (stockRow) {
+              const newReserved = (stockRow.reserved_stock || 0) + item.quantity_figures
+              await supabaseAdmin
+                .from('chemical_stock')
+                .update({
+                  reserved_stock: newReserved,
+                  last_updated: now
+                })
+                .eq('id', stockRow.id)
+              
+              console.log(`[v0] Reserved ${item.quantity_figures} of chemical ${item.chemical_id} at location ${locationId}`)
+            }
+          }
+        }
+      } catch (reserveErr) {
+        console.error('[v0] Error reserving stock:', reserveErr)
+        // Don't fail the approval if reserve fails - just log it
+      }
     }
 
     // Insert in-app notification for the requester — non-blocking, never throw

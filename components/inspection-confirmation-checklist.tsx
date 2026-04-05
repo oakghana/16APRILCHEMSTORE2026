@@ -229,18 +229,18 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
               return (
                 <div
                   key={dept.id}
-                  className={`p-4 border rounded-lg flex items-center justify-between ${
+                  className={`p-3 sm:p-4 border rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
                     isConfirmed ? 'border-green-200 bg-green-50' : 'border-border'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2 sm:gap-3">
                     {isConfirmed ? (
-                      <CheckCircle2 className="h-5 w-5 text-green-600 flex-shrink-0" />
+                      <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 text-green-600 flex-shrink-0" />
                     ) : (
-                      <div className="h-5 w-5 border-2 border-border rounded-full flex-shrink-0" />
+                      <div className="h-4 w-4 sm:h-5 sm:w-5 border-2 border-border rounded-full flex-shrink-0" />
                     )}
                     <div>
-                      <p className={`font-medium ${isConfirmed ? 'text-green-900' : ''}`}>
+                      <p className={`text-sm sm:text-base font-medium ${isConfirmed ? 'text-green-900' : ''}`}>
                         {dept.label}
                       </p>
                       {isConfirmed && confirmations[dept.id]?.confirmed_at && (
@@ -256,7 +256,7 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
                       onClick={handleConfirm}
                       disabled={isConfirming}
                       size="sm"
-                      className="gap-2"
+                      className="gap-2 w-full sm:w-auto"
                     >
                       {isConfirming && <Loader2 className="h-4 w-4 animate-spin" />}
                       Confirm
@@ -264,7 +264,7 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
                   )}
 
                   {isCurrentUser && isConfirmed && (
-                    <Badge className="bg-green-100 text-green-800 border-green-300">
+                    <Badge className="bg-green-100 text-green-800 border-green-300 self-start sm:self-auto">
                       Confirmed
                     </Badge>
                   )}
@@ -274,17 +274,17 @@ export function InspectionConfirmationChecklist({ inspectionId }: { inspectionId
           </div>
 
           {/* Summary Stats */}
-          <div className="grid grid-cols-3 gap-4 p-4 bg-muted rounded-lg">
+          <div className="grid grid-cols-3 gap-2 sm:gap-4 p-3 sm:p-4 bg-muted rounded-lg">
             <div className="text-center">
-              <p className="text-2xl font-bold text-green-600">{Object.keys(confirmations).length}</p>
+              <p className="text-lg sm:text-2xl font-bold text-green-600">{Object.keys(confirmations).length}</p>
               <p className="text-xs text-muted-foreground">Confirmed</p>
             </div>
             <div className="text-center">
-              <p className="text-2xl font-bold text-amber-600">{pendingCount}</p>
+              <p className="text-lg sm:text-2xl font-bold text-amber-600">{pendingCount}</p>
               <p className="text-xs text-muted-foreground">Pending</p>
             </div>
             <div className="text-center">
-              <p className="text-2xl font-bold">{DEPARTMENTS.length}</p>
+              <p className="text-lg sm:text-2xl font-bold">{DEPARTMENTS.length}</p>
               <p className="text-xs text-muted-foreground">Total</p>
             </div>
           </div>

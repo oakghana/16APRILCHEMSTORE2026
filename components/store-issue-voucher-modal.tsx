@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Download, Loader2, Maximize2, Minimize2, Plus, Trash2, AlertCircle } from 'lucide-react'
+import { Download, Loader2, Maximize2, Minimize2, Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 
 interface IssuanceItem {
@@ -93,6 +93,10 @@ export function StoreIssueVoucherModal({
   const [loading, setLoading] = useState(false)
   const [alreadyIssued, setAlreadyIssued] = useState(false)
   const [existingVoucherNo, setExistingVoucherNo] = useState('')
+
+  // Inspection status tracking
+  const [inspectionStatus, setInspectionStatus] = useState<Map<number, { can_be_issued: boolean; status: string }>>(new Map())
+  const [checkingInspection, setCheckingInspection] = useState(false)
 
   // ─── Load current user on open ────────────────────────────────────────────
   useEffect(() => {
@@ -332,11 +336,46 @@ export function StoreIssueVoucherModal({
 
       setItems(enriched)
       if (enriched[0]?.batch_number) setBatchNumber(enriched[0].batch_number)
+
+      // Check inspection status for all items
+      if (enriched.length > 0) {
+        checkInspectionStatusForItems(enriched.map(it => it.chemical_id))
+      }
     } catch (err) {
       console.error('[v0] populateFromRequisition error:', err)
       toast.error('Failed to load requisition details')
     } finally {
       setEnriching(false)
+    }
+  }
+
+  // Check inspection/approval status for chemicals
+  const checkInspectionStatusForItems = async (chemicalIds: number[]) => {
+    if (chemicalIds.length === 0) return
+    setCheckingInspection(true)
+    try {
+      const { data, error } = await supabase
+        .from('chemical_issuance_approval_status')
+        .select('chemical_id, can_be_issued, head_office_inspection_status, research_approval_status')
+        .in('chemical_id', chemicalIds)
+
+      if (error) {
+        console.error('[v0] Error checking inspection status:', error)
+        return
+      }
+
+      const statusMap = new Map<number, { can_be_issued: boolean; status: string }>()
+      for (const item of (data || [])) {
+        statusMap.set(item.chemical_id, {
+          can_be_issued: item.can_be_issued === true,
+          status: item.research_approval_status || item.head_office_inspection_status || 'pending'
+        })
+      }
+      setInspectionStatus(statusMap)
+    } catch (err) {
+      console.error('[v0] checkInspectionStatusForItems error:', err)
+    } finally {
+      setCheckingInspection(false)
     }
   }
 
@@ -454,6 +493,40 @@ export function StoreIssueVoucherModal({
     }
 
     setLoading(true)
+
+    // Check if all chemicals have completed batch inspection before allowing issuance
+    try {
+      const chemicalIds = items.map(it => it.chemical_id)
+      const { data: approvalData, error: approvalError } = await supabase
+        .from('chemical_issuance_approval_status')
+        .select('chemical_id, chemical_name, can_be_issued, head_office_inspection_status, research_approval_status')
+        .in('chemical_id', chemicalIds)
+
+      if (approvalError) {
+        console.error('[v0] Error checking inspection status:', approvalError)
+        // Continue with issuance if check fails - don't block on lookup error
+      } else if (approvalData) {
+        // Create a map of chemical_id to approval status
+        const approvalMap = new Map(approvalData.map(d => [d.chemical_id, d]))
+        
+        // Check each item for inspection approval
+        const uninspectedItems = items.filter(item => {
+          const approval = approvalMap.get(item.chemical_id)
+          // If no approval record exists or can_be_issued is false, chemical is not approved
+          return !approval || approval.can_be_issued === false
+        })
+
+        if (uninspectedItems.length > 0) {
+          const chemNames = uninspectedItems.map(it => it.chemical_name).join(', ')
+          toast.error(`Cannot issue: The following chemicals have not completed batch inspection: ${chemNames}. Please complete the inspection process first.`)
+          setLoading(false)
+          return
+        }
+      }
+    } catch (checkErr) {
+      console.error('[v0] Inspection check error:', checkErr)
+      // Continue with issuance if check fails
+    }
     try {
       const res = await fetch('/api/issuance/save', {
         method: 'POST',
@@ -558,6 +631,7 @@ export function StoreIssueVoucherModal({
     setItems([])
     setAlreadyIssued(false)
     setExistingVoucherNo('')
+    setInspectionStatus(new Map())
     onOpenChange(false)
   }
 
@@ -588,6 +662,16 @@ export function StoreIssueVoucherModal({
             <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
             <p className="text-sm text-amber-800">
               This requisition was already issued as voucher <strong>{existingVoucherNo}</strong>. Duplicate issuance is blocked.
+            </p>
+          </div>
+        )}
+
+        {/* Uninspected chemicals warning banner */}
+        {!alreadyIssued && inspectionStatus.size > 0 && items.some(it => !inspectionStatus.get(it.chemical_id)?.can_be_issued) && (
+          <div className="bg-red-50 border-b border-red-200 px-6 py-2 flex items-center gap-2 shrink-0">
+            <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+            <p className="text-sm text-red-800">
+              <strong>Cannot issue:</strong> Some chemicals have not completed batch inspection. These chemicals must be inspected and approved before issuance.
             </p>
           </div>
         )}
@@ -790,47 +874,67 @@ export function StoreIssueVoucherModal({
                         </td>
                       </tr>
                     ) : (
-                      items.map((item, i) => (
-                        <tr key={i} className="border-b last:border-0 hover:bg-gray-50">
-                          <td className="px-3 py-2">
-                            <p className="font-medium">{item.chemical_name}</p>
-                            <p className="text-xs text-muted-foreground">
-                              Stock: {item.current_stock} {item.unit}
-                              {item.expiry_date && ` · Exp: ${item.expiry_date}`}
-                              {item.supplier_name && ` · ${item.supplier_name}`}
-                            </p>
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-gray-100 font-semibold text-sm">
-                              {item.qty_approved || '—'}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-center">
-                            <Input
-                              type="number"
-                              min={0}
-                              value={item.qty_issued || ''}
-                              onChange={e => updateItem(i, 'qty_issued', Number(e.target.value))}
-                              disabled={alreadyIssued}
-                              className="w-20 text-center h-8 mx-auto"
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-center text-muted-foreground">{item.unit}</td>
-                          <td className="px-3 py-2 text-right">
-                            <Input
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={item.rate_ghc || ''}
-                              onChange={e => updateItem(i, 'rate_ghc', Number(e.target.value))}
-                              disabled={alreadyIssued}
-                              className="w-24 text-right h-8 ml-auto"
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-right font-medium">{item.amt_ghc.toLocaleString()}</td>
-                          <td className="px-3 py-2 text-right text-muted-foreground">{String(item.amt_gp).padStart(2, '0')}</td>
-                        </tr>
-                      ))
+                      items.map((item, i) => {
+                        const itemInspectionStatus = inspectionStatus.get(item.chemical_id)
+                        const isInspected = itemInspectionStatus?.can_be_issued === true
+                        return (
+                          <tr key={i} className={`border-b last:border-0 hover:bg-gray-50 ${!isInspected && inspectionStatus.size > 0 ? 'bg-amber-50' : ''}`}>
+                            <td className="px-3 py-2">
+                              <div className="flex items-start gap-2">
+                                <div className="flex-1">
+                                  <p className="font-medium">{item.chemical_name}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    Stock: {item.current_stock} {item.unit}
+                                    {item.expiry_date && ` · Exp: ${item.expiry_date}`}
+                                    {item.supplier_name && ` · ${item.supplier_name}`}
+                                  </p>
+                                </div>
+                                {inspectionStatus.size > 0 && !isInspected && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200">
+                                    <AlertCircle className="h-3 w-3" />
+                                    Not Inspected
+                                  </span>
+                                )}
+                                {inspectionStatus.size > 0 && isInspected && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800 border border-green-200">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Inspected
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <span className="inline-flex items-center justify-center w-8 h-8 rounded bg-gray-100 font-semibold text-sm">
+                                {item.qty_approved || '—'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-center">
+                              <Input
+                                type="number"
+                                min={0}
+                                value={item.qty_issued || ''}
+                                onChange={e => updateItem(i, 'qty_issued', Number(e.target.value))}
+                                disabled={alreadyIssued}
+                                className="w-20 text-center h-8 mx-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-center text-muted-foreground">{item.unit}</td>
+                            <td className="px-3 py-2 text-right">
+                              <Input
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={item.rate_ghc || ''}
+                                onChange={e => updateItem(i, 'rate_ghc', Number(e.target.value))}
+                                disabled={alreadyIssued}
+                                className="w-24 text-right h-8 ml-auto"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right font-medium">{item.amt_ghc.toLocaleString()}</td>
+                            <td className="px-3 py-2 text-right text-muted-foreground">{String(item.amt_gp).padStart(2, '0')}</td>
+                          </tr>
+                        )
+                      })
                     )}
                   </tbody>
                   {items.length > 0 && (

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, ThumbsUp } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -48,6 +48,7 @@ const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
 const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
 const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
+const AdminBatchApprovalTab = dynamic(() => import("@/components/admin-batch-approval-tab").then(mod => ({ default: mod.AdminBatchApprovalTab })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
 const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
@@ -1126,7 +1127,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                       <TabsContent value="chemicals" className="mt-0 space-y-4">
                         <Tabs defaultValue="inventory" className="w-full">
-                          <TabsList className="mb-4">
+                          <TabsList className="mb-4 flex-wrap">
                             <TabsTrigger value="inventory" className="text-xs md:text-sm">
                               <Package className="h-3 w-3 mr-1" />
                               Inventory Overview
@@ -1136,6 +1137,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                             </TabsTrigger>
                             <TabsTrigger value="stock" className="text-xs md:text-sm">
                               Stock Management
+                            </TabsTrigger>
+                            <TabsTrigger value="batch-approval" className="text-xs md:text-sm">
+                              <ThumbsUp className="h-3 w-3 mr-1" />
+                              Batch Approvals
                             </TabsTrigger>
                           </TabsList>
 
@@ -1245,6 +1250,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
                           <TabsContent value="stock" className="mt-0">
                             <InventoryManagementCombined />
+                          </TabsContent>
+
+                          <TabsContent value="batch-approval" className="mt-0">
+                            <AdminBatchApprovalTab />
                           </TabsContent>
                         </Tabs>
                       </TabsContent>

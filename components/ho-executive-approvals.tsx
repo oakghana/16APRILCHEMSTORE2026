@@ -2146,12 +2146,25 @@ export function HOExecutiveApprovals() {
           
           <div className="space-y-4 pt-2">
             {/* Stock level information for decision making */}
+            {/* Shows: Physical Stock, Reserved (approved but not issued), Pending, Available for Approval */}
             {selectedRequest && (selectedRequest as any)?.requisition_items?.length > 0 && (
-              <StockLevelInfoPanel
-                chemicalIds={(selectedRequest as any).requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
-                showAggregated={false}
-                className="mb-2"
-              />
+              <>
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm">
+                  <div className="flex items-center gap-2 font-semibold text-blue-800 mb-1">
+                    <Package className="h-4 w-4" />
+                    Stock Availability for Decision Making
+                  </div>
+                  <p className="text-xs text-blue-700">
+                    Review current stock levels before approving. &quot;Reserved&quot; shows quantities already approved but not yet issued by the storekeeper.
+                  </p>
+                </div>
+                <StockLevelInfoPanel
+                  chemicalIds={(selectedRequest as any).requisition_items.map((item: any) => item.chemical_id).filter(Boolean)}
+                  locationId={(selectedRequest as any).target_store_id || (selectedRequest as any).location_id}
+                  showAggregated={true}
+                  className="mb-2"
+                />
+              </>
             )}
 
             {/* Approved quantities section — for HO Executive and Account Head when approving */}
