@@ -211,9 +211,6 @@ export function LoginForm() {
           .update({ used: true })
           .eq("id", otpRecord.id)
 
-        // OPTIMIZATION: Use user data already fetched, no second query needed
-        const user = userLookup as any
-
         localStorage.setItem("qcc_user", JSON.stringify(user))
 
         // Fire-and-forget last_login update (non-blocking - don't await)
