@@ -84,16 +84,23 @@ export function InspectionTeamConfirmation() {
           const confirmRes = await fetch(`/api/inspections/${inspection.id}/confirmations`)
           if (confirmRes.ok) {
             const confirmations = await confirmRes.json()
-            return { ...inspection, inspection_confirmations: confirmations }
+            // Extract confirmed department names from confirmations
+            const confirmedDepts = confirmations.map((c: any) => c.department)
+            return { 
+              ...inspection, 
+              confirmed_departments: confirmedDepts,
+              inspection_confirmations: confirmations 
+            }
           }
         } catch (err) {
-          console.error('Failed to fetch confirmations for inspection', inspection.id)
+          console.error('[v0] Failed to fetch confirmations for inspection', inspection.id, err)
         }
-        return inspection
+        return { ...inspection, confirmed_departments: [] }
       }))
       
       setInspections(enrichedData || [])
     } catch (err) {
+      console.error('[v0] Failed to load inspections:', err)
       systemToasts.error('Failed to load inspection requests')
     } finally {
       setIsLoading(false)
@@ -130,6 +137,7 @@ export function InspectionTeamConfirmation() {
     if (!selectedInspection || !user || !myDepartment) return
     setIsSubmitting(true)
     try {
+      console.log('[v0] Confirming inspection:', selectedInspection.id, 'Department:', myDepartment, 'User:', user.id)
       const res = await fetch('/api/inspections/confirm-department', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -141,14 +149,14 @@ export function InspectionTeamConfirmation() {
         }),
       })
       const result = await res.json()
+      console.log('[v0] Confirmation response:', result, 'Status:', res.status)
       if (!res.ok) throw new Error(result.error || 'Failed to confirm')
 
-      if (result.all_confirmed) {
       inspectionToasts.confirmed(myDepartment)
-      }
       setIsDialogOpen(false)
       fetchInspections()
     } catch (err: any) {
+      console.error('[v0] Confirmation error:', err)
       systemToasts.error('Confirmation Failed', err.message || 'Failed to submit confirmation')
     } finally {
       setIsSubmitting(false)

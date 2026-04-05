@@ -13,8 +13,10 @@ export async function POST(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
     const { inspectionId, userId, department, remarks } = await req.json()
+    console.log('[v0] Confirmation request:', { inspectionId, userId, department, remarks })
 
     if (!inspectionId || !userId || !department) {
+      console.log('[v0] Missing required fields')
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
@@ -35,6 +37,7 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedDepartment = departmentMap[department] || department
+    console.log('[v0] Normalized department:', normalizedDepartment)
 
     // Check if this department already confirmed
     const { data: existing } = await supabaseAdmin
@@ -45,21 +48,30 @@ export async function POST(req: NextRequest) {
       .maybeSingle()
 
     if (existing) {
+      console.log('[v0] Department already confirmed')
       return NextResponse.json({ error: `${normalizedDepartment} has already confirmed this inspection` }, { status: 409 })
     }
 
     // Insert confirmation
-    const { error } = await supabaseAdmin
+    const insertData = {
+      inspection_id: inspectionId,
+      confirmed_by: userId,
+      department: normalizedDepartment,
+      remarks: remarks || `${normalizedDepartment} confirms inspection`,
+      confirmed_at: new Date().toISOString(),
+    }
+    console.log('[v0] Inserting confirmation:', insertData)
+    
+    const { data: insertResult, error } = await supabaseAdmin
       .from('inspection_confirmations')
-      .insert({
-        inspection_id: inspectionId,
-        confirmed_by: userId,
-        department: normalizedDepartment,
-        remarks: remarks || `${normalizedDepartment} confirms inspection`,
-        confirmed_at: new Date().toISOString(),
-      })
+      .insert(insertData)
+      .select()
 
-    if (error) throw error
+    if (error) {
+      console.error('[v0] Insert error:', error)
+      throw error
+    }
+    console.log('[v0] Confirmation inserted successfully:', insertResult)
 
     // Check if all required departments have now confirmed
     const requiredDepts = ['Audit', 'Procurement', 'Security', 'User Department']
@@ -69,10 +81,12 @@ export async function POST(req: NextRequest) {
       .eq('inspection_id', inspectionId)
 
     const confirmedDepts = (allConfirmations || []).map((c: any) => c.department)
+    console.log('[v0] Current confirmations:', confirmedDepts, 'Required:', requiredDepts)
     const allConfirmed = requiredDepts.every(d => confirmedDepts.includes(d))
 
     // If all departments confirmed, mark inspection as completed
     if (allConfirmed) {
+      console.log('[v0] All departments confirmed, marking inspection as completed')
       await supabaseAdmin
         .from('inspection_requests')
         .update({ status: 'completed', updated_at: new Date().toISOString() })
@@ -108,7 +122,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, all_confirmed: allConfirmed })
   } catch (error: any) {
-    console.error('[inspections/confirm-department] Error:', error)
+    console.error('[v0] Confirmation error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
 }
