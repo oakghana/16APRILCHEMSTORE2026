@@ -268,4 +268,77 @@
       transition-duration: 0.01ms !important;
     }
   }
+
+  /* Mobile-first responsive utilities */
+  .mobile-grid {
+    @apply grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4;
+  }
+
+  .mobile-card {
+    @apply p-3 sm:p-4 md:p-5;
+  }
+
+  .mobile-header {
+    @apply text-base sm:text-lg md:text-xl font-semibold;
+  }
+
+  .mobile-subheader {
+    @apply text-xs sm:text-sm text-muted-foreground;
+  }
+
+  .mobile-button {
+    @apply h-9 sm:h-10 px-3 sm:px-4 text-xs sm:text-sm;
+  }
+
+  .mobile-input {
+    @apply h-9 sm:h-10 text-sm;
+  }
+
+  .mobile-badge {
+    @apply text-xs px-1.5 sm:px-2 py-0.5 sm:py-1;
+  }
+
+  /* Responsive flex utilities */
+  .flex-col-mobile {
+    @apply flex flex-col sm:flex-row;
+  }
+
+  .gap-mobile {
+    @apply gap-2 sm:gap-3 md:gap-4;
+  }
+
+  /* Responsive spacing */
+  .p-mobile {
+    @apply p-3 sm:p-4 md:p-6;
+  }
+
+  .px-mobile {
+    @apply px-3 sm:px-4 md:px-6;
+  }
+
+  .py-mobile {
+    @apply py-3 sm:py-4 md:py-6;
+  }
+
+  /* Touch-friendly buttons */
+  .touch-friendly {
+    @apply min-h-11 min-w-11 sm:min-h-10 sm:min-w-10;
+  }
+
+  /* Bottom safe area for fixed elements */
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 1rem);
+  }
+
+  /* Responsive table wrapper */
+  .table-responsive {
+    @apply overflow-x-auto -mx-3 px-3 sm:mx-0 sm:px-0;
+  }
+
+  /* Card hover effects for mobile/desktop */
+  .card-interactive {
+    @apply transition-all duration-200;
+    @apply hover:shadow-md hover:border-primary/30;
+    @apply active:scale-[0.98] sm:active:scale-100;
+  }
 }

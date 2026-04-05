@@ -58,14 +58,18 @@ export default function RootLayout({
       <body className="font-sans bg-background text-foreground min-h-screen overflow-x-hidden">
         {children}
         <Toaster 
-          position="bottom-center" 
+          position="top-center" 
           richColors 
           expand 
-          visibleToasts={3} 
+          visibleToasts={2} 
           closeButton 
+          offset="12px"
           toastOptions={{
-            className: "touch-target",
+            className: "touch-target text-sm sm:text-base",
             duration: 4000,
+            style: {
+              maxWidth: '90vw',
+            }
           }}
         />
       </body>

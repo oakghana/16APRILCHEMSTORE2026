@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   CheckCircle2, AlertTriangle, Loader2, ClipboardList, FileText,
   FlaskConical, Calculator, Star, Calendar, Package, User, ThumbsUp, ThumbsDown,
-  Circle, XCircle, Archive
+  Circle, XCircle, Archive, Zap
 } from 'lucide-react'
 import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
 import { CompletedInspectionsList } from './completed-inspections-list'
@@ -78,6 +78,7 @@ export function BatchInspectionWorkflow() {
   const [formData, setFormData] = useState({ quality_rating: 5, remarks: '' })
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [activeMainTab, setActiveMainTab] = useState('inspections')
+  const [isAutoApproving, setIsAutoApproving] = useState(false)
 
   const isHOCentralSK  = user?.user_roles?.name === 'Head Office Central Stores Keeper'
   const isAdmin        = user?.user_roles?.name === 'Admin'
@@ -150,6 +151,40 @@ export function BatchInspectionWorkflow() {
     setIsDialogOpen(true)
   }
 
+  // Admin: Auto-approve all pending batch inspections
+  const handleAutoApproveAll = async () => {
+    if (!isAdmin) {
+      toast.error('Only Admin can perform this action')
+      return
+    }
+
+    if (!confirm('Are you sure you want to AUTO-APPROVE ALL pending batch inspections? This action cannot be undone.')) {
+      return
+    }
+
+    try {
+      setIsAutoApproving(true)
+      const res = await fetch('/api/inspections/auto-approve-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminUserId: user?.id,
+          adminNotes: 'Bulk auto-approval from Batch Inspection Workflow'
+        })
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Auto-approve failed')
+
+      toast.success(`Successfully auto-approved all inspections! (${data.results.inspectionBatchesUpdated} batches updated)`)
+      fetchBatches()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to auto-approve inspections')
+    } finally {
+      setIsAutoApproving(false)
+    }
+  }
+
   const pending    = batches.filter(b => b.inspection_status === 'Pending' || !b.inspection_status)
   const inProgress = batches.filter(b => b.inspection_status === 'In Progress')
   const completed  = batches.filter(b => b.inspection_status === 'Completed')
@@ -167,34 +202,52 @@ export function BatchInspectionWorkflow() {
   return (
     <div className="space-y-5">
       {/* Page header */}
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">Batch Inspection Workflow</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Multi-department quality assurance &amp; Research Department consultation
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">Batch Inspection Workflow</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Multi-department quality assurance &amp; Research Department consultation
+          </p>
+        </div>
+
+        {/* Admin: Auto-approve all button */}
+        {isAdmin && pending.length > 0 && (
+          <Button
+            onClick={handleAutoApproveAll}
+            disabled={isAutoApproving}
+            className="gap-2 bg-amber-600 hover:bg-amber-700 text-white w-full sm:w-auto"
+          >
+            {isAutoApproving ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Zap className="h-4 w-4" />
+            )}
+            {isAutoApproving ? 'Processing...' : `Auto-Approve All (${pending.length})`}
+          </Button>
+        )}
       </div>
 
       {/* Main tabs */}
       <Tabs value={activeMainTab} onValueChange={setActiveMainTab}>
-        <TabsList className="h-9 bg-muted/50 border border-border">
-          <TabsTrigger value="inspections" className="text-xs gap-1.5">
-            <ClipboardList className="h-3.5 w-3.5" />
-            Batch Inspections
+        <TabsList className="h-auto sm:h-9 bg-muted/50 border border-border flex-wrap w-full">
+          <TabsTrigger value="inspections" className="text-xs gap-1.5 flex-1 sm:flex-none">
+            <ClipboardList className="h-3.5 w-3.5 hidden sm:block" />
+            <span className="truncate">Inspections</span>
           </TabsTrigger>
-          <TabsTrigger value="completed-archive" className="text-xs gap-1.5">
-            <Archive className="h-3.5 w-3.5" />
-            Completed Archive
+          <TabsTrigger value="completed-archive" className="text-xs gap-1.5 flex-1 sm:flex-none">
+            <Archive className="h-3.5 w-3.5 hidden sm:block" />
+            <span className="truncate">Archive</span>
           </TabsTrigger>
           {(isHOCentralSK || isAdmin) && (
-            <TabsTrigger value="confirm-rates" className="text-xs gap-1.5">
-              <Calculator className="h-3.5 w-3.5" />
-              Prep Rates
+            <TabsTrigger value="confirm-rates" className="text-xs gap-1.5 flex-1 sm:flex-none">
+              <Calculator className="h-3.5 w-3.5 hidden sm:block" />
+              <span className="truncate">Rates</span>
             </TabsTrigger>
           )}
           {canViewExecutiveReports && (
-            <TabsTrigger value="executive-reports" className="text-xs gap-1.5">
-              <FileText className="h-3.5 w-3.5" />
-              Reports
+            <TabsTrigger value="executive-reports" className="text-xs gap-1.5 flex-1 sm:flex-none">
+              <FileText className="h-3.5 w-3.5 hidden sm:block" />
+              <span className="truncate">Reports</span>
             </TabsTrigger>
           )}
         </TabsList>
@@ -475,26 +528,26 @@ function BatchCard({
   showRating?: boolean
 }) {
   return (
-    <Card className="border transition-shadow hover:shadow-sm">
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+    <Card className="border transition-shadow hover:shadow-sm card-interactive">
+      <CardContent className="p-3 sm:p-4">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div className="flex items-start gap-2 sm:gap-3 min-w-0 flex-1">
             <StatusDot status={batch.inspection_status ?? 'Pending'} />
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-foreground truncate">{batch.chemical_name}</p>
               <p className="text-xs text-muted-foreground font-mono mt-0.5">#{batch.batch_number}</p>
-              <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-2 sm:gap-3 mt-2 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1">
-                  <User className="h-3 w-3" />
-                  {batch.supplier_name}
+                  <User className="h-3 w-3 flex-shrink-0" />
+                  <span className="truncate max-w-[80px] sm:max-w-none">{batch.supplier_name}</span>
                 </span>
                 <span className="flex items-center gap-1">
-                  <Package className="h-3 w-3" />
+                  <Package className="h-3 w-3 flex-shrink-0" />
                   {batch.quantity_received ?? batch.quantity_expected} units
                 </span>
                 {batch.receipt_date && (
                   <span className="flex items-center gap-1">
-                    <Calendar className="h-3 w-3" />
+                    <Calendar className="h-3 w-3 flex-shrink-0" />
                     {new Date(batch.receipt_date).toLocaleDateString('en-GB')}
                   </span>
                 )}
@@ -509,7 +562,7 @@ function BatchCard({
               )}
             </div>
           </div>
-          {action && <div className="flex-shrink-0">{action}</div>}
+          {action && <div className="flex-shrink-0 w-full sm:w-auto">{action}</div>}
         </div>
       </CardContent>
     </Card>

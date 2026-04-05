@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User,
   FlaskConical, Package, MapPin, Clock, ChevronRight, Layers,
-  Lock, Unlock, FileSearch, ArrowRight, Circle
+  Lock, Unlock, FileSearch, ArrowRight, Circle, Zap
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -43,6 +43,9 @@ export function BatchInspectionRequest() {
   const [selectedInspectionForRate, setSelectedInspectionForRate] = useState<any>(null)
   const [preparationRates, setPreparationRates] = useState<any[]>([])
   const [loadingRates, setLoadingRates] = useState(false)
+  const [isAutoApproving, setIsAutoApproving] = useState(false)
+  
+  const isAdmin = user?.user_roles?.name === 'Admin'
 
   useEffect(() => {
     fetchUser()
@@ -250,22 +253,77 @@ export function BatchInspectionRequest() {
 
   const getStatusCfg = (s: string) => statusConfig[s?.toLowerCase()] ?? statusConfig.pending
 
+  // Count pending inspections for auto-approve
+  const pendingInspections = inspections.filter((i: any) => i.status === 'pending' || i.status === 'scheduled')
+
+  // Admin: Auto-approve all pending batch inspections
+  const handleAutoApproveAll = async () => {
+    if (!isAdmin) {
+      toast.error('Only Admin can perform this action')
+      return
+    }
+
+    if (!confirm('Are you sure you want to AUTO-APPROVE ALL pending batch inspections? This action cannot be undone.')) {
+      return
+    }
+
+    try {
+      setIsAutoApproving(true)
+      const res = await fetch('/api/inspections/auto-approve-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          adminUserId: user?.id,
+          adminNotes: 'Bulk auto-approval from Batch Inspection Request'
+        })
+      })
+
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Auto-approve failed')
+
+      toast.success(`Successfully auto-approved all inspections! (${data.results.inspectionBatchesUpdated} batches updated)`)
+      fetchInspections()
+      fetchBatches()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to auto-approve inspections')
+    } finally {
+      setIsAutoApproving(false)
+    }
+  }
+
   return (
     <div className="space-y-5">
       {/* Header bar */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-foreground">Batch Inspection</h2>
           <p className="text-sm text-muted-foreground mt-0.5">Multi-party joint inspection &amp; batch locking</p>
         </div>
-        <Button
-          onClick={handleOpenDialog}
-          size="sm"
-          className="gap-1.5 bg-primary hover:bg-primary/90"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Request
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {isAdmin && pendingInspections.length > 0 && (
+            <Button
+              onClick={handleAutoApproveAll}
+              disabled={isAutoApproving}
+              size="sm"
+              className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white flex-1 sm:flex-none"
+            >
+              {isAutoApproving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Zap className="h-3.5 w-3.5" />
+              )}
+              {isAutoApproving ? 'Processing...' : `Auto-Approve (${pendingInspections.length})`}
+            </Button>
+          )}
+          <Button
+            onClick={handleOpenDialog}
+            size="sm"
+            className="gap-1.5 bg-primary hover:bg-primary/90 flex-1 sm:flex-none"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Request
+          </Button>
+        </div>
       </div>
 
       {/* Inspection requests list */}

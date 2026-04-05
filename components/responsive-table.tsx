@@ -150,12 +150,13 @@ const ResponsiveTableComponent = memo(function ({
             placeholder="Search..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-8"
+            className="pl-8 h-9 sm:h-10"
           />
         </div>
       )}
       <div className="border border-border rounded-lg overflow-hidden">
-        <Table>
+        <div className="overflow-x-auto scrollbar-hide">
+          <Table className="min-w-[600px]">
           <TableHeader className="bg-muted">
             <TableRow>
               {columns.map((col) => (
@@ -198,6 +199,7 @@ const ResponsiveTableComponent = memo(function ({
             )}
           </TableBody>
         </Table>
+        </div>
       </div>
     </div>
   )
