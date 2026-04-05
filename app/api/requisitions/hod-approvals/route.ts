@@ -13,14 +13,19 @@ export async function GET(request: NextRequest) {
     const userDepartment = searchParams.get('department')
     const status = searchParams.get('status') || 'pending'
 
-    if (!userId || !userDepartment) {
+    if (!userId) {
       return NextResponse.json(
-        { error: 'userId and department required' },
+        { error: 'userId required' },
         { status: 400 }
       )
     }
 
-    // Build query for requisitions awaiting HOD approval from their department
+    // For HOD approval, we look for:
+    // 1. Requisitions with status = 'pending' (new submissions)
+    // 2. Where the department matches the HOD's department (case-insensitive), or if no department filter - show HO requisitions
+    // 3. Where hod_approval is NULL (not yet approved/rejected by HOD)
+    // 4. Where the requester is NOT the HOD themselves (can't approve your own)
+    
     let query = supabase
       .from('chemical_requisitions')
       .select(`
@@ -30,49 +35,59 @@ export async function GET(request: NextRequest) {
         created_at,
         status,
         hod_approval,
-        hod_approval_date,
+        hod_approved_at,
         hod_remarks,
         department,
-        requester_name,
-        requester_rank,
-        qcc_users!requester_id(full_name, id),
+        officer_name,
+        officer_rank,
+        requested_by,
+        qcc_users!requested_by(id, full_name, department, email),
         requisition_items(
           id,
           chemical_id,
           quantity_figures,
-          unit_type,
+          description,
           chemicals(id, name, measurement_unit)
         )
       `)
-      .eq('department', userDepartment)
-      .is('hod_approval', null)  // Only show pending HOD approvals
+      .neq('requested_by', parseInt(userId)) // Exclude own requisitions
+    
+    // If department is provided, filter by department (case-insensitive)
+    // If not, this HOD can see ALL pending HO requisitions awaiting HOD approval
+    if (userDepartment && userDepartment.trim()) {
+      query = query.ilike('department', userDepartment)
+    }
 
-    if (status === 'approved') {
+    // Filter based on status requested
+    if (status === 'pending') {
+      // Show pending HOD approvals - status is 'pending' and hod_approval is null
       query = query
-        .not('hod_approval', 'is', null)
-        .eq('hod_approval', true)
+        .eq('status', 'pending')
+        .is('hod_approval', null)
+    } else if (status === 'approved') {
+      // Show HOD approved requisitions
+      query = query.eq('hod_approval', 'approved')
     } else if (status === 'rejected') {
-      query = query
-        .not('hod_approval', 'is', null)
-        .eq('hod_approval', false)
+      // Show HOD rejected requisitions  
+      query = query.eq('hod_approval', 'rejected')
     }
 
     query = query.order('created_at', { ascending: false }).limit(100)
 
-    const { data, error, count } = await query
+    const { data, error } = await query
 
     if (error) {
-      console.error('Error fetching HOD approvals:', error)
+      console.error('[v0] HOD approvals error:', error)
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
     return NextResponse.json({
       data: data || [],
-      count: count || 0,
+      count: data?.length || 0,
       message: data?.length === 0 ? 'No pending approvals' : undefined,
     })
   } catch (err) {
-    console.error('HOD approvals error:', err)
+    console.error('[v0] HOD approvals error:', err)
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
@@ -93,18 +108,21 @@ export async function POST(request: NextRequest) {
     }
 
     // Update requisition with HOD approval
+    // Note: hod_approval is stored as text ('approved' or 'rejected')
+    // hod_approved_at is the timestamp field (not hod_approval_date)
     const { data, error } = await supabase
       .from('chemical_requisitions')
       .update({
-        hod_approval: decision === 'approve',
-        hod_approval_date: new Date().toISOString(),
+        hod_approval: decision === 'approve' ? 'approved' : 'rejected',
+        hod_approved_at: new Date().toISOString(),
         hod_remarks: remarks || null,
-        status: decision === 'approve' ? 'awaiting_executive_approval' : 'rejected',
+        status: decision === 'approve' ? 'hod_approved' : 'rejected',
+        hod_id: parseInt(userId), // Record who approved
       })
       .eq('id', requisitionId)
       .select()
       .single()
-
+    
     if (error) {
       console.error('Error updating HOD approval:', error)
       return NextResponse.json({ error: error.message }, { status: 500 })

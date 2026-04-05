@@ -1012,10 +1012,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Approval Tab — Regional Manager, HO Executive, HO Account Head */}
+                  {/* Approval Tab — Role-based component rendering */}
+                  {/* HOD sees HODApprovals for department staff requisitions */}
+                  {/* Other approvers (HO Executive, HO Account Head, Regional Manager, etc.) see HOExecutiveApprovals */}
                   {canSeeApprovalTab && (
                     <TabsContent value="approval" className="mt-0 space-y-4">
-                      <HOExecutiveApprovals />
+                      {isHOHeadOfDepartment ? (
+                        <HODApprovals user={user} department={user?.department || ""} />
+                      ) : (
+                        <HOExecutiveApprovals />
+                      )}
                     </TabsContent>
                   )}
 
@@ -1136,6 +1142,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         isHOD={isHOHeadOfDepartment}
                         onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
                         preselectedRequisitionId={preselectedRequisitionId}
+                        user={user}
+                        department={user?.department}
                       />
                     </TabsContent>
                   )}
