@@ -38,6 +38,7 @@ const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashbo
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
 const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
+const AllRequisitionsView = dynamic(() => import("@/components/all-requisitions-view").then(mod => ({ default: mod.AllRequisitionsView })), { loading: LoadingFallback, ssr: false })
 const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
@@ -781,6 +782,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
+                    {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
+                      <TabsTrigger value="all-requisitions" className="text-xs md:text-sm py-2">
+                        All Requisitions <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>
+                      </TabsTrigger>
+                    )}
+
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
@@ -1036,6 +1044,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       <ChemicalRequisitionForm
                         onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
                         isHOD={isHOHeadOfDepartment}
+                      />
+                    </TabsContent>
+                  )}
+
+                  {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
+                  {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
+                    <TabsContent value="all-requisitions" className="mt-0 space-y-4">
+                      <AllRequisitionsView
+                        user={user}
+                        isHeadOfficeKeeper={isHOCentralKeeper}
+                        isRegionalKeeper={isRegionalKeeper}
                       />
                     </TabsContent>
                   )}
