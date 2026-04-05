@@ -9,6 +9,7 @@ export const isSupabaseConfigured =
 
 export function createClient() {
   if (!isSupabaseConfigured) {
+    console.error("[v0] Supabase is NOT configured! Check NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY")
     // Return a mock client that does nothing during build/SSG
     // This prevents build failures when env vars aren't available
     const mockClient = {
