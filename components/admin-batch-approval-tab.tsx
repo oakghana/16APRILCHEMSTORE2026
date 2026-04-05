@@ -13,15 +13,17 @@ import {
 } from 'lucide-react'
 
 interface PendingBatch {
-  batch_id: string
+  batch_id: number
   batch_number: string
   chemical_id: number
   chemical_name: string
-  location_id: number
+  location_id: number | null
   location_name: string
   expected_quantity: number
   inspection_status: string
   created_at: string
+  quality_rating: number | null
+  remarks: string | null
 }
 
 export function AdminBatchApprovalTab() {
@@ -39,23 +41,23 @@ export function AdminBatchApprovalTab() {
       setLoading(true)
       const supabase = createClient()
 
-      // Get batches that need admin approval
+      // Get batches that need admin approval from chemical_batch_inspections table
+      // Show all batches that are NOT 'Completed' (since completed means inspection is done)
       const { data, error } = await supabase
-        .from('inspection_batches')
+        .from('chemical_batch_inspections')
         .select(`
           id,
           batch_number,
           chemical_id,
-          location_id,
-          expected_quantity,
-          individual_inspection_status,
-          research_approval_status,
+          quantity_expected,
+          inspection_status,
+          quality_rating,
+          remarks,
+          inspected_at,
           created_at,
-          chemicals(id, name),
-          qcc_locations(id, name)
+          chemicals(id, name)
         `)
-        .eq('research_approval_status', 'pending')
-        .or('research_approval_status.is.null')
+        .or('inspection_status.is.null,inspection_status.neq.Completed,inspection_status.neq.Rejected')
         .order('created_at', { ascending: false })
 
       if (error) {
@@ -69,11 +71,13 @@ export function AdminBatchApprovalTab() {
         batch_number: batch.batch_number,
         chemical_id: batch.chemical_id,
         chemical_name: batch.chemicals?.name || `Chemical #${batch.chemical_id}`,
-        location_id: batch.location_id,
-        location_name: batch.qcc_locations?.name || `Location #${batch.location_id}`,
-        expected_quantity: batch.expected_quantity,
-        inspection_status: batch.individual_inspection_status || 'pending',
-        created_at: batch.created_at
+        location_id: null,
+        location_name: 'Head Office',
+        expected_quantity: batch.quantity_expected,
+        inspection_status: batch.inspection_status || 'Pending',
+        created_at: batch.created_at,
+        quality_rating: batch.quality_rating,
+        remarks: batch.remarks
       }))
 
       setPendingBatches(transformed)
