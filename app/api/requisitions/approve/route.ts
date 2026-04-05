@@ -12,13 +12,19 @@ function getSupabaseAdmin() {
 /**
  * Requisition Approval API
  * 
- * Updated workflow per spec:
- * - District: Staff → District Officer → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
- * - Regional: Staff → Regional Manager → HO Executive → HO Central SK (issues)
- * - HO: Staff → HOD → HO Executive → HO Account Head → HO Central SK (issues)
+ * Correct workflow per spec:
  * 
- * NOTE: District Store Keeper role has been REMOVED. District Officer now handles
- * all district-level approvals. HO Central SK handles ALL issuance.
+ * 1. HEAD OFFICE WORKFLOW:
+ *    Requester → HOD → HO Executive → HO Account Head → Central Store Keeper (issues)
+ *    Statuses: pending → hod_approved → ho_approved → account_approved → issued
+ * 
+ * 2. REGIONAL WORKFLOW:
+ *    Requester → Regional Manager → Regional Store Keeper (issues)
+ *    Statuses: pending → regional_approved → issued
+ * 
+ * 3. DISTRICT/ZONAL WORKFLOW:
+ *    Requester → District Officer/Zonal Head (approves AND issues)
+ *    Statuses: pending → issued (District Officer handles both approval and issuance)
  */
 export async function POST(request: Request) {
   const supabaseAdmin = getSupabaseAdmin()
@@ -38,27 +44,30 @@ export async function POST(request: Request) {
     // Based on actual database schema and new workflow
     switch (roleName) {
       case 'District Officer':
-        // District Officer approves at district level
-        // Next step: Zonal Officer (if zone exists) or Regional Manager
-        console.log('[v0] District Officer approving - setting status to district_approved')
+        // District Officer approves AND issues at district level
+        // Per spec: District Officer handles all storekeeping functions
+        // When District Officer approves, it's FINAL - mark as issued
+        console.log('[v0] District Officer approving - setting status to issued (final)')
         updateData = {
           district_officer_id: userId,
           district_officer_approved_at: now,
           district_officer_remarks: remarks || null,
-          status: approve ? 'district_approved' : 'rejected',
+          status: approve ? 'issued' : 'rejected',
         }
         break
 
       case 'Zonal Officer':
-        // Zonal Officer approves zone-level requests
-        // Next step: Regional Manager
-        console.log('[v0] Zonal Officer approving - setting status to zonal_approved')
+      case 'Zonal Head':
+        // Zonal Head approves AND issues at zonal/district level
+        // Per spec: "District Officer/Zonal Head" handles approval AND issuance
+        // When Zonal Officer/Head approves, it's FINAL - mark as issued
+        console.log('[v0] Zonal Officer/Head approving - setting status to issued (final)')
         updateData = {
           zonal_officer_id: userId,
           zonal_officer_approved_at: now,
           zonal_officer_remarks: remarks || null,
           zonal_officer_approval: approve ? 'approved' : 'rejected',
-          status: approve ? 'zonal_approved' : 'rejected',
+          status: approve ? 'issued' : 'rejected',
         }
         break
 
@@ -160,30 +169,10 @@ export async function POST(request: Request) {
     
     console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
-    // For HO requisitions, check if ALL THREE approvers (HOD, Executive, Account Head) have approved
+    // Reserve stock when requisition reaches account_approved or issued status
+    // This is the final approval stage before issuance
     let shouldReserveStock = false
-    if (requisition.type === 'HO' || requisition.department === 'Head Office') {
-      const hodApproved = requisition.hod_approval === 'approved' || updateData.hod_approval === 'approved'
-      const execApproved = requisition.executive_approval === 'approved' || updateData.executive_approval === 'approved'
-      const acctApproved = requisition.account_head_approval === 'approved' || updateData.account_head_approval === 'approved'
-
-      // Only mark as "approved" if ALL THREE have approved
-      if (hodApproved && execApproved && acctApproved) {
-        await supabaseAdmin
-          .from('chemical_requisitions')
-          .update({ status: 'approved' })
-          .eq('id', requisitionId)
-        // RESERVE STOCK when fully approved (prevents over-approval)
-        shouldReserveStock = true
-      } else {
-        // Still pending - at least one approver hasn't approved yet
-        await supabaseAdmin
-          .from('chemical_requisitions')
-          .update({ status: 'multi_approval_pending' })
-          .eq('id', requisitionId)
-      }
-    } else if (approve && (updateData.status === 'account_approved' || updateData.status === 'approved')) {
-      // For non-HO requisitions that reach final approval, reserve stock
+    if (approve && (updateData.status === 'account_approved' || updateData.status === 'issued')) {
       shouldReserveStock = true
     }
 
@@ -285,14 +274,15 @@ async function notifyNextApprover(
   currentStatus: string,
   requisition: any
 ) {
-  // Map status to next approver role
+  // Map status to next approver role based on correct workflow:
+  // - HO: HOD → HO Executive → Account Head → Central SK
+  // - Regional: Regional Manager → Regional Store Keeper
+  // - District: District Officer (issues directly, no next step)
   const statusToNextRole: Record<string, string> = {
-    'district_approved': 'Zonal Officer',
-    'zonal_approved': 'Regional Manager',
-    'regional_approved': 'Head Office Executive',
     'hod_approved': 'Head Office Executive',
     'ho_approved': 'Head Office Account Head',
     'account_approved': 'Head Office Central Stores Keeper',
+    'regional_approved': 'Regional Store Keeper',
   }
 
   const nextRole = statusToNextRole[currentStatus]

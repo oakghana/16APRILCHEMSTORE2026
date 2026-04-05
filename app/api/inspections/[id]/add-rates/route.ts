@@ -3,9 +3,10 @@ import { NextRequest, NextResponse } from 'next/server';
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { inspectionId: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { id: inspectionId } = await params
     const supabase = await createClient();
     const { data: authUser } = await supabase.auth.getUser();
 
@@ -45,7 +46,7 @@ export async function POST(
         transport_team_confirmed,
         confirmed_at
       `)
-      .eq('id', params.inspectionId)
+      .eq('id', inspectionId)
       .single();
 
     if (!inspection) {

@@ -185,6 +185,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
           roleName: fetchRole,
           userId: currentUser.id,
           locationId: currentUser.location_id,
+          zoneId: currentUser.zone_id,
           department: currentUser.department || '',
         }),
       })

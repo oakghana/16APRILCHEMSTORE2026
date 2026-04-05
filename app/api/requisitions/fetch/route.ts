@@ -12,13 +12,17 @@ function getSupabaseAdmin() {
 /**
  * Requisitions Fetch API
  * 
- * Updated workflow per spec:
- * - District: Staff → District Officer → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
- * - Regional: Staff → Regional Manager → HO Executive → HO Central SK (issues)
- * - HO: Staff → HOD → HO Executive → HO Account Head → HO Central SK (issues)
+ * Correct workflow per spec:
  * 
- * NOTE: District Store Keeper role has been REMOVED. District Officer now handles
- * district-level approvals. HO Central SK handles ALL issuance.
+ * 1. HEAD OFFICE WORKFLOW:
+ *    Requester → HOD → HO Executive → HO Account Head → Central Store Keeper (issues)
+ * 
+ * 2. REGIONAL WORKFLOW:
+ *    Requester → Regional Manager → Regional Store Keeper (issues)
+ * 
+ * 3. DISTRICT/ZONAL WORKFLOW:
+ *    Requester → District Officer/Zonal Head → District Officer (issues)
+ *    NOTE: No separate store keeper - District Officer handles approval AND issuance
  */
 export async function POST(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin()
@@ -56,10 +60,13 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Zonal Officer':
-        // Zonal Officer sees district_approved requisitions in their zone
-        // They need to see all districts within their zone
+      case 'Zonal Head':
+        // Zonal Officer/Head sees PENDING requisitions in their zone
+        // Per spec: "District Officer/Zonal Head" are interchangeable - both approve AND issue
+        // Zonal Head can see pending requests from all districts in their zone
+        console.log('[v0] Zonal Officer/Head fetch - looking for pending requisitions in zone:', zoneId)
         if (zoneId) {
-          // Get all locations in this zone first
+          // Get all locations in this zone
           const { data: zoneLocations } = await supabaseAdmin
             .from('qcc_locations')
             .select('id')
@@ -70,25 +77,26 @@ export async function POST(req: NextRequest) {
           if (locationIds.length > 0) {
             query = query
               .in('location_id', locationIds)
-              .eq('status', 'district_approved')
+              .eq('status', 'pending')
               .is('zonal_officer_id', null)
+              .is('district_officer_id', null)
           }
         } else {
-          // Fallback: show all district_approved requisitions awaiting zonal approval
+          // Fallback: show pending requisitions awaiting zonal approval
           query = query
-            .eq('status', 'district_approved')
+            .eq('status', 'pending')
             .is('zonal_officer_id', null)
+            .is('district_officer_id', null)
         }
         break
 
       case 'Regional Manager':
-        // Regional Manager sees:
-        // 1. Zonal-approved requisitions from districts in their region (district workflow)
-        // 2. Pending requisitions from their OWN regional office (regional workflow - e.g., from Regional SK)
-        // This allows RM to approve both district escalations and direct regional submissions
-        console.log('[v0] Regional Manager fetch - looking for zonal_approved AND pending regional requisitions, locationId:', locationId)
+        // Regional Manager sees ONLY pending requisitions from regional locations
+        // Per spec: Requester → Regional Manager → Regional Store Keeper (issues)
+        // NO district escalation - districts handle their own workflow
+        console.log('[v0] Regional Manager fetch - looking for pending regional requisitions, locationId:', locationId)
         
-        // Get the region info for this RM's location to filter regional requisitions
+        // Get the region info for this RM's location
         const { data: rmLocation } = await supabaseAdmin
           .from('qcc_locations')
           .select('id, type, region_id, qcc_regions(id, name)')
@@ -97,7 +105,7 @@ export async function POST(req: NextRequest) {
         
         const regionId = rmLocation?.region_id || rmLocation?.qcc_regions?.id
         
-        // Get all regional office locations in the same region (for regional requisitions)
+        // Get all regional office locations in the same region
         const { data: regionalLocations } = await supabaseAdmin
           .from('qcc_locations')
           .select('id')
@@ -105,17 +113,15 @@ export async function POST(req: NextRequest) {
           .in('type', ['Regional Office', 'Region', 'regional', 'Regional'])
         
         const regionalLocationIds = (regionalLocations || []).map((l: any) => l.id)
-        // Also include the RM's own location if not in the list
         if (!regionalLocationIds.includes(locationId)) {
           regionalLocationIds.push(locationId)
         }
         
-        // Query for both:
-        // - zonal_approved (district escalations) 
-        // - pending from regional locations (direct regional submissions)
+        // Query for pending regional submissions only
         query = query
+          .in('location_id', regionalLocationIds)
+          .eq('status', 'pending')
           .is('regional_manager_id', null)
-          .or(`status.eq.zonal_approved,and(status.eq.pending,location_id.in.(${regionalLocationIds.join(',')}))`)
         break
 
       case 'Regional Store Keeper':
@@ -167,32 +173,32 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Head Office Executive':
-        // HO Executive sees HO and District requisitions that need executive approval
-        // - hod_approved: HO staff after HOD review
-        // - zonal_approved: District requisitions escalated to HO
-        // NOTE: regional_approved is final for Regional SK — NOT escalated to HO Executive
-        console.log('[v0] HO Executive fetch - looking for hod_approved, zonal_approved statuses')
+        // HO Executive sees ONLY HO requisitions after HOD approval
+        // Per spec: Requester → HOD → HO Executive → HO Accounts Head → Central SK
+        // HO Executive sees hod_approved status (awaiting their approval)
+        console.log('[v0] HO Executive fetch - looking for hod_approved status')
         query = query
           .is('executive_id', null)
-          .in('status', ['hod_approved', 'zonal_approved'])
+          .eq('status', 'hod_approved')
         break
 
       case 'Head Office Account Head':
         // Account Head sees ho_approved requisitions awaiting their sign-off
-        // Also check for hod_approved for backward compatibility with existing data
-        console.log('[v0] Account Head fetch - userId:', userId, 'status values to check: ho_approved, hod_approved')
+        // Per spec: HOD → HO Executive → HO Account Head → Central SK
+        // Account Head sees ho_approved (after HO Executive approval)
+        console.log('[v0] Account Head fetch - looking for ho_approved status')
         query = query
-          .in('status', ['ho_approved', 'hod_approved'])
+          .eq('status', 'ho_approved')
           .is('account_head_id', null)
         break
 
       case 'Head Office Central Stores Keeper':
-        // HO Central SK issues ALL requisitions from all locations
-        // They see account_approved, ho_approved, OR 'Approved' (legacy/combined status)
-        // EXCLUDING already issued requisitions
+        // HO Central SK issues HO requisitions after Account Head approval
+        // Per spec: HOD → HO Executive → HO Account Head → Central SK (issues)
+        // They see account_approved status only
+        console.log('[v0] Central SK fetch - looking for account_approved status')
         query = query
-          .in('status', ['account_approved', 'ho_approved', 'Approved', 'approved'])
-          .not('status', 'in', '(issued,inactive,rejected)')
+          .eq('status', 'account_approved')
         break
 
       default:

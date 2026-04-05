@@ -831,8 +831,9 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                             </p>
                           </div>
                         <div className="flex items-center gap-1">
-                            {/* Edit button: available to requester or issuing store keeper on any non-completed req */}
-                            {!isConfirmed && (isRequester || isIssuingStoreKeeper) && (
+                            {/* Edit button: only available when status is "pending" (before any approval) */}
+                            {/* Once approved by any authority, requester cannot edit */}
+                            {req.status === 'pending' && isRequester && (
                               <Button
                                 size="sm"
                                 variant="ghost"

@@ -11,11 +11,11 @@ function getSupabaseAdmin() {
 
 export async function GET(
   _req: Request,
-  { params }: { params: Promise<{ inspectionId: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
-    const { inspectionId } = await params
+    const { id: inspectionId } = await params
 
     if (!inspectionId) {
       return NextResponse.json({ error: 'Missing inspection ID' }, { status: 400 })
