@@ -13,12 +13,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   CheckCircle2, AlertTriangle, Loader2, ClipboardList, FileText,
-  FlaskConical, Calculator, Star, Calendar, Package, User, ThumbsUp, ThumbsDown,
+  FlaskConical, Calculator, Star, Calendar, Package, User, ThumbsDown,
   Circle, XCircle, Archive, Zap
 } from 'lucide-react'
 import { PreparationRateExecutiveReport } from './preparation-rate-executive-report'
 import { CompletedInspectionsList } from './completed-inspections-list'
-import { AdminBatchApprovalTab } from './admin-batch-approval-tab'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 
@@ -251,12 +250,6 @@ export function BatchInspectionWorkflow() {
               <span className="truncate">Reports</span>
             </TabsTrigger>
           )}
-          {isAdmin && (
-            <TabsTrigger value="admin-approval" className="text-xs gap-1.5 flex-1 sm:flex-none">
-              <ThumbsUp className="h-3.5 w-3.5 hidden sm:block" />
-              <span className="truncate">Approvals</span>
-            </TabsTrigger>
-          )}
         </TabsList>
 
         {/* ── Batch Inspections tab ── */}
@@ -425,13 +418,6 @@ export function BatchInspectionWorkflow() {
         {canViewExecutiveReports && (
           <TabsContent value="executive-reports" className="mt-4">
             <PreparationRateExecutiveReport user={user} />
-          </TabsContent>
-        )}
-
-        {/* ── Admin Batch Approval tab ── */}
-        {isAdmin && (
-          <TabsContent value="admin-approval" className="mt-4">
-            <AdminBatchApprovalTab />
           </TabsContent>
         )}
       </Tabs>
