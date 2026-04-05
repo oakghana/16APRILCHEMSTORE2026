@@ -171,60 +171,44 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
         if (locId) locationIds = [locId]
       }
       
-      // Query chemicals directly with optional name filter, then join stock separately
-      let chemQuery = supabase
-        .from("chemicals")
-        .select("id, name, description, measurement_unit, safety_notes, active, created_at, updated_at")
-        .eq("active", true)
-        .order("name")
-        .limit(200)
-
-      if (searchTerm) {
-        chemQuery = chemQuery.ilike("name", `%${searchTerm}%`)
-      }
-
-      // Run chemicals query and stock query in parallel
-      let stockBaseQuery = supabase
+      // Query chemical_stock joined with chemicals — no joined-column ordering/filtering in Supabase
+      let stockQuery = supabase
         .from("chemical_stock")
-        .select("chemical_id, current_stock, unit_price, location_id")
+        .select("chemical_id, current_stock, unit_price, location_id, chemicals(id, name, description, measurement_unit, safety_notes, active, created_at, updated_at)")
 
+      // Apply location filter if we have specific locations
       if (locationIds.length > 0) {
-        stockBaseQuery = stockBaseQuery.in("location_id", locationIds)
+        stockQuery = stockQuery.in("location_id", locationIds)
       }
 
-      const [{ data: chemsData, error }, { data: stockData }] = await Promise.all([
-        chemQuery,
-        stockBaseQuery,
-      ])
-
+      const { data: stockData, error } = await stockQuery
+      
       if (error) {
-        console.error("[v0] Error loading chemicals:", error)
+        console.error("[v0] Error loading chemicals with stock:", error)
         toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
         return
       }
-
-      // Build stock lookup map for O(1) access
-      const stockMap = new Map<number, any>()
-      for (const s of (stockData || [])) {
-        if (!stockMap.has(s.chemical_id)) stockMap.set(s.chemical_id, s)
-      }
-
-      // Merge chemicals with stock data
+      
+      // Extract unique chemicals from stock data, applying client-side search + sort
       const uniqueChemicals = new Map<number, any>()
-      ;(chemsData || []).forEach(chem => {
-        const stock = stockMap.get(chem.id)
+      ;(stockData || []).forEach(stock => {
+        const chem = stock.chemicals as any
+        if (!chem) return
+        // Client-side search filter
+        if (searchTerm && !chem.name?.toLowerCase().includes(searchTerm.toLowerCase())) return
         if (!uniqueChemicals.has(chem.id)) {
           uniqueChemicals.set(chem.id, {
             ...chem,
-            current_stock: stock?.current_stock ?? 0,
-            unit_price: stock?.unit_price ?? 0,
-            location_id: stock?.location_id ?? null,
+            current_stock: stock.current_stock,
+            unit_price: stock.unit_price,
+            location_id: stock.location_id,
           })
         }
       })
 
-      // Already sorted server-side via .order("name")
-      setChemicals(Array.from(uniqueChemicals.values()))
+      // Sort by name client-side
+      const sorted = Array.from(uniqueChemicals.values()).sort((a, b) => a.name.localeCompare(b.name))
+      setChemicals(sorted)
     } catch (error) {
       console.error("[v0] Error loading chemicals:", error)
       toast.error("Failed to load chemicals. Please try again.", { position: "bottom-left" })
@@ -480,18 +464,25 @@ const ChemicalListComponent = function ({ searchTerm, onStatsUpdate, showAddDial
 
   if (loading) {
     return (
-      <Card className="border-0 shadow-sm bg-white">
-        <CardHeader className="pb-4">
-          <div className="h-6 w-48 bg-gray-100 rounded animate-pulse" />
+      <Card className="border shadow-sm">
+        <CardHeader className="pb-3 space-y-1.5">
+          <div className="h-5 w-40 rounded-md bg-muted animate-pulse" />
+          <div className="h-3 w-64 rounded-md bg-muted animate-pulse" />
         </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {[...Array(6)].map((_, i) => (
-              <div key={i} className="flex items-center gap-4 py-2">
-                <div className="h-4 w-32 bg-gray-100 rounded animate-pulse" />
-                <div className="h-4 w-48 bg-gray-100 rounded animate-pulse" />
-                <div className="h-4 w-16 bg-gray-100 rounded animate-pulse" />
-                <div className="ml-auto h-4 w-20 bg-gray-100 rounded animate-pulse" />
+        <CardContent className="pt-0">
+          <div className="mb-3 h-8 w-56 rounded-md bg-muted animate-pulse" />
+          <div className="rounded-md border overflow-hidden">
+            <div className="flex gap-4 px-4 py-3 border-b bg-muted/40">
+              {["Chemical", "Unit", "Stock", "Actions"].map((h) => (
+                <div key={h} className="h-3 flex-1 rounded bg-muted animate-pulse" />
+              ))}
+            </div>
+            {[...Array(8)].map((_, i) => (
+              <div key={i} className="flex gap-4 px-4 py-3 border-b last:border-0">
+                <div className="h-3 flex-1 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-16 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-16 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
+                <div className="h-3 w-20 rounded bg-muted animate-pulse" style={{ opacity: 1 - i * 0.08 }} />
               </div>
             ))}
           </div>

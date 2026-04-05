@@ -22,6 +22,8 @@ interface DataTableProps<T extends Record<string, any>> {
   columns: Column<T>[]
   data: T[]
   title?: string
+  description?: string
+  loading?: boolean
   searchable?: boolean
   searchFields?: (keyof T)[]
   sortBy?: keyof T
@@ -29,14 +31,19 @@ interface DataTableProps<T extends Record<string, any>> {
   onRowClick?: (row: T, index: number) => void
   rowClassName?: (row: T, index: number) => string
   pageSize?: number
+  pageSizeOptions?: number[]
   compact?: boolean
   striped?: boolean
+  hover?: boolean
+  onExport?: () => void
 }
 
 export function DataTable<T extends Record<string, any>>({
   columns,
   data,
   title,
+  description,
+  loading = false,
   searchable = true,
   searchFields,
   sortBy,
@@ -44,9 +51,46 @@ export function DataTable<T extends Record<string, any>>({
   onRowClick,
   rowClassName,
   pageSize = 10,
+  pageSizeOptions,
   compact = false,
   striped = true,
+  hover,
+  onExport,
 }: DataTableProps<T>) {
+  // Skeleton rows shown while data is loading
+  if (loading) {
+    return (
+      <Card className="border shadow-sm">
+        {title && (
+          <CardHeader className="pb-3 space-y-1.5">
+            <div className="h-5 w-40 rounded-md bg-muted animate-pulse" />
+            <div className="h-3 w-64 rounded-md bg-muted animate-pulse" />
+          </CardHeader>
+        )}
+        <CardContent className="pt-0">
+          <div className="mb-3 h-8 w-56 rounded-md bg-muted animate-pulse" />
+          <div className="rounded-md border overflow-hidden">
+            <div className="flex gap-4 px-4 py-3 border-b bg-muted/40">
+              {columns.map((_, i) => (
+                <div key={i} className="h-3 flex-1 rounded bg-muted animate-pulse" />
+              ))}
+            </div>
+            {[...Array(8)].map((_, r) => (
+              <div key={r} className="flex gap-4 px-4 py-3 border-b last:border-0">
+                {columns.map((_, i) => (
+                  <div
+                    key={i}
+                    className="h-3 flex-1 rounded bg-muted animate-pulse"
+                    style={{ opacity: 1 - r * 0.08 }}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
   const [searchTerm, setSearchTerm] = useState("")
   const [currentSort, setCurrentSort] = useState<{ key: keyof T; order: "asc" | "desc" } | null>(
     sortBy ? { key: sortBy, order: sortOrder } : null
