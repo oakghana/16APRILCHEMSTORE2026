@@ -50,15 +50,22 @@ export function BatchInspectionRequest() {
   useEffect(() => {
     fetchUser()
     fetchBatches()
-    fetchInspections()
-    
-    // For research staff, auto-refresh every 30 seconds to check for newly completed batches
-    const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes('research')
-    if (isResearchStaff) {
-      const interval = setInterval(fetchInspections, 30000)
-      return () => clearInterval(interval)
-    }
   }, [])
+
+  // Fetch inspections when user is loaded
+  useEffect(() => {
+    if (user) {
+      console.log('[v0] User loaded, fetching inspections for role:', user.user_roles?.name)
+      fetchInspections()
+      
+      // For research staff, auto-refresh every 30 seconds to check for newly completed batches
+      const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes('research')
+      if (isResearchStaff) {
+        const interval = setInterval(fetchInspections, 30000)
+        return () => clearInterval(interval)
+      }
+    }
+  }, [user])
 
   const fetchUser = () => {
     try {
@@ -141,11 +148,11 @@ export function BatchInspectionRequest() {
     try {
       console.log('[v0] fetchInspections called for user role:', user?.user_roles?.name)
       
-      // Determine which endpoint to use based on user role
-      const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes('research')
-      const endpoint = isResearchStaff ? '/api/inspections/completed' : '/api/inspections/list'
+      // All roles fetch from /api/inspections/list (which returns pending inspections)
+      // Research staff will be handled by the research-staff-batch-view component instead
+      const endpoint = '/api/inspections/list'
       
-      console.log('[v0] Using endpoint:', endpoint, 'for research staff:', isResearchStaff)
+      console.log('[v0] Using endpoint:', endpoint)
       const response = await fetch(endpoint, { cache: 'no-store' })
       console.log('[v0] Fetch response status:', response.status)
       
@@ -162,33 +169,15 @@ export function BatchInspectionRequest() {
         console.log('[v0] First inspection:', data[0])
       }
       
-      // For research staff, filter to only show batches that don't have preparation rates yet
-      let filteredData = Array.isArray(data) ? data : []
-      
-      if (isResearchStaff && filteredData.length > 0) {
-        console.log('[v0] Filtering batches for research staff rate entry')
-        // Filter batches to only show those that need preparation rates
-        filteredData = filteredData.map((inspection: any) => ({
-          ...inspection,
-          inspection_batches: (inspection.inspection_batches || []).filter((batch: any) => {
-            // Include batches that don't have preparation rates yet
-            return !batch.preparation_rates_submitted
-          })
-        })).filter((inspection: any) => inspection.inspection_batches.length > 0)
-      }
+      // Set inspections data - all roles see all pending inspections
+      const filteredData = Array.isArray(data) ? data : []
+      console.log('[v0] Setting inspections data:', filteredData.length, 'items')
       
       setInspections(filteredData)
       
-      // Notify user of pending actions
-      if (isResearchStaff) {
-        const batchesNeedingRates = filteredData.reduce((sum: number, insp: any) => sum + (insp.inspection_batches?.length || 0), 0)
-        if (batchesNeedingRates > 0) {
-          console.log('[v0] Found', batchesNeedingRates, 'batches awaiting preparation rates')
-        }
-      } else {
-        const pendingInspections = filteredData.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
-        console.log('[v0] Found pending inspections:', pendingInspections.length, pendingInspections)
-      }
+      // Log pending inspections for debugging
+      const pendingInspections = filteredData.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
+      console.log('[v0] Found pending inspections:', pendingInspections.length)
     } catch (err) {
       console.error('[v0] fetchInspections error:', err)
     }
@@ -281,34 +270,6 @@ export function BatchInspectionRequest() {
       toast.error(err.message || 'Failed to confirm department inspection')
     }
   }
-
-  const handleIssueBatch = async (inspection: any) => {
-    if (!user) return
-    try {
-      const batchIds = inspection.inspection_batches?.map((b: any) => b.id) || []
-      if (batchIds.length === 0) {
-        toast.error('No batches to issue')
-        return
-      }
-
-      const response = await fetch('/api/inspections/issue-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          inspectionId: inspection.id,
-          batchIds,
-          issuedByUserId: user.id,
-        }),
-      })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error || 'Failed to issue batch')
-      toast.success('Batch issued successfully for staff use')
-      fetchInspections()
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to issue batch')
-    }
-  }
-
 
   const handleCreateInspection = async () => {
     if (selectedBatches.length === 0) { toast.error('Select at least one item'); return }
@@ -669,22 +630,6 @@ export function BatchInspectionRequest() {
                       {user?.user_roles?.name?.toLowerCase().includes('research') && inspection.status === 'completed' && (
                         <p className="text-xs text-blue-600 mt-1">✓ Ready for rate entry</p>
                       )}
-                    </div>
-                  )}
-
-                  {/* Issue batch button - Show when all departments confirmed and has research rates */}
-                  {inspection.status === 'pending' && 
-                   inspection.confirmed_departments?.length === 4 && 
-                   inspection.inspection_batches?.every((b: any) => !b.issued_at) && (
-                    <div className="px-4 pb-3 pt-3 border-t">
-                      <Button
-                        size="sm"
-                        className="w-full text-xs gap-1 bg-emerald-600 hover:bg-emerald-700"
-                        onClick={() => handleIssueBatch(inspection)}
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Issue Batch for Staff Use
-                      </Button>
                     </div>
                   )}
                 </CardContent>
