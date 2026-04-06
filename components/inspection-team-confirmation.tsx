@@ -68,6 +68,16 @@ export function InspectionTeamConfirmation() {
 
   useEffect(() => {
     if (user) fetchInspections()
+    
+    // Auto-refresh every 30 seconds for inspectors to see new batches
+    const interval = setInterval(() => {
+      if (user?.user_roles?.name) {
+        console.log('[v0] Auto-refreshing inspection list for inspector')
+        fetchInspections()
+      }
+    }, 30000)
+    
+    return () => clearInterval(interval)
   }, [user, fetchInspections])
 
   const myDept = user?.user_roles?.name ? ROLE_TO_DEPT[user.user_roles.name] : undefined

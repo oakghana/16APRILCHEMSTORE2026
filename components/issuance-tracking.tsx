@@ -1043,10 +1043,31 @@ setVoucherRows([emptyRow()])
     setShowReceiptDialog(true)
   }, [isHOCentralKeeper, locations])
 
-  const statusBadge = (confirmed: boolean) =>
-    confirmed
-      ? <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
-      : <Badge variant="outline" className="text-xs">Pending</Badge>
+  const statusBadge = (record: any) => {
+    const confirmed = record?.confirmed
+    const approvalStatus = record?.authorization_status || record?.approval_status
+    const approvalRequired = record?.approval_required
+
+    // Check if stock deduction is pending approval
+    if (approvalRequired && approvalStatus === 'pending') {
+      return (
+        <div className="flex items-center gap-1">
+          <Badge className="bg-amber-100 text-amber-800 text-xs flex items-center gap-1">
+            <AlertCircle className="h-3 w-3" />
+            Pending Approval
+          </Badge>
+        </div>
+      )
+    }
+
+    // Show confirmed status
+    if (confirmed) {
+      return <Badge className="bg-green-100 text-green-800 text-xs">Confirmed</Badge>
+    }
+
+    // Default pending status
+    return <Badge variant="outline" className="text-xs">Pending</Badge>
+  }
 
   // Handle Material Return form submission
   const handleMaterialReturnSubmit = async () => {
@@ -1319,7 +1340,7 @@ setVoucherRows([emptyRow()])
                         <TableCell className="hidden sm:table-cell text-xs truncate">{group.fromLocation || "—"}</TableCell>
                         <TableCell className="hidden sm:table-cell text-xs truncate">{group.toLocation || "—"}</TableCell>
                         <TableCell className="whitespace-nowrap">{group.date}</TableCell>
-                        <TableCell>{statusBadge(group.confirmed)}</TableCell>
+                        <TableCell>{statusBadge(group)}</TableCell>
                         <TableCell className="text-center flex gap-1 justify-center">
                           <Button 
                             variant="ghost" 
@@ -2321,7 +2342,7 @@ setVoucherRows([emptyRow()])
                 <div><span className="text-muted-foreground">Quantity:</span><br /><strong>{viewRecord.number_of_units} {viewRecord.unit_type}</strong></div>
                 <div><span className="text-muted-foreground">Unit Price:</span><br /><strong>{viewRecord.unit_price != null ? `GH¢ ${viewRecord.unit_price.toFixed(2)}` : "—"}</strong></div>
                 <div><span className="text-muted-foreground">Total Cost:</span><br /><strong>{viewRecord.total_cost != null ? `GH¢ ${viewRecord.total_cost.toFixed(2)}` : "—"}</strong></div>
-                <div><span className="text-muted-foreground">Status:</span><br />{statusBadge(viewRecord.confirmed)}</div>
+                    <div><span className="text-muted-foreground">Status:</span><br />{statusBadge(viewRecord)}</div>
                 <div><span className="text-muted-foreground">Auth Status:</span><br /><Badge variant="outline" className="text-xs">{viewRecord.authorization_status}</Badge></div>
               </div>
               {viewRecord.notes && (
