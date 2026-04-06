@@ -228,47 +228,10 @@ export async function POST(req: Request) {
       }
     }
 
-    // Add to destination location (if location, not staff)
-    if (destinationLocationId && destStocks && destStocks.length > 0) {
-      for (const stock of destStocks) {
-        const item = itemsByChemicalId[stock.chemical_id]
-        if (!item) continue
-
-        const newStock = (stock.current_stock || 0) + item.issued_qty
-
-        stockUpdates.push(
-          supabase
-            .from('chemical_stock')
-            .update({
-              current_stock: newStock,
-              last_updated: timestamp_iso
-            })
-            .eq('id', stock.id)
-        )
-      }
-    }
-
-    // For destination location, create missing chemical_stock records
-    if (destinationLocationId) {
-      const existingChemicals = new Set((destStocks || []).map(s => s.chemical_id))
-      const missingChemicals = items.filter(it => !existingChemicals.has(it.chemical_id))
-
-      if (missingChemicals.length > 0) {
-        const newStockRecords = missingChemicals.map(it => ({
-          chemical_id: it.chemical_id,
-          location_id: destinationLocationId,
-          current_stock: it.issued_qty,
-          reserved_stock: 0,
-          maximum_stock: 1000,
-          minimum_stock: 0,
-          last_updated: timestamp_iso
-        }))
-
-        stockUpdates.push(
-          supabase.from('chemical_stock').insert(newStockRecords)
-        )
-      }
-    }
+    // IMPORTANT: Do NOT add to destination location at issuance time.
+    // Destination stock is updated only when the receiving storekeeper CONFIRMS receipt.
+    // Adding here AND in confirm causes the stock-doubling bug.
+    // The confirm API (confirm/route.ts) is the single source of truth for destination stock increases.
 
     // For staff issuances, also create/update personal stock tracking
     if (issuedToUserId && !destinationLocationId) {
