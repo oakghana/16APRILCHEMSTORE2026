@@ -98,6 +98,7 @@ export function BatchConfirmationDialog({
         throw new Error(result.error || "Failed to confirm inspection")
       }
 
+      systemToasts.success("Inspection Confirmed", `${department} inspection has been confirmed`)
       inspectionToasts.confirmed(department)
       setRemarks("")
       setConfirmationMode(null)
@@ -105,8 +106,9 @@ export function BatchConfirmationDialog({
       onConfirmed()
     } catch (err: any) {
       console.error("[v0] Confirmation error:", err)
-      setError(err.message || "Failed to submit confirmation")
-      systemToasts.error("Confirmation Failed", err.message || "Failed to submit confirmation")
+      const errorMessage = err.message || "Failed to submit confirmation"
+      setError(errorMessage)
+      systemToasts.error("Confirmation Failed", errorMessage)
     } finally {
       setIsSubmitting(false)
     }
@@ -150,6 +152,7 @@ export function BatchConfirmationDialog({
         throw new Error(result.error || "Failed to submit rejection")
       }
 
+      systemToasts.success("Inspection Rejected", `${department} rejection recorded: ${rejectionReason}`)
       inspectionToasts.rejected(department, rejectionReason)
       setRejectionReason("")
       setConfirmationMode(null)
@@ -157,8 +160,9 @@ export function BatchConfirmationDialog({
       onConfirmed()
     } catch (err: any) {
       console.error("[v0] Rejection error:", err)
-      setError(err.message || "Failed to submit rejection")
-      systemToasts.error("Rejection Failed", err.message || "Failed to submit rejection")
+      const errorMessage = err.message || "Failed to submit rejection"
+      setError(errorMessage)
+      systemToasts.error("Rejection Failed", errorMessage)
     } finally {
       setIsSubmitting(false)
     }
