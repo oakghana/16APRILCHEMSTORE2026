@@ -123,7 +123,7 @@ WITH receipt_summary AS (
 issuance_summary AS (
   SELECT 
     si.chemical_id,
-    si.from_location_id,
+    si.from_location_id as location_id,
     SUM(si.quantity_issued) as total_issued
   FROM staff_issuances si
   WHERE NOT si.is_deactivated
