@@ -209,12 +209,12 @@ export async function POST(req: Request) {
       // The main voucher and items have been created successfully
     }
 
-    // 8. Batch deduct stock from chemical_stock
+    // 8. Batch deduct stock and handle location hierarchy
     // Fetch all stock rows in parallel for items at issuing location
     const chemicalIds = items.map(it => it.chemical_id).filter(Boolean)
     const { data: stockRows } = await supabase
       .from('chemical_stock')
-      .select('id, chemical_id, current_stock, reserved_stock')
+      .select('id, chemical_id, current_stock, reserved_stock, location_id')
       .eq('location_id', issuingLocationId)
       .in('chemical_id', chemicalIds)
 
@@ -246,32 +246,102 @@ export async function POST(req: Request) {
       }
     }
 
-    // Handle items with no stock row at this location
+    // Handle items with no stock row at issuing location
+    // Look for stock at child/sub-store locations (location hierarchy)
     const processedChemicalIds = new Set(stockRows?.map(s => s.chemical_id) || [])
     const missingItems = items.filter(it => !processedChemicalIds.has(it.chemical_id))
 
     if (missingItems.length > 0) {
-      const { data: anyStocks } = await supabase
-        .from('chemical_stock')
-        .select('id, chemical_id, current_stock')
-        .in('chemical_id', missingItems.map(it => it.chemical_id))
-        .order('current_stock', { ascending: false })
+      // Get child locations of the issuing location
+      const { data: childLocations } = await supabase
+        .from('locations')
+        .select('id')
+        .eq('parent_location_id', issuingLocationId)
 
-      if (anyStocks) {
-        for (const stock of anyStocks) {
-          const item = missingItems.find(it => it.chemical_id === stock.chemical_id)
-          if (!item) continue
+      if (childLocations && childLocations.length > 0) {
+        const childLocationIds = childLocations.map(l => l.id)
 
-          const newStock = Math.max(0, (stock.current_stock || 0) - item.issued_qty)
-          stockUpdatePromises.push(
-            supabase
+        // Get stock from child locations
+        const { data: childStocks } = await supabase
+          .from('chemical_stock')
+          .select('id, chemical_id, current_stock, location_id')
+          .in('location_id', childLocationIds)
+          .in('chemical_id', missingItems.map(it => it.chemical_id))
+
+        if (childStocks && childStocks.length > 0) {
+          for (const childStock of childStocks) {
+            const item = missingItems.find(it => it.chemical_id === childStock.chemical_id)
+            if (!item) continue
+
+            // Deduct from child location (sub-store)
+            const newStock = Math.max(0, (childStock.current_stock || 0) - item.issued_qty)
+            stockUpdatePromises.push(
+              supabase
+                .from('chemical_stock')
+                .update({
+                  current_stock: newStock,
+                  last_updated: timestamp
+                })
+                .eq('id', childStock.id)
+            )
+
+            // Add to parent/issuing location if it doesn't have stock yet
+            const { data: parentStock } = await supabase
               .from('chemical_stock')
-              .update({
-                current_stock: newStock,
-                last_updated: timestamp
-              })
-              .eq('id', stock.id)
-          )
+              .select('id, current_stock')
+              .eq('location_id', issuingLocationId)
+              .eq('chemical_id', childStock.chemical_id)
+              .maybeSingle()
+
+            if (parentStock) {
+              // Update existing parent stock
+              stockUpdatePromises.push(
+                supabase
+                  .from('chemical_stock')
+                  .update({
+                    current_stock: (parentStock.current_stock || 0) + item.issued_qty,
+                    last_updated: timestamp
+                  })
+                  .eq('id', parentStock.id)
+              )
+            } else {
+              // Create new stock record at parent location if needed
+              // (This is optional - depends on business logic)
+              console.log(`[v0] Chemical ${childStock.chemical_id} not found at issuing location ${issuingLocationId}`)
+            }
+          }
+        }
+      }
+
+      // Fallback: Try any location with stock for this chemical
+      const stillMissingItems = missingItems.filter(it => 
+        !stockRows?.some(s => s.chemical_id === it.chemical_id) &&
+        !(childStocks?.some(cs => cs.chemical_id === it.chemical_id))
+      )
+
+      if (stillMissingItems.length > 0) {
+        const { data: anyStocks } = await supabase
+          .from('chemical_stock')
+          .select('id, chemical_id, current_stock')
+          .in('chemical_id', stillMissingItems.map(it => it.chemical_id))
+          .order('current_stock', { ascending: false })
+
+        if (anyStocks) {
+          for (const stock of anyStocks) {
+            const item = stillMissingItems.find(it => it.chemical_id === stock.chemical_id)
+            if (!item) continue
+
+            const newStock = Math.max(0, (stock.current_stock || 0) - item.issued_qty)
+            stockUpdatePromises.push(
+              supabase
+                .from('chemical_stock')
+                .update({
+                  current_stock: newStock,
+                  last_updated: timestamp
+                })
+                .eq('id', stock.id)
+            )
+          }
         }
       }
     }
