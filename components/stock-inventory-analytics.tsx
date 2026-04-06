@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { supabase } from '@/lib/supabase'
+import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
@@ -45,6 +45,7 @@ export function StockInventoryAnalytics({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeView, setActiveView] = useState<'all' | 'critical' | 'low' | 'summary'>('all')
+  const [supabase] = useState(() => createClient())
 
   useEffect(() => {
     fetchStockData()
@@ -302,7 +303,7 @@ export function StockInventoryAnalytics({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs value={activeView} onValueChange={(v: any) => setActiveView(v)} className="w-full">
+            <Tabs value={activeView} onValueChange={setActiveView} className="w-full">
             <TabsList className="grid w-full grid-cols-4 bg-muted">
               <TabsTrigger value="all" className="text-xs">
                 All Items
