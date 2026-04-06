@@ -276,6 +276,35 @@ export function BatchConfirmationDialog({
               </div>
             </div>
 
+            {/* Chemical Batches */}
+            <div className="border rounded-lg p-4">
+              <p className="font-semibold text-sm mb-3">Chemical Batches for Inspection</p>
+              {inspection?.inspection_batches && inspection.inspection_batches.length > 0 ? (
+                <div className="space-y-2">
+                  {inspection.inspection_batches.map((batch: any) => (
+                    <div key={batch.id} className="flex items-start justify-between p-3 bg-slate-50 rounded border border-slate-200">
+                      <div className="flex-1">
+                        <p className="font-medium text-sm">{batch.chemicals?.name || 'Unknown Chemical'}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Batch: {batch.batch_number}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          Expected Qty: {batch.expected_quantity} {batch.chemicals?.measurement_unit || 'units'}
+                        </p>
+                      </div>
+                      {batch.is_locked && (
+                        <Badge variant="outline" className="ml-2 bg-amber-50 text-amber-700 border-amber-300">
+                          Locked
+                        </Badge>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No batches in this inspection request</p>
+              )}
+            </div>
+
             {/* Notes */}
             {inspection?.notes && (
               <Alert>

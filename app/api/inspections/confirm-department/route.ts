@@ -163,6 +163,60 @@ export async function POST(req: NextRequest) {
           .update({ status: 'completed', updated_at: new Date().toISOString() })
           .eq('id', inspectionId)
 
+        // ─── Mark chemicals as approved for issuance ────────────────────────
+        console.log('[v0] Marking chemicals from this inspection as inspection-approved')
+        const { data: batchesInInspection } = await supabaseAdmin
+          .from('inspection_batches')
+          .select('chemical_id')
+          .eq('inspection_id', inspectionId)
+          .neq('chemical_id', null)
+
+        if (batchesInInspection && batchesInInspection.length > 0) {
+          const chemicalIds = batchesInInspection.map(b => b.chemical_id)
+          console.log('[v0] Found chemicals to approve:', chemicalIds)
+
+          // Update or create records in chemical_issuance_approval_status
+          for (const chemicalId of chemicalIds) {
+            const { data: existing } = await supabaseAdmin
+              .from('chemical_issuance_approval_status')
+              .select('id')
+              .eq('chemical_id', chemicalId)
+              .maybeSingle()
+
+            if (existing) {
+              // Update existing record
+              await supabaseAdmin
+                .from('chemical_issuance_approval_status')
+                .update({
+                  head_office_inspection_status: 'completed',
+                  can_be_issued: true,
+                  inspection_completed_at: new Date().toISOString(),
+                })
+                .eq('chemical_id', chemicalId)
+              console.log('[v0] Updated approval status for chemical:', chemicalId)
+            } else {
+              // Create new record (shouldn't happen but just in case)
+              const { data: chemical } = await supabaseAdmin
+                .from('chemicals')
+                .select('name')
+                .eq('id', chemicalId)
+                .single()
+
+              await supabaseAdmin
+                .from('chemical_issuance_approval_status')
+                .insert({
+                  chemical_id: chemicalId,
+                  chemical_name: chemical?.name || 'Unknown',
+                  head_office_inspection_status: 'completed',
+                  research_approval_status: 'pending',
+                  can_be_issued: true,
+                  inspection_completed_at: new Date().toISOString(),
+                })
+              console.log('[v0] Created approval status for chemical:', chemicalId)
+            }
+          }
+        }
+
         // Notify HO CSK that inspection is complete
         const { data: hoCskRole } = await supabaseAdmin
           .from('user_roles')
