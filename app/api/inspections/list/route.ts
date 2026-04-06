@@ -34,16 +34,39 @@ export async function GET() {
             name,
             measurement_unit
           )
+        ),
+        inspection_confirmations (
+          id,
+          department,
+          confirmed_at,
+          confirmed_by,
+          rejected_at,
+          rejected_by,
+          remarks
         )
       `)
       .neq('status', 'completed')
       .order('created_at', { ascending: false })
-      .limit(20)
+      .limit(100)
 
     if (error) throw error
 
-    // Return filtered list without enrichment for better performance
-    return NextResponse.json(data || [])
+    // Enrich with confirmation details
+    const enriched = data?.map((insp: any) => ({
+      ...insp,
+      confirmed_departments: (insp.inspection_confirmations || [])
+        .filter((c: any) => c.confirmed_at && !c.rejected_at)
+        .map((c: any) => c.department),
+      pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
+        dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
+      ),
+      rejected_departments: (insp.inspection_confirmations || [])
+        .filter((c: any) => c.rejected_at && !c.confirmed_at)
+        .map((c: any) => c.department),
+    })) || []
+
+    console.log('[v0] /api/inspections/list returning', enriched.length, 'inspections')
+    return NextResponse.json(enriched)
   } catch (error: any) {
     console.error('[inspections/list] Error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })

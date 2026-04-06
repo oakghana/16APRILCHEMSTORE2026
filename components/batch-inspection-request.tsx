@@ -135,11 +135,13 @@ export function BatchInspectionRequest() {
       const response = await fetch('/api/inspections/list')
       if (!response.ok) throw new Error('Failed to fetch inspections')
       const data = await response.json()
+      console.log('[v0] Fetched inspections:', data?.length || 0, 'items')
       setInspections(data || [])
       
       // Notify user of pending actions
       const pendingInspections = data?.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
       if (pendingInspections.length > 0) {
+        console.log('[v0] Found pending inspections:', pendingInspections.length)
         // Check if any are awaiting HO Storekeeper confirmation
         const needingConfirmation = pendingInspections.filter((insp: any) => insp.status === 'pending' && !insp.ho_storekeeper_confirmed_at)
         if (needingConfirmation.length > 0 && user?.role?.toLowerCase().includes('storekeeper')) {
@@ -422,6 +424,45 @@ export function BatchInspectionRequest() {
                           )}
                         </span>
                       ))}
+                    </div>
+                  )}
+
+                  {/* Department confirmations - who has done their part */}
+                  {inspection.confirmed_departments && (inspection.confirmed_departments.length > 0 || inspection.rejected_departments?.length > 0 || inspection.pending_departments?.length > 0) && (
+                    <div className="px-4 pb-3 border-t pt-3">
+                      <p className="text-xs font-semibold text-muted-foreground mb-2">Department Confirmations:</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {inspection.confirmed_departments?.map((dept: string) => (
+                          <Badge
+                            key={`confirmed-${dept}`}
+                            variant="outline"
+                            className="bg-green-50 text-green-700 border-green-200 text-xs flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="h-2.5 w-2.5" />
+                            {dept} ✓
+                          </Badge>
+                        ))}
+                        {inspection.rejected_departments?.map((dept: string) => (
+                          <Badge
+                            key={`rejected-${dept}`}
+                            variant="outline"
+                            className="bg-red-50 text-red-700 border-red-200 text-xs flex items-center gap-1"
+                          >
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            {dept} ✗
+                          </Badge>
+                        ))}
+                        {inspection.pending_departments?.map((dept: string) => (
+                          <Badge
+                            key={`pending-${dept}`}
+                            variant="outline"
+                            className="bg-amber-50 text-amber-700 border-amber-200 text-xs flex items-center gap-1"
+                          >
+                            <Circle className="h-2.5 w-2.5" />
+                            {dept}
+                          </Badge>
+                        ))}
+                      </div>
                     </div>
                   )}
 
