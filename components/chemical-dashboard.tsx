@@ -1017,20 +1017,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Stock Inventory Analytics — Shows concurrent stock at hand and stock while approving */}
-                  {(isHOCentralKeeper || isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalKeeper) && (
-                    <TabsContent value="stock-analytics" className="mt-0 space-y-4">
-                      <StockInventoryAnalytics
-                        isHeadOfficeKeeper={isHOCentralKeeper}
-                        isRegionalKeeper={isRegionalKeeper}
-                        isHeadOfficeExecutive={isHeadOfficeExecutive}
-                        isAccountHead={isHeadOfficeAccountHead}
-                        userRegion={user?.qcc_regions?.name}
-                        userLocation={user?.location_id}
-                      />
-                    </TabsContent>
-                  )}
-
                   {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
                   {!isAdmin && (isRegionalManager || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
