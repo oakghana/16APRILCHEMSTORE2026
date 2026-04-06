@@ -145,6 +145,7 @@ export function InspectionTeamConfirmation() {
 
       {/* Tabs for different inspection statuses */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="w-full grid grid-cols-3">
           <TabsTrigger value="pending" className="relative">
             <Clock className="h-4 w-4 mr-2" />
