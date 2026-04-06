@@ -60,22 +60,50 @@ export async function GET() {
 
     console.log('[v0] Completed inspections fetched:', data?.length || 0, 'records')
 
-    // Enrich with confirmation details
-    const enriched = data?.map((insp: any) => ({
-      ...insp,
-      confirmed_departments: (insp.inspection_confirmations || [])
-        .filter((c: any) => c.confirmed_at && !c.rejected_at)
-        .map((c: any) => c.department),
-      pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
-        dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
-      ),
-      rejected_departments: (insp.inspection_confirmations || [])
-        .filter((c: any) => c.rejected_at && !c.confirmed_at)
-        .map((c: any) => c.department),
-    })) || []
+    // Fetch preparation rates for each inspection
+    const enrichedWithRates = await Promise.all(
+      (data || []).map(async (insp: any) => {
+        try {
+          const { data: rates } = await supabaseAdmin
+            .from('preparation_rates')
+            .select('*')
+            .eq('inspection_id', insp.id)
+            .order('created_at', { ascending: false })
 
-    console.log('[v0] /api/inspections/completed returning', enriched.length, 'completed inspections for research staff')
-    return NextResponse.json(enriched)
+          return {
+            ...insp,
+            preparation_rates: rates || [],
+            confirmed_departments: (insp.inspection_confirmations || [])
+              .filter((c: any) => c.confirmed_at && !c.rejected_at)
+              .map((c: any) => c.department),
+            pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
+              dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
+            ),
+            rejected_departments: (insp.inspection_confirmations || [])
+              .filter((c: any) => c.rejected_at && !c.confirmed_at)
+              .map((c: any) => c.department),
+          }
+        } catch (err) {
+          console.error('[v0] Error fetching rates for inspection', insp.id, err)
+          return {
+            ...insp,
+            preparation_rates: [],
+            confirmed_departments: (insp.inspection_confirmations || [])
+              .filter((c: any) => c.confirmed_at && !c.rejected_at)
+              .map((c: any) => c.department),
+            pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
+              dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
+            ),
+            rejected_departments: (insp.inspection_confirmations || [])
+              .filter((c: any) => c.rejected_at && !c.confirmed_at)
+              .map((c: any) => c.department),
+          }
+        }
+      })
+    )
+
+    console.log('[v0] /api/inspections/completed returning', enrichedWithRates.length, 'completed inspections with preparation rates')
+    return NextResponse.json(enrichedWithRates)
   } catch (error: any) {
     console.error('[v0] /api/inspections/completed Error:', error.message || error)
     return NextResponse.json({ error: error.message || 'API error' }, { status: 500 })
