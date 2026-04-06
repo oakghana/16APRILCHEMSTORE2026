@@ -49,6 +49,8 @@ const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspecti
 const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
+const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
+const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"

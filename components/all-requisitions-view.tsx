@@ -30,6 +30,7 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
   const loadAllRequisitions = useCallback(async () => {
     try {
       setLoading(true)
+      
       let query = supabase
         .from('chemical_requisitions')
         .select(`
@@ -84,7 +85,10 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
 
       const { data, error } = await query
 
-      if (error) throw error
+      if (error) {
+        throw error
+      }
+      
       setRequisitions(data || [])
     } catch (err) {
       console.error('Error loading requisitions:', err)
