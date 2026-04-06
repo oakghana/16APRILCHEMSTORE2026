@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
     startDate.setDate(startDate.getDate() - days)
     const startDateStr = startDate.toISOString().split('T')[0]
 
-    // Get receipts (incoming stock)
+    // Query 1: Chemical Receipts (incoming stock)
     let receiptsQuery = supabase
       .from('chemical_receipts')
       .select(`
@@ -24,62 +24,96 @@ export async function GET(req: NextRequest) {
         receipt_date,
         chemical_id,
         batch_number,
-        quantity,
+        number_of_units,
         unit_price,
-        suppliers(name),
-        chemicals(name),
-        locations(name)
+        total_cost,
+        siv_number,
+        location_id,
+        supplier_id,
+        chemicals(id, name),
+        locations(id, name),
+        suppliers(id, name)
       `)
       .gte('receipt_date', startDateStr)
+      .eq('is_deactivated', false)
       .order('receipt_date', { ascending: false })
 
     if (location) {
       receiptsQuery = receiptsQuery.eq('location_id', parseInt(location))
     }
 
-    // Get inspections with confirmations (verification)
-    let inspectionsQuery = supabase
-      .from('inspection_batches')
+    // Query 2: Inspection Confirmations (verification step)
+    let confirmationsQuery = supabase
+      .from('inspection_confirmations')
       .select(`
         id,
-        created_at,
-        batch_number,
-        chemical_id,
+        confirmed_at,
+        department,
+        remarks,
         inspection_id,
-        chemicals(name),
-        inspection_confirmations(department, confirmed_at, staff(display_name))
+        confirmed_by,
+        qcc_users!inspection_confirmations_confirmed_by_fkey(id, full_name)
       `)
-      .gte('created_at', startDateStr)
-      .order('created_at', { ascending: false })
+      .gte('confirmed_at', startDateStr)
+      .not('confirmed_at', 'is', null)
+      .order('confirmed_at', { ascending: false })
 
-    // Get issuances (outgoing stock)
-    let issuancesQuery = supabase
-      .from('store_issue_vouchers')
+    // Query 3: Store Issue Vouchers (issuance documents)
+    let vouchersQuery = supabase
+      .from('store_issue_vouchers_new')
+      .select(`
+        id,
+        voucher_number,
+        issued_at,
+        issue_to,
+        station,
+        department,
+        location_id,
+        total_amount_ghc,
+        issued_by,
+        requisition_id,
+        locations(id, name),
+        qcc_users!store_issue_vouchers_new_issued_by_fkey(id, full_name)
+      `)
+      .gte('issued_at', startDateStr)
+      .order('issued_at', { ascending: false })
+
+    if (location) {
+      vouchersQuery = vouchersQuery.eq('location_id', parseInt(location))
+    }
+
+    // Query 4: Staff Issuances (detailed issuance records with chemicals)
+    let staffIssuancesQuery = supabase
+      .from('staff_issuances')
       .select(`
         id,
         issue_date,
         siv_number,
+        chemical_id,
+        quantity_issued,
+        quantity_remaining,
+        measurement_unit,
+        rate,
+        amount_ghs,
+        from_location_id,
         issue_to_station,
-        created_by_user_id,
-        store_issue_voucher_items(
-          quantity_issued,
-          measurement_unit,
-          rate,
-          chemical_id,
-          chemicals(name)
-        ),
-        locations(name),
-        users(display_name)
+        issued_to_staff_id,
+        issued_by_user_id,
+        chemicals(id, name),
+        from_location:locations!staff_issuances_from_location_id_fkey(id, name),
+        issued_to:qcc_users!staff_issuances_issued_to_staff_id_fkey(id, full_name),
+        issued_by:qcc_users!staff_issuances_issued_by_user_id_fkey(id, full_name)
       `)
       .gte('issue_date', startDateStr)
+      .eq('is_deactivated', false)
       .order('issue_date', { ascending: false })
 
     if (location) {
-      issuancesQuery = issuancesQuery.eq('from_location_id', parseInt(location))
+      staffIssuancesQuery = staffIssuancesQuery.eq('from_location_id', parseInt(location))
     }
 
-    // Get stock movements (chemical_usage/adjustments)
-    let movementsQuery = supabase
+    // Query 5: Current Stock Levels
+    let stockQuery = supabase
       .from('chemical_stock')
       .select(`
         id,
@@ -88,85 +122,155 @@ export async function GET(req: NextRequest) {
         current_stock,
         reserved_stock,
         last_updated,
-        chemicals(name),
-        locations(name)
+        chemicals(id, name),
+        locations(id, name)
       `)
-      .gte('last_updated', startDateStr)
-      .order('last_updated', { ascending: false })
+      .order('location_id', { ascending: true })
 
     if (location) {
-      movementsQuery = movementsQuery.eq('location_id', parseInt(location))
+      stockQuery = stockQuery.eq('location_id', parseInt(location))
     }
 
+    // Query 6: All locations for filtering
+    const locationsQuery = supabase
+      .from('locations')
+      .select('id, name, type, parent_location_id')
+      .eq('active', true)
+      .order('name')
+
+    // Execute all queries in parallel
     const [
       { data: receipts, error: receiptsError },
-      { data: inspections, error: inspectionsError },
-      { data: issuances, error: issuancesError },
-      { data: movements, error: movementsError }
+      { data: confirmations, error: confirmationsError },
+      { data: vouchers, error: vouchersError },
+      { data: staffIssuances, error: staffIssuancesError },
+      { data: stockLevels, error: stockError },
+      { data: allLocations, error: locationsError }
     ] = await Promise.all([
       receiptsQuery,
-      inspectionsQuery,
-      issuancesQuery,
-      movementsQuery
+      confirmationsQuery,
+      vouchersQuery,
+      staffIssuancesQuery,
+      stockQuery,
+      locationsQuery
     ])
 
-    if (receiptsError || inspectionsError || issuancesError || movementsError) {
-      throw new Error('Failed to fetch transaction data')
-    }
+    if (receiptsError) console.error('[v0] Receipts error:', receiptsError)
+    if (confirmationsError) console.error('[v0] Confirmations error:', confirmationsError)
+    if (vouchersError) console.error('[v0] Vouchers error:', vouchersError)
+    if (staffIssuancesError) console.error('[v0] Staff issuances error:', staffIssuancesError)
+    if (stockError) console.error('[v0] Stock error:', stockError)
 
-    // Build transaction chain linking all movements
-    const transactions = [
-      ...( receipts || []).map((r: any) => ({
+    // Build unified transaction list
+    const transactions: any[] = []
+
+    // Add receipts as RECEIPT transactions
+    for (const r of (receipts || [])) {
+      transactions.push({
         id: `receipt-${r.id}`,
         type: 'RECEIPT',
         date: r.receipt_date,
-        chemical: r.chemicals?.name || 'Unknown',
+        chemical: r.chemicals?.name || 'Unknown Chemical',
         chemicalId: r.chemical_id,
-        quantity: r.quantity,
+        quantity: r.number_of_units || 0,
         unit: 'units',
-        rate: r.unit_price,
-        amount: r.quantity * r.unit_price,
+        rate: r.unit_price || 0,
+        amount: r.total_cost || 0,
         batchNumber: r.batch_number,
         location: r.locations?.name || 'Unknown',
-        supplier: r.suppliers?.name || 'Unknown',
+        locationId: r.location_id,
+        supplier: r.suppliers?.name || 'Unknown Supplier',
+        reference: r.siv_number,
         status: 'COMPLETED',
-        description: `Received ${r.quantity} units of ${r.chemicals?.name}`
-      })),
-      ...( inspections || []).map((insp: any) => ({
-        id: `inspection-${insp.id}`,
-        type: 'INSPECTION',
-        date: insp.created_at,
-        chemical: insp.chemicals?.name || 'Unknown',
-        chemicalId: insp.chemical_id,
-        quantity: 0,
-        batchNumber: insp.batch_number,
-        confirmations: insp.inspection_confirmations || [],
-        status: insp.inspection_confirmations?.every((c: any) => c.confirmed_at) ? 'APPROVED' : 'PENDING',
-        description: `Batch ${insp.batch_number} inspection`
-      })),
-      ...( issuances || []).map((siv: any) => ({
-        id: `issuance-${siv.id}`,
-        type: 'ISSUANCE',
-        date: siv.issue_date,
-        sivNumber: siv.siv_number,
-        items: siv.store_issue_voucher_items || [],
-        quantity: siv.store_issue_voucher_items?.reduce((sum: number, item: any) => sum + item.quantity_issued, 0) || 0,
-        location: siv.locations?.name || 'Unknown',
-        issuedTo: siv.issue_to_station || 'Unknown',
-        issuedBy: siv.users?.display_name || 'Unknown',
-        status: 'COMPLETED',
-        description: `Issued to ${siv.issue_to_station || 'Unknown'}`
-      }))
-    ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+        description: `Received ${r.number_of_units || 0} units from ${r.suppliers?.name || 'supplier'} at ${r.locations?.name || 'location'}`
+      })
+    }
 
-    // Calculate aggregates
-    const totalReceived = (receipts || []).reduce((sum: number, r: any) => sum + (r.quantity || 0), 0)
-    const totalIssuances = (issuances || []).reduce((sum: number, siv: any) => 
-      sum + (siv.store_issue_voucher_items?.reduce((itemSum: number, item: any) => itemSum + item.quantity_issued, 0) || 0), 0)
-    
-    const currentLocations = movements || []
-    const currentStock = currentLocations.reduce((sum: number, m: any) => sum + (m.current_stock || 0), 0)
-    const reservedStock = currentLocations.reduce((sum: number, m: any) => sum + (m.reserved_stock || 0), 0)
+    // Add confirmations as INSPECTION transactions
+    for (const c of (confirmations || [])) {
+      transactions.push({
+        id: `inspection-${c.id}`,
+        type: 'INSPECTION',
+        date: c.confirmed_at,
+        department: c.department,
+        remarks: c.remarks,
+        confirmedBy: c.qcc_users?.full_name || 'Unknown',
+        inspectionId: c.inspection_id,
+        status: 'APPROVED',
+        description: `Batch confirmed by ${c.department || 'department'} - ${c.qcc_users?.full_name || 'inspector'}`
+      })
+    }
+
+    // Add staff issuances as ISSUANCE transactions
+    for (const si of (staffIssuances || [])) {
+      transactions.push({
+        id: `issuance-${si.id}`,
+        type: 'ISSUANCE',
+        date: si.issue_date,
+        chemical: si.chemicals?.name || 'Unknown Chemical',
+        chemicalId: si.chemical_id,
+        quantity: si.quantity_issued || 0,
+        remaining: si.quantity_remaining || 0,
+        unit: si.measurement_unit || 'units',
+        rate: si.rate || 0,
+        amount: si.amount_ghs || 0,
+        sivNumber: si.siv_number,
+        fromLocation: si.from_location?.name || 'Unknown Source',
+        fromLocationId: si.from_location_id,
+        toStation: si.issue_to_station,
+        issuedTo: si.issued_to?.full_name || 'Unknown Recipient',
+        issuedBy: si.issued_by?.full_name || 'Unknown',
+        status: 'COMPLETED',
+        description: `Issued ${si.quantity_issued || 0} ${si.measurement_unit || 'units'} of ${si.chemicals?.name || 'chemical'} from ${si.from_location?.name || 'store'} to ${si.issue_to_station || 'destination'}`
+      })
+    }
+
+    // Sort all transactions by date descending
+    transactions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+
+    // Calculate summary statistics
+    const totalReceived = (receipts || []).reduce((sum, r) => sum + (r.number_of_units || 0), 0)
+    const totalIssued = (staffIssuances || []).reduce((sum, si) => sum + (si.quantity_issued || 0), 0)
+    const currentStock = (stockLevels || []).reduce((sum, s) => sum + (s.current_stock || 0), 0)
+    const reservedStock = (stockLevels || []).reduce((sum, s) => sum + (s.reserved_stock || 0), 0)
+
+    // Group stock by location for location breakdown
+    const locationStockMap = new Map<number, any>()
+    for (const stock of (stockLevels || [])) {
+      const locId = stock.location_id
+      if (!locationStockMap.has(locId)) {
+        locationStockMap.set(locId, {
+          location_id: locId,
+          location_name: stock.locations?.name || 'Unknown',
+          current_stock: 0,
+          reserved_stock: 0,
+          chemicals: []
+        })
+      }
+      const loc = locationStockMap.get(locId)!
+      loc.current_stock += stock.current_stock || 0
+      loc.reserved_stock += stock.reserved_stock || 0
+      loc.chemicals.push({
+        chemical_id: stock.chemical_id,
+        chemical_name: stock.chemicals?.name,
+        current_stock: stock.current_stock,
+        reserved_stock: stock.reserved_stock
+      })
+    }
+
+    // Calculate issuances BY location (where stock went)
+    const issuancesByDestination = new Map<string, number>()
+    for (const si of (staffIssuances || [])) {
+      const dest = si.issue_to_station || 'Unknown'
+      issuancesByDestination.set(dest, (issuancesByDestination.get(dest) || 0) + (si.quantity_issued || 0))
+    }
+
+    // Calculate issuances FROM location (where stock came from)
+    const issuancesBySource = new Map<string, number>()
+    for (const si of (staffIssuances || [])) {
+      const source = si.from_location?.name || 'Unknown'
+      issuancesBySource.set(source, (issuancesBySource.get(source) || 0) + (si.quantity_issued || 0))
+    }
 
     return NextResponse.json({
       success: true,
@@ -174,18 +278,35 @@ export async function GET(req: NextRequest) {
         transactions,
         summary: {
           totalReceived,
-          totalIssuances,
+          totalIssuances: totalIssued,
           currentStock,
           reservedStock,
-          availableStock: currentStock - reservedStock,
+          availableStock: Math.max(0, currentStock - reservedStock),
           uniqueChemicals: new Set([
-            ...( receipts || []).map(r => r.chemical_id),
-            ...( issuances || []).map(siv => siv.store_issue_voucher_items?.map((item: any) => item.chemical_id)).flat()
-          ]).size,
+            ...(receipts || []).map(r => r.chemical_id),
+            ...(staffIssuances || []).map(si => si.chemical_id)
+          ].filter(Boolean)).size,
           transactionCount: transactions.length,
-          dateRange: { from: startDateStr, to: new Date().toISOString().split('T')[0] }
+          receiptCount: (receipts || []).length,
+          inspectionCount: (confirmations || []).length,
+          issuanceCount: (staffIssuances || []).length,
+          voucherCount: (vouchers || []).length,
+          dateRange: { 
+            from: startDateStr, 
+            to: new Date().toISOString().split('T')[0] 
+          }
         },
-        locations: currentLocations
+        locations: Array.from(locationStockMap.values()),
+        allLocations: allLocations || [],
+        issuancesByDestination: Object.fromEntries(issuancesByDestination),
+        issuancesBySource: Object.fromEntries(issuancesBySource),
+        rawCounts: {
+          receipts: (receipts || []).length,
+          confirmations: (confirmations || []).length,
+          vouchers: (vouchers || []).length,
+          staffIssuances: (staffIssuances || []).length,
+          stockRecords: (stockLevels || []).length
+        }
       }
     }, { status: 200 })
   } catch (error) {
