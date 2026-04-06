@@ -776,19 +776,58 @@ export function DigitalRequisitionWorkflow() {
             <div className="space-y-4">
               {issuedReqs.map((req: any) => (
                 <Card key={req.id} className="border">
-                  <CardContent className="pt-5">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold">{req.requisition_number}</h3>
+                  <CardContent className="pt-5 space-y-3">
+                    {/* Header row with number, status, and timestamp */}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-base">{req.requisition_number}</h3>
                           {getStatusBadge(req.status)}
                         </div>
                         <p className="text-sm text-muted-foreground">{req.department}</p>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(req.created_at).toLocaleDateString()}
-                      </p>
+                      <div className="text-xs text-muted-foreground shrink-0 text-right">
+                        <p>{new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                        <p className="text-xs font-mono">{new Date(req.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
+                      </div>
                     </div>
+
+                    {/* Requester info */}
+                    <div className="grid grid-cols-2 gap-4 text-sm border-t pt-3">
+                      <div>
+                        <span className="text-muted-foreground">Requester:</span>{' '}
+                        <span className="font-medium">{req.requester?.full_name || req.requester_name || 'Unknown'}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Location:</span>{' '}
+                        <span className="font-medium">{req.location?.name || req.location_name || 'Unknown'}</span>
+                      </div>
+                    </div>
+
+                    {/* Items with quantities */}
+                    {req.requisition_items && req.requisition_items.length > 0 && (
+                      <div className="border-t pt-3">
+                        <p className="text-xs font-medium text-muted-foreground mb-2">Chemicals Issued ({req.requisition_items.length} item{req.requisition_items.length !== 1 ? 's' : ''}):</p>
+                        <div className="grid gap-2">
+                          {req.requisition_items.map((item: any, idx: number) => (
+                            <div key={idx} className="flex items-center justify-between text-sm bg-gray-50 p-2 rounded">
+                              <span className="font-medium">{item.chemical?.name || item.description || 'Unknown Chemical'}</span>
+                              <span className="text-xs bg-green-100 text-green-900 px-2 py-0.5 rounded font-semibold">
+                                {item.quantity_required || item.quantity_figures} {item.chemical?.measurement_unit || 'units'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Purpose if available */}
+                    {req.purpose && (
+                      <div className="text-sm border-t pt-3">
+                        <span className="text-muted-foreground">Purpose:</span>{' '}
+                        <span>{req.purpose}</span>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
@@ -805,20 +844,59 @@ export function DigitalRequisitionWorkflow() {
           ) : (
             <div className="space-y-4">
               {rejectedReqs.map((req: any) => (
-                <Card key={req.id} className="border border-red-200">
-                  <CardContent className="pt-5">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-semibold">{req.requisition_number}</h3>
+                <Card key={req.id} className="border border-red-200 bg-red-50/20">
+                  <CardContent className="pt-5 space-y-3">
+                    {/* Header row with number, status, and timestamp */}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-semibold text-base">{req.requisition_number}</h3>
                           {getStatusBadge(req.status)}
                         </div>
                         <p className="text-sm text-muted-foreground">{req.department}</p>
                       </div>
-                      <p className="text-xs text-muted-foreground">
-                        {new Date(req.created_at).toLocaleDateString()}
-                      </p>
+                      <div className="text-xs text-muted-foreground shrink-0 text-right">
+                        <p>{new Date(req.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</p>
+                        <p className="text-xs font-mono">{new Date(req.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</p>
+                      </div>
                     </div>
+
+                    {/* Requester info */}
+                    <div className="grid grid-cols-2 gap-4 text-sm border-t pt-3">
+                      <div>
+                        <span className="text-muted-foreground">Requester:</span>{' '}
+                        <span className="font-medium">{req.requester?.full_name || req.requester_name || 'Unknown'}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Location:</span>{' '}
+                        <span className="font-medium">{req.location?.name || req.location_name || 'Unknown'}</span>
+                      </div>
+                    </div>
+
+                    {/* Items with quantities */}
+                    {req.requisition_items && req.requisition_items.length > 0 && (
+                      <div className="border-t pt-3">
+                        <p className="text-xs font-medium text-muted-foreground mb-2">Chemicals Requested ({req.requisition_items.length} item{req.requisition_items.length !== 1 ? 's' : ''}):</p>
+                        <div className="grid gap-2">
+                          {req.requisition_items.map((item: any, idx: number) => (
+                            <div key={idx} className="flex items-center justify-between text-sm bg-white/50 p-2 rounded border border-red-100">
+                              <span className="font-medium">{item.chemical?.name || item.description || 'Unknown Chemical'}</span>
+                              <span className="text-xs bg-red-100 text-red-900 px-2 py-0.5 rounded font-semibold">
+                                {item.quantity_required || item.quantity_figures} {item.chemical?.measurement_unit || 'units'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Purpose if available */}
+                    {req.purpose && (
+                      <div className="text-sm border-t pt-3">
+                        <span className="text-muted-foreground">Purpose:</span>{' '}
+                        <span>{req.purpose}</span>
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               ))}
