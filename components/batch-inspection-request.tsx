@@ -51,6 +51,13 @@ export function BatchInspectionRequest() {
     fetchUser()
     fetchBatches()
     fetchInspections()
+    
+    // For research staff, auto-refresh every 30 seconds to check for newly completed batches
+    const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes('research')
+    if (isResearchStaff) {
+      const interval = setInterval(fetchInspections, 30000)
+      return () => clearInterval(interval)
+    }
   }, [])
 
   const fetchUser = () => {
@@ -132,8 +139,14 @@ export function BatchInspectionRequest() {
 
   const fetchInspections = async () => {
     try {
-      console.log('[v0] fetchInspections called')
-      const response = await fetch('/api/inspections/list')
+      console.log('[v0] fetchInspections called for user role:', user?.user_roles?.name)
+      
+      // Determine which endpoint to use based on user role
+      const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes('research')
+      const endpoint = isResearchStaff ? '/api/inspections/completed' : '/api/inspections/list'
+      
+      console.log('[v0] Using endpoint:', endpoint, 'for research staff:', isResearchStaff)
+      const response = await fetch(endpoint)
       console.log('[v0] Fetch response status:', response.status)
       
       if (!response.ok) {
@@ -145,12 +158,34 @@ export function BatchInspectionRequest() {
       const data = await response.json()
       console.log('[v0] Fetched inspections: ', data?.length || 0, 'items', data)
       
-      setInspections(Array.isArray(data) ? data : [])
+      // For research staff, filter to only show batches that don't have preparation rates yet
+      let filteredData = Array.isArray(data) ? data : []
+      
+      if (isResearchStaff && filteredData.length > 0) {
+        console.log('[v0] Filtering batches for research staff rate entry')
+        // Filter batches to only show those that need preparation rates
+        filteredData = filteredData.map((inspection: any) => ({
+          ...inspection,
+          inspection_batches: (inspection.inspection_batches || []).filter((batch: any) => {
+            // Include batches that don't have preparation rates yet
+            return !batch.preparation_rates_submitted
+          })
+        })).filter((inspection: any) => inspection.inspection_batches.length > 0)
+      }
+      
+      setInspections(filteredData)
       
       // Notify user of pending actions
-      const pendingInspections = (Array.isArray(data) ? data : []).filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
-      if (pendingInspections.length > 0) {
-        console.log('[v0] Found pending inspections:', pendingInspections.length)
+      if (isResearchStaff) {
+        const batchesNeedingRates = filteredData.reduce((sum: number, insp: any) => sum + (insp.inspection_batches?.length || 0), 0)
+        if (batchesNeedingRates > 0) {
+          console.log('[v0] Found', batchesNeedingRates, 'batches awaiting preparation rates')
+        }
+      } else {
+        const pendingInspections = filteredData.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
+        if (pendingInspections.length > 0) {
+          console.log('[v0] Found pending inspections:', pendingInspections.length)
+        }
       }
     } catch (err) {
       console.error('[v0] fetchInspections error:', err)
@@ -334,13 +369,24 @@ export function BatchInspectionRequest() {
               <FileSearch className="h-5 w-5 text-muted-foreground" />
             </div>
             <div>
-              <p className="text-sm font-medium text-foreground">No inspections yet</p>
-              <p className="text-xs text-muted-foreground mt-0.5">Create your first inspection request to get started</p>
+              {user?.user_roles?.name?.toLowerCase().includes('research') ? (
+                <>
+                  <p className="text-sm font-medium text-foreground">No batches awaiting preparation rates</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Inspection team will send completed batches for rate entry</p>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-medium text-foreground">No inspections yet</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Create your first inspection request to get started</p>
+                </>
+              )}
             </div>
-            <Button size="sm" variant="outline" onClick={handleOpenDialog} className="gap-1.5 mt-1">
-              <Plus className="h-3.5 w-3.5" />
-              Create First Request
-            </Button>
+            {!user?.user_roles?.name?.toLowerCase().includes('research') && (
+              <Button size="sm" variant="outline" onClick={handleOpenDialog} className="gap-1.5 mt-1">
+                <Plus className="h-3.5 w-3.5" />
+                Create First Request
+              </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -524,17 +570,30 @@ export function BatchInspectionRequest() {
                     </div>
                   )}
 
-                  {/* Preparation rates section */}
+                  {/* Preparation rates section - More prominent for research staff on completed batches */}
                   {canSeeRates && (
-                    <div className="px-4 pb-4 pt-0">
+                    <div className={cn(
+                      'px-4 pb-4 pt-3 border-t',
+                      user?.user_roles?.name?.toLowerCase().includes('research') && inspection.status === 'completed' && 'bg-blue-50 -mx-4 px-4 border-t border-b border-blue-100'
+                    )}>
                       <button
-                        className="flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80 transition-colors"
+                        className={cn(
+                          'flex items-center gap-1.5 font-medium transition-colors w-full justify-between',
+                          user?.user_roles?.name?.toLowerCase().includes('research') && inspection.status === 'completed'
+                            ? 'text-blue-700 hover:text-blue-800 text-sm'
+                            : 'text-xs text-primary hover:text-primary/80'
+                        )}
                         onClick={() => openPrepRateDialog(inspection)}
                       >
-                        <FlaskConical className="h-3.5 w-3.5" />
-                        Research Preparation Rates
-                        <ChevronRight className="h-3 w-3" />
+                        <div className="flex items-center gap-1.5">
+                          <FlaskConical className="h-4 w-4" />
+                          Research Preparation Rates
+                        </div>
+                        <ChevronRight className="h-4 w-4" />
                       </button>
+                      {user?.user_roles?.name?.toLowerCase().includes('research') && inspection.status === 'completed' && (
+                        <p className="text-xs text-blue-600 mt-1">✓ Ready for rate entry</p>
+                      )}
                     </div>
                   )}
                 </CardContent>
@@ -691,12 +750,26 @@ export function BatchInspectionRequest() {
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : preparationRates.length === 0 ? (
-            <div className="flex flex-col items-center py-12 gap-2 text-center">
+            <div className="flex flex-col items-center py-12 gap-3 text-center">
               <FlaskConical className="h-8 w-8 text-muted-foreground/40" />
-              <p className="text-sm font-medium">No rates submitted yet</p>
-              <p className="text-xs text-muted-foreground">
-                Research Staff must submit preparation rates from their dashboard.
-              </p>
+              <div>
+                <p className="text-sm font-medium">No rates submitted yet</p>
+                {user?.user_roles?.name?.toLowerCase().includes('research') ? (
+                  <div className="text-xs text-muted-foreground mt-1 space-y-1">
+                    <p>Inspection is complete! You can now submit preparation rates.</p>
+                    <p className="text-xs text-primary font-medium">Go to your Research Lab dashboard to enter:</p>
+                    <ul className="text-xs mt-2 space-y-0.5 inline-block text-left">
+                      <li>• Dilution ratios</li>
+                      <li>• Concentration levels</li>
+                      <li>• Application methods</li>
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Research Staff must submit preparation rates from their dashboard.
+                  </p>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
