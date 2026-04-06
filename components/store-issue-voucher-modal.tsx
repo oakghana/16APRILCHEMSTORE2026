@@ -49,6 +49,7 @@ interface StoreIssueVoucherModalProps {
   onOpenChange: (open: boolean) => void
   chemical?: any | null
   requisition?: any
+  issuance?: any | null  // For editing existing issuances
   onIssuanceComplete?: () => void
 }
 
@@ -57,6 +58,7 @@ export function StoreIssueVoucherModal({
   onOpenChange,
   chemical,
   requisition,
+  issuance,
   onIssuanceComplete,
 }: StoreIssueVoucherModalProps) {
   const supabase = createClient()
@@ -198,6 +200,12 @@ export function StoreIssueVoucherModal({
     if (!open || !chemical || requisition) return
     populateFromChemical()
   }, [open, chemical?.id])
+
+  // ─── Load existing issuance for editing ──────────────────────────────────────
+  useEffect(() => {
+    if (!open || !issuance?.id) return
+    populateFromIssuance()
+  }, [open, issuance?.id])
 
   const checkAlreadyIssued = async () => {
     if (!requisition?.id) return
@@ -461,7 +469,78 @@ export function StoreIssueVoucherModal({
     }
   }
 
-  // ─── Item calculation ─────────────────────────────────────────────────────
+  // ─── Populate from existing issuance for editing ────────────────────────────
+  const populateFromIssuance = async () => {
+    if (!issuance?.id) return
+    setEnriching(true)
+    try {
+      // Load the issuance and all its details
+      setSivNumber(issuance.voucher_number || '')
+      setRequisitionNo(issuance.requisition_number || '')
+      setIssueDate(issuance.issue_date || new Date().toISOString().split('T')[0])
+      setDepartment(issuance.department || '')
+      setIssuingLocation(issuance.issuing_location_name || '')
+      setAdditionalNotes(issuance.notes || '')
+      setBatchNumber(issuance.batch_number || '')
+
+      // Select the staff member who was issued to
+      if (issuance.issued_to_user_id) {
+        setSelectedStaffId(String(issuance.issued_to_user_id))
+      }
+
+      // Set destination location
+      if (issuance.destination_location_id) {
+        setSelectedDestinationId(String(issuance.destination_location_id))
+      }
+
+      // Load the issuance items
+      const { data: sivItems } = await supabase
+        .from('store_issue_voucher_items')
+        .select('*')
+        .eq('siv_id', issuance.id)
+
+      if (sivItems && sivItems.length > 0) {
+        // Enrich items with chemical info, rates, and stock
+        const enrichedItems = await Promise.all(
+          sivItems.map(async (item: any) => {
+            const { data: chem } = await supabase
+              .from('chemicals')
+              .select('id, name, measurement_unit')
+              .eq('id', item.chemical_id)
+              .single()
+
+            return {
+              chemical_id: item.chemical_id,
+              chemical_name: chem?.name || item.chemical_name || '',
+              unit: chem?.measurement_unit || item.unit || 'units',
+              qty_approved: item.qty_approved || 0,
+              qty_issued: item.qty_issued || 0,
+              rate_ghc: item.rate_ghc || 0,
+              amt_ghc: item.amt_ghc || 0,
+              amt_gp: item.amt_gp || 0,
+              current_stock: item.current_stock || 0,
+              batch_number: item.batch_number || '',
+              expiry_date: item.expiry_date || '',
+              supplier_name: item.supplier_name || '',
+            }
+          })
+        )
+
+        setItems(enrichedItems)
+      }
+
+      // Mark as already issued so the form shows it's in edit mode
+      setAlreadyIssued(true)
+      setExistingVoucherNo(issuance.voucher_number || '')
+
+      console.log('[v0] Issuance loaded for editing:', issuance.voucher_number, sivItems?.length, 'items')
+    } catch (err) {
+      console.error('[v0] populateFromIssuance error:', err)
+      toast.error('Failed to load issuance details')
+    } finally {
+      setEnriching(false)
+    }
+  }
   const updateItem = (index: number, field: 'qty_issued' | 'rate_ghc', value: number) => {
     setItems(prev => prev.map((item, i) => {
       if (i !== index) return item
@@ -482,8 +561,11 @@ export function StoreIssueVoucherModal({
 
   // ─── Submit issuance ──────────────────────────────────────────────────────
   const handleIssue = async () => {
+    // Allow submission if:
+    // 1. Not already issued, OR
+    // 2. Already issued but we have an SIV number (editing mode)
     if (alreadyIssued && !sivNumber) {
-      toast.error(`Already issued as voucher ${existingVoucherNo}`)
+      toast.error(`Cannot submit: Already issued as voucher ${existingVoucherNo}`)
       return
     }
     if (!selectedStaffId) {
@@ -697,7 +779,9 @@ export function StoreIssueVoucherModal({
           {/* Row 1: SIV Number + Issue Date */}
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">QCC SL No. (SIV Number)</Label>
+              <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                SIV Number (Store Issue Voucher ID) {alreadyIssued && <span className="text-amber-600">[Edit Mode]</span>}
+              </Label>
               <Input
                 placeholder="e.g. 0011001"
                 value={sivNumber}
@@ -705,6 +789,7 @@ export function StoreIssueVoucherModal({
                 disabled={alreadyIssued}
                 className="font-mono"
               />
+              <p className="text-xs text-gray-400">Unique voucher identifier - determines if this is a new or edited issuance</p>
             </div>
             <div className="space-y-1">
               <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">Issue Date</Label>
@@ -800,7 +885,7 @@ export function StoreIssueVoucherModal({
             </div>
             <div className="space-y-1">
               <Label className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-                Requisition No. <span className="text-red-500">*</span>
+                Requisition No. (REQ.NO) <span className="text-red-500">*</span>
               </Label>
               <Input
                 placeholder="Requisition number"
@@ -809,6 +894,7 @@ export function StoreIssueVoucherModal({
                 disabled={alreadyIssued}
                 className="font-mono"
               />
+              <p className="text-xs text-gray-400">Request identifier - links to the original chemical requisition</p>
             </div>
           </div>
 
