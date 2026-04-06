@@ -65,9 +65,9 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
         .order('created_at', { ascending: false })
         .limit(500)
 
-      // Head Office Central Stores Keeper sees all requisitions across all locations
+      // Head Office Central Stores Keeper sees all requisitions across all locations nationwide
       if (isHeadOfficeKeeper) {
-        // No location filter — see everything
+        // No location filter — see everything nationwide
       }
       // Regional Store Keeper sees only requisitions from their region's locations
       else if (isRegionalKeeper && user?.region_id) {
@@ -146,11 +146,11 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
       <Card className="border shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg">
-            {isHeadOfficeKeeper ? 'All Head Office Requisitions' : 'Regional Requisitions'}
+            {isHeadOfficeKeeper ? 'All Nationwide Requisitions' : 'Regional Requisitions'}
           </CardTitle>
           <CardDescription>
             {isHeadOfficeKeeper 
-              ? 'View all requisitions across Head Office locations' 
+              ? 'View all requisitions across all locations nationwide' 
               : 'View all requisitions in your region'}
           </CardDescription>
         </CardHeader>
