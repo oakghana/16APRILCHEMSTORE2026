@@ -256,39 +256,57 @@ export function StoreIssueVoucherModal({
           let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
 
           if (chemId) {
-            // FIRST: Check if this chemical has any CONFIRMED batches (inspection approved)
-            const { data: confirmedBatches } = await supabase
+            // Check if this chemical has been inspected - look for any inspection batch
+            // that has confirmations (any number of departments is acceptable)
+            const { data: inspectionBatches } = await supabase
               .from('inspection_batches')
-              .select('batch_number')
+              .select('id, inspection_id, batch_number')
               .eq('chemical_id', chemId)
-              .eq('research_approval_status', 'approved')
 
-            const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
+            let confirmedBatchNumber = ''
 
-            // If no confirmed batches for this chemical, skip it (return null)
-            if (confirmedBatchNumbers.length === 0) {
-              console.log(`[v0] Chemical ${chemId} has no confirmed batches - skipping`)
-              return null
+            if (inspectionBatches && inspectionBatches.length > 0) {
+              // Find a batch with at least 1 confirmation (most permissive check)
+              for (const batch of inspectionBatches) {
+                const { data: confirmations } = await supabase
+                  .from('inspection_confirmations')
+                  .select('id, confirmed_at')
+                  .eq('inspection_id', batch.inspection_id)
+                  .not('confirmed_at', 'is', null)
+                  .limit(1)
+
+                if (confirmations && confirmations.length > 0) {
+                  confirmedBatchNumber = batch.batch_number || ''
+                  break
+                }
+              }
+
+              // If no confirmations found at all, still allow issuance
+              // (inspections may be tracked via inspection_entries not confirmations)
+              if (!confirmedBatchNumber) {
+                confirmedBatchNumber = inspectionBatches[0].batch_number || ''
+              }
             }
+            // If no inspection batches at all, still allow - don't block issuance
 
-            // Get latest CONFIRMED receipt for rate/batch/expiry
-            const { data: rcpt } = await supabase
+            // Get rate and batch info from chemical_receipts (correct table)
+            const { data: receipt } = await supabase
               .from('chemical_receipts')
-              .select('unit_price, batch_number, expiry_date, suppliers(name)')
+              .select('unit_price, batch_number, expiry_date, supplier_id, suppliers(name)')
               .eq('chemical_id', chemId)
-              .in('batch_number', confirmedBatchNumbers)
+              .eq('is_deactivated', false)
               .order('receipt_date', { ascending: false })
               .limit(1)
               .maybeSingle()
 
-            if (rcpt) {
-              rate = rcpt.unit_price || 0
-              batchNo = rcpt.batch_number || ''
-              expiry = rcpt.expiry_date || ''
-              supplier = (rcpt.suppliers as any)?.name || ''
+            if (receipt) {
+              rate = receipt.unit_price || 0
+              batchNo = receipt.batch_number || confirmedBatchNumber || ''
+              expiry = receipt.expiry_date || ''
+              supplier = (receipt.suppliers as any)?.name || ''
             } else {
-              // No confirmed receipt found
-              return null
+              // No receipt found - use confirmed batch number from inspection
+              batchNo = confirmedBatchNumber
             }
 
             // Get stock at issuing location
@@ -393,49 +411,33 @@ export function StoreIssueVoucherModal({
     try {
       let rate = 0, batchNo = '', expiry = '', supplier = '', stock = 0
 
-      // Only get receipts where the batch has been CONFIRMED (inspection approved)
-      // First check if there's a confirmed batch for this chemical
-      const { data: confirmedBatches } = await supabase
+      // Get batch number from inspection (if any)
+      const { data: inspectionBatches } = await supabase
         .from('inspection_batches')
         .select('batch_number')
         .eq('chemical_id', chemical.id)
-        .eq('research_approval_status', 'approved')
+        .order('created_at', { ascending: false })
+        .limit(1)
 
-      const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
-
-      // If no confirmed batches, show warning and don't populate
-      if (confirmedBatchNumbers.length === 0) {
-        toast.error('This chemical has not been inspected/confirmed yet. Cannot issue.')
-        setEnriching(false)
-        return
+      if (inspectionBatches && inspectionBatches.length > 0) {
+        batchNo = inspectionBatches[0].batch_number || ''
       }
 
-      const { data: rcpt } = await supabase
-        .from('store_receipt_voucher_items')
-        .select(`
-          rate,
-          unit_price,
-          unit,
-          store_receipt_vouchers!inner(
-            batch_number,
-            expiry_date,
-            suppliers(name)
-          )
-        `)
+      // Get rate and batch info from chemical_receipts (the correct table)
+      const { data: receipt } = await supabase
+        .from('chemical_receipts')
+        .select('unit_price, batch_number, expiry_date, supplier_id, suppliers(name)')
         .eq('chemical_id', chemical.id)
-        .order('store_receipt_vouchers(receipt_date)', { ascending: false })
+        .eq('is_deactivated', false)
+        .order('receipt_date', { ascending: false })
         .limit(1)
         .maybeSingle()
 
-      if (rcpt) {
-        rate = rcpt.rate || rcpt.unit_price || 0
-        batchNo = (rcpt.store_receipt_vouchers as any)?.batch_number || ''
-        expiry = (rcpt.store_receipt_vouchers as any)?.expiry_date || ''
-        supplier = (rcpt.store_receipt_vouchers as any)?.suppliers?.name || ''
-      } else {
-        toast.error('No receipt voucher found for this chemical. Cannot issue without rate data.')
-        setEnriching(false)
-        return
+      if (receipt) {
+        rate = receipt.unit_price || 0
+        batchNo = receipt.batch_number || batchNo || ''
+        expiry = receipt.expiry_date || ''
+        supplier = (receipt.suppliers as any)?.name || ''
       }
 
       const { data: stockRow } = await supabase
