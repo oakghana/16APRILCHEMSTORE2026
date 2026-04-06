@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, ThumbsUp } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, ThumbsUp, BarChart3 } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -22,43 +22,9 @@ const LoadingFallback = () => <ModuleLoadingFallback />
 const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod => mod.ChemicalList), { loading: LoadingFallback, ssr: false })
 const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })), { loading: LoadingFallback, ssr: false })
 const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
-const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
-const LedgerReport = dynamic(() => import("@/components/ledger-report").then(mod => ({ default: mod.LedgerReport })), { loading: LoadingFallback, ssr: false })
-const InventoryModule = dynamic(() => import("@/components/inventory-module").then(mod => ({ default: mod.InventoryModule })), { loading: LoadingFallback, ssr: false })
-const SupplierManagement = dynamic(() => import("@/components/supplier-management").then(mod => ({ default: mod.SupplierManagement })), { loading: LoadingFallback, ssr: false })
-const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })), { loading: LoadingFallback, ssr: false })
-const CustomReports = dynamic(() => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })), { loading: LoadingFallback, ssr: false })
-const KeeperUsageDashboard = dynamic(() => import("@/components/keeper-usage-dashboard"), { loading: LoadingFallback, ssr: false })
-const TransactionsTable = dynamic(() => import("@/components/transactions-table").then(mod => ({ default: mod.TransactionsTable })), { loading: LoadingFallback, ssr: false })
-const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
-const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
-const DatabaseBackup = dynamic(() => import("@/components/database-backup").then(mod => ({ default: mod.DatabaseBackup })), { loading: LoadingFallback, ssr: false })
-const RoleManagement = dynamic(() => import("@/components/role-management").then(mod => ({ default: mod.RoleManagement })), { loading: LoadingFallback, ssr: false })
-const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashboard").then(mod => ({ default: mod.MonitoringDashboard })), { loading: LoadingFallback, ssr: false })
-const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
-const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
-const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
-const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
-const StockTab = dynamic(() => import("@/components/stock-tab").then(mod => ({ default: mod.StockTab })), { loading: LoadingFallback, ssr: false })
+const ReportsAllocationsDashboard = dynamic(() => import("@/components/reports-allocations-dashboard").then(mod => ({ default: mod.ReportsAllocationsDashboard })), { loading: LoadingFallback, ssr: false })
+const StaffIncomingIssuances = dynamic(() => import("@/components/staff-incoming-issuances").then(mod => ({ default: mod.StaffIncomingIssuances })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
-const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
-const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
-const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
-const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
-const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
-const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
-const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
-const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
-const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
-const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
-const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
-const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
-const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
-const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
-const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
-const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
-const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
-const CombinedAnalyticsDashboard = dynamic(() => import("@/components/combined-analytics-dashboard").then(mod => ({ default: mod.CombinedAnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -571,10 +537,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       Batch Inspection
                     </TabsTrigger>
                     {isResearchStaff && (
-                      <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
-                        <CheckCircle2 className="h-3 w-3 mr-1" />
-                        Confirmations
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Confirmations
+                        </TabsTrigger>
+                        <TabsTrigger value="incoming-issuances" className="text-xs md:text-sm py-2">
+                          <Truck className="h-3 w-3 mr-1" />
+                          My Issuances
+                        </TabsTrigger>
+                      </>
                     )}
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
@@ -782,11 +754,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* Analytics Tab — SK (Keeper), Executive, Account Head, HOD */}
+                    {/* Reports & Allocations Tab — SK (Keeper), Executive, Account Head, HOD */}
                     {(isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
                       <TabsTrigger value="analytics-dashboard" className="text-xs md:text-sm py-2">
-                        <TrendingUp className="h-3 w-3 mr-1" />
-                        Analytics
+                        <BarChart3 className="h-3 w-3 mr-1" />
+                        Reports & Allocations
                       </TabsTrigger>
                     )}
 
@@ -1003,6 +975,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
+                  {/* Incoming Issuances — Staff see chemicals issued to them for confirmation */}
+                  {isResearchStaff && (
+                    <TabsContent value="incoming-issuances" className="mt-0 space-y-4">
+                      <StaffIncomingIssuances />
+                    </TabsContent>
+                  )}
+
                   {/* Transfers — HO Executive can approve here (writable approval tab) */}
                   {canSeeTransfersTab && (
                     <TabsContent value="transfers" className="mt-0 space-y-4">
@@ -1127,20 +1106,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Analytics Dashboard — SK, Executive, Account Head, HOD */}
+                  {/* Reports & Allocations — SK, Executive, Account Head, HOD */}
                   {(isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
                     <TabsContent value="analytics-dashboard" className="mt-0 space-y-4">
-                      <CombinedAnalyticsDashboard
-                        isHeadOfficeKeeper={isHOCentralKeeper}
-                        isExecutive={isHeadOfficeExecutive}
-                        isAccountHead={isHeadOfficeAccountHead}
-                        isHOD={isHOHeadOfDepartment}
-                        isRegionalKeeper={isRegionalKeeper}
-                        isDistrictKeeper={isDistrictOfficer}
-                        isZonalOfficer={isZonalOfficer}
-                        userLocationId={user?.location_id}
-                        userRegionId={user?.region_id}
-                        userZoneId={user?.zone_id}
+                      <ReportsAllocationsDashboard
+                        userId={user?.id}
+                        userRole={user?.user_roles?.name}
+                        locationId={user?.location_id}
                       />
                     </TabsContent>
                   )}
