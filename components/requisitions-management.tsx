@@ -2,10 +2,11 @@
 
 import { useState, useEffect } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Package, FileText, CheckCircle2 } from "lucide-react"
+import { Package, FileText, CheckCircle2, Eye } from "lucide-react"
 import { StorekeeperIssuanceDashboard } from "@/components/storekeeper-issuance-dashboard"
 import { ChemicalRequisitionForm } from "@/components/chemical-requisition-form"
 import { HODApprovals } from "@/components/hod-approvals"
+import { AllRequisitionsView } from "@/components/all-requisitions-view"
 
 interface RequisitionsManagementProps {
   isHOD?: boolean
@@ -20,8 +21,10 @@ export function RequisitionsManagement({
   onStartIssuance,
   preselectedRequisitionId,
   user,
-  department
-}: RequisitionsManagementProps) {
+  department,
+  isHOCentralKeeper = false,
+  isRegionalKeeper = false
+}: RequisitionsManagementProps & { isHOCentralKeeper?: boolean; isRegionalKeeper?: boolean }) {
   const [activeTab, setActiveTab] = useState<string>("issue-chemicals")
 
   // Auto-switch to issue-chemicals tab when preselectedRequisitionId changes
@@ -33,7 +36,7 @@ export function RequisitionsManagement({
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-      <TabsList className={`grid w-full ${isHOD ? "grid-cols-3" : "grid-cols-2"} bg-muted/50`}>
+      <TabsList className={`grid w-full ${isHOD ? "grid-cols-3" : isHOCentralKeeper || isRegionalKeeper ? "grid-cols-3" : "grid-cols-2"} bg-muted/50`}>
         {isHOD && (
           <TabsTrigger value="approvals" className="text-sm">
             <CheckCircle2 className="h-4 w-4 mr-2" />
@@ -48,6 +51,12 @@ export function RequisitionsManagement({
           <FileText className="h-4 w-4 mr-2" />
           Requisitions
         </TabsTrigger>
+        {(isHOCentralKeeper || isRegionalKeeper) && (
+          <TabsTrigger value="all-requisitions" className="text-sm">
+            <Eye className="h-4 w-4 mr-2" />
+            All Requisitions
+          </TabsTrigger>
+        )}
       </TabsList>
 
       <div className="mt-4">
@@ -73,6 +82,16 @@ export function RequisitionsManagement({
             isHOD={isHOD}
           />
         </TabsContent>
+
+        {(isHOCentralKeeper || isRegionalKeeper) && (
+          <TabsContent value="all-requisitions" className="mt-0">
+            <AllRequisitionsView
+              user={user}
+              isHeadOfficeKeeper={isHOCentralKeeper}
+              isRegionalKeeper={isRegionalKeeper}
+            />
+          </TabsContent>
+        )}
       </div>
     </Tabs>
   )
