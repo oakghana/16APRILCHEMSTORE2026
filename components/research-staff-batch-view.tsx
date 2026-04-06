@@ -116,7 +116,20 @@ export function ResearchStaffBatchView() {
             const [batchRes, ratesRes, confirmRes] = await Promise.all([
               supabase
                 .from('inspection_batches')
-                .select('*, chemicals(id, name, measurement_unit)')
+                .select(`
+                  *,
+                  chemicals(id, name, measurement_unit),
+                  chemical_receipts(
+                    id,
+                    supplier_id,
+                    expiry_date,
+                    total_volume,
+                    total_weight,
+                    unit_volume,
+                    unit_weight,
+                    suppliers(id, name)
+                  )
+                `)
                 .eq('inspection_id', insp.id),
               supabase
                 .from('preparation_rates')
@@ -124,10 +137,19 @@ export function ResearchStaffBatchView() {
                 .eq('inspection_id', insp.id),
               fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
             ])
+            
+            // Enrich batches with receipt info
+            const enrichedBatches = (batchRes.data || []).map((batch: any) => ({
+              ...batch,
+              expiry_date: batch.chemical_receipts?.[0]?.expiry_date,
+              supplier_name: batch.chemical_receipts?.[0]?.suppliers?.[0]?.name,
+              receipt_info: batch.chemical_receipts?.[0],
+              measurement_unit: batch.chemicals?.measurement_unit || 'units'
+            }))
 
             return {
               ...insp,
-              inspection_batches: batchRes.data || [],
+              inspection_batches: enrichedBatches,
               prep_rates: ratesRes.data || [],
               confirmed_departments: (Array.isArray(confirmRes) ? confirmRes : []).map((c: any) => c.department),
             }
@@ -264,7 +286,61 @@ export function ResearchStaffBatchView() {
     }
   }
 
-  const handleConfirmInspection = async () => {
+  const handleDeleteRate = async () => {
+    if (!selectedInspection || !selectedBatch) return
+    
+    const rateId = selectedInspection.prep_rates?.find(r => r.batch_id === selectedBatch.id)?.id
+    if (!rateId) {
+      toast.error('Rate not found')
+      return
+    }
+    
+    if (!window.confirm(`Delete rate for ${selectedBatch.chemicals?.name}? This cannot be undone.`)) {
+      return
+    }
+    
+    setSubmitting(true)
+    try {
+      const { error } = await supabase
+        .from('preparation_rates')
+        .delete()
+        .eq('id', rateId)
+      
+      if (error) throw error
+      
+      toast.success('Rate deleted successfully')
+      
+      // Update local state
+      setInspections(prev =>
+        prev.map(insp =>
+          insp.id === selectedInspection.id
+            ? { 
+                ...insp, 
+                prep_rates: insp.prep_rates?.filter(r => r.id !== rateId) || []
+              }
+            : insp
+        )
+      )
+      
+      setSelectedBatch(null)
+      setRateForm({
+        preparation_rate: '',
+        rate_unit: 'ml/L',
+        dilution_ratio: '',
+        concentration_percentage: '',
+        application_method: '',
+        research_notes: '',
+      })
+      
+      fetchInspections()
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete rate')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const hasExistingRate = selectedBatch && selectedInspection?.prep_rates?.some(r => r.batch_id === selectedBatch.id)
     if (!selectedInspection || !user) return
     setConfirming(true)
     try {
@@ -444,60 +520,106 @@ export function ResearchStaffBatchView() {
             </DialogDescription>
           </DialogHeader>
 
-          {/* Step 1: Select Chemical */}
+          {/* Step 1: Select Chemical with Detailed Info */}
           {!selectedBatch ? (
             <div className="space-y-3">
               <p className="text-xs font-semibold uppercase text-muted-foreground">Select a chemical to submit rate</p>
-              <div className="space-y-2 max-h-64 overflow-y-auto">
-                {(selectedInspection?.inspection_batches || []).map((batch: any) => {
-                  const hasRate = selectedInspection?.prep_rates?.some(r => r.chemical_id === batch.chemical_id)
-                  return (
-                    <button
-                      key={batch.id}
-                      type="button"
-                      onClick={() => selectBatchForRate(batch)}
-                      className={`w-full flex items-center justify-between p-3 rounded-lg border text-left transition-all ${
-                        hasRate 
-                          ? 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50' 
-                          : 'border-border hover:border-primary/40 hover:bg-muted/30'
-                      }`}
-                    >
-                      <div>
-                        <p className="font-medium text-sm">{batch.chemicals?.name || 'Unknown'}</p>
-                        <p className="text-xs text-muted-foreground">Batch: {batch.batch_number}</p>
-                      </div>
-                      {hasRate ? (
-                        <Badge variant="outline" className="bg-emerald-100 text-emerald-700 border-emerald-200">
-                          Rate Submitted
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50">
-                          Pending
-                        </Badge>
-                      )}
-                    </button>
-                  )
-                })}
+              <div className="space-y-2 max-h-[400px] overflow-y-auto border rounded-lg p-2">
+                {(selectedInspection?.inspection_batches || []).length > 0 ? (
+                  (selectedInspection.inspection_batches).map((batch: any) => {
+                    const hasRate = selectedInspection?.prep_rates?.some(r => r.batch_id === batch.id)
+                    const receipt = batch.receipt_info // Contains supplier, expiry, quantity, etc.
+                    
+                    return (
+                      <button
+                        key={batch.id}
+                        type="button"
+                        onClick={() => selectBatchForRate(batch)}
+                        className={`w-full text-left p-3 rounded-lg border transition-all ${
+                          hasRate 
+                            ? 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50' 
+                            : 'border-border hover:border-primary/40 hover:bg-muted/30'
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          {/* Chemical Name & Status */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1">
+                              <p className="font-semibold text-sm">{batch.chemicals?.name || 'Unknown Chemical'}</p>
+                              <p className="text-xs text-muted-foreground">Batch: {batch.batch_number}</p>
+                            </div>
+                            {hasRate ? (
+                              <Badge className="bg-emerald-100 text-emerald-700 border-emerald-200 border">
+                                ✓ Submitted
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50">
+                                Pending
+                              </Badge>
+                            )}
+                          </div>
+                          
+                          {/* Chemical Details Grid */}
+                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/40 text-xs">
+                            <div>
+                              <p className="font-medium text-muted-foreground">Quantity:</p>
+                              <p>{batch.expected_quantity || 0} {batch.measurement_unit || 'units'}</p>
+                            </div>
+                            <div>
+                              <p className="font-medium text-muted-foreground">Expiry:</p>
+                              <p>{batch.expiry_date ? new Date(batch.expiry_date).toLocaleDateString() : 'N/A'}</p>
+                            </div>
+                            <div className="col-span-2">
+                              <p className="font-medium text-muted-foreground">Supplier:</p>
+                              <p>{batch.supplier_name || 'Unknown'}</p>
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })
+                ) : (
+                  <div className="text-center py-8">
+                    <AlertTriangle className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
+                    <p className="text-sm text-muted-foreground">No chemicals found in this inspection</p>
+                    <p className="text-xs text-muted-foreground mt-1">Ensure batches have been added to this inspection request</p>
+                  </div>
+                )}
               </div>
-              {(selectedInspection?.inspection_batches || []).length === 0 && (
-                <p className="text-sm text-muted-foreground text-center py-4">No chemicals found in this inspection</p>
-              )}
             </div>
           ) : (
-            /* Step 2: Submit Rate Form */
+            /* Step 2: Submit Rate Form with Chemical Details */
             <div className="space-y-4">
-              {/* Selected chemical header */}
-              <div className="flex items-center justify-between p-3 rounded-lg border border-primary/30 bg-primary/5">
-                <div>
-                  <p className="font-semibold text-sm">{selectedBatch.chemicals?.name || 'Unknown'}</p>
-                  <p className="text-xs text-muted-foreground">Batch: {selectedBatch.batch_number}</p>
+              {/* Selected Chemical Header with Details */}
+              <div className="p-3 rounded-lg border border-primary/30 bg-primary/5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-sm">{selectedBatch.chemicals?.name || 'Unknown'}</p>
+                    <p className="text-xs text-muted-foreground">Batch: {selectedBatch.batch_number}</p>
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedBatch(null)}>
+                    Change
+                  </Button>
                 </div>
-                <Button variant="ghost" size="sm" onClick={() => setSelectedBatch(null)}>
-                  Change
-                </Button>
+                
+                {/* Chemical Details Mini Display */}
+                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-primary/20 text-xs">
+                  <div>
+                    <p className="font-medium text-muted-foreground">Quantity</p>
+                    <p className="font-semibold">{selectedBatch.expected_quantity || 0} {selectedBatch.measurement_unit}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-muted-foreground">Expiry</p>
+                    <p className="font-semibold">{selectedBatch.expiry_date ? new Date(selectedBatch.expiry_date).toLocaleDateString() : 'N/A'}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium text-muted-foreground">Supplier</p>
+                    <p className="font-semibold text-xs truncate">{selectedBatch.supplier_name || 'N/A'}</p>
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              {/* Rate Entry Form */}
                 <div className="space-y-1.5">
                   <Label htmlFor="prep_rate">Preparation Rate <span className="text-destructive">*</span></Label>
                   <Input
@@ -567,16 +689,30 @@ export function ResearchStaffBatchView() {
             </div>
           )}
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setRateDialogOpen(false); setSelectedBatch(null) }} disabled={submitting}>
-              {selectedBatch ? 'Cancel' : 'Close'}
-            </Button>
-            {selectedBatch && (
-              <Button onClick={handleSubmitRates} disabled={submitting} className="gap-2">
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Submit Rate for {selectedBatch.chemicals?.name?.slice(0, 15) || 'Chemical'}
+          <DialogFooter className="justify-between">
+            <div className="flex gap-2">
+              {selectedBatch && hasExistingRate && (
+                <Button 
+                  variant="destructive" 
+                  onClick={handleDeleteRate} 
+                  disabled={submitting}
+                  className="gap-2"
+                >
+                  Delete Rate
+                </Button>
+              )}
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => { setRateDialogOpen(false); setSelectedBatch(null) }} disabled={submitting}>
+                {selectedBatch ? 'Cancel' : 'Close'}
               </Button>
-            )}
+              {selectedBatch && (
+                <Button onClick={handleSubmitRates} disabled={submitting} className="gap-2">
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {hasExistingRate ? 'Update' : 'Submit'} Rate
+                </Button>
+              )}
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
