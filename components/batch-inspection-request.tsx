@@ -132,27 +132,25 @@ export function BatchInspectionRequest() {
 
   const fetchInspections = async () => {
     try {
+      console.log('[v0] fetchInspections called')
       const response = await fetch('/api/inspections/list')
-      if (!response.ok) throw new Error('Failed to fetch inspections')
+      console.log('[v0] Fetch response status:', response.status)
+      
+      if (!response.ok) {
+        const errorData = await response.text()
+        console.error('[v0] API error response:', errorData)
+        throw new Error(`Failed to fetch inspections: ${response.status}`)
+      }
+      
       const data = await response.json()
-      console.log('[v0] Fetched inspections:', data?.length || 0, 'items')
-      setInspections(data || [])
+      console.log('[v0] Fetched inspections: ', data?.length || 0, 'items', data)
+      
+      setInspections(Array.isArray(data) ? data : [])
       
       // Notify user of pending actions
-      const pendingInspections = data?.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
+      const pendingInspections = (Array.isArray(data) ? data : []).filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
       if (pendingInspections.length > 0) {
         console.log('[v0] Found pending inspections:', pendingInspections.length)
-        // Check if any are awaiting HO Storekeeper confirmation
-        const needingConfirmation = pendingInspections.filter((insp: any) => insp.status === 'pending' && !insp.ho_storekeeper_confirmed_at)
-        if (needingConfirmation.length > 0 && user?.role?.toLowerCase().includes('storekeeper')) {
-          notifyInspectionPending(needingConfirmation[0].request_number)
-        }
-        
-        // Check for batches ready for inspection
-        const readyBatches = pendingInspections.filter((insp: any) => insp.status === 'pending').length
-        if (readyBatches > 0 && !user?.role?.toLowerCase().includes('storekeeper')) {
-          notifyBatchesReadyForInspection(readyBatches)
-        }
       }
     } catch (err) {
       console.error('[v0] fetchInspections error:', err)

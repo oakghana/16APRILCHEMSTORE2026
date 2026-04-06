@@ -3,11 +3,15 @@ import { createClient } from '@supabase/supabase-js'
 
 export async function GET() {
   try {
+    console.log('[v0] /api/inspections/list called')
+    
     // Use service-role key to bypass RLS — all HO roles must see all inspection requests
     const supabaseAdmin = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
+
+    console.log('[v0] Fetching inspection_requests from Supabase')
 
     const { data, error } = await supabaseAdmin
       .from('inspection_requests')
@@ -49,7 +53,12 @@ export async function GET() {
       .order('created_at', { ascending: false })
       .limit(100)
 
-    if (error) throw error
+    if (error) {
+      console.error('[v0] Supabase query error:', error)
+      throw error
+    }
+
+    console.log('[v0] Raw data fetched:', data?.length || 0, 'records')
 
     // Enrich with confirmation details
     const enriched = data?.map((insp: any) => ({
@@ -68,7 +77,7 @@ export async function GET() {
     console.log('[v0] /api/inspections/list returning', enriched.length, 'inspections')
     return NextResponse.json(enriched)
   } catch (error: any) {
-    console.error('[inspections/list] Error:', error)
-    return NextResponse.json({ error: error.message }, { status: 500 })
+    console.error('[v0] /api/inspections/list Error:', error.message || error)
+    return NextResponse.json({ error: error.message || 'API error' }, { status: 500 })
   }
 }
