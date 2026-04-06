@@ -192,8 +192,10 @@ export function AnalyticsDashboard() {
   // Load current user from localStorage
   useEffect(() => {
     try {
-      const stored = localStorage.getItem('currentUser')
-      if (stored) setCurrentUser(JSON.parse(stored))
+      // Try 'qcc_user' first (standard user context), then fall back to 'currentUser'
+      let user = localStorage.getItem('qcc_user')
+      if (!user) user = localStorage.getItem('currentUser')
+      if (user) setCurrentUser(JSON.parse(user))
     } catch { /* ignore */ }
   }, [])
 
