@@ -11,203 +11,201 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const days = parseInt(searchParams.get('days') || '30')
     const location = searchParams.get('location')
+    const userId = searchParams.get('userId')
+    const chemicalFilter = searchParams.get('chemical')
 
     const startDate = new Date()
     startDate.setDate(startDate.getDate() - days)
     const startDateStr = startDate.toISOString().split('T')[0]
 
-    // Query 1: Chemical Receipts (incoming stock)
+    // ── Role-based location scoping ──────────────────────────────────────────
+    let allowedLocationIds: number[] | null = null // null = all locations (admin/HO)
+
+    if (userId) {
+      const { data: user } = await supabase
+        .from('qcc_users')
+        .select('id, role_id, location_id, region_id, user_roles(name)')
+        .eq('id', parseInt(userId))
+        .single()
+
+      if (user) {
+        const roleName: string = (user.user_roles as any)?.name?.toLowerCase() || ''
+
+        if (roleName.includes('regional')) {
+          // Regional roles: only see their region's locations
+          const { data: regionLocs } = await supabase
+            .from('qcc_locations')
+            .select('id')
+            .eq('region_id', user.region_id || user.location_id)
+
+          allowedLocationIds = regionLocs?.map((l: any) => l.id) || [user.location_id]
+        } else if (
+          roleName.includes('district') ||
+          roleName.includes('zonal') ||
+          roleName.includes('field')
+        ) {
+          // District/zonal: only their own location
+          allowedLocationIds = [user.location_id]
+        }
+        // Head office / admin / executive → allowedLocationIds stays null (see all)
+      }
+    }
+
+    // ── Query 1: Chemical Receipts ────────────────────────────────────────────
     let receiptsQuery = supabase
       .from('chemical_receipts')
       .select(`
-        id,
-        receipt_date,
-        chemical_id,
-        batch_number,
-        number_of_units,
-        unit_price,
-        total_cost,
-        siv_number,
-        location_id,
-        supplier_id,
+        id, receipt_date, chemical_id, batch_number,
+        number_of_units, unit_price, total_cost, siv_number,
+        location_id, supplier_id,
         chemicals(id, name),
-        locations(id, name),
         suppliers(id, name)
       `)
       .gte('receipt_date', startDateStr)
       .eq('is_deactivated', false)
       .order('receipt_date', { ascending: false })
 
-    if (location) {
-      receiptsQuery = receiptsQuery.eq('location_id', parseInt(location))
-    }
+    if (location) receiptsQuery = receiptsQuery.eq('location_id', parseInt(location))
+    else if (allowedLocationIds) receiptsQuery = receiptsQuery.in('location_id', allowedLocationIds)
+    if (chemicalFilter) receiptsQuery = receiptsQuery.eq('chemical_id', parseInt(chemicalFilter))
 
-    // Query 2: Inspection Confirmations (verification step)
-    let confirmationsQuery = supabase
-      .from('inspection_confirmations')
-      .select(`
-        id,
-        confirmed_at,
-        department,
-        remarks,
-        inspection_id,
-        confirmed_by,
-        qcc_users!inspection_confirmations_confirmed_by_fkey(id, full_name)
-      `)
-      .gte('confirmed_at', startDateStr)
-      .not('confirmed_at', 'is', null)
-      .order('confirmed_at', { ascending: false })
-
-    // Query 3: Store Issue Vouchers (issuance documents)
+    // ── Query 2: Store Issue Vouchers (allocations / SIVs) ───────────────────
     let vouchersQuery = supabase
       .from('store_issue_vouchers_new')
       .select(`
-        id,
-        voucher_number,
-        issued_at,
-        issue_to,
-        station,
-        department,
-        location_id,
-        total_amount_ghc,
-        issued_by,
-        requisition_id,
-        locations(id, name),
-        qcc_users!store_issue_vouchers_new_issued_by_fkey(id, full_name)
+        id, voucher_number, issued_at, issue_to, station,
+        department, location_id, total_amount_ghc,
+        issued_by, requisition_id, stock_deducted,
+        issuer:qcc_users!store_issue_vouchers_new_issued_by_fkey(id, full_name)
       `)
       .gte('issued_at', startDateStr)
       .order('issued_at', { ascending: false })
 
-    if (location) {
-      vouchersQuery = vouchersQuery.eq('location_id', parseInt(location))
-    }
+    if (location) vouchersQuery = vouchersQuery.eq('location_id', parseInt(location))
+    else if (allowedLocationIds) vouchersQuery = vouchersQuery.in('location_id', allowedLocationIds)
 
-    // Query 4: Staff Issuances (detailed issuance records with chemicals)
+    // ── Query 3: Staff Issuances (detailed line items with chemicals) ─────────
     let staffIssuancesQuery = supabase
       .from('staff_issuances')
       .select(`
-        id,
-        issue_date,
-        siv_number,
-        chemical_id,
-        quantity_issued,
-        quantity_remaining,
-        measurement_unit,
-        rate,
-        amount_ghs,
-        from_location_id,
-        issue_to_station,
-        issued_to_staff_id,
-        issued_by_user_id,
-        chemicals(id, name),
-        from_location:locations!staff_issuances_from_location_id_fkey(id, name),
-        issued_to:qcc_users!staff_issuances_issued_to_staff_id_fkey(id, full_name),
-        issued_by:qcc_users!staff_issuances_issued_by_user_id_fkey(id, full_name)
+        id, issue_date, siv_number, chemical_id,
+        quantity_issued, quantity_remaining, measurement_unit,
+        rate, amount_ghs, from_location_id, issue_to_station,
+        issued_to_staff_id, issued_by_user_id, status,
+        chemicals(id, name)
       `)
       .gte('issue_date', startDateStr)
       .eq('is_deactivated', false)
       .order('issue_date', { ascending: false })
 
-    if (location) {
-      staffIssuancesQuery = staffIssuancesQuery.eq('from_location_id', parseInt(location))
-    }
+    if (location) staffIssuancesQuery = staffIssuancesQuery.eq('from_location_id', parseInt(location))
+    else if (allowedLocationIds) staffIssuancesQuery = staffIssuancesQuery.in('from_location_id', allowedLocationIds)
+    if (chemicalFilter) staffIssuancesQuery = staffIssuancesQuery.eq('chemical_id', parseInt(chemicalFilter))
 
-    // Query 5: Current Stock Levels
+    // ── Query 4: Current Stock Levels ─────────────────────────────────────────
     let stockQuery = supabase
       .from('chemical_stock')
       .select(`
-        id,
-        chemical_id,
-        location_id,
-        current_stock,
-        reserved_stock,
-        last_updated,
-        chemicals(id, name),
-        locations(id, name)
+        id, chemical_id, location_id, current_stock,
+        reserved_stock, minimum_stock, maximum_stock, last_updated,
+        chemicals(id, name, measurement_unit)
       `)
-      .order('location_id', { ascending: true })
+      .order('current_stock', { ascending: false })
 
-    if (location) {
-      stockQuery = stockQuery.eq('location_id', parseInt(location))
-    }
+    if (location) stockQuery = stockQuery.eq('location_id', parseInt(location))
+    else if (allowedLocationIds) stockQuery = stockQuery.in('location_id', allowedLocationIds)
 
-    // Query 6: All locations for filtering
-    const locationsQuery = supabase
-      .from('locations')
-      .select('id, name, type, parent_location_id')
+    // ── Query 5: All accessible locations ─────────────────────────────────────
+    let locationsQuery = supabase
+      .from('qcc_locations')
+      .select('id, name, type')
       .eq('active', true)
       .order('name')
 
-    // Execute all queries in parallel
+    if (allowedLocationIds) locationsQuery = locationsQuery.in('id', allowedLocationIds)
+
+    // ── Query 6: All chemicals ─────────────────────────────────────────────────
+    const chemicalsQuery = supabase
+      .from('chemicals')
+      .select('id, name, measurement_unit')
+      .eq('is_deactivated', false)
+      .order('name')
+
+    // ── Query 7: Legacy locations table (for receipt FK fallback) ─────────────
+    const legacyLocationsQuery = supabase
+      .from('locations')
+      .select('id, name')
+      .eq('active', true)
+
     const [
       { data: receipts, error: receiptsError },
-      { data: confirmations, error: confirmationsError },
       { data: vouchers, error: vouchersError },
       { data: staffIssuances, error: staffIssuancesError },
       { data: stockLevels, error: stockError },
-      { data: allLocations, error: locationsError }
+      { data: allLocations },
+      { data: allChemicals },
+      { data: legacyLocations },
     ] = await Promise.all([
       receiptsQuery,
-      confirmationsQuery,
       vouchersQuery,
       staffIssuancesQuery,
       stockQuery,
-      locationsQuery
+      locationsQuery,
+      chemicalsQuery,
+      legacyLocationsQuery,
     ])
 
-    if (receiptsError) console.error('[v0] Receipts error:', receiptsError)
-    if (confirmationsError) console.error('[v0] Confirmations error:', confirmationsError)
-    if (vouchersError) console.error('[v0] Vouchers error:', vouchersError)
-    if (staffIssuancesError) console.error('[v0] Staff issuances error:', staffIssuancesError)
-    if (stockError) console.error('[v0] Stock error:', stockError)
+    if (receiptsError) console.error('[analytics] Receipts error:', receiptsError.message)
+    if (vouchersError) console.error('[analytics] Vouchers error:', vouchersError.message)
+    if (staffIssuancesError) console.error('[analytics] Staff issuances error:', staffIssuancesError.message)
+    if (stockError) console.error('[analytics] Stock error:', stockError.message)
 
-    // Build unified transaction list
+    // ── Build unified transaction list ────────────────────────────────────────
     const transactions: any[] = []
 
-    // Add receipts as RECEIPT transactions
+    // Build a location lookup map from both location tables
+    const locNameMap = new Map<number, string>()
+    // Legacy locations table (used by chemical_receipts FK)
+    for (const loc of (legacyLocations || [])) {
+      locNameMap.set(loc.id, loc.name)
+    }
+    // qcc_locations takes precedence (used by staff_issuances, vouchers, stock)
+    for (const loc of (allLocations || [])) {
+      locNameMap.set(loc.id, loc.name)
+    }
+
     for (const r of (receipts || [])) {
+      const locName = locNameMap.get(r.location_id) || `Location #${r.location_id}`
       transactions.push({
         id: `receipt-${r.id}`,
         type: 'RECEIPT',
         date: r.receipt_date,
-        chemical: r.chemicals?.name || 'Unknown Chemical',
+        chemical: (r.chemicals as any)?.name || 'Unknown Chemical',
         chemicalId: r.chemical_id,
         quantity: r.number_of_units || 0,
         unit: 'units',
         rate: r.unit_price || 0,
         amount: r.total_cost || 0,
         batchNumber: r.batch_number,
-        location: r.locations?.name || 'Unknown',
+        location: locName,
         locationId: r.location_id,
-        supplier: r.suppliers?.name || 'Unknown Supplier',
-        reference: r.siv_number,
+        supplier: (r.suppliers as any)?.name || 'Unknown Supplier',
+        sivNumber: r.siv_number,
+        fromLocation: (r.suppliers as any)?.name || 'Supplier',
+        toStation: locName,
         status: 'COMPLETED',
-        description: `Received ${r.number_of_units || 0} units from ${r.suppliers?.name || 'supplier'} at ${r.locations?.name || 'location'}`
+        description: `Received from ${(r.suppliers as any)?.name || 'supplier'} at ${locName}`,
       })
     }
 
-    // Add confirmations as INSPECTION transactions
-    for (const c of (confirmations || [])) {
-      transactions.push({
-        id: `inspection-${c.id}`,
-        type: 'INSPECTION',
-        date: c.confirmed_at,
-        department: c.department,
-        remarks: c.remarks,
-        confirmedBy: c.qcc_users?.full_name || 'Unknown',
-        inspectionId: c.inspection_id,
-        status: 'APPROVED',
-        description: `Batch confirmed by ${c.department || 'department'} - ${c.qcc_users?.full_name || 'inspector'}`
-      })
-    }
-
-    // Add staff issuances as ISSUANCE transactions
     for (const si of (staffIssuances || [])) {
+      // Resolve location name from our map since we removed the FK join
+      const fromLocName = locNameMap.get(si.from_location_id) || `Location #${si.from_location_id}`
       transactions.push({
         id: `issuance-${si.id}`,
         type: 'ISSUANCE',
         date: si.issue_date,
-        chemical: si.chemicals?.name || 'Unknown Chemical',
+        chemical: (si.chemicals as any)?.name || 'Unknown Chemical',
         chemicalId: si.chemical_id,
         quantity: si.quantity_issued || 0,
         remaining: si.quantity_remaining || 0,
@@ -215,36 +213,54 @@ export async function GET(req: NextRequest) {
         rate: si.rate || 0,
         amount: si.amount_ghs || 0,
         sivNumber: si.siv_number,
-        fromLocation: si.from_location?.name || 'Unknown Source',
+        fromLocation: fromLocName,
         fromLocationId: si.from_location_id,
-        toStation: si.issue_to_station,
-        issuedTo: si.issued_to?.full_name || 'Unknown Recipient',
-        issuedBy: si.issued_by?.full_name || 'Unknown',
-        status: 'COMPLETED',
-        description: `Issued ${si.quantity_issued || 0} ${si.measurement_unit || 'units'} of ${si.chemicals?.name || 'chemical'} from ${si.from_location?.name || 'store'} to ${si.issue_to_station || 'destination'}`
+        toStation: si.issue_to_station || 'Unknown Destination',
+        status: si.status || 'COMPLETED',
+        description: `Issued ${si.quantity_issued || 0} ${si.measurement_unit || 'units'} of ${(si.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${si.issue_to_station || 'destination'}`,
       })
     }
 
-    // Sort all transactions by date descending
     transactions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
-    // Calculate summary statistics
-    const totalReceived = (receipts || []).reduce((sum, r) => sum + (r.number_of_units || 0), 0)
-    const totalIssued = (staffIssuances || []).reduce((sum, si) => sum + (si.quantity_issued || 0), 0)
-    const currentStock = (stockLevels || []).reduce((sum, s) => sum + (s.current_stock || 0), 0)
-    const reservedStock = (stockLevels || []).reduce((sum, s) => sum + (s.reserved_stock || 0), 0)
 
-    // Group stock by location for location breakdown
+    // ── Summary Stats ─────────────────────────────────────────────────────────
+    const totalReceived = (receipts || []).reduce((s, r) => s + (r.number_of_units || 0), 0)
+    const totalIssued = (staffIssuances || []).reduce((s, si) => s + (si.quantity_issued || 0), 0)
+    const currentStock = (stockLevels || []).reduce((s, st) => s + (st.current_stock || 0), 0)
+    const reservedStock = (stockLevels || []).reduce((s, st) => s + (st.reserved_stock || 0), 0)
+
+    // ── SIV Allocation Summary ────────────────────────────────────────────────
+    // Group vouchers by destination for allocation chart
+    const allocationsByDest: Record<string, { count: number; total_amount: number; vouchers: any[] }> = {}
+    for (const v of (vouchers || [])) {
+      const dest = v.issue_to || v.station || locNameMap.get(v.location_id) || 'Unknown'
+      if (!allocationsByDest[dest]) allocationsByDest[dest] = { count: 0, total_amount: 0, vouchers: [] }
+      allocationsByDest[dest].count++
+      allocationsByDest[dest].total_amount += v.total_amount_ghc || 0
+      allocationsByDest[dest].vouchers.push({
+        id: v.id,
+        voucherNumber: v.voucher_number,
+        issuedAt: v.issued_at,
+        department: v.department,
+        issuedBy: (v.issuer as any)?.full_name,
+        amount: v.total_amount_ghc,
+        stockDeducted: v.stock_deducted,
+      })
+    }
+
+    // ── Stock by location ─────────────────────────────────────────────────────
     const locationStockMap = new Map<number, any>()
     for (const stock of (stockLevels || [])) {
       const locId = stock.location_id
+      const locName = locNameMap.get(locId) || `Location #${locId}`
       if (!locationStockMap.has(locId)) {
         locationStockMap.set(locId, {
           location_id: locId,
-          location_name: stock.locations?.name || 'Unknown',
+          location_name: locName,
           current_stock: 0,
           reserved_stock: 0,
-          chemicals: []
+          chemicals: [],
         })
       }
       const loc = locationStockMap.get(locId)!
@@ -252,68 +268,69 @@ export async function GET(req: NextRequest) {
       loc.reserved_stock += stock.reserved_stock || 0
       loc.chemicals.push({
         chemical_id: stock.chemical_id,
-        chemical_name: stock.chemicals?.name,
+        chemical_name: (stock.chemicals as any)?.name,
+        unit: (stock.chemicals as any)?.measurement_unit,
         current_stock: stock.current_stock,
-        reserved_stock: stock.reserved_stock
+        reserved_stock: stock.reserved_stock,
+        minimum_stock: stock.minimum_stock,
+        maximum_stock: stock.maximum_stock,
       })
     }
 
-    // Calculate issuances BY location (where stock went)
-    const issuancesByDestination = new Map<string, number>()
+    // ── Issuances by destination for top-destinations chart ───────────────────
+    const issuancesByDestination: Record<string, number> = {}
     for (const si of (staffIssuances || [])) {
       const dest = si.issue_to_station || 'Unknown'
-      issuancesByDestination.set(dest, (issuancesByDestination.get(dest) || 0) + (si.quantity_issued || 0))
-    }
-
-    // Calculate issuances FROM location (where stock came from)
-    const issuancesBySource = new Map<string, number>()
-    for (const si of (staffIssuances || [])) {
-      const source = si.from_location?.name || 'Unknown'
-      issuancesBySource.set(source, (issuancesBySource.get(source) || 0) + (si.quantity_issued || 0))
+      issuancesByDestination[dest] = (issuancesByDestination[dest] || 0) + (si.quantity_issued || 0)
     }
 
     return NextResponse.json({
       success: true,
       data: {
         transactions,
+        vouchers: (vouchers || []).map(v => ({
+          id: v.id,
+          voucherNumber: v.voucher_number,
+          issuedAt: v.issued_at,
+          issueTo: v.issue_to,
+          station: v.station,
+          department: v.department,
+          locationId: v.location_id,
+          locationName: locNameMap.get(v.location_id) || v.issue_to || v.station || 'Unknown',
+          totalAmountGhc: v.total_amount_ghc,
+          issuedBy: (v.issuer as any)?.full_name,
+          requisitionId: v.requisition_id,
+          stockDeducted: v.stock_deducted,
+        })),
         summary: {
           totalReceived,
           totalIssuances: totalIssued,
           currentStock,
           reservedStock,
           availableStock: Math.max(0, currentStock - reservedStock),
+          totalVouchers: (vouchers || []).length,
           uniqueChemicals: new Set([
             ...(receipts || []).map(r => r.chemical_id),
-            ...(staffIssuances || []).map(si => si.chemical_id)
+            ...(staffIssuances || []).map(si => si.chemical_id),
           ].filter(Boolean)).size,
           transactionCount: transactions.length,
           receiptCount: (receipts || []).length,
-          inspectionCount: (confirmations || []).length,
           issuanceCount: (staffIssuances || []).length,
           voucherCount: (vouchers || []).length,
-          dateRange: { 
-            from: startDateStr, 
-            to: new Date().toISOString().split('T')[0] 
-          }
+          dateRange: {
+            from: startDateStr,
+            to: new Date().toISOString().split('T')[0],
+          },
         },
         locations: Array.from(locationStockMap.values()),
         allLocations: allLocations || [],
-        issuancesByDestination: Object.fromEntries(issuancesByDestination),
-        issuancesBySource: Object.fromEntries(issuancesBySource),
-        rawCounts: {
-          receipts: (receipts || []).length,
-          confirmations: (confirmations || []).length,
-          vouchers: (vouchers || []).length,
-          staffIssuances: (staffIssuances || []).length,
-          stockRecords: (stockLevels || []).length
-        }
-      }
-    }, { status: 200 })
+        allChemicals: allChemicals || [],
+        allocationsByDest,
+        issuancesByDestination,
+      },
+    })
   } catch (error) {
-    console.error('[v0] Analytics transactions error:', error)
-    return NextResponse.json(
-      { success: false, error: (error as Error).message },
-      { status: 500 }
-    )
+    console.error('[analytics] Fatal error:', error)
+    return NextResponse.json({ success: false, error: (error as Error).message }, { status: 500 })
   }
 }

@@ -10,152 +10,119 @@ function getAdmin() {
 
 /**
  * POST /api/issuance/confirm
- * 
- * Confirms an issuance from chemical_issuances table and updates chemical_stock.
- * This is called when the receiving location confirms receipt of the chemicals.
- * 
- * Request body:
- * {
- *   issuanceId: number,
- *   receivingLocationId: number,
- *   confirmedBy: string (user ID)
- * }
+ *
+ * CONFIRMATION = RECEIPT ACKNOWLEDGMENT ONLY.
+ * Stock quantities are already moved at issuance time (save API).
+ * Confirmation MUST NOT modify any stock values - doing so causes double-counting.
+ *
+ * Lifecycle: Issued → Pending Confirmation → Confirmed
  */
 export async function POST(req: Request) {
   const supabase = getAdmin()
   try {
     const body = await req.json()
-    const { issuanceId, receivingLocationId, confirmedBy } = body
+    const { issuanceId, receivingLocationId, confirmedBy, confirmedByRole } = body
 
-    if (!issuanceId || !receivingLocationId) {
+    if (!issuanceId) {
       return NextResponse.json(
-        { error: 'Missing required fields: issuanceId, receivingLocationId' },
+        { error: 'Missing required field: issuanceId' },
         { status: 400 }
       )
     }
 
-    console.log('[v0] Confirming issuance:', issuanceId, 'at location:', receivingLocationId)
-
-    // 1. Get the issuance record from chemical_issuances
+    // 1. Fetch issuance and guard against double-confirmation (idempotency)
     const { data: issuance, error: fetchErr } = await supabase
       .from('chemical_issuances')
-      .select(`
-        id,
-        chemical_id,
-        number_of_units,
-        confirmed
-      `)
+      .select('id, chemical_id, number_of_units, confirmed, to_location_id, from_location_id, issued_by')
       .eq('id', issuanceId)
       .single()
 
     if (fetchErr || !issuance) {
-      console.error('[v0] Fetch error:', fetchErr)
-      return NextResponse.json(
-        { error: 'Issuance not found' },
-        { status: 404 }
-      )
+      return NextResponse.json({ error: 'Issuance not found' }, { status: 404 })
     }
 
     if (issuance.confirmed) {
-      return NextResponse.json(
-        { error: 'This issuance has already been confirmed' },
-        { status: 400 }
-      )
+      // Idempotent - already confirmed, return success without doing anything
+      return NextResponse.json({
+        success: true,
+        message: 'Issuance was already confirmed',
+        issuanceId,
+        alreadyConfirmed: true,
+      })
     }
 
-    console.log('[v0] Found issuance:', issuance)
-
-    // 2. Update chemical_stock - add to current_stock
-    const chemicalId = issuance.chemical_id
-    const quantityToConfirm = issuance.number_of_units
-
-    if (chemicalId && quantityToConfirm) {
-      // Get current stock record for receiving location
-      const { data: stockRow, error: stockFetchErr } = await supabase
-        .from('chemical_stock')
-        .select('id, current_stock')
-        .eq('chemical_id', chemicalId)
-        .eq('location_id', receivingLocationId)
-        .maybeSingle()
-
-      console.log('[v0] Stock row found:', stockRow, 'fetch error:', stockFetchErr)
-
-      if (stockFetchErr) {
-        console.error('[v0] Error fetching stock:', stockFetchErr)
+    // 2. Role-based access control: only authorised roles can confirm
+    // Regional issuances (from HO-Nsawam to Region) → only Regional Store Keeper
+    // Regional to District/Zone → only District Officer or Zonal Officer
+    if (confirmedByRole) {
+      const allowedRoles = [
+        'Regional Store Keeper',
+        'Regional Storekeeper',
+        'District Store Keeper',
+        'District Storekeeper',
+        'District Officer',
+        'Zonal Officer',
+        'Zonal Head',
+        'Head Office Central Stores Keeper',
+        'Head Office Storekeeper',
+        'Admin',
+      ]
+      const isAllowed = allowedRoles.some(r =>
+        confirmedByRole.toLowerCase().includes(r.toLowerCase())
+      )
+      if (!isAllowed) {
         return NextResponse.json(
-          { error: `Error fetching stock for chemical ${chemicalId}: ${stockFetchErr.message}` },
-          { status: 500 }
+          { error: 'You do not have permission to confirm this issuance' },
+          { status: 403 }
         )
       }
-
-      if (stockRow) {
-        // Add to current_stock
-        const newCurrentStock = (stockRow.current_stock || 0) + quantityToConfirm
-
-        console.log('[v0] Updating stock - adding:', quantityToConfirm, 'new current:', newCurrentStock)
-
-        const { error: updateErr } = await supabase
-          .from('chemical_stock')
-          .update({
-            current_stock: newCurrentStock,
-            last_updated: new Date().toISOString()
-          })
-          .eq('id', stockRow.id)
-
-        if (updateErr) {
-          console.error('[v0] Stock update error:', updateErr)
-          return NextResponse.json(
-            { error: `Error updating stock for chemical ${chemicalId}: ${updateErr.message}` },
-            { status: 500 }
-          )
-        }
-      } else {
-        // Create a new stock record if it doesn't exist
-        console.warn('[v0] No stock record found for chemical', chemicalId, 'at location', receivingLocationId, 'creating new record')
-        const { error: insertErr } = await supabase
-          .from('chemical_stock')
-          .insert({
-            chemical_id: chemicalId,
-            location_id: receivingLocationId,
-            current_stock: quantityToConfirm,
-            last_updated: new Date().toISOString()
-          })
-
-        if (insertErr) {
-          console.error('[v0] Error inserting stock:', insertErr)
-          return NextResponse.json(
-            { error: `Error creating stock record for chemical ${chemicalId}: ${insertErr.message}` },
-            { status: 500 }
-          )
-        }
-      }
     }
 
-    // 3. Update chemical_issuances status to confirmed
-    const { error: updateIssuanceErr } = await supabase
+    // 3. Mark as confirmed ONLY - NO stock changes
+    const timestamp = new Date().toISOString()
+
+    const { error: updateErr } = await supabase
       .from('chemical_issuances')
       .update({
-        confirmed: true
-      })
+        confirmed: true,
+        confirmed_at: timestamp,
+      } as any)
       .eq('id', issuanceId)
 
-    if (updateIssuanceErr) {
-      console.error('[v0] Error updating issuance:', updateIssuanceErr)
+    if (updateErr) {
       return NextResponse.json(
-        { error: `Failed to update issuance status: ${updateIssuanceErr.message}` },
+        { error: `Failed to confirm issuance: ${updateErr.message}` },
         { status: 500 }
       )
     }
 
-    console.log('[v0] Issuance confirmed successfully')
+    // 4. Log the confirmation in issuance_confirmations for audit trail
+    await supabase.from('issuance_confirmations').insert({
+      issuance_id: issuanceId,
+      receiver_id: confirmedBy || null,
+      delivery_location_id: receivingLocationId || issuance.to_location_id || null,
+      confirmed_at: timestamp,
+      notes: `Confirmed by user ${confirmedBy} (role: ${confirmedByRole || 'unknown'})`,
+    } as any)
+
+    // 5. Notify issuer (non-blocking)
+    if (issuance.issued_by) {
+      await supabase.from('authorization_notifications').insert({
+        user_id: issuance.issued_by,
+        title: 'Issuance Confirmed',
+        description: `Receipt of ${issuance.number_of_units} units confirmed at destination location`,
+        type: 'issuance_confirmed',
+        related_issuance_id: issuanceId,
+        read: false,
+      } as any)
+    }
 
     return NextResponse.json({
       success: true,
-      message: 'Issuance confirmed successfully',
-      issuanceId
+      message: 'Issuance confirmed. Stock was already updated at issuance time - no stock changes made.',
+      issuanceId,
     })
   } catch (error: any) {
-    console.error('[v0] Error confirming issuance:', error)
     return NextResponse.json(
       { error: 'Internal server error', details: error.message },
       { status: 500 }

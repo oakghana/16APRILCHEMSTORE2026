@@ -1,9 +1,10 @@
 'use client'
 
-import React, { useState, useEffect, useMemo } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -11,175 +12,346 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Badge } from '@/components/ui/badge'
-import { 
-  AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, 
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-  ComposedChart, Line
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
-import { 
-  ArrowUpRight, ArrowDownLeft, Package, Warehouse, TrendingUp, 
-  Download, RefreshCw, CheckCircle, Clock, AlertTriangle,
-  MapPin, Activity, FileText, BarChart3, Calendar
+import {
+  TrendingUp, TrendingDown, Package, ArrowUpRight, ArrowDownRight,
+  Download, RefreshCw, Search, Filter, Printer, Calendar,
+  ChevronDown, FileSpreadsheet, Layers, MapPin, Activity,
+  CheckCircle2, Clock, AlertTriangle, BarChart3, PieChartIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
+// ── Types ─────────────────────────────────────────────────────────────────────
 interface Transaction {
   id: string
-  type: 'RECEIPT' | 'INSPECTION' | 'ISSUANCE'
+  type: 'RECEIPT' | 'ISSUANCE'
   date: string
   chemical?: string
   quantity?: number
+  unit?: string
+  rate?: number
+  amount?: number
   status: string
-  description: string
   fromLocation?: string
   toStation?: string
   sivNumber?: string
+  issuedTo?: string
+  issuedBy?: string
   [key: string]: any
+}
+
+interface Voucher {
+  id: number
+  voucherNumber: string
+  issuedAt: string
+  issueTo: string
+  station: string
+  department: string
+  locationName: string
+  totalAmountGhc: number
+  issuedBy: string
+  stockDeducted: boolean
 }
 
 interface Analytics {
   transactions: Transaction[]
+  vouchers: Voucher[]
   summary: {
     totalReceived: number
     totalIssuances: number
     currentStock: number
     reservedStock: number
     availableStock: number
+    totalVouchers: number
     uniqueChemicals: number
     transactionCount: number
     receiptCount: number
-    inspectionCount: number
     issuanceCount: number
+    voucherCount: number
+    dateRange: { from: string; to: string }
   }
   locations: any[]
   allLocations: any[]
+  allChemicals: any[]
+  allocationsByDest: Record<string, { count: number; total_amount: number; vouchers: any[] }>
   issuancesByDestination: Record<string, number>
-  issuancesBySource: Record<string, number>
 }
 
-const COLORS = {
-  receipt: '#10b981',
-  inspection: '#3b82f6', 
-  issuance: '#f59e0b',
-  stock: '#8b5cf6',
-  reserved: '#ef4444'
+// ── Colour palette ─────────────────────────────────────────────────────────────
+const COLORS = ['#10b981', '#f59e0b', '#3b82f6', '#8b5cf6', '#ec4899', '#06b6d4']
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function fmtDate(d: string) {
+  return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })
+}
+function fmtShort(d: string) {
+  return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
 }
 
+// ── Stat Card ─────────────────────────────────────────────────────────────────
+function StatCard({
+  label, value, sub, icon: Icon, color = 'primary', trend,
+}: {
+  label: string
+  value: string | number
+  sub?: string
+  icon: React.ElementType
+  color?: 'primary' | 'emerald' | 'amber' | 'red' | 'blue'
+  trend?: 'up' | 'down'
+}) {
+  const iconBg = {
+    primary: 'bg-primary/10 text-primary',
+    emerald: 'bg-emerald-500/10 text-emerald-500',
+    amber: 'bg-amber-500/10 text-amber-500',
+    red: 'bg-red-500/10 text-red-500',
+    blue: 'bg-blue-500/10 text-blue-500',
+  }[color]
+
+  const valColor = {
+    primary: 'text-foreground',
+    emerald: 'text-emerald-600',
+    amber: 'text-amber-600',
+    red: 'text-red-600',
+    blue: 'text-blue-600',
+  }[color]
+
+  return (
+    <Card className="border bg-card hover:shadow-md transition-shadow">
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider truncate">
+              {label}
+            </p>
+            <p className={`text-2xl font-bold mt-1.5 ${valColor}`}>{value}</p>
+            {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
+          </div>
+          <div className={`shrink-0 h-10 w-10 rounded-xl flex items-center justify-center ${iconBg}`}>
+            <Icon className="h-5 w-5" />
+          </div>
+        </div>
+        {trend && (
+          <div className={`flex items-center gap-1 mt-3 text-xs font-medium ${trend === 'up' ? 'text-emerald-600' : 'text-red-500'}`}>
+            {trend === 'up' ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
+            <span>{trend === 'up' ? 'Increase' : 'Decrease'} in period</span>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+// ── Section Header ─────────────────────────────────────────────────────────────
+function SectionHeader({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="flex items-center gap-3 mb-4">
+      <div className="h-px flex-1 bg-border" />
+      <div className="text-center">
+        <h3 className="text-sm font-semibold text-foreground tracking-wide uppercase">{title}</h3>
+        {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+      </div>
+      <div className="h-px flex-1 bg-border" />
+    </div>
+  )
+}
+
+// ── Tooltip styles ─────────────────────────────────────────────────────────────
+const tooltipStyle = {
+  contentStyle: {
+    backgroundColor: 'hsl(var(--card))',
+    border: '1px solid hsl(var(--border))',
+    borderRadius: '8px',
+    fontSize: '12px',
+  },
+  labelStyle: { color: 'hsl(var(--foreground))', fontWeight: 600 },
+}
+
+// ── Main Component ────────────────────────────────────────────────────────────
 export function AnalyticsDashboard() {
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
   const [loading, setLoading] = useState(true)
   const [days, setDays] = useState('30')
-  const [location, setLocation] = useState('')
-  const [activeTab, setActiveTab] = useState('overview')
+  const [locationFilter, setLocationFilter] = useState('')
+  const [chemicalFilter, setChemicalFilter] = useState('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState('all')
+  const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement'>('overview')
+  const [currentUser, setCurrentUser] = useState<any>(null)
+  const printRef = useRef<HTMLDivElement>(null)
 
+  // Load current user from localStorage
   useEffect(() => {
-    fetchAnalytics()
-  }, [days, location])
+    try {
+      const stored = localStorage.getItem('currentUser')
+      if (stored) setCurrentUser(JSON.parse(stored))
+    } catch { /* ignore */ }
+  }, [])
 
-  const fetchAnalytics = async () => {
+  const fetchAnalytics = useCallback(async () => {
     setLoading(true)
     try {
-      const params = new URLSearchParams()
-      params.append('days', days)
-      if (location) params.append('location', location)
+      const params = new URLSearchParams({ days })
+      if (locationFilter) params.append('location', locationFilter)
+      if (chemicalFilter) params.append('chemical', chemicalFilter)
+      if (currentUser?.id) params.append('userId', String(currentUser.id))
 
       const res = await fetch(`/api/analytics/transactions?${params}`)
       const data = await res.json()
-      
       if (data.success) {
         setAnalytics(data.data)
       } else {
         toast.error(data.error || 'Failed to load analytics')
       }
-    } catch (error) {
-      console.error('[v0] Analytics error:', error)
+    } catch (err) {
       toast.error('Failed to load analytics data')
     } finally {
       setLoading(false)
     }
-  }
+  }, [days, locationFilter, chemicalFilter, currentUser])
 
-  const exportReport = async (format: 'csv' | 'pdf') => {
-    if (!analytics) return
-    
-    if (format === 'csv') {
-      const headers = ['Date', 'Type', 'Chemical', 'Quantity', 'From Location', 'To Station', 'Status', 'Description']
-      const rows = analytics.transactions.map(t => [
-        new Date(t.date).toLocaleDateString(),
-        t.type,
-        t.chemical || '-',
-        t.quantity || 0,
-        t.fromLocation || '-',
-        t.toStation || '-',
-        t.status,
-        t.description
-      ])
-      
-      const csv = [headers, ...rows].map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n')
-      const blob = new Blob([csv], { type: 'text/csv' })
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `analytics-report-${new Date().toISOString().split('T')[0]}.csv`
-      a.click()
-      toast.success('Report exported successfully')
-    }
-  }
+  useEffect(() => {
+    if (currentUser !== null) fetchAnalytics()
+  }, [fetchAnalytics, currentUser])
 
-  // Prepare chart data
+  // ── Filtered transactions ────────────────────────────────────────────────
+  const filteredTransactions = useMemo(() => {
+    if (!analytics) return []
+    return analytics.transactions.filter(t => {
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase()
+        if (
+          !t.chemical?.toLowerCase().includes(q) &&
+          !t.fromLocation?.toLowerCase().includes(q) &&
+          !t.toStation?.toLowerCase().includes(q) &&
+          !t.sivNumber?.toLowerCase().includes(q) &&
+          !t.issuedTo?.toLowerCase().includes(q)
+        ) return false
+      }
+      if (typeFilter !== 'all' && t.type !== typeFilter) return false
+      return true
+    })
+  }, [analytics, searchQuery, typeFilter])
+
+  // ── Chart data ───────────────────────────────────────────────────────────
   const chartData = useMemo(() => {
-    if (!analytics) return { daily: [], locationStock: [], typeDistribution: [], sourceFlow: [] }
+    if (!analytics) return { daily: [], locationStock: [], allocationPie: [], destinationBar: [] }
 
-    // Daily transaction data
-    const dailyMap = new Map<string, { date: string; received: number; issued: number; inspected: number }>()
+    // Daily stock movement
+    const dailyMap = new Map<string, { date: string; received: number; issued: number }>()
     analytics.transactions.forEach(t => {
       const date = new Date(t.date).toISOString().split('T')[0]
-      if (!dailyMap.has(date)) {
-        dailyMap.set(date, { date, received: 0, issued: 0, inspected: 0 })
-      }
-      const entry = dailyMap.get(date)!
-      if (t.type === 'RECEIPT') entry.received += t.quantity || 0
-      if (t.type === 'ISSUANCE') entry.issued += t.quantity || 0
-      if (t.type === 'INSPECTION') entry.inspected += 1
+      if (!dailyMap.has(date)) dailyMap.set(date, { date, received: 0, issued: 0 })
+      const e = dailyMap.get(date)!
+      if (t.type === 'RECEIPT') e.received += t.quantity || 0
+      if (t.type === 'ISSUANCE') e.issued += t.quantity || 0
     })
-    const daily = Array.from(dailyMap.values()).sort((a, b) => a.date.localeCompare(b.date)).slice(-30)
+    const daily = Array.from(dailyMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-parseInt(days) > 60 ? -30 : -parseInt(days))
 
-    // Location stock levels
-    const locationStock = analytics.locations.map(loc => ({
-      name: loc.location_name || 'Unknown',
-      current: loc.current_stock || 0,
-      reserved: loc.reserved_stock || 0,
-      available: Math.max(0, (loc.current_stock || 0) - (loc.reserved_stock || 0))
-    })).filter(l => l.current > 0 || l.reserved > 0)
+    // Location stock bar chart
+    const locationStock = analytics.locations
+      .map(loc => ({
+        name: loc.location_name?.split(' ').slice(0, 2).join(' ') || 'Unknown',
+        fullName: loc.location_name || 'Unknown',
+        stock: parseFloat((loc.current_stock || 0).toFixed(1)),
+        reserved: parseFloat((loc.reserved_stock || 0).toFixed(1)),
+      }))
+      .filter(l => l.stock > 0)
+      .sort((a, b) => b.stock - a.stock)
+      .slice(0, 8)
 
-    // Transaction type distribution
-    const typeDistribution = [
-      { name: 'Receipts', value: analytics.summary.receiptCount || 0, fill: COLORS.receipt },
-      { name: 'Inspections', value: analytics.summary.inspectionCount || 0, fill: COLORS.inspection },
-      { name: 'Issuances', value: analytics.summary.issuanceCount || 0, fill: COLORS.issuance }
-    ].filter(t => t.value > 0)
+    // Allocation pie chart from SIV vouchers
+    const allocationPie = Object.entries(analytics.allocationsByDest)
+      .map(([dest, data]) => ({ name: dest, value: data.count, amount: data.total_amount }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6)
 
-    // Source to destination flow
-    const sourceFlow = Object.entries(analytics.issuancesBySource || {}).map(([source, qty]) => ({
-      source,
-      quantity: qty as number
-    })).sort((a, b) => b.quantity - a.quantity).slice(0, 10)
+    // Destination bar for top recipients
+    const destinationBar = Object.entries(analytics.issuancesByDestination)
+      .map(([dest, qty]) => ({
+        name: dest.length > 20 ? dest.slice(0, 18) + '…' : dest,
+        fullName: dest,
+        qty: parseFloat((qty || 0).toFixed(1)),
+      }))
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 8)
 
-    const destFlow = Object.entries(analytics.issuancesByDestination || {}).map(([dest, qty]) => ({
-      destination: dest,
-      quantity: qty as number
-    })).sort((a, b) => b.quantity - a.quantity).slice(0, 10)
+    return { daily, locationStock, allocationPie, destinationBar }
+  }, [analytics, days])
 
-    return { daily, locationStock, typeDistribution, sourceFlow, destFlow }
-  }, [analytics])
+  // ── CSV Export ───────────────────────────────────────────────────────────
+  const exportCSV = () => {
+    if (!analytics) return
+    const headers = ['Date', 'Type', 'Chemical', 'Quantity', 'Unit', 'From', 'To', 'Amount (GHS)', 'Status', 'Reference']
+    const rows = filteredTransactions.map(t => [
+      fmtDate(t.date),
+      t.type,
+      t.chemical || '-',
+      t.quantity ?? 0,
+      t.unit || '-',
+      t.fromLocation || '-',
+      t.toStation || '-',
+      t.amount?.toFixed(2) ?? '0.00',
+      t.status,
+      t.sivNumber || '-',
+    ])
+    const voucherRows = (analytics.vouchers || []).map(v => [
+      fmtDate(v.issuedAt),
+      'SIV',
+      '-',
+      '-',
+      '-',
+      v.locationName || '-',
+      v.issueTo || v.station || '-',
+      (v.totalAmountGhc || 0).toFixed(2),
+      v.stockDeducted ? 'Confirmed' : 'Issued',
+      v.voucherNumber || '-',
+    ])
+    const csv = [headers, ...rows, ...voucherRows]
+      .map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(','))
+      .join('\n')
+    const blob = new Blob([csv], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `chemstore-analytics-${new Date().toISOString().split('T')[0]}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success('CSV exported successfully')
+  }
 
+  const handlePrint = () => { window.print(); toast.success('Print dialog opened') }
+
+  // ── Status badge ─────────────────────────────────────────────────────────
+  const StatusBadge = ({ status }: { status: string }) => {
+    const s = status?.toLowerCase()
+    if (s === 'confirmed' || s === 'completed' || s === 'approved')
+      return <Badge className="bg-emerald-500/15 text-emerald-600 border-emerald-500/20 text-xs font-medium">Confirmed</Badge>
+    if (s === 'pending' || s === 'issued')
+      return <Badge className="bg-amber-500/15 text-amber-600 border-amber-500/20 text-xs font-medium">Pending</Badge>
+    if (s === 'rejected' || s === 'cancelled')
+      return <Badge className="bg-red-500/15 text-red-600 border-red-500/20 text-xs font-medium">Rejected</Badge>
+    return <Badge variant="outline" className="text-xs">{status || 'N/A'}</Badge>
+  }
+
+  // ── Loading ───────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-4 border-emerald-500 border-t-transparent mx-auto mb-6"></div>
-          <p className="text-slate-400 text-lg">Loading analytics...</p>
+      <div className="flex items-center justify-center py-24">
+        <div className="text-center space-y-3">
+          <div className="h-10 w-10 rounded-full border-2 border-primary border-t-transparent animate-spin mx-auto" />
+          <p className="text-sm text-muted-foreground">Loading analytics&hellip;</p>
         </div>
       </div>
     )
@@ -187,562 +359,619 @@ export function AnalyticsDashboard() {
 
   if (!analytics) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-center justify-center p-4">
-        <Card className="w-full max-w-md bg-slate-800/80 border-slate-700">
-          <CardHeader>
-            <CardTitle className="text-white">No Data Available</CardTitle>
-            <CardDescription className="text-slate-400">
-              No transactions found for the selected period. Try adjusting your filters.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+      <div className="flex items-center justify-center py-24">
+        <div className="text-center space-y-3">
+          <BarChart3 className="h-12 w-12 text-muted-foreground/40 mx-auto" />
+          <p className="text-muted-foreground">No data available for the selected period.</p>
+          <Button size="sm" variant="outline" onClick={fetchAnalytics}>
+            <RefreshCw className="h-4 w-4 mr-2" /> Retry
+          </Button>
+        </div>
       </div>
     )
   }
 
-  const { summary, transactions, allLocations } = analytics
+  const { summary } = analytics
+  const netChange = summary.totalReceived - summary.totalIssuances
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-      <div className="max-w-[1600px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        
-        {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-white tracking-tight">
-              Stock Analytics
-            </h1>
-            <p className="text-slate-400 mt-2">
-              Complete transaction tracking: Receipt → Inspection → Issuance
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={fetchAnalytics}
-              className="bg-slate-800 border-slate-600 text-white hover:bg-slate-700"
-            >
-              <RefreshCw className="h-4 w-4 mr-2" />
-              Refresh
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => exportReport('csv')}
-              className="bg-emerald-600 border-emerald-500 text-white hover:bg-emerald-700"
-            >
-              <Download className="h-4 w-4 mr-2" />
-              Export CSV
-            </Button>
-          </div>
+    <div ref={printRef} className="space-y-6 print:space-y-4">
+
+      {/* ── Header ──────────────────────────────────────────────────────────── */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between print:hidden">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-foreground">Analytics</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            {summary.dateRange.from} &mdash; {summary.dateRange.to}
+            {currentUser && <span className="ml-2 text-xs text-muted-foreground/70">({currentUser.full_name || currentUser.name})</span>}
+          </p>
         </div>
 
-        {/* Filters */}
-        <Card className="bg-slate-800/50 border-slate-700 backdrop-blur">
-          <CardContent className="p-4">
-            <div className="flex flex-col sm:flex-row gap-4">
-              <div className="flex-1">
-                <label className="text-xs font-medium text-slate-400 mb-2 block uppercase tracking-wider">
-                  Time Period
-                </label>
-                <Select value={days} onValueChange={setDays}>
-                  <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
-                    <Calendar className="h-4 w-4 mr-2 text-slate-400" />
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-slate-800 border-slate-700">
-                    <SelectItem value="7">Last 7 days</SelectItem>
-                    <SelectItem value="30">Last 30 days</SelectItem>
-                    <SelectItem value="60">Last 60 days</SelectItem>
-                    <SelectItem value="90">Last 90 days</SelectItem>
-                    <SelectItem value="365">Last year</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex-1">
-                <label className="text-xs font-medium text-slate-400 mb-2 block uppercase tracking-wider">
-                  Location Filter
-                </label>
-                <Select value={location} onValueChange={setLocation}>
-                  <SelectTrigger className="bg-slate-700/50 border-slate-600 text-white">
-                    <MapPin className="h-4 w-4 mr-2 text-slate-400" />
-                    <SelectValue placeholder="All Locations" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-slate-800 border-slate-700 max-h-60">
-                    <SelectItem value="">All Locations</SelectItem>
-                    {allLocations.map(loc => (
-                      <SelectItem key={loc.id} value={loc.id.toString()}>
-                        {loc.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Date range */}
+          <Select value={days} onValueChange={setDays}>
+            <SelectTrigger className="w-[130px] h-9 text-sm">
+              <Calendar className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="7">Last 7 days</SelectItem>
+              <SelectItem value="30">Last 30 days</SelectItem>
+              <SelectItem value="60">Last 60 days</SelectItem>
+              <SelectItem value="90">Last 3 months</SelectItem>
+              <SelectItem value="180">Last 6 months</SelectItem>
+            </SelectContent>
+          </Select>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <KPICard
-            icon={<Package className="h-5 w-5" />}
-            label="Current Stock"
-            value={summary.currentStock.toLocaleString()}
-            subtitle="Total units in system"
-            color="emerald"
-            trend={summary.totalReceived > summary.totalIssuances ? 'up' : 'down'}
-          />
-          <KPICard
-            icon={<ArrowUpRight className="h-5 w-5" />}
-            label="Total Received"
-            value={summary.totalReceived.toLocaleString()}
-            subtitle={`${summary.receiptCount} receipts`}
-            color="blue"
-          />
-          <KPICard
-            icon={<ArrowDownLeft className="h-5 w-5" />}
-            label="Total Issued"
-            value={summary.totalIssuances.toLocaleString()}
-            subtitle={`${summary.issuanceCount} issuances`}
-            color="amber"
-          />
-          <KPICard
-            icon={<Warehouse className="h-5 w-5" />}
-            label="Available Stock"
-            value={summary.availableStock.toLocaleString()}
-            subtitle={`${summary.reservedStock.toLocaleString()} reserved`}
-            color="purple"
+          {/* Export */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-9">
+                <Download className="h-3.5 w-3.5 mr-1.5" />
+                Export
+                <ChevronDown className="h-3.5 w-3.5 ml-1" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={exportCSV}>
+                <FileSpreadsheet className="h-4 w-4 mr-2" /> Export CSV
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handlePrint}>
+                <Printer className="h-4 w-4 mr-2" /> Print Report
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Refresh */}
+          <Button variant="outline" size="sm" className="h-9 w-9 p-0" onClick={fetchAnalytics}>
+            <RefreshCw className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </div>
+
+      {/* ── Filter Bar ──────────────────────────────────────────────────────── */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center print:hidden">
+        <div className="relative flex-1 max-w-xs">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search transactions…"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            className="pl-9 h-9 text-sm bg-background"
           />
         </div>
 
-        {/* Main Content Tabs */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="bg-slate-800/50 border border-slate-700 p-1 w-full grid grid-cols-4">
-            <TabsTrigger 
-              value="overview" 
-              className="data-[state=active]:bg-emerald-600 data-[state=active]:text-white text-slate-400"
-            >
-              <Activity className="h-4 w-4 mr-2 hidden sm:inline" />
-              Overview
-            </TabsTrigger>
-            <TabsTrigger 
-              value="locations"
-              className="data-[state=active]:bg-emerald-600 data-[state=active]:text-white text-slate-400"
-            >
-              <MapPin className="h-4 w-4 mr-2 hidden sm:inline" />
-              Locations
-            </TabsTrigger>
-            <TabsTrigger 
-              value="flow"
-              className="data-[state=active]:bg-emerald-600 data-[state=active]:text-white text-slate-400"
-            >
-              <TrendingUp className="h-4 w-4 mr-2 hidden sm:inline" />
-              Stock Flow
-            </TabsTrigger>
-            <TabsTrigger 
-              value="transactions"
-              className="data-[state=active]:bg-emerald-600 data-[state=active]:text-white text-slate-400"
-            >
-              <FileText className="h-4 w-4 mr-2 hidden sm:inline" />
-              Transactions
-            </TabsTrigger>
-          </TabsList>
+        <Select value={locationFilter} onValueChange={setLocationFilter}>
+          <SelectTrigger className="h-9 w-[170px] text-sm">
+            <MapPin className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+            <SelectValue placeholder="All Locations" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">All Locations</SelectItem>
+            {(analytics.allLocations || []).map((loc: any) => (
+              <SelectItem key={loc.id} value={String(loc.id)}>{loc.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
 
-          {/* Overview Tab */}
-          <TabsContent value="overview" className="space-y-6">
-            <div className="grid lg:grid-cols-2 gap-6">
-              {/* Daily Movement Chart */}
-              <Card className="bg-slate-800/50 border-slate-700">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-white">Daily Stock Movement</CardTitle>
-                  <CardDescription className="text-slate-400">
-                    Receipts vs Issuances over time
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={300}>
-                    <ComposedChart data={chartData.daily}>
+        <Select value={chemicalFilter} onValueChange={setChemicalFilter}>
+          <SelectTrigger className="h-9 w-[160px] text-sm">
+            <Layers className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+            <SelectValue placeholder="All Chemicals" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">All Chemicals</SelectItem>
+            {(analytics.allChemicals || []).map((c: any) => (
+              <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="h-9 w-[140px] text-sm">
+            <Filter className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Types</SelectItem>
+            <SelectItem value="RECEIPT">Receipts</SelectItem>
+            <SelectItem value="ISSUANCE">Issuances</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* ── KPI Cards ───────────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Current Stock"
+          value={summary.currentStock.toLocaleString()}
+          sub={`${summary.uniqueChemicals} chemicals`}
+          icon={Package}
+          color="primary"
+        />
+        <StatCard
+          label="Total Received"
+          value={`+${summary.totalReceived.toLocaleString()}`}
+          sub={`${summary.receiptCount} receipt${summary.receiptCount !== 1 ? 's' : ''}`}
+          icon={ArrowUpRight}
+          color="emerald"
+          trend="up"
+        />
+        <StatCard
+          label="Total Issued"
+          value={`-${summary.totalIssuances.toLocaleString()}`}
+          sub={`${summary.issuanceCount} issuance${summary.issuanceCount !== 1 ? 's' : ''}`}
+          icon={ArrowDownRight}
+          color="amber"
+        />
+        <StatCard
+          label="SIV Vouchers"
+          value={summary.voucherCount}
+          sub={`Net: ${netChange >= 0 ? '+' : ''}${netChange.toLocaleString()}`}
+          icon={Activity}
+          color={netChange >= 0 ? 'emerald' : 'red'}
+          trend={netChange >= 0 ? 'up' : 'down'}
+        />
+      </div>
+
+      {/* ── View Tabs ───────────────────────────────────────────────────────── */}
+      <div className="flex gap-1 p-1 bg-muted/50 rounded-lg w-fit print:hidden">
+        {(['overview', 'allocations', 'movement'] as const).map(v => (
+          <button
+            key={v}
+            onClick={() => setActiveView(v)}
+            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors capitalize ${
+              activeView === v
+                ? 'bg-background text-foreground shadow-sm'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {v === 'overview' ? 'Overview' : v === 'allocations' ? 'SIV Allocations' : 'Stock Movement'}
+          </button>
+        ))}
+      </div>
+
+      {/* ══ OVERVIEW TAB ═══════════════════════════════════════════════════════ */}
+      {activeView === 'overview' && (
+        <div className="space-y-6">
+
+          {/* Charts row */}
+          <div className="grid lg:grid-cols-3 gap-5">
+
+            {/* Stock Movement Area Chart */}
+            <Card className="lg:col-span-2 border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-sm font-semibold">Stock Movement</CardTitle>
+                    <p className="text-xs text-muted-foreground mt-0.5">Daily receipts vs issuances</p>
+                  </div>
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />Received</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-500 inline-block" />Issued</span>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.daily.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <AreaChart data={chartData.daily} margin={{ left: -10, right: 10 }}>
                       <defs>
-                        <linearGradient id="gradReceived" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={COLORS.receipt} stopOpacity={0.3}/>
-                          <stop offset="95%" stopColor={COLORS.receipt} stopOpacity={0}/>
+                        <linearGradient id="gRec" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
+                          <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
                         </linearGradient>
-                        <linearGradient id="gradIssued" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={COLORS.issuance} stopOpacity={0.3}/>
-                          <stop offset="95%" stopColor={COLORS.issuance} stopOpacity={0}/>
+                        <linearGradient id="gIss" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
+                          <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                      <XAxis 
-                        dataKey="date" 
-                        stroke="#64748b"
-                        tickFormatter={(v) => new Date(v).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-                        fontSize={11}
-                      />
-                      <YAxis stroke="#64748b" fontSize={11} />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: '#1e293b', 
-                          border: '1px solid #475569', 
-                          borderRadius: '8px',
-                          color: '#fff'
-                        }} 
-                        labelFormatter={(v) => new Date(v).toLocaleDateString()}
-                      />
-                      <Legend />
-                      <Area 
-                        type="monotone" 
-                        dataKey="received" 
-                        name="Received"
-                        stroke={COLORS.receipt} 
-                        fill="url(#gradReceived)" 
-                        strokeWidth={2}
-                      />
-                      <Area 
-                        type="monotone" 
-                        dataKey="issued" 
-                        name="Issued"
-                        stroke={COLORS.issuance} 
-                        fill="url(#gradIssued)" 
-                        strokeWidth={2}
-                      />
-                      <Line 
-                        type="monotone" 
-                        dataKey="inspected" 
-                        name="Inspections"
-                        stroke={COLORS.inspection} 
-                        strokeWidth={2}
-                        dot={false}
-                      />
-                    </ComposedChart>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                      <XAxis dataKey="date" tickFormatter={fmtShort} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <Tooltip {...tooltipStyle} labelFormatter={v => fmtDate(v as string)} />
+                      <Area type="monotone" dataKey="received" name="Received" stroke="#10b981" fill="url(#gRec)" strokeWidth={2} dot={false} />
+                      <Area type="monotone" dataKey="issued" name="Issued" stroke="#f59e0b" fill="url(#gIss)" strokeWidth={2} dot={false} />
+                    </AreaChart>
                   </ResponsiveContainer>
-                </CardContent>
-              </Card>
-
-              {/* Transaction Type Distribution */}
-              <Card className="bg-slate-800/50 border-slate-700">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-white">Transaction Distribution</CardTitle>
-                  <CardDescription className="text-slate-400">
-                    Breakdown by transaction type
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-center justify-center">
-                  <ResponsiveContainer width="100%" height={300}>
-                    <PieChart>
-                      <Pie 
-                        data={chartData.typeDistribution} 
-                        cx="50%" 
-                        cy="50%" 
-                        innerRadius={60}
-                        outerRadius={100} 
-                        paddingAngle={2}
-                        dataKey="value"
-                        label={({ name, value, percent }) => `${name}: ${value} (${(percent * 100).toFixed(0)}%)`}
-                        labelLine={false}
-                      >
-                        {chartData.typeDistribution.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.fill} />
-                        ))}
-                      </Pie>
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: '#1e293b', 
-                          border: '1px solid #475569', 
-                          borderRadius: '8px' 
-                        }} 
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          {/* Locations Tab */}
-          <TabsContent value="locations" className="space-y-6">
-            <Card className="bg-slate-800/50 border-slate-700">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg text-white">Stock Levels by Location</CardTitle>
-                <CardDescription className="text-slate-400">
-                  Current stock distribution across all locations
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <ResponsiveContainer width="100%" height={400}>
-                  <BarChart 
-                    data={chartData.locationStock} 
-                    layout="vertical"
-                    margin={{ left: 120 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis type="number" stroke="#64748b" />
-                    <YAxis 
-                      type="category" 
-                      dataKey="name" 
-                      stroke="#64748b" 
-                      width={110}
-                      tick={{ fontSize: 11 }}
-                    />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: '#1e293b', 
-                        border: '1px solid #475569', 
-                        borderRadius: '8px' 
-                      }} 
-                    />
-                    <Legend />
-                    <Bar dataKey="current" name="Current Stock" fill={COLORS.receipt} radius={[0, 4, 4, 0]} />
-                    <Bar dataKey="reserved" name="Reserved" fill={COLORS.reserved} radius={[0, 4, 4, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            {/* Location Cards Grid */}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {chartData.locationStock.map((loc, idx) => (
-                <Card key={idx} className="bg-slate-800/50 border-slate-700">
-                  <CardContent className="p-4">
-                    <div className="flex items-start justify-between mb-3">
-                      <h3 className="font-semibold text-white text-sm truncate pr-2">{loc.name}</h3>
-                      <Badge 
-                        variant={loc.current > 0 ? 'default' : 'secondary'}
-                        className={loc.current > 0 ? 'bg-emerald-600' : 'bg-slate-600'}
-                      >
-                        {loc.current > 0 ? 'Active' : 'Empty'}
-                      </Badge>
-                    </div>
-                    <div className="space-y-2 text-sm">
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Current:</span>
-                        <span className="text-white font-medium">{loc.current.toLocaleString()}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-400">Reserved:</span>
-                        <span className="text-amber-400 font-medium">{loc.reserved.toLocaleString()}</span>
-                      </div>
-                      <div className="flex justify-between border-t border-slate-700 pt-2 mt-2">
-                        <span className="text-slate-400">Available:</span>
-                        <span className="text-emerald-400 font-bold">{loc.available.toLocaleString()}</span>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </TabsContent>
-
-          {/* Stock Flow Tab */}
-          <TabsContent value="flow" className="space-y-6">
-            <div className="grid lg:grid-cols-2 gap-6">
-              {/* Issuances BY Source */}
-              <Card className="bg-slate-800/50 border-slate-700">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-white flex items-center gap-2">
-                    <ArrowDownLeft className="h-5 w-5 text-amber-500" />
-                    Stock Issued FROM (Source Stores)
-                  </CardTitle>
-                  <CardDescription className="text-slate-400">
-                    Where stock is being issued from
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={chartData.sourceFlow} layout="vertical" margin={{ left: 100 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                      <XAxis type="number" stroke="#64748b" />
-                      <YAxis 
-                        type="category" 
-                        dataKey="source" 
-                        stroke="#64748b" 
-                        width={95}
-                        tick={{ fontSize: 10 }}
-                      />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: '#1e293b', 
-                          border: '1px solid #475569', 
-                          borderRadius: '8px' 
-                        }} 
-                      />
-                      <Bar dataKey="quantity" name="Qty Issued" fill={COLORS.issuance} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
-
-              {/* Issuances TO Destination */}
-              <Card className="bg-slate-800/50 border-slate-700">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg text-white flex items-center gap-2">
-                    <ArrowUpRight className="h-5 w-5 text-emerald-500" />
-                    Stock Issued TO (Destinations)
-                  </CardTitle>
-                  <CardDescription className="text-slate-400">
-                    Where stock is being sent to
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ResponsiveContainer width="100%" height={300}>
-                    <BarChart data={chartData.destFlow} layout="vertical" margin={{ left: 100 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                      <XAxis type="number" stroke="#64748b" />
-                      <YAxis 
-                        type="category" 
-                        dataKey="destination" 
-                        stroke="#64748b" 
-                        width={95}
-                        tick={{ fontSize: 10 }}
-                      />
-                      <Tooltip 
-                        contentStyle={{ 
-                          backgroundColor: '#1e293b', 
-                          border: '1px solid #475569', 
-                          borderRadius: '8px' 
-                        }} 
-                      />
-                      <Bar dataKey="quantity" name="Qty Received" fill={COLORS.receipt} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </CardContent>
-              </Card>
-            </div>
-          </TabsContent>
-
-          {/* Transactions Tab */}
-          <TabsContent value="transactions" className="space-y-6">
-            <Card className="bg-slate-800/50 border-slate-700">
-              <CardHeader className="pb-4">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-lg text-white">Transaction History</CardTitle>
-                    <CardDescription className="text-slate-400">
-                      All stock movements linked: Receipt → Inspection → Issuance
-                    </CardDescription>
+                ) : (
+                  <div className="flex items-center justify-center h-[220px] text-muted-foreground text-sm">
+                    No movement data in this period
                   </div>
-                  <Badge variant="outline" className="border-slate-600 text-slate-300 w-fit">
-                    {transactions.length} transactions
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-700">
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">Date</th>
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">Type</th>
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">Chemical</th>
-                        <th className="text-right py-3 px-4 text-slate-400 font-medium">Qty</th>
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">From</th>
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">To</th>
-                        <th className="text-left py-3 px-4 text-slate-400 font-medium">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {transactions.slice(0, 50).map(t => (
-                        <tr key={t.id} className="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
-                          <td className="py-3 px-4 text-slate-300">
-                            {new Date(t.date).toLocaleDateString('en-GB', { 
-                              day: '2-digit', 
-                              month: 'short', 
-                              year: '2-digit' 
-                            })}
-                          </td>
-                          <td className="py-3 px-4">
-                            <Badge 
-                              className={
-                                t.type === 'RECEIPT' ? 'bg-emerald-600/20 text-emerald-400 border-emerald-600/30' :
-                                t.type === 'INSPECTION' ? 'bg-blue-600/20 text-blue-400 border-blue-600/30' :
-                                'bg-amber-600/20 text-amber-400 border-amber-600/30'
-                              }
-                              variant="outline"
-                            >
-                              {t.type}
-                            </Badge>
-                          </td>
-                          <td className="py-3 px-4 text-white font-medium max-w-[200px] truncate">
-                            {t.chemical || t.department || '-'}
-                          </td>
-                          <td className="py-3 px-4 text-right text-white font-medium">
-                            {t.quantity ? t.quantity.toLocaleString() : '-'}
-                          </td>
-                          <td className="py-3 px-4 text-slate-400 max-w-[150px] truncate">
-                            {t.fromLocation || t.location || '-'}
-                          </td>
-                          <td className="py-3 px-4 text-slate-400 max-w-[150px] truncate">
-                            {t.toStation || t.issuedTo || '-'}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              {t.status === 'COMPLETED' || t.status === 'APPROVED' ? (
-                                <CheckCircle className="h-4 w-4 text-emerald-500" />
-                              ) : t.status === 'PENDING' ? (
-                                <Clock className="h-4 w-4 text-amber-500" />
-                              ) : (
-                                <AlertTriangle className="h-4 w-4 text-red-500" />
-                              )}
-                              <span className="text-slate-300 text-xs">{t.status}</span>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {transactions.length > 50 && (
-                  <p className="text-sm text-slate-500 mt-4 text-center">
-                    Showing 50 of {transactions.length} transactions. Export CSV for full data.
-                  </p>
                 )}
               </CardContent>
             </Card>
-          </TabsContent>
-        </Tabs>
-      </div>
+
+            {/* Stock by Location */}
+            <Card className="border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold">Stock by Location</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Top locations by current stock</p>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.locationStock.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <BarChart data={chartData.locationStock} layout="vertical" margin={{ left: 4, right: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <Tooltip {...tooltipStyle} formatter={(v, _, p) => [v, p.payload.fullName]} />
+                      <Bar dataKey="stock" name="Stock" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[220px] text-muted-foreground text-sm">
+                    No stock data available
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Recent Transactions Table */}
+          <Card className="border">
+            <CardHeader className="pb-3 px-5 pt-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-sm font-semibold">Recent Transactions</CardTitle>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Showing {Math.min(filteredTransactions.length, 25)} of {filteredTransactions.length}
+                  </p>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/40">
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Date</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Type</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Qty</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">From</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden lg:table-cell">To</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Status</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden xl:table-cell">Reference</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTransactions.slice(0, 25).map((t, i) => (
+                      <tr key={t.id || i} className="border-b hover:bg-muted/30 transition-colors">
+                        <td className="p-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(t.date)}</td>
+                        <td className="p-3">
+                          <Badge
+                            variant="outline"
+                            className={`text-xs font-medium ${
+                              t.type === 'RECEIPT'
+                                ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                            }`}
+                          >
+                            {t.type}
+                          </Badge>
+                        </td>
+                        <td className="p-3 font-medium max-w-[140px] truncate">{t.chemical || '-'}</td>
+                        <td className="p-3 text-right font-mono text-xs">{t.quantity?.toLocaleString() ?? '-'} <span className="text-muted-foreground">{t.unit || ''}</span></td>
+                        <td className="p-3 text-xs text-muted-foreground hidden md:table-cell max-w-[120px] truncate">{t.fromLocation || '-'}</td>
+                        <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell max-w-[120px] truncate">{t.toStation || '-'}</td>
+                        <td className="p-3"><StatusBadge status={t.status} /></td>
+                        <td className="p-3 text-xs text-muted-foreground hidden xl:table-cell font-mono">{t.sivNumber || '-'}</td>
+                      </tr>
+                    ))}
+                    {filteredTransactions.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="p-10 text-center text-sm text-muted-foreground">
+                          No transactions match your filters
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ══ SIV ALLOCATIONS TAB ════════════════════════════════════════════════ */}
+      {activeView === 'allocations' && (
+        <div className="space-y-6">
+
+          {/* Allocation KPIs */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Total Vouchers" value={analytics.vouchers.length} sub="Store Issue Vouchers" icon={FileSpreadsheet} color="primary" />
+            <StatCard
+              label="Confirmed"
+              value={analytics.vouchers.filter(v => v.stockDeducted).length}
+              sub="Stock deducted"
+              icon={CheckCircle2}
+              color="emerald"
+            />
+            <StatCard
+              label="Pending"
+              value={analytics.vouchers.filter(v => !v.stockDeducted).length}
+              sub="Awaiting confirmation"
+              icon={Clock}
+              color="amber"
+            />
+            <StatCard
+              label="Destinations"
+              value={Object.keys(analytics.allocationsByDest).length}
+              sub="Unique recipients"
+              icon={MapPin}
+              color="blue"
+            />
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-5">
+            {/* Allocation Pie */}
+            <Card className="border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold">Allocations by Destination</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Share of SIV vouchers per recipient</p>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.allocationPie.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <PieChart>
+                      <Pie
+                        data={chartData.allocationPie}
+                        cx="50%"
+                        cy="45%"
+                        innerRadius={60}
+                        outerRadius={100}
+                        paddingAngle={3}
+                        dataKey="value"
+                        label={({ name, percent }) => `${name.length > 14 ? name.slice(0, 12) + '…' : name} (${(percent * 100).toFixed(0)}%)`}
+                        labelLine={false}
+                      >
+                        {chartData.allocationPie.map((_, idx) => (
+                          <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip {...tooltipStyle} formatter={(v, n, p) => [`${v} voucher(s) | GHS ${(p.payload.amount || 0).toFixed(2)}`, n]} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-[260px] gap-3 text-muted-foreground">
+                    <PieChartIcon className="h-10 w-10 text-muted-foreground/30" />
+                    <p className="text-sm">No SIV allocation data in this period</p>
+                    <p className="text-xs text-center max-w-[240px]">
+                      SIV vouchers issued to Ashanti and Head Office will appear here once created within the selected date range.
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Top Recipients Bar */}
+            <Card className="border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold">Top Issue Recipients</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Quantity issued by destination</p>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.destinationBar.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={260}>
+                    <BarChart data={chartData.destinationBar} layout="vertical" margin={{ left: 4, right: 16 }}>
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <YAxis type="category" dataKey="name" width={85} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <Tooltip {...tooltipStyle} formatter={(v, _, p) => [v, p.payload.fullName]} />
+                      <Bar dataKey="qty" name="Qty Issued" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[260px] text-muted-foreground text-sm">
+                    No issuance data available
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* SIV Vouchers Table */}
+          <Card className="border">
+            <CardHeader className="pb-3 px-5 pt-4">
+              <CardTitle className="text-sm font-semibold">Store Issue Vouchers (SIV)</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">{analytics.vouchers.length} voucher(s) in period</p>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/40">
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Voucher #</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Date</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Issued To</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">Department</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden lg:table-cell">From Location</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Amount (GHS)</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Status</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden xl:table-cell">Issued By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.vouchers.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="p-10 text-center text-sm text-muted-foreground">
+                          <div className="flex flex-col items-center gap-2">
+                            <AlertTriangle className="h-8 w-8 text-muted-foreground/30" />
+                            <p>No SIV vouchers found in this period.</p>
+                            <p className="text-xs text-muted-foreground/70">Try widening the date range (e.g. Last 60 days).</p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    {analytics.vouchers.map((v, i) => (
+                      <tr key={v.id || i} className="border-b hover:bg-muted/30 transition-colors">
+                        <td className="p-3 font-mono text-xs font-medium text-primary">{v.voucherNumber || `SIV-${v.id}`}</td>
+                        <td className="p-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(v.issuedAt)}</td>
+                        <td className="p-3 font-medium text-xs max-w-[140px] truncate">{v.issueTo || v.station || 'N/A'}</td>
+                        <td className="p-3 text-xs text-muted-foreground hidden md:table-cell">{v.department || '-'}</td>
+                        <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell">{v.locationName || '-'}</td>
+                        <td className="p-3 text-right font-mono text-xs">
+                          {v.totalAmountGhc ? `GHS ${v.totalAmountGhc.toFixed(2)}` : '-'}
+                        </td>
+                        <td className="p-3">
+                          <Badge
+                            className={`text-xs font-medium ${
+                              v.stockDeducted
+                                ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/20'
+                                : 'bg-amber-500/15 text-amber-600 border-amber-500/20'
+                            }`}
+                          >
+                            {v.stockDeducted ? 'Confirmed' : 'Issued'}
+                          </Badge>
+                        </td>
+                        <td className="p-3 text-xs text-muted-foreground hidden xl:table-cell">{v.issuedBy || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ══ STOCK MOVEMENT TAB ═════════════════════════════════════════════════ */}
+      {activeView === 'movement' && (
+        <div className="space-y-6">
+
+          {/* Chemical stock breakdown */}
+          <div className="grid lg:grid-cols-2 gap-5">
+
+            {/* Stock levels per location */}
+            <Card className="border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold">Stock Levels by Location</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Current stock vs reserved</p>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.locationStock.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <BarChart data={chartData.locationStock} margin={{ left: -10, right: 10 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                      <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <Tooltip {...tooltipStyle} formatter={(v, n, p) => [v, n === 'stock' ? p.payload.fullName + ' — Available' : p.payload.fullName + ' — Reserved']} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Bar dataKey="stock" name="Available" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="reserved" name="Reserved" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[280px] text-muted-foreground text-sm">
+                    No stock data available
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Movement timeline area */}
+            <Card className="border">
+              <CardHeader className="pb-2 pt-4 px-5">
+                <CardTitle className="text-sm font-semibold">Movement Timeline</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Daily volume flow over period</p>
+              </CardHeader>
+              <CardContent className="px-2 pb-4">
+                {chartData.daily.length > 0 ? (
+                  <ResponsiveContainer width="100%" height={280}>
+                    <AreaChart data={chartData.daily} margin={{ left: -10, right: 10 }}>
+                      <defs>
+                        <linearGradient id="gRecM" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="gIssM" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
+                      <XAxis dataKey="date" tickFormatter={fmtShort} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
+                      <Tooltip {...tooltipStyle} labelFormatter={v => fmtDate(v as string)} />
+                      <Legend wrapperStyle={{ fontSize: 11 }} />
+                      <Area type="monotone" dataKey="received" name="Received" stroke="#10b981" fill="url(#gRecM)" strokeWidth={2} dot={false} />
+                      <Area type="monotone" dataKey="issued" name="Issued" stroke="#f59e0b" fill="url(#gIssM)" strokeWidth={2} dot={false} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="flex items-center justify-center h-[280px] text-muted-foreground text-sm">
+                    No movement data in this period
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Location stock detail table */}
+          <Card className="border">
+            <CardHeader className="pb-3 px-5 pt-4">
+              <CardTitle className="text-sm font-semibold">Stock Detail by Location</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">{analytics.locations.length} location(s)</p>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/40">
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Location</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Current Stock</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Reserved</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Available</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">Chemicals</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.locations.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="p-10 text-center text-sm text-muted-foreground">
+                          No stock records found
+                        </td>
+                      </tr>
+                    )}
+                    {analytics.locations.sort((a, b) => b.current_stock - a.current_stock).map((loc, i) => (
+                      <tr key={loc.location_id || i} className="border-b hover:bg-muted/30 transition-colors">
+                        <td className="p-3 font-medium text-sm">{loc.location_name}</td>
+                        <td className="p-3 text-right font-mono text-sm">{(loc.current_stock || 0).toLocaleString()}</td>
+                        <td className="p-3 text-right font-mono text-sm text-amber-600">{(loc.reserved_stock || 0).toLocaleString()}</td>
+                        <td className="p-3 text-right font-mono text-sm text-emerald-600">
+                          {Math.max(0, (loc.current_stock || 0) - (loc.reserved_stock || 0)).toLocaleString()}
+                        </td>
+                        <td className="p-3 hidden md:table-cell">
+                          <div className="flex flex-wrap gap-1">
+                            {(loc.chemicals || []).slice(0, 3).map((c: any, ci: number) => (
+                              <Badge key={ci} variant="outline" className="text-xs">{c.chemical_name}</Badge>
+                            ))}
+                            {(loc.chemicals || []).length > 3 && (
+                              <Badge variant="outline" className="text-xs text-muted-foreground">+{loc.chemicals.length - 3}</Badge>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Print styles */}
+      <style jsx global>{`
+        @media print {
+          body > *:not(#__next) { visibility: hidden; }
+          .print\\:hidden { display: none !important; }
+        }
+      `}</style>
     </div>
   )
 }
 
-interface KPICardProps {
-  icon: React.ReactNode
-  label: string
-  value: string | number
-  subtitle: string
-  color: 'emerald' | 'blue' | 'amber' | 'purple'
-  trend?: 'up' | 'down'
-}
-
-function KPICard({ icon, label, value, subtitle, color, trend }: KPICardProps) {
-  const colorClasses = {
-    emerald: 'from-emerald-500/20 via-emerald-500/10 to-transparent border-emerald-500/30 text-emerald-400',
-    blue: 'from-blue-500/20 via-blue-500/10 to-transparent border-blue-500/30 text-blue-400',
-    amber: 'from-amber-500/20 via-amber-500/10 to-transparent border-amber-500/30 text-amber-400',
-    purple: 'from-purple-500/20 via-purple-500/10 to-transparent border-purple-500/30 text-purple-400'
-  }
-
-  return (
-    <Card className={`bg-gradient-to-br ${colorClasses[color]} border backdrop-blur`}>
-      <CardContent className="p-4 sm:p-6">
-        <div className="flex items-start justify-between">
-          <div className="flex-1">
-            <p className="text-xs sm:text-sm text-slate-400 font-medium uppercase tracking-wider">{label}</p>
-            <p className="text-2xl sm:text-3xl lg:text-4xl font-bold text-white mt-2">{value}</p>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">{subtitle}</p>
-          </div>
-          <div className={`p-2 sm:p-3 rounded-lg bg-slate-800/50 ${colorClasses[color].split(' ').pop()}`}>
-            {icon}
-          </div>
-        </div>
-        {trend && (
-          <div className={`mt-3 flex items-center gap-1 text-xs ${trend === 'up' ? 'text-emerald-400' : 'text-amber-400'}`}>
-            {trend === 'up' ? <TrendingUp className="h-3 w-3" /> : <ArrowDownLeft className="h-3 w-3" />}
-            <span>{trend === 'up' ? 'Stock increasing' : 'Stock decreasing'}</span>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-}
+export default AnalyticsDashboard

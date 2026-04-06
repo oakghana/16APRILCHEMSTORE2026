@@ -142,12 +142,21 @@ export function BatchInspectionRequest() {
       return
     }
 
+    // Get location_id from first selected batch
+    const firstSelectedBatchId = selectedBatches[0]
+    const firstSelectedBatch = batches.find(b => b.id === firstSelectedBatchId)
+    
+    if (!user?.id || !firstSelectedBatch?.location_id) {
+      toast.error('Missing user or location information')
+      return
+    }
+
     setIsLoading(true)
     try {
       const payload = {
-        initiated_by: user?.id,
-        location_id: batches[0]?.location_id,
-        batches: selectedBatches,
+        userId: user.id,
+        locationId: firstSelectedBatch.location_id,
+        selectedStockIds: selectedBatches,
         notes,
       }
 

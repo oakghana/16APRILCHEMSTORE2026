@@ -67,6 +67,9 @@ export function DigitalRequisitionWorkflow() {
   const [approvalRemarks, setApprovalRemarks] = useState('')
   const [editableItems, setEditableItems] = useState<Map<number, { quantity_figures: number; amount_ghc: number; edit_reason: string }>>(new Map())
   const [isEditingItems, setIsEditingItems] = useState(false)
+  // Live stock from the issuing store (target_store_id / HO-Nsawam Stores)
+  // keyed by chemical_id so the approval table always shows current source-store stock
+  const [liveSourceStock, setLiveSourceStock] = useState<Record<number, number>>({})
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1)
@@ -559,10 +562,10 @@ export function DigitalRequisitionWorkflow() {
                       )}
 
                       {/* Stock Impact Warning */}
-                      {req.requisition_items && req.requisition_items.length > 0 && (
+                          {req.requisition_items && req.requisition_items.length > 0 && (
                         <div className="space-y-2">
                           {req.requisition_items.some((item: any) => {
-                            const current = item.stock_on_hand ?? 0
+                            const current = liveSourceStock[item.chemical_id] ?? item.stock_on_hand ?? 0
                             const requested = item.quantity_figures || 0
                             const after = current - requested
                             return after < 5 || after < 0
@@ -620,7 +623,26 @@ export function DigitalRequisitionWorkflow() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => setSelectedRequisition(req)}
+                            onClick={async () => {
+                              setSelectedRequisition(req)
+                              // Fetch live stock from the issuing store (target_store_id or HO-Nsawam)
+                              try {
+                                const sourceId = (req as any).target_store_id
+                                if (sourceId && req.requisition_items?.length) {
+                                  const chemIds = req.requisition_items.map((i: any) => i.chemical_id).filter(Boolean)
+                                  const { data: stocks } = await supabase
+                                    .from('chemical_stock')
+                                    .select('chemical_id, current_stock')
+                                    .eq('location_id', sourceId)
+                                    .in('chemical_id', chemIds)
+                                  if (stocks) {
+                                    const map: Record<number, number> = {}
+                                    stocks.forEach((s: any) => { map[s.chemical_id] = s.current_stock ?? 0 })
+                                    setLiveSourceStock(map)
+                                  }
+                                }
+                              } catch (_) {}
+                            }}
                           >
                             View Details
                           </Button>
@@ -807,7 +829,7 @@ export function DigitalRequisitionWorkflow() {
 
       {/* Requisition Details Dialog - Full Details for Approvers */}
       {selectedRequisition && (
-        <Dialog open={!!selectedRequisition} onOpenChange={() => setSelectedRequisition(null)}>
+        <Dialog open={!!selectedRequisition} onOpenChange={() => { setSelectedRequisition(null); setLiveSourceStock({}); }}>
           <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <div className="flex items-center gap-3">
@@ -918,7 +940,8 @@ export function DigitalRequisitionWorkflow() {
                         {selectedRequisition.requisition_items.map((item: any, idx: number) => {
                           const edited = editableItems.get(item.id)
                           const qtyRequested = edited?.quantity_figures ?? (item.quantity_figures || 0)
-                          const currentStock = item.stock_on_hand ?? 0
+                          // Prefer live stock from the issuing store; fall back to stored stock_on_hand
+                          const currentStock = liveSourceStock[item.chemical_id] ?? item.stock_on_hand ?? 0
                           const stockAfterIssuance = Math.max(0, currentStock - qtyRequested)
                           const isLowStock = stockAfterIssuance < 5
                           const isModified = !!edited

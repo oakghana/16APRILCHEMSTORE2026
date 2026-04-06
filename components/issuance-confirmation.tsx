@@ -87,10 +87,33 @@ export function IssuanceConfirmation() {
       setLoading(true)
       const supabase = createClient()
 
-      // Load issuances where the destination location matches the user's location and not yet confirmed.
-      // DSK/RSK see all issuances sent TO their location, regardless of the specific issued_to user ID.
+      const userRole = user.user_roles?.name || ''
       const userLocationId = user.location_id
-      const isAdmin = user.user_roles?.name?.includes("Admin")
+
+      // ROLE-BASED ACCESS CONTROL:
+      // Only authorised storekeeper/officer roles may see and confirm issuances.
+      // Regional Staff, Head Office Staff, and other non-storekeeper roles must NOT see these.
+      const canConfirmRoles = [
+        'regional store keeper',
+        'regional storekeeper',
+        'district store keeper',
+        'district storekeeper',
+        'district officer',
+        'zonal officer',
+        'zonal head',
+        'head office central stores keeper',
+        'head office storekeeper',
+        'admin',
+      ]
+      const userRoleLower = userRole.toLowerCase()
+      const isAuthorisedToConfirm = canConfirmRoles.some(r => userRoleLower.includes(r))
+      const isAdmin = userRoleLower.includes('admin')
+
+      // Non-storekeeper roles see nothing in the confirmation tab
+      if (!isAuthorisedToConfirm) {
+        setPendingConfirmations([])
+        return
+      }
 
       let query = supabase
         .from("chemical_issuances")
@@ -112,14 +135,17 @@ export function IssuanceConfirmation() {
         `)
         .eq("confirmed", false)
 
-      if (!isAdmin && userLocationId) {
-        // Filter by destination location so DSK/RSK see issuances for their location
+      if (isAdmin) {
+        // Admins see all pending confirmations
+      } else if (userLocationId) {
+        // Storekeeper/Officer: only see issuances destined for their location
         query = query.eq("to_location_id", userLocationId)
-      } else if (!isAdmin) {
-        // Fallback: filter by issued_to user ID if no location_id available
-        query = query.eq("issued_to", user.id)
+      } else {
+        // Fallback: no location set - show nothing to avoid leaking data
+        setPendingConfirmations([])
+        return
       }
-      
+
       const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
 
@@ -255,9 +281,23 @@ export function IssuanceConfirmation() {
     try {
       const supabase = createClient()
 
-      // Query confirmed issuances by to_location_id (same logic as pending)
+      const userRole = user.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const confirmedIsAdmin = userRoleLower.includes('admin')
       const confirmedLocationId = user.location_id
-      const confirmedIsAdmin = user.user_roles?.name?.includes("Admin")
+
+      const canConfirmRoles = [
+        'regional store keeper', 'regional storekeeper',
+        'district store keeper', 'district storekeeper',
+        'district officer', 'zonal officer', 'zonal head',
+        'head office central stores keeper', 'head office storekeeper', 'admin',
+      ]
+      const isAuthorisedToConfirm = canConfirmRoles.some(r => userRoleLower.includes(r))
+
+      if (!isAuthorisedToConfirm) {
+        setConfirmedIssuances([])
+        return
+      }
 
       let confirmedQuery = supabase
         .from("chemical_issuances")
@@ -365,7 +405,8 @@ export function IssuanceConfirmation() {
         body: JSON.stringify({
           issuanceId: selectedIssuance.issuance_id || selectedIssuance.id,
           receivingLocationId: user.location_id,
-          confirmedBy: user.id
+          confirmedBy: user.id,
+          confirmedByRole: user.user_roles?.name || '',
         })
       })
 
@@ -426,8 +467,8 @@ export function IssuanceConfirmation() {
 
       console.log("[v0] Issuance confirmation complete")
 
-      toast.success("Issuance confirmed successfully!", {
-        description: `Stock has been credited to ${user.location_name} for ${selectedIssuance.chemical_name}`,
+      toast.success("Receipt confirmed successfully!", {
+        description: `Confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}. Stock was transferred at issuance time.`,
       })
 
       setConfirmDialogOpen(false)
