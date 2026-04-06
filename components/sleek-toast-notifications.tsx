@@ -214,6 +214,15 @@ export const inspectionToasts = {
       `${batchNumber} - All confirmations received`,
       { duration: 4000 }
     )
+  },
+
+  rejected: (department: string, reason: string) => {
+    showModernToast(
+      'warning',
+      `${department} Inspection Rejected`,
+      reason || 'Inspection rejection recorded',
+      { duration: 4000 }
+    )
   }
 }
 
