@@ -165,28 +165,8 @@ export function BatchInspectionRequest() {
       
       console.log('[v0] Fetched pending:', pending?.length || 0, 'completed:', completed?.length || 0)
       
-      // Fetch preparation rates for completed inspections
-      const completedWithRates = await Promise.all(
-        (completed || []).map(async (insp: any) => {
-          try {
-            const ratesRes = await supabase
-              .from('preparation_rates')
-              .select('*')
-              .eq('inspection_id', insp.id)
-            
-            return {
-              ...insp,
-              preparation_rates: ratesRes.data || [],
-            }
-          } catch (err) {
-            console.error('[v0] Error fetching rates for inspection', insp.id, err)
-            return insp
-          }
-        })
-      )
-
-      // Combine and set all inspections
-      const allInspections = [...(pending || []), ...completedWithRates]
+      // Combine and set all inspections (completed API already includes preparation_rates)
+      const allInspections = [...(pending || []), ...(completed || [])]
       setInspections(allInspections)
       
       console.log('[v0] Total inspections loaded:', allInspections.length)
@@ -1151,4 +1131,4 @@ export function BatchInspectionRequest() {
         </>
       )
     }
-  }
+}

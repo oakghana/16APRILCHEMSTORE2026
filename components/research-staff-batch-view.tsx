@@ -113,14 +113,23 @@ export function ResearchStaffBatchView() {
   const fetchInspections = useCallback(async () => {
     setIsLoading(true)
     try {
-      // Fetch all inspection requests
-      const res = await fetch('/api/inspections/list')
-      if (!res.ok) throw new Error('Failed to fetch')
-      const data: InspectionItem[] = await res.json()
+      // Fetch both pending and completed inspection requests
+      const [pendingRes, completedRes] = await Promise.all([
+        fetch('/api/inspections/list'),
+        fetch('/api/inspections/completed'),
+      ])
+      
+      if (!pendingRes.ok || !completedRes.ok) throw new Error('Failed to fetch')
+      
+      const pendingData: InspectionItem[] = await pendingRes.json()
+      const completedData: InspectionItem[] = await completedRes.json()
+      
+      // Combine both lists
+      const allData = [...(pendingData || []), ...(completedData || [])]
 
       // Enrich each inspection with preparation rates and confirmation details
       const enriched = await Promise.all(
-        (data || []).filter(Boolean).map(async (insp) => {
+        allData.filter(Boolean).map(async (insp) => {
           if (!insp || !insp.id) return null
           
           try {
