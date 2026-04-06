@@ -403,21 +403,29 @@ export function StoreIssueVoucherModal({
       }
 
       const { data: rcpt } = await supabase
-        .from('chemical_receipts')
-        .select('unit_price, batch_number, expiry_date, suppliers(name)')
+        .from('store_receipt_voucher_items')
+        .select(`
+          rate,
+          unit_price,
+          unit,
+          store_receipt_vouchers!inner(
+            batch_number,
+            expiry_date,
+            suppliers(name)
+          )
+        `)
         .eq('chemical_id', chemical.id)
-        .in('batch_number', confirmedBatchNumbers)
-        .order('receipt_date', { ascending: false })
+        .order('store_receipt_vouchers(receipt_date)', { ascending: false })
         .limit(1)
         .maybeSingle()
 
       if (rcpt) {
-        rate = rcpt.unit_price || 0
-        batchNo = rcpt.batch_number || ''
-        expiry = rcpt.expiry_date || ''
-        supplier = (rcpt.suppliers as any)?.name || ''
+        rate = rcpt.rate || rcpt.unit_price || 0
+        batchNo = (rcpt.store_receipt_vouchers as any)?.batch_number || ''
+        expiry = (rcpt.store_receipt_vouchers as any)?.expiry_date || ''
+        supplier = (rcpt.store_receipt_vouchers as any)?.suppliers?.name || ''
       } else {
-        toast.error('No confirmed chemical batches available for issuance.')
+        toast.error('No receipt voucher found for this chemical. Cannot issue without rate data.')
         setEnriching(false)
         return
       }
@@ -474,7 +482,7 @@ export function StoreIssueVoucherModal({
 
   // ─── Submit issuance ──────────────────────────────────────────────────────
   const handleIssue = async () => {
-    if (alreadyIssued) {
+    if (alreadyIssued && !sivNumber) {
       toast.error(`Already issued as voucher ${existingVoucherNo}`)
       return
     }
@@ -527,12 +535,18 @@ export function StoreIssueVoucherModal({
       console.error('[v0] Inspection check error:', checkErr)
       // Continue with issuance if check fails
     }
+    
     try {
-      const res = await fetch('/api/issuance/save', {
-        method: 'POST',
+      // Use PUT if updating existing, POST if creating new
+      const isUpdate = alreadyIssued && sivNumber
+      const method = isUpdate ? 'PUT' : 'POST'
+      const endpoint = isUpdate ? '/api/issuance/update' : '/api/issuance/save'
+      
+      const res = await fetch(endpoint, {
+        method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sivNumber: sivNumber || '',
+          voucherNumber: sivNumber || '',
           issueDate,
           department,
           issuedToUserId: Number(selectedStaffId),
@@ -568,6 +582,7 @@ export function StoreIssueVoucherModal({
         setSivNumber(json.voucher_number)
         setAlreadyIssued(true)
         setExistingVoucherNo(json.voucher_number)
+        setLoading(false)
         return
       }
 
@@ -576,7 +591,7 @@ export function StoreIssueVoucherModal({
       setAlreadyIssued(true)
       setExistingVoucherNo(voucherNum)
 
-      toast.success(`Voucher ${voucherNum} issued successfully. Stock deducted.`)
+      toast.success(`Voucher ${voucherNum} ${isUpdate ? 'updated' : 'issued'} successfully. Stock deducted.`)
 
       // Generate PDF
       try {

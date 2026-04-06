@@ -47,7 +47,21 @@ export async function POST(req: Request) {
         .eq('requisition_id', requisitionId)
         .maybeSingle()
       if (existing?.voucher_number) {
+        console.log('[v0] Found existing voucher for requisition:', requisitionId, 'voucher:', existing.voucher_number)
         return NextResponse.json({ voucher_number: existing.voucher_number, already_issued: true })
+      }
+    }
+    
+    // Also check if voucher number already exists (double safety check)
+    if (sivNumber?.trim()) {
+      const { data: byNumber } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, voucher_number')
+        .eq('voucher_number', sivNumber.trim())
+        .maybeSingle()
+      if (byNumber?.id) {
+        console.log('[v0] Voucher already exists by number:', sivNumber)
+        return NextResponse.json({ voucher_number: sivNumber, already_issued: true })
       }
     }
 
