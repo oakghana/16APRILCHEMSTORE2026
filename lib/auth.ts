@@ -29,10 +29,24 @@ export function useAuth() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Check for stored user session
-    const storedUser = localStorage.getItem("qcc_user")
-    if (storedUser) {
-      setUser(JSON.parse(storedUser))
+    // Check for stored user session with proper error handling
+    try {
+      const storedUser = localStorage.getItem("qcc_user")
+      if (storedUser) {
+        const parsed = JSON.parse(storedUser)
+        // Validate user object structure
+        if (parsed && typeof parsed === 'object' && parsed.id && parsed.email) {
+          setUser(parsed)
+        } else {
+          // Invalid user object, clear it
+          localStorage.removeItem("qcc_user")
+          console.warn('[v0] Invalid user object structure in localStorage')
+        }
+      }
+    } catch (error) {
+      // Handle JSON parse errors or other localStorage issues
+      console.warn('[v0] Error reading user from localStorage:', error)
+      localStorage.removeItem("qcc_user")
     }
     setLoading(false)
   }, [])

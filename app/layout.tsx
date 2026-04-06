@@ -43,6 +43,29 @@ export const viewport: Viewport = {
   themeColor: "#d97706",
 }
 
+/**
+ * Global Error Boundary Fallback
+ * Catches all client-side errors in the entire app
+ */
+function ErrorBoundaryFallback() {
+  return (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-background p-4">
+      <div className="max-w-md text-center space-y-4">
+        <h1 className="text-2xl font-bold text-foreground">Something went wrong</h1>
+        <p className="text-muted-foreground">
+          An unexpected error occurred. Please try refreshing the page.
+        </p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+        >
+          Refresh Page
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
