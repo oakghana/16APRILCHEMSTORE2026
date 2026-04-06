@@ -203,15 +203,45 @@ export function BatchInspectionRequest() {
   const fetchPreparationRates = async (inspectionId: string) => {
     setLoadingRates(true)
     try {
-      const { data, error } = await supabase
-        .from('preparation_rates')
-        .select(`*, chemicals(name, measurement_unit)`)
+      // Fetch chemicals from inspection_batches (including any existing preparation rates)
+      const { data: batchData, error: batchError } = await supabase
+        .from('inspection_batches')
+        .select(`
+          id,
+          chemical_id,
+          batch_number,
+          expected_quantity,
+          chemicals(id, name, measurement_unit),
+          inspection_id
+        `)
         .eq('inspection_id', inspectionId)
         .order('created_at', { ascending: false })
       
-      if (error) throw error
-      setPreparationRates(data || [])
+      if (batchError) throw batchError
+
+      // Fetch any existing preparation rates for this inspection
+      const { data: rateData, error: rateError } = await supabase
+        .from('preparation_rates')
+        .select('*')
+        .eq('inspection_id', inspectionId)
+      
+      if (rateError) throw rateError
+
+      // Merge batch data with existing rates
+      const merged = (batchData || []).map((batch: any) => {
+        const existingRate = (rateData || []).find((r: any) => r.batch_id === batch.id)
+        return {
+          ...batch,
+          ...(existingRate || {}),
+          chemical_id: batch.chemical_id,
+          chemical_name: batch.chemicals?.name,
+          measurement_unit: batch.chemicals?.measurement_unit,
+        }
+      })
+
+      setPreparationRates(merged)
     } catch (err) {
+      console.error('[v0] Failed to load preparation rates:', err)
       toast.error('Failed to load preparation rates')
     } finally {
       setLoadingRates(false)
