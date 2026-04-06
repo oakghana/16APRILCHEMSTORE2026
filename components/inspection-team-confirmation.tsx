@@ -1,14 +1,16 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import dynamic from 'next/dynamic'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CheckCircle2, Clock, Loader2, AlertTriangle, Info, X } from 'lucide-react'
-import { BatchConfirmationDialog } from '@/components/batch-confirmation-dialog'
-import { ResearchStaffBatchView } from '@/components/research-staff-batch-view'
+
+const BatchConfirmationDialog = dynamic(() => import("@/components/batch-confirmation-dialog").then(mod => ({ default: mod.BatchConfirmationDialog })), { ssr: false })
+const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { ssr: false })
 
 const REQUIRED_DEPARTMENTS = ['Audit', 'Procurement', 'Security', 'User Department']
 
@@ -74,7 +76,6 @@ export function InspectionTeamConfirmation() {
     // Auto-refresh every 30 seconds for inspectors to see new batches
     const interval = setInterval(() => {
       if (user?.user_roles?.name) {
-        console.log('[v0] Auto-refreshing inspection list for inspector')
         fetchInspections()
       }
     }, 30000)
@@ -99,7 +100,6 @@ export function InspectionTeamConfirmation() {
   const pending = inspections.filter(awaitingMe)
   const confirmed = inspections.filter(i => myConfirmed(i))
   const rejected = inspections.filter(i => myRejected(i))
-  const completed = inspections.filter(i => i.status === 'completed' && !myConfirmed(i))
 
   if (isLoading) {
     return (
@@ -144,7 +144,6 @@ export function InspectionTeamConfirmation() {
       </Alert>
 
       {/* Tabs for different inspection statuses */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList className="w-full grid grid-cols-3">
           <TabsTrigger value="pending" className="relative">
@@ -364,118 +363,6 @@ export function InspectionTeamConfirmation() {
             })
           )}
         </TabsContent>
-      </Tabs>
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem('qcc_user')
-      if (stored) setUser(JSON.parse(stored))
-    } catch {}
-  }, [])
-
-  const fetchInspections = useCallback(async () => {
-    setIsLoading(true)
-    try {
-      const res = await fetch('/api/inspections/list')
-      if (!res.ok) throw new Error('Failed')
-      const data = await res.json()
-
-      const enriched = await Promise.all(
-        (data || []).map(async (inspection: any) => {
-          try {
-            const r = await fetch(`/api/inspections/${inspection.id}/confirmations`)
-            if (r.ok) {
-              const confirmations = await r.json()
-              return { ...inspection, inspection_confirmations: confirmations }
-            }
-          } catch {}
-          return { ...inspection, inspection_confirmations: [] }
-        })
-      )
-
-      setInspections(enriched)
-    } catch {
-      // silent — user sees empty state
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (user) fetchInspections()
-    
-    // Auto-refresh every 30 seconds for inspectors to see new batches
-    const interval = setInterval(() => {
-      if (user?.user_roles?.name) {
-        console.log('[v0] Auto-refreshing inspection list for inspector')
-        fetchInspections()
-      }
-    }, 30000)
-    
-    return () => clearInterval(interval)
-  }, [user, fetchInspections])
-
-  const myDept = user?.user_roles?.name ? ROLE_TO_DEPT[user.user_roles.name] : undefined
-  const isValidInspector = !!myDept && REQUIRED_DEPARTMENTS.includes(myDept)
-
-  const getProgress = (inspection: any) => {
-    const confs = inspection.inspection_confirmations || []
-    const confirmed = confs.filter((c: any) => c.confirmed_at && !c.rejection_reason).map((c: any) => c.department)
-    const rejected = confs.filter((c: any) => c.rejection_reason).map((c: any) => c.department)
-    return { confirmed, rejected }
-  }
-
-  const myConfirmed = (i: any) => getProgress(i).confirmed.includes(myDept!)
-  const myRejected = (i: any) => getProgress(i).rejected.includes(myDept!)
-  const awaitingMe = (i: any) => i.status === 'pending' && isValidInspector && !myConfirmed(i) && !myRejected(i)
-
-  const pending = inspections.filter(awaitingMe)
-  const confirmed = inspections.filter(i => myConfirmed(i))
-  const rejected = inspections.filter(i => myRejected(i))
-  const completed = inspections.filter(i => i.status === 'completed' && !myConfirmed(i))
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="flex items-center justify-center py-16">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </CardContent>
-      </Card>
-    )
-  }
-
-  if (!isValidInspector) {
-    if (user?.user_roles?.name === 'Research Staff' || user?.user_roles?.name === 'Research') {
-      return <ResearchStaffBatchView />
-    }
-    return (
-      <Alert>
-        <AlertTriangle className="h-4 w-4" />
-        <AlertDescription>
-          Your role ({user?.user_roles?.name || 'Unknown'}) is not part of the inspection team.
-        </AlertDescription>
-      </Alert>
-    )
-  }
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">Batch Inspection Confirmation</h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          You are confirming as: <strong>{myDept}</strong> Inspector
-        </p>
-      </div>
-
-      <Alert className="border-primary/20 bg-primary/5">
-        <Info className="h-4 w-4 text-primary" />
-        <AlertDescription className="text-sm">
-          All four departments (Audit, Procurement, Security, User Department) must individually confirm
-          each batch receipt. If any department rejects, the batch is rejected. Once all four confirm,
-          chemicals are released for staff issuance.
-        </AlertDescription>
-      </Alert>
-
       </Tabs>
 
       {/* Dialog for confirmation */}
