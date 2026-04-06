@@ -9,7 +9,6 @@ export async function GET(request: NextRequest) {
     const dateTo = searchParams.get('dateTo')
     const chemical = searchParams.get('chemical')
     const location = searchParams.get('location')
-    const userId = searchParams.get('userId')
 
     const supabase = await createClient()
 
@@ -21,8 +20,8 @@ export async function GET(request: NextRequest) {
 
     // Fetch user info to check location restrictions
     const { data: userData } = await supabase
-      .from('auth.users')
-      .select('id, location_id, region_id')
+      .from('users')
+      .select('id, location_id, region_id, user_roles(name)')
       .eq('id', authUser.id)
       .single()
 
@@ -40,19 +39,23 @@ export async function GET(request: NextRequest) {
           reserved_stock,
           location_id,
           chemical_id,
-          chemicals!chemical_stock_chemical_id_fkey(name, measurement_unit),
-          qcc_locations!chemical_stock_location_id_fkey(name)
-        `)
+          chemicals(name, measurement_unit),
+          qcc_locations(name)
+        `, { count: 'exact' })
 
       // Apply location filter if user is not HO Executive
-      if (userData?.location_id && location !== 'all') {
+      const isHOExecutive = userData?.user_roles && Array.isArray(userData.user_roles) 
+        ? userData.user_roles.some((r: any) => r.name?.includes('Executive'))
+        : false
+
+      if (!isHOExecutive && userData?.location_id) {
         query = query.eq('location_id', userData.location_id)
       } else if (location && location !== 'all') {
         query = query.eq('location_id', location)
       }
 
       if (chemical && chemical !== 'all') {
-        // Filter by chemical name - need to match chemical_id first
+        // Filter by chemical name
         const { data: chemData } = await supabase
           .from('chemicals')
           .select('id')
@@ -61,6 +64,13 @@ export async function GET(request: NextRequest) {
 
         if (chemData && chemData.length > 0) {
           query = query.eq('chemical_id', chemData[0].id)
+        } else {
+          // No matching chemical found, return empty results
+          return NextResponse.json({
+            records: [],
+            count: 0,
+            reportType,
+          })
         }
       }
 
@@ -68,7 +78,7 @@ export async function GET(request: NextRequest) {
 
       if (error) {
         console.error('[v0] Stock levels query error:', error)
-        return NextResponse.json({ error: 'Failed to fetch stock levels' }, { status: 500 })
+        return NextResponse.json({ error: 'Failed to fetch stock levels', details: error.message }, { status: 500 })
       }
 
       records = (stockData || []).map((item: any) => {
@@ -103,14 +113,14 @@ export async function GET(request: NextRequest) {
         .select(`
           id,
           chemical_id,
-          chemicals!staff_issuances_chemical_id_fkey(name, measurement_unit),
+          chemicals(name, measurement_unit),
           from_location_id,
           to_location_id,
           qcc_locations_from:qcc_locations!staff_issuances_from_location_id_fkey(name),
           qcc_locations_to:qcc_locations!staff_issuances_to_location_id_fkey(name),
           quantity_issued,
           created_at
-        `)
+        `, { count: 'exact' })
         .order('created_at', { ascending: false })
 
       // Apply date filters
@@ -132,7 +142,7 @@ export async function GET(request: NextRequest) {
 
       if (error) {
         console.error('[v0] Issuance query error:', error)
-        return NextResponse.json({ error: 'Failed to fetch issuances' }, { status: 500 })
+        return NextResponse.json({ error: 'Failed to fetch issuances', details: error.message }, { status: 500 })
       }
 
       records = (issuanceData || []).map((item: any) => ({
@@ -145,6 +155,62 @@ export async function GET(request: NextRequest) {
         unit: item.chemicals?.measurement_unit || 'units',
         date: new Date(item.created_at).toLocaleDateString('en-GB'),
       }))
+    } else if (reportType === 'allocations') {
+      // Build allocations query
+      let query = supabase
+        .from('staff_chemical_allocations')
+        .select(`
+          id,
+          staff_id,
+          users(first_name, last_name),
+          chemical_id,
+          chemicals(name, measurement_unit),
+          location_id,
+          qcc_locations(name),
+          quantity_allocated,
+          status,
+          created_at
+        `, { count: 'exact' })
+        .order('created_at', { ascending: false })
+
+      // Apply location filter
+      if (userData?.location_id && location !== 'all') {
+        query = query.eq('location_id', userData.location_id)
+      } else if (location && location !== 'all') {
+        query = query.eq('location_id', location)
+      }
+
+      if (chemical && chemical !== 'all') {
+        // Filter by chemical name
+        const { data: chemData } = await supabase
+          .from('chemicals')
+          .select('id')
+          .ilike('name', `%${chemical}%`)
+          .limit(1)
+
+        if (chemData && chemData.length > 0) {
+          query = query.eq('chemical_id', chemData[0].id)
+        }
+      }
+
+      const { data: allocData, error } = await query
+
+      if (error) {
+        console.error('[v0] Allocations query error:', error)
+        return NextResponse.json({ error: 'Failed to fetch allocations', details: error.message }, { status: 500 })
+      }
+
+      records = (allocData || []).map((item: any) => ({
+        id: item.id,
+        staff: `${item.users?.first_name} ${item.users?.last_name}`.trim() || 'Unknown',
+        chemical: item.chemicals?.name || 'Unknown',
+        chemical_name: item.chemicals?.name || 'Unknown',
+        location: item.qcc_locations?.name || 'Unknown',
+        quantity: item.quantity_allocated,
+        unit: item.chemicals?.measurement_unit || 'units',
+        status: item.status || 'Active',
+        date: new Date(item.created_at).toLocaleDateString('en-GB'),
+      }))
     }
 
     return NextResponse.json({
@@ -154,6 +220,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error('[v0] Reports generation error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Internal server error', details: (error as any).message }, { status: 500 })
   }
 }
