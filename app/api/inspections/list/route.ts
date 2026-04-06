@@ -44,8 +44,6 @@ export async function GET() {
           department,
           confirmed_at,
           confirmed_by,
-          rejected_at,
-          rejected_by,
           remarks
         )
       `)
@@ -55,23 +53,26 @@ export async function GET() {
 
     if (error) {
       console.error('[v0] Supabase query error:', error)
+      console.error('[v0] Error code:', error.code)
+      console.error('[v0] Error message:', error.message)
       throw error
     }
 
     console.log('[v0] Raw data fetched:', data?.length || 0, 'records')
+    if (data && data.length > 0) {
+      console.log('[v0] First record:', JSON.stringify(data[0], null, 2))
+    }
 
     // Enrich with confirmation details
     const enriched = data?.map((insp: any) => ({
       ...insp,
       confirmed_departments: (insp.inspection_confirmations || [])
-        .filter((c: any) => c.confirmed_at && !c.rejected_at)
+        .filter((c: any) => c.confirmed_at)
         .map((c: any) => c.department),
       pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
-        dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
+        dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && c.confirmed_at)
       ),
-      rejected_departments: (insp.inspection_confirmations || [])
-        .filter((c: any) => c.rejected_at && !c.confirmed_at)
-        .map((c: any) => c.department),
+      rejected_departments: [],
     })) || []
 
     console.log('[v0] /api/inspections/list returning', enriched.length, 'inspections')
