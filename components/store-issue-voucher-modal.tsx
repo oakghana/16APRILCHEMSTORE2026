@@ -300,23 +300,38 @@ export function StoreIssueVoucherModal({
 
             // Get latest receipt for rate/batch/expiry
             const { data: rcpt } = await supabase
-              .from('chemical_receipts')
-              .select('unit_price, batch_number, expiry_date, suppliers(name)')
+              .from('store_receipt_voucher_items')
+              .select(`
+                rate,
+                unit_price,
+                unit,
+                store_receipt_vouchers!inner(
+                  batch_number,
+                  expiry_date,
+                  receipt_date,
+                  suppliers(name)
+                )
+              `)
               .eq('chemical_id', chemId)
-              .eq('batch_number', confirmedBatchNumber)
-              .order('receipt_date', { ascending: false })
-              .limit(1)
-              .maybeSingle()
+              .order('store_receipt_vouchers(receipt_date)', { ascending: false })
+              .limit(10)
 
-            if (rcpt) {
-              rate = rcpt.unit_price || 0
-              batchNo = rcpt.batch_number || ''
-              expiry = rcpt.expiry_date || ''
-              supplier = (rcpt.suppliers as any)?.name || ''
-            } else {
-              // No confirmed receipt found
+            // Find receipt matching the confirmed batch number
+            const matchingRcpt = (rcpt || []).find(r => 
+              (r.store_receipt_vouchers as any)?.batch_number === confirmedBatchNumber
+            )
+
+            if (!matchingRcpt) {
+              console.log(`[v0] No receipt found for chemical ${chemId} with batch ${confirmedBatchNumber}`)
               return null
             }
+
+            // Extract data from matching receipt
+            const rcptData = matchingRcpt as any
+            rate = rcptData.rate || rcptData.unit_price || 0
+            batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
+            expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
+            supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
 
             // Get stock at issuing location
             const locId = currentUser?.location_id
@@ -467,18 +482,59 @@ export function StoreIssueVoucherModal({
           unit_price,
           unit,
           store_receipt_vouchers!inner(
+            id,
             batch_number,
             expiry_date,
+            receipt_date,
             suppliers(name)
           )
         `)
         .eq('chemical_id', chemical.id)
-        .eq('store_receipt_vouchers.batch_number', confirmedBatchNumber)
         .order('store_receipt_vouchers(receipt_date)', { ascending: false })
         .limit(1)
         .maybeSingle()
 
-      if (rcpt) {
+      // Filter by confirmed batch number in code since the inner filter doesn't work reliably
+      if (rcpt && (rcpt.store_receipt_vouchers as any)?.batch_number !== confirmedBatchNumber) {
+        console.log(`[v0] Receipt batch ${(rcpt.store_receipt_vouchers as any)?.batch_number} != confirmed batch ${confirmedBatchNumber}, searching for matching batch...`)
+        
+        // Try to find a receipt matching the confirmed batch number
+        const { data: allRcpts } = await supabase
+          .from('store_receipt_voucher_items')
+          .select(`
+            rate,
+            unit_price,
+            unit,
+            store_receipt_vouchers!inner(
+              id,
+              batch_number,
+              expiry_date,
+              receipt_date,
+              suppliers(name)
+            )
+          `)
+          .eq('chemical_id', chemical.id)
+          .order('store_receipt_vouchers(receipt_date)', { ascending: false })
+          .limit(10)
+
+        // Find the first one matching the confirmed batch number
+        const matchingRcpt = (allRcpts || []).find(r => 
+          (r.store_receipt_vouchers as any)?.batch_number === confirmedBatchNumber
+        )
+        
+        if (matchingRcpt) {
+          console.log(`[v0] Found matching receipt for batch ${confirmedBatchNumber}`)
+          const rcptData = matchingRcpt
+          rate = rcptData.rate || rcptData.unit_price || 0
+          batchNo = (rcptData.store_receipt_vouchers as any)?.batch_number || ''
+          expiry = (rcptData.store_receipt_vouchers as any)?.expiry_date || ''
+          supplier = (rcptData.store_receipt_vouchers as any)?.suppliers?.name || ''
+        } else {
+          toast.error(`No receipt found for batch ${confirmedBatchNumber}. Cannot issue without matching receipt.`)
+          setEnriching(false)
+          return
+        }
+      } else if (rcpt) {
         rate = rcpt.rate || rcpt.unit_price || 0
         batchNo = (rcpt.store_receipt_vouchers as any)?.batch_number || ''
         expiry = (rcpt.store_receipt_vouchers as any)?.expiry_date || ''
