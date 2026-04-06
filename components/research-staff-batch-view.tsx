@@ -340,7 +340,7 @@ export function ResearchStaffBatchView() {
     }
   }
 
-  const hasExistingRate = selectedBatch && selectedInspection?.prep_rates?.some(r => r.batch_id === selectedBatch.id)
+  const handleConfirmInspection = async () => {
     if (!selectedInspection || !user) return
     setConfirming(true)
     try {
@@ -365,6 +365,8 @@ export function ResearchStaffBatchView() {
       setConfirming(false)
     }
   }
+
+  const hasExistingRate = selectedBatch && selectedInspection?.prep_rates?.some(r => r.batch_id === selectedBatch.id)
 
   const hasSubmittedRate = (insp: InspectionItem | null | undefined) => {
     if (!insp) return false
@@ -620,27 +622,28 @@ export function ResearchStaffBatchView() {
               </div>
 
               {/* Rate Entry Form */}
-                <div className="space-y-1.5">
-                  <Label htmlFor="prep_rate">Preparation Rate <span className="text-destructive">*</span></Label>
-                  <Input
-                    id="prep_rate"
-                    type="number"
-                    step="0.01"
-                    placeholder="e.g. 2.5"
-                    value={rateForm.preparation_rate}
-                    onChange={e => setRateForm(f => ({ ...f, preparation_rate: e.target.value }))}
-                  />
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="prep_rate">Preparation Rate <span className="text-destructive">*</span></Label>
+                    <Input
+                      id="prep_rate"
+                      type="number"
+                      step="0.01"
+                      placeholder="e.g. 2.5"
+                      value={rateForm.preparation_rate}
+                      onChange={e => setRateForm(f => ({ ...f, preparation_rate: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="rate_unit">Rate Unit</Label>
+                    <Input
+                      id="rate_unit"
+                      placeholder="e.g. ml/L, g/L"
+                      value={rateForm.rate_unit}
+                      onChange={e => setRateForm(f => ({ ...f, rate_unit: e.target.value }))}
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="rate_unit">Rate Unit</Label>
-                  <Input
-                    id="rate_unit"
-                    placeholder="e.g. ml/L, g/L"
-                    value={rateForm.rate_unit}
-                    onChange={e => setRateForm(f => ({ ...f, rate_unit: e.target.value }))}
-                  />
-                </div>
-              </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
