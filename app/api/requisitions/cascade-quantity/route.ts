@@ -43,9 +43,10 @@ export async function POST(request: NextRequest) {
       })
       .eq('requisition_item_id', item_id)
     
-    if (allocError && allocError.code !== 'PGRST116') { // PGRST116 = no rows updated
+    // Ignore PGRST204 (column not found) and PGRST116 (no rows) errors gracefully
+    if (allocError && allocError.code !== 'PGRST116' && allocError.code !== 'PGRST204') {
       console.warn('[v0] Warning updating chemical_allocations:', allocError)
-    } else {
+    } else if (!allocError) {
       console.log('[v0] Updated chemical_allocations for item:', item_id)
     }
     
@@ -80,9 +81,10 @@ export async function POST(request: NextRequest) {
       })
       .eq('requisition_item_id', item_id)
     
-    if (odfError && odfError.code !== 'PGRST116') {
+    // Ignore PGRST204 (column not found) and PGRST116 (no rows) errors gracefully
+    if (odfError && odfError.code !== 'PGRST116' && odfError.code !== 'PGRST204') {
       console.warn('[v0] Warning updating ODF reporting:', odfError)
-    } else {
+    } else if (!odfError) {
       console.log('[v0] Updated ODF reporting for item:', item_id)
     }
     
