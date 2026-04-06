@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User,
   FlaskConical, Package, MapPin, Clock, ChevronRight, Layers,
@@ -37,6 +38,7 @@ export function BatchInspectionRequest() {
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
+  const [activeTab, setActiveTab] = useState<'pending' | 'completed'>('pending')
 
   // Preparation rate state
   const [prepRateDialogOpen, setPrepRateDialogOpen] = useState(false)
@@ -148,38 +150,49 @@ export function BatchInspectionRequest() {
     try {
       console.log('[v0] fetchInspections called for user role:', user?.user_roles?.name)
       
-      // All roles fetch from /api/inspections/list (which returns pending inspections)
-      // Research staff will be handled by the research-staff-batch-view component instead
-      const endpoint = '/api/inspections/list'
+      // Fetch both pending and completed inspections
+      const [pendingRes, completedRes] = await Promise.all([
+        fetch('/api/inspections/list', { cache: 'no-store' }),
+        fetch('/api/inspections/completed', { cache: 'no-store' }),
+      ])
       
-      console.log('[v0] Using endpoint:', endpoint)
-      const response = await fetch(endpoint, { cache: 'no-store' })
-      console.log('[v0] Fetch response status:', response.status)
-      
-      if (!response.ok) {
-        const errorData = await response.text()
-        console.error('[v0] API error response:', errorData)
-        throw new Error(`Failed to fetch inspections: ${response.status}`)
+      if (!pendingRes.ok || !completedRes.ok) {
+        throw new Error('Failed to fetch inspections')
       }
+
+      const pending = await pendingRes.json()
+      const completed = await completedRes.json()
       
-      const data = await response.json()
-      console.log('[v0] Fetched inspections: ', data?.length || 0, 'items')
+      console.log('[v0] Fetched pending:', pending?.length || 0, 'completed:', completed?.length || 0)
       
-      if (data && data.length > 0) {
-        console.log('[v0] First inspection:', data[0])
-      }
+      // Fetch preparation rates for completed inspections
+      const completedWithRates = await Promise.all(
+        (completed || []).map(async (insp: any) => {
+          try {
+            const ratesRes = await supabase
+              .from('preparation_rates')
+              .select('*')
+              .eq('inspection_id', insp.id)
+            
+            return {
+              ...insp,
+              preparation_rates: ratesRes.data || [],
+            }
+          } catch (err) {
+            console.error('[v0] Error fetching rates for inspection', insp.id, err)
+            return insp
+          }
+        })
+      )
+
+      // Combine and set all inspections
+      const allInspections = [...(pending || []), ...completedWithRates]
+      setInspections(allInspections)
       
-      // Set inspections data - all roles see all pending inspections
-      const filteredData = Array.isArray(data) ? data : []
-      console.log('[v0] Setting inspections data:', filteredData.length, 'items')
-      
-      setInspections(filteredData)
-      
-      // Log pending inspections for debugging
-      const pendingInspections = filteredData.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
-      console.log('[v0] Found pending inspections:', pendingInspections.length)
+      console.log('[v0] Total inspections loaded:', allInspections.length)
     } catch (err) {
-      console.error('[v0] fetchInspections error:', err)
+      console.error('[v0] Failed to fetch inspections:', err)
+      toast.error('Failed to load inspections')
     }
   }
 
@@ -426,8 +439,34 @@ export function BatchInspectionRequest() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {inspections.map(inspection => {
+        <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'pending' | 'completed')} className="space-y-3">
+          <TabsList className="w-full">
+            <TabsTrigger value="pending" className="flex-1">
+              Pending
+            </TabsTrigger>
+            <TabsTrigger value="completed" className="flex-1">
+              Completed
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Pending Tab */}
+          <TabsContent value="pending" className="space-y-3">
+            {(() => {
+              const filtered = inspections.filter((i: any) => i.status === 'pending' || i.status === 'scheduled')
+
+              if (filtered.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-8 text-center">
+                      <p className="text-muted-foreground">
+                        No pending inspections
+                      </p>
+                    </CardContent>
+                  </Card>
+                )
+              }
+
+              return filtered.map(inspection => {
             const cfg = getStatusCfg(inspection.status)
             const isMyTurn =
               inspection.status === 'pending' &&
@@ -635,9 +674,226 @@ export function BatchInspectionRequest() {
                 </CardContent>
               </Card>
             )
-          })}
-        </div>
-      )}
+            })
+          })()}
+          </TabsContent>
+
+          {/* Completed Tab */}
+          <TabsContent value="completed" className="space-y-3">
+            {(() => {
+              const filtered = inspections.filter((i: any) => i.status === 'completed')
+
+              if (filtered.length === 0) {
+                return (
+                  <Card>
+                    <CardContent className="p-8 text-center">
+                      <p className="text-muted-foreground">
+                        No completed inspections
+                      </p>
+                    </CardContent>
+                  </Card>
+                )
+              }
+
+              return filtered.map(inspection => {
+                const cfg = getStatusCfg(inspection.status)
+                const isMyTurn =
+                  inspection.status === 'pending' &&
+                  inspection.next_actor &&
+                  (inspection.next_actor.id === user?.id ||
+                    inspection.next_actor.role === user?.user_roles?.name)
+                const canSeeRates =
+                  user?.user_roles?.name === 'Research Staff' ||
+                  user?.user_roles?.name === 'Head Office Central Stores Keeper' ||
+                  user?.user_roles?.name === 'Admin'
+
+                return (
+                  <Card
+                    key={inspection.id}
+                    className={cn(
+                      'border transition-shadow',
+                      isMyTurn && 'ring-1 ring-primary/40 shadow-sm'
+                    )}
+                  >
+                    <CardContent className="p-0">
+                      {/* Top row */}
+                      <div className="flex items-start justify-between px-4 pt-4 pb-3">
+                        <div className="flex items-start gap-3">
+                          <div className={cn('mt-0.5 w-2 h-2 rounded-full flex-shrink-0', cfg.dot)} />
+                          <div>
+                            <p className="text-sm font-semibold tracking-tight text-foreground">
+                              {inspection.request_number}
+                            </p>
+                            <div className="flex items-center gap-2 mt-0.5">
+                              <Clock className="h-3 w-3 text-muted-foreground" />
+                              <span className="text-xs text-muted-foreground">
+                                {new Date(inspection.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className={cn('text-xs border px-2 py-0.5', cfg.bg, cfg.text)}
+                          >
+                            {cfg.label}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      {/* Batch chips */}
+                      {inspection.inspection_batches?.length > 0 && (
+                        <div className="px-4 pb-3 flex flex-wrap gap-1.5">
+                          {inspection.inspection_batches.map((batch: any) => (
+                            <span
+                              key={batch.id}
+                              className="inline-flex items-center gap-1 text-xs bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md font-mono"
+                            >
+                              {batch.is_locked
+                                ? <Lock className="h-2.5 w-2.5 text-orange-500" />
+                                : <Unlock className="h-2.5 w-2.5 text-slate-400" />
+                              }
+                              {batch.chemicals?.name ?? `#${batch.chemical_id}`}
+                              {batch.expected_quantity > 0 && (
+                                <span className="text-slate-500">
+                                  ({batch.expected_quantity} {batch.chemicals?.measurement_unit ?? ''})
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Preparation Rates for Completed Inspections */}
+                      {inspection.preparation_rates && inspection.preparation_rates.length > 0 && (
+                        <div className="px-4 pb-3 border-t pt-3 space-y-2">
+                          <p className="text-xs font-semibold text-muted-foreground">Preparation Rates:</p>
+                          <div className="space-y-2">
+                            {inspection.preparation_rates.map((rate: any, idx: number) => (
+                              <div
+                                key={rate.id || idx}
+                                className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 space-y-1.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="font-semibold text-blue-900">
+                                    Batch: {rate.batch_number}
+                                  </span>
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      'text-xs',
+                                      rate.status === 'completed'
+                                        ? 'bg-green-50 text-green-700 border-green-200'
+                                        : 'bg-yellow-50 text-yellow-700 border-yellow-200'
+                                    )}
+                                  >
+                                    {rate.status || 'Pending'}
+                                  </Badge>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  {rate.preparation_rate && (
+                                    <div>
+                                      <p className="text-muted-foreground">Rate</p>
+                                      <p className="font-semibold text-blue-900">
+                                        {rate.preparation_rate} {rate.rate_unit}
+                                      </p>
+                                    </div>
+                                  )}
+                                  {rate.concentration_percentage && (
+                                    <div>
+                                      <p className="text-muted-foreground">Concentration</p>
+                                      <p className="font-semibold text-blue-900">
+                                        {rate.concentration_percentage}%
+                                      </p>
+                                    </div>
+                                  )}
+                                  {rate.recommended_volume_per_hectare && (
+                                    <div>
+                                      <p className="text-muted-foreground">Per Hectare</p>
+                                      <p className="font-semibold text-blue-900">
+                                        {rate.recommended_volume_per_hectare} L/ha
+                                      </p>
+                                    </div>
+                                  )}
+                                  {rate.dilution_ratio && (
+                                    <div>
+                                      <p className="text-muted-foreground">Dilution Ratio</p>
+                                      <p className="font-semibold text-blue-900">
+                                        {rate.dilution_ratio}
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+                                {rate.application_method && (
+                                  <div className="pt-1 border-t border-blue-200">
+                                    <p className="text-muted-foreground">Application</p>
+                                    <p className="text-blue-900">{rate.application_method}</p>
+                                  </div>
+                                )}
+                                {rate.remarks && (
+                                  <div className="pt-1 border-t border-blue-200">
+                                    <p className="text-muted-foreground">Remarks</p>
+                                    <p className="text-blue-900">{rate.remarks}</p>
+                                  </div>
+                                )}
+                                {rate.storekeeper_confirmation && (
+                                  <div className="pt-1 flex items-center gap-1 text-green-700">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    <span className="text-xs font-semibold">Confirmed by Storekeeper</span>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Department confirmations */}
+                      {inspection.confirmed_departments && (inspection.confirmed_departments.length > 0 || inspection.rejected_departments?.length > 0 || inspection.pending_departments?.length > 0) && (
+                        <div className="px-4 pb-3 border-t pt-3">
+                          <p className="text-xs font-semibold text-muted-foreground mb-2">Department Confirmations:</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {inspection.confirmed_departments?.map((dept: string) => (
+                              <Badge
+                                key={`confirmed-${dept}`}
+                                variant="outline"
+                                className="bg-green-50 text-green-700 border-green-200 text-xs flex items-center gap-1"
+                              >
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                {dept}
+                              </Badge>
+                            ))}
+                            {inspection.rejected_departments?.map((dept: string) => (
+                              <Badge
+                                key={`rejected-${dept}`}
+                                variant="outline"
+                                className="bg-red-50 text-red-700 border-red-200 text-xs flex items-center gap-1"
+                              >
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                {dept}
+                              </Badge>
+                            ))}
+                            {inspection.pending_departments?.map((dept: string) => (
+                              <Badge
+                                key={`pending-${dept}`}
+                                variant="outline"
+                                className="bg-amber-50 text-amber-700 border-amber-200 text-xs flex items-center gap-1"
+                              >
+                                <Circle className="h-2.5 w-2.5" />
+                                {dept}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                )
+              })
+            })()}
+          </TabsContent>
+        </Tabs>
 
       {/* ── Create Inspection Dialog ── */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
