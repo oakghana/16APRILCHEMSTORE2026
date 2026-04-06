@@ -184,7 +184,7 @@ export async function POST(req: Request) {
           additionalNotes,
           it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
         ].filter(Boolean).join(' | ') || '',
-        status: 'active', // CRITICAL: Must be set to satisfy check constraint
+        status: 'issued', // Valid status value that satisfies the check constraint
       }
       return row
     })
