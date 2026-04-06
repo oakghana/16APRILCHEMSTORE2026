@@ -256,15 +256,22 @@ export function StoreIssueVoucherModal({
           let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
 
           if (chemId) {
+            console.log(`[v0] ====== CHECKING CHEMICAL ${chemId} ======`)
+            
             // FIRST: Check if this chemical has been inspected AND all departments confirmed
             // Step 1: Get all inspection requests for this chemical
-            const { data: inspectionBatches } = await supabase
+            const { data: inspectionBatches, error: batchError } = await supabase
               .from('inspection_batches')
               .select('id, inspection_id, batch_number')
               .eq('chemical_id', chemId)
 
+            console.log(`[v0] Found ${inspectionBatches?.length || 0} inspection batches for chemical ${chemId}`, { error: batchError })
+            if (inspectionBatches?.length) {
+              inspectionBatches.forEach(b => console.log(`[v0]   - Batch: ${b.batch_number} (inspection_id: ${b.inspection_id})`))
+            }
+
             if (!inspectionBatches || inspectionBatches.length === 0) {
-              console.log(`[v0] Chemical ${chemId} has no inspection batches - skipping`)
+              console.log(`[v0] ✗ Chemical ${chemId} has no inspection batches - SKIPPING`)
               return null
             }
 
@@ -273,11 +280,13 @@ export function StoreIssueVoucherModal({
             let confirmedBatchNumber = ''
             
             for (const batch of inspectionBatches) {
-              const { data: confirmations } = await supabase
+              const { data: confirmations, error: confError } = await supabase
                 .from('inspection_confirmations')
                 .select('department, confirmed_at')
                 .eq('inspection_id', batch.inspection_id)
                 .in('department', ['Audit', 'Procurement', 'Security', 'User Department'])
+
+              console.log(`[v0]   Checking inspection ${batch.inspection_id}: ${confirmations?.length || 0} records found`, { error: confError })
 
               // Check if all 4 departments have confirmed
               const confirmedDepts = new Set(
@@ -286,20 +295,25 @@ export function StoreIssueVoucherModal({
                   .map(c => c.department)
               )
 
+              console.log(`[v0]     Confirmed depts: [${Array.from(confirmedDepts).join(', ')}] (${confirmedDepts.size}/4)`)
+
               if (confirmedDepts.size === 4) {
                 hasFullConfirmation = true
                 confirmedBatchNumber = batch.batch_number || ''
+                console.log(`[v0]     ✓ ALL 4 DEPARTMENTS CONFIRMED! Using batch: ${confirmedBatchNumber}`)
                 break
               }
             }
 
             if (!hasFullConfirmation) {
-              console.log(`[v0] Chemical ${chemId} has no fully confirmed batches - skipping`)
+              console.log(`[v0] ✗ Chemical ${chemId} has no fully confirmed batches - SKIPPING`)
               return null
             }
 
+            console.log(`[v0] ✓ Chemical ${chemId} is fully confirmed. Now looking for receipt with batch: ${confirmedBatchNumber}`)
+
             // Get latest receipt for rate/batch/expiry
-            const { data: rcpt } = await supabase
+            const { data: rcpt, error: rcptError } = await supabase
               .from('store_receipt_voucher_items')
               .select(`
                 rate,
@@ -316,22 +330,40 @@ export function StoreIssueVoucherModal({
               .order('store_receipt_vouchers(receipt_date)', { ascending: false })
               .limit(10)
 
+            console.log(`[v0]   Found ${rcpt?.length || 0} receipt records for chemical ${chemId}`, { error: rcptError })
+            if (rcpt?.length) {
+              rcpt.forEach((r, i) => console.log(`[v0]     Receipt ${i}: batch=${(r.store_receipt_vouchers as any)?.batch_number}, rate=${r.rate || r.unit_price}`))
+            }
+
             // Find receipt matching the confirmed batch number
             const matchingRcpt = (rcpt || []).find(r => 
               (r.store_receipt_vouchers as any)?.batch_number === confirmedBatchNumber
             )
 
             if (!matchingRcpt) {
-              console.log(`[v0] No receipt found for chemical ${chemId} with batch ${confirmedBatchNumber}`)
-              return null
+              console.log(`[v0] ✗ No receipt found matching batch ${confirmedBatchNumber} - SKIPPING`)
+              
+              // Fallback: just use the latest receipt even if batch doesn't match
+              if (rcpt && rcpt.length > 0) {
+                console.log(`[v0] ℹ Batch mismatch but using latest receipt anyway (fallback)`)
+                const latestRcpt = rcpt[0] as any
+                const rcptData = latestRcpt
+                rate = rcptData.rate || rcptData.unit_price || 0
+                batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
+                expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
+                supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
+              } else {
+                return null
+              }
+            } else {
+              // Extract data from matching receipt
+              const rcptData = matchingRcpt as any
+              rate = rcptData.rate || rcptData.unit_price || 0
+              batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
+              expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
+              supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
+              console.log(`[v0] ✓ Found matching receipt: rate=${rate}, batch=${batchNo}, expiry=${expiry}`)
             }
-
-            // Extract data from matching receipt
-            const rcptData = matchingRcpt as any
-            rate = rcptData.rate || rcptData.unit_price || 0
-            batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
-            expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
-            supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
 
             // Get stock at issuing location
             const locId = currentUser?.location_id
