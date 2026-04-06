@@ -58,6 +58,7 @@ const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer")
 const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
+const CombinedAnalyticsDashboard = dynamic(() => import("@/components/combined-analytics-dashboard").then(mod => ({ default: mod.CombinedAnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -781,6 +782,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* Analytics Tab — SK (Keeper), Executive, Account Head, HOD */}
+                    {(isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
+                      <TabsTrigger value="analytics-dashboard" className="text-xs md:text-sm py-2">
+                        <TrendingUp className="h-3 w-3 mr-1" />
+                        Analytics
+                      </TabsTrigger>
+                    )}
+
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
@@ -1114,6 +1123,24 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         department={user?.department}
                         isHOCentralKeeper={isHOCentralKeeper}
                         isRegionalKeeper={isRegionalKeeper}
+                      />
+                    </TabsContent>
+                  )}
+
+                  {/* Analytics Dashboard — SK, Executive, Account Head, HOD */}
+                  {(isKeeperRole || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
+                    <TabsContent value="analytics-dashboard" className="mt-0 space-y-4">
+                      <CombinedAnalyticsDashboard
+                        isHeadOfficeKeeper={isHOCentralKeeper}
+                        isExecutive={isHeadOfficeExecutive}
+                        isAccountHead={isHeadOfficeAccountHead}
+                        isHOD={isHOHeadOfDepartment}
+                        isRegionalKeeper={isRegionalKeeper}
+                        isDistrictKeeper={isDistrictOfficer}
+                        isZonalOfficer={isZonalOfficer}
+                        userLocationId={user?.location_id}
+                        userRegionId={user?.region_id}
+                        userZoneId={user?.zone_id}
                       />
                     </TabsContent>
                   )}
