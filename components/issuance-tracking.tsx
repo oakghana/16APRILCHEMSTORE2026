@@ -408,7 +408,6 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         .from("chemical_issuances")
         .select("id, chemical_id, from_location_id, to_location_id, issued_by, issued_to, requisition_number, waybill_number, number_of_units, unit_type, unit_price, total_cost, issuance_date, purpose, notes, confirmed, authorization_status, created_at, chemicals(name, measurement_unit), from_qcc_locations:from_location_id(name), to_qcc_locations:to_location_id(name)")
         .eq("is_deactivated", false)
-        .eq("confirmed", true) // Only show confirmed issuances (hide in_progress ones)
         .order("created_at", { ascending: false })
         .limit(100)
 
@@ -452,6 +451,8 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         issuanceQuery, sivQuery, receiptQuery, returnQuery
       ])
 
+      console.log('[v0] issuanceRes data:', issuanceRes.data?.length || 0, 'items', issuanceRes.data)
+      console.log('[v0] sivRes data:', sivRes.data?.length || 0, 'items')
       if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
       if (sivRes.error) console.error("[v0] siv error:", sivRes.error)
       if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
@@ -522,6 +523,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         ...sivRecords,
       ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
+      console.log('[v0] Total issuances to display:', allIssuances.length, allIssuances)
       setIssuances(allIssuances)
       setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
       setMaterialReturns((returnRes.data as MaterialReturnRecord[]) ?? [])

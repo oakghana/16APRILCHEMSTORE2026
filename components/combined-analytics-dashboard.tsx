@@ -88,9 +88,54 @@ export function CombinedAnalyticsDashboard({
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('stock')
   const [dateRange, setDateRange] = useState('30d')
+  const [selectedLocation, setSelectedLocation] = useState<number | null>(null)
+  const [availableLocations, setAvailableLocations] = useState<Array<{ id: number; name: string }>>([])
+  const [locationsLoading, setLocationsLoading] = useState(true)
 
   const isHeadOffice = isHeadOfficeKeeper || isExecutive || isAccountHead || isHOD
   const isSupervisor = isRegionalKeeper || isDistrictKeeper
+
+  // Load available locations based on user role
+  useEffect(() => {
+    const loadLocations = async () => {
+      try {
+        setLocationsLoading(true)
+        let query = supabase.from('qcc_locations').select('id, name').eq('active', true)
+
+        if (isHeadOffice) {
+          // HO roles see all locations
+        } else if (isRegionalKeeper && userRegionId) {
+          // Regional SK sees only their region locations
+          query = query.eq('region_id', userRegionId)
+        } else if (isDistrictKeeper && userZoneId) {
+          // District SK sees only their zone locations
+          query = query.eq('zone_id', userZoneId)
+        } else if (isZonalOfficer && userZoneId) {
+          // Zonal officer sees only their zone locations
+          query = query.eq('zone_id', userZoneId)
+        } else if (userLocationId) {
+          // Default: see own location
+          query = query.eq('id', userLocationId)
+        }
+
+        const { data, error } = await query.order('name', { ascending: true })
+
+        if (!error && data) {
+          setAvailableLocations(data)
+          // Auto-select first location if not HO (HO doesn't have pre-selection)
+          if (!isHeadOffice && data.length > 0) {
+            setSelectedLocation(data[0].id)
+          }
+        }
+      } catch (err) {
+        console.error('[v0] Error loading locations:', err)
+      } finally {
+        setLocationsLoading(false)
+      }
+    }
+
+    loadLocations()
+  }, [isHeadOffice, isRegionalKeeper, isDistrictKeeper, isZonalOfficer, userRegionId, userZoneId, userLocationId])
 
   // Get location filter based on role
   const getLocationFilters = useCallback(() => {
@@ -173,10 +218,9 @@ export function CombinedAnalyticsDashboard({
     }
   }, [supabase, getLocationFilters])
 
-  // Load allocation data (show what was allocated from store)
+  // Load allocation data with location filter (show what was allocated from store)
   const loadAllocationData = useCallback(async () => {
     try {
-      const filters = getLocationFilters()
       let query = supabase
         .from('chemical_allocations')
         .select(`
@@ -191,17 +235,13 @@ export function CombinedAnalyticsDashboard({
         .order('allocation_date', { ascending: false })
         .limit(500)
 
-      if (filters?.type === 'location') {
-        query = query.eq('location_id', filters.id)
-      } else if (filters?.type === 'region') {
-        const { data: locations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('region_id', filters.id)
-        const locationIds = (locations || []).map(l => l.id)
-        if (locationIds.length > 0) {
-          query = query.in('location_id', locationIds)
-        }
+      // Apply location filter
+      if (selectedLocation) {
+        query = query.eq('location_id', selectedLocation)
+      } else if (!isHeadOffice && availableLocations.length > 0) {
+        // Non-HO users: filter to their locations
+        const locationIds = availableLocations.map(l => l.id)
+        query = query.in('location_id', locationIds)
       }
 
       const { data, error } = await query
@@ -222,12 +262,11 @@ export function CombinedAnalyticsDashboard({
     } catch (err) {
       console.error('[v0] Error loading allocation data:', err)
     }
-  }, [supabase, getLocationFilters])
+  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
 
-  // Load detailed stock movement (not aggregated - show each transaction)
+  // Load detailed stock movement with location filter
   const loadMovementData = useCallback(async () => {
     try {
-      const filters = getLocationFilters()
       let query = supabase
         .from('location_stock_logs')
         .select(`
@@ -240,17 +279,13 @@ export function CombinedAnalyticsDashboard({
         .order('created_at', { ascending: false })
         .limit(1000)
 
-      if (filters?.type === 'location') {
-        query = query.eq('location_id', filters.id)
-      } else if (filters?.type === 'region') {
-        const { data: locations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('region_id', filters.id)
-        const locationIds = (locations || []).map(l => l.id)
-        if (locationIds.length > 0) {
-          query = query.in('location_id', locationIds)
-        }
+      // Apply location filter
+      if (selectedLocation) {
+        query = query.eq('location_id', selectedLocation)
+      } else if (!isHeadOffice && availableLocations.length > 0) {
+        // Non-HO users default to their locations
+        const locationIds = availableLocations.map(l => l.id)
+        query = query.in('location_id', locationIds)
       }
 
       const { data, error } = await query
@@ -285,27 +320,45 @@ export function CombinedAnalyticsDashboard({
     } catch (err) {
       console.error('[v0] Error loading movement data:', err)
     }
-  }, [supabase, getLocationFilters])
+  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
 
-  // Load detailed report data
+  // Load detailed report data with location filter
   const loadReportData = useCallback(async () => {
     try {
-      const filters = getLocationFilters()
-      
       // Generate summary reports by location
       const reports: ReportData[] = []
-      
-      if (filters?.type === 'location') {
-        // Single location report
+      let locationsToReport: Array<{ id: number; name: string }> = []
+
+      if (selectedLocation) {
+        // Single selected location
+        const { data: loc } = await supabase
+          .from('qcc_locations')
+          .select('id, name')
+          .eq('id', selectedLocation)
+          .single()
+        if (loc) locationsToReport = [loc]
+      } else if (!isHeadOffice && availableLocations.length > 0) {
+        // Non-HO users: show their assigned locations
+        locationsToReport = availableLocations
+      } else if (isHeadOffice) {
+        // HO users: show all active locations
+        const { data: allLocs } = await supabase
+          .from('qcc_locations')
+          .select('id, name')
+          .eq('active', true)
+        locationsToReport = allLocs || []
+      }
+
+      for (const location of locationsToReport) {
         const { data: stock } = await supabase
           .from('chemical_stock')
-          .select('current_stock, location:location_id(name)')
-          .eq('location_id', filters.id)
+          .select('current_stock')
+          .eq('location_id', location.id)
         
         const totalStock = stock?.reduce((sum, s) => sum + (s.current_stock || 0), 0) || 0
         reports.push({
           period: new Date().toISOString().split('T')[0],
-          location: stock?.[0]?.location?.name || 'Unknown',
+          location: location.name,
           opening_stock: totalStock,
           total_receipts: 0,
           total_issuances: 0,
@@ -313,38 +366,13 @@ export function CombinedAnalyticsDashboard({
           average_daily_usage: 0,
           stock_value: 0,
         })
-      } else {
-        // Multi-location reports
-        const { data: locations } = await supabase
-          .from('qcc_locations')
-          .select('id, name')
-          .limit(50)
-
-        for (const location of locations || []) {
-          const { data: stock } = await supabase
-            .from('chemical_stock')
-            .select('current_stock')
-            .eq('location_id', location.id)
-          
-          const totalStock = stock?.reduce((sum, s) => sum + (s.current_stock || 0), 0) || 0
-          reports.push({
-            period: new Date().toISOString().split('T')[0],
-            location: location.name,
-            opening_stock: totalStock,
-            total_receipts: 0,
-            total_issuances: 0,
-            closing_stock: totalStock,
-            average_daily_usage: 0,
-            stock_value: 0,
-          })
-        }
       }
 
       setReportData(reports)
     } catch (err) {
       console.error('[v0] Error loading report data:', err)
     }
-  }, [supabase, getLocationFilters])
+  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
 
   useEffect(() => {
     setLoading(true)
@@ -419,6 +447,31 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
           <TabsTrigger value="movement">Movement</TabsTrigger>
           <TabsTrigger value="reports">Reports</TabsTrigger>
         </TabsList>
+
+        {/* Location Filter - for Movement, Allocation, and Reports tabs */}
+        {(activeTab === 'movement' || activeTab === 'allocation' || activeTab === 'reports') && (
+          <div className="flex items-center gap-3 mb-4 p-3 bg-slate-50 rounded-lg border">
+            <label className="text-sm font-medium">Filter by Location:</label>
+            <select
+              value={selectedLocation || 'all'}
+              onChange={(e) => setSelectedLocation(e.target.value === 'all' ? null : parseInt(e.target.value))}
+              disabled={locationsLoading}
+              className="px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {isHeadOffice && <option value="all">All Locations (Nationwide)</option>}
+              {availableLocations.map(loc => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name}
+                </option>
+              ))}
+            </select>
+            {!isHeadOffice && availableLocations.length > 0 && (
+              <span className="text-xs text-gray-600">
+                Showing {availableLocations.length} location{availableLocations.length !== 1 ? 's' : ''} in your {isDistrictKeeper ? 'district' : isRegionalKeeper ? 'region' : 'zone'}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* STOCK TAB */}
         <TabsContent value="stock" className="space-y-4">

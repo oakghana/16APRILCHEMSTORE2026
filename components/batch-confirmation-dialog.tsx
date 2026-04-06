@@ -26,7 +26,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react"
-import { inspectionToasts, systemToasts } from "@/components/sleek-toast-notifications"
+import { showSuccessToast, showErrorToast } from "@/lib/toast-notifications"
 
 const REQUIRED_DEPARTMENTS = ["Audit", "Procurement", "Security", "User Department"]
 
@@ -94,21 +94,34 @@ export function BatchConfirmationDialog({
       const result = await res.json()
       console.log("[v0] Confirmation response:", result, "Status:", res.status)
 
+      // Handle 409 Conflict (already submitted) as success since it was saved before
+      if (res.status === 409) {
+        showSuccessToast.operationSuccess(`${department} confirmation was already submitted for this inspection`)
+        setRemarks("")
+        setConfirmationMode(null)
+        setTimeout(() => {
+          onClose()
+          onConfirmed()
+        }, 500)
+        return
+      }
+
       if (!res.ok) {
         throw new Error(result.error || "Failed to confirm inspection")
       }
 
-      systemToasts.success("Inspection Confirmed", `${department} inspection has been confirmed`)
-      inspectionToasts.confirmed(department)
+      showSuccessToast.operationSuccess(`${department} inspection has been confirmed`)
       setRemarks("")
       setConfirmationMode(null)
-      onClose()
-      onConfirmed()
+      setTimeout(() => {
+        onClose()
+        onConfirmed()
+      }, 500)
     } catch (err: any) {
       console.error("[v0] Confirmation error:", err)
       const errorMessage = err.message || "Failed to submit confirmation"
       setError(errorMessage)
-      systemToasts.error("Confirmation Failed", errorMessage)
+      showErrorToast.operationFailed(errorMessage)
     } finally {
       setIsSubmitting(false)
     }
@@ -148,21 +161,34 @@ export function BatchConfirmationDialog({
       const result = await res.json()
       console.log("[v0] Rejection response:", result, "Status:", res.status)
 
+      // Handle 409 Conflict (already submitted) as success since it was saved before
+      if (res.status === 409) {
+        showSuccessToast.operationSuccess(`${department} rejection was already submitted for this inspection`)
+        setRejectionReason("")
+        setConfirmationMode(null)
+        setTimeout(() => {
+          onClose()
+          onConfirmed()
+        }, 500)
+        return
+      }
+
       if (!res.ok) {
         throw new Error(result.error || "Failed to submit rejection")
       }
 
-      systemToasts.success("Inspection Rejected", `${department} rejection recorded: ${rejectionReason}`)
-      inspectionToasts.rejected(department, rejectionReason)
+      showSuccessToast.operationSuccess(`${department} rejection recorded: ${rejectionReason}`)
       setRejectionReason("")
       setConfirmationMode(null)
-      onClose()
-      onConfirmed()
+      setTimeout(() => {
+        onClose()
+        onConfirmed()
+      }, 500)
     } catch (err: any) {
       console.error("[v0] Rejection error:", err)
       const errorMessage = err.message || "Failed to submit rejection"
       setError(errorMessage)
-      systemToasts.error("Rejection Failed", errorMessage)
+      showErrorToast.operationFailed(errorMessage)
     } finally {
       setIsSubmitting(false)
     }
