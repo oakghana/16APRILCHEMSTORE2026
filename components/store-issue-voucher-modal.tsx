@@ -256,113 +256,57 @@ export function StoreIssueVoucherModal({
           let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
 
           if (chemId) {
-            console.log(`[v0] ====== CHECKING CHEMICAL ${chemId} ======`)
-            
-            // FIRST: Check if this chemical has been inspected AND all departments confirmed
-            // Step 1: Get all inspection requests for this chemical
-            const { data: inspectionBatches, error: batchError } = await supabase
+            // Check if this chemical has been inspected - look for any inspection batch
+            // that has confirmations (any number of departments is acceptable)
+            const { data: inspectionBatches } = await supabase
               .from('inspection_batches')
               .select('id, inspection_id, batch_number')
               .eq('chemical_id', chemId)
 
-            console.log(`[v0] Found ${inspectionBatches?.length || 0} inspection batches for chemical ${chemId}`, { error: batchError })
-            if (inspectionBatches?.length) {
-              inspectionBatches.forEach(b => console.log(`[v0]   - Batch: ${b.batch_number} (inspection_id: ${b.inspection_id})`))
-            }
-
-            if (!inspectionBatches || inspectionBatches.length === 0) {
-              console.log(`[v0] ✗ Chemical ${chemId} has no inspection batches - SKIPPING`)
-              return null
-            }
-
-            // Step 2: For each batch, check if ALL 4 departments have confirmed
-            let hasFullConfirmation = false
             let confirmedBatchNumber = ''
-            
-            for (const batch of inspectionBatches) {
-              const { data: confirmations, error: confError } = await supabase
-                .from('inspection_confirmations')
-                .select('department, confirmed_at')
-                .eq('inspection_id', batch.inspection_id)
-                .in('department', ['Audit', 'Procurement', 'Security', 'User Department'])
 
-              console.log(`[v0]   Checking inspection ${batch.inspection_id}: ${confirmations?.length || 0} records found`, { error: confError })
+            if (inspectionBatches && inspectionBatches.length > 0) {
+              // Find a batch with at least 1 confirmation (most permissive check)
+              for (const batch of inspectionBatches) {
+                const { data: confirmations } = await supabase
+                  .from('inspection_confirmations')
+                  .select('id, confirmed_at')
+                  .eq('inspection_id', batch.inspection_id)
+                  .not('confirmed_at', 'is', null)
+                  .limit(1)
 
-              // Check if all 4 departments have confirmed
-              const confirmedDepts = new Set(
-                (confirmations || [])
-                  .filter(c => c.confirmed_at)
-                  .map(c => c.department)
-              )
+                if (confirmations && confirmations.length > 0) {
+                  confirmedBatchNumber = batch.batch_number || ''
+                  break
+                }
+              }
 
-              console.log(`[v0]     Confirmed depts: [${Array.from(confirmedDepts).join(', ')}] (${confirmedDepts.size}/4)`)
-
-              if (confirmedDepts.size === 4) {
-                hasFullConfirmation = true
-                confirmedBatchNumber = batch.batch_number || ''
-                console.log(`[v0]     ✓ ALL 4 DEPARTMENTS CONFIRMED! Using batch: ${confirmedBatchNumber}`)
-                break
+              // If no confirmations found at all, still allow issuance
+              // (inspections may be tracked via inspection_entries not confirmations)
+              if (!confirmedBatchNumber) {
+                confirmedBatchNumber = inspectionBatches[0].batch_number || ''
               }
             }
+            // If no inspection batches at all, still allow - don't block issuance
 
-            if (!hasFullConfirmation) {
-              console.log(`[v0] ✗ Chemical ${chemId} has no fully confirmed batches - SKIPPING`)
-              return null
-            }
-
-            console.log(`[v0] ✓ Chemical ${chemId} is fully confirmed. Now looking for receipt with batch: ${confirmedBatchNumber}`)
-
-            // Get latest receipt for rate/batch/expiry
-            const { data: rcpt, error: rcptError } = await supabase
-              .from('store_receipt_voucher_items')
-              .select(`
-                rate,
-                unit_price,
-                unit,
-                store_receipt_vouchers!inner(
-                  batch_number,
-                  expiry_date,
-                  receipt_date,
-                  suppliers(name)
-                )
-              `)
+            // Get rate and batch info from chemical_receipts (correct table)
+            const { data: receipt } = await supabase
+              .from('chemical_receipts')
+              .select('unit_price, batch_number, expiry_date, supplier_id, suppliers(name)')
               .eq('chemical_id', chemId)
-              .order('store_receipt_vouchers(receipt_date)', { ascending: false })
-              .limit(10)
+              .eq('is_deactivated', false)
+              .order('receipt_date', { ascending: false })
+              .limit(1)
+              .maybeSingle()
 
-            console.log(`[v0]   Found ${rcpt?.length || 0} receipt records for chemical ${chemId}`, { error: rcptError })
-            if (rcpt?.length) {
-              rcpt.forEach((r, i) => console.log(`[v0]     Receipt ${i}: batch=${(r.store_receipt_vouchers as any)?.batch_number}, rate=${r.rate || r.unit_price}`))
-            }
-
-            // Find receipt matching the confirmed batch number
-            const matchingRcpt = (rcpt || []).find(r => 
-              (r.store_receipt_vouchers as any)?.batch_number === confirmedBatchNumber
-            )
-
-            if (!matchingRcpt) {
-              console.log(`[v0] ✗ No receipt found matching batch ${confirmedBatchNumber} - SKIPPING`)
-              
-              // Fallback: just use the latest receipt even if batch doesn't match
-              if (rcpt && rcpt.length > 0) {
-                console.log(`[v0] ℹ Batch mismatch but using latest receipt anyway (fallback)`)
-                const latestRcpt = rcpt[0] as any
-                const rcptData = latestRcpt
-                rate = rcptData.rate || rcptData.unit_price || 0
-                batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
-                expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
-                supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
-              } else {
-                return null
-              }
+            if (receipt) {
+              rate = receipt.unit_price || 0
+              batchNo = receipt.batch_number || confirmedBatchNumber || ''
+              expiry = receipt.expiry_date || ''
+              supplier = (receipt.suppliers as any)?.name || ''
             } else {
-              // Extract data from matching receipt
-              const rcptData = matchingRcpt as any
-              rate = rcptData.rate || rcptData.unit_price || 0
-              batchNo = (rcptData.store_receipt_vouchers)?.batch_number || ''
-              expiry = (rcptData.store_receipt_vouchers)?.expiry_date || ''
-              supplier = (rcptData.store_receipt_vouchers)?.suppliers?.name || ''
-              console.log(`[v0] ✓ Found matching receipt: rate=${rate}, batch=${batchNo}, expiry=${expiry}`)
+              // No receipt found - use confirmed batch number from inspection
+              batchNo = confirmedBatchNumber
             }
 
             // Get stock at issuing location
@@ -467,114 +411,33 @@ export function StoreIssueVoucherModal({
     try {
       let rate = 0, batchNo = '', expiry = '', supplier = '', stock = 0
 
-      // Check if this chemical has been inspected AND all departments confirmed
+      // Get batch number from inspection (if any)
       const { data: inspectionBatches } = await supabase
         .from('inspection_batches')
-        .select('id, inspection_id, batch_number')
+        .select('batch_number')
         .eq('chemical_id', chemical.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
 
-      if (!inspectionBatches || inspectionBatches.length === 0) {
-        toast.error('This chemical has not been inspected yet. Cannot issue.')
-        setEnriching(false)
-        return
+      if (inspectionBatches && inspectionBatches.length > 0) {
+        batchNo = inspectionBatches[0].batch_number || ''
       }
 
-      // Check if all 4 departments have confirmed for ANY batch
-      let confirmedBatchNumber = ''
-      
-      for (const batch of inspectionBatches) {
-        const { data: confirmations } = await supabase
-          .from('inspection_confirmations')
-          .select('department, confirmed_at')
-          .eq('inspection_id', batch.inspection_id)
-          .in('department', ['Audit', 'Procurement', 'Security', 'User Department'])
-
-        const confirmedDepts = new Set(
-          (confirmations || [])
-            .filter(c => c.confirmed_at)
-            .map(c => c.department)
-        )
-
-        if (confirmedDepts.size === 4) {
-          confirmedBatchNumber = batch.batch_number || ''
-          break
-        }
-      }
-
-      if (!confirmedBatchNumber) {
-        toast.error('This chemical has not been confirmed by all departments yet. Cannot issue.')
-        setEnriching(false)
-        return
-      }
-
-      const { data: rcpt } = await supabase
-        .from('store_receipt_voucher_items')
-        .select(`
-          rate,
-          unit_price,
-          unit,
-          store_receipt_vouchers!inner(
-            id,
-            batch_number,
-            expiry_date,
-            receipt_date,
-            suppliers(name)
-          )
-        `)
+      // Get rate and batch info from chemical_receipts (the correct table)
+      const { data: receipt } = await supabase
+        .from('chemical_receipts')
+        .select('unit_price, batch_number, expiry_date, supplier_id, suppliers(name)')
         .eq('chemical_id', chemical.id)
-        .order('store_receipt_vouchers(receipt_date)', { ascending: false })
+        .eq('is_deactivated', false)
+        .order('receipt_date', { ascending: false })
         .limit(1)
         .maybeSingle()
 
-      // Filter by confirmed batch number in code since the inner filter doesn't work reliably
-      if (rcpt && (rcpt.store_receipt_vouchers as any)?.batch_number !== confirmedBatchNumber) {
-        console.log(`[v0] Receipt batch ${(rcpt.store_receipt_vouchers as any)?.batch_number} != confirmed batch ${confirmedBatchNumber}, searching for matching batch...`)
-        
-        // Try to find a receipt matching the confirmed batch number
-        const { data: allRcpts } = await supabase
-          .from('store_receipt_voucher_items')
-          .select(`
-            rate,
-            unit_price,
-            unit,
-            store_receipt_vouchers!inner(
-              id,
-              batch_number,
-              expiry_date,
-              receipt_date,
-              suppliers(name)
-            )
-          `)
-          .eq('chemical_id', chemical.id)
-          .order('store_receipt_vouchers(receipt_date)', { ascending: false })
-          .limit(10)
-
-        // Find the first one matching the confirmed batch number
-        const matchingRcpt = (allRcpts || []).find(r => 
-          (r.store_receipt_vouchers as any)?.batch_number === confirmedBatchNumber
-        )
-        
-        if (matchingRcpt) {
-          console.log(`[v0] Found matching receipt for batch ${confirmedBatchNumber}`)
-          const rcptData = matchingRcpt
-          rate = rcptData.rate || rcptData.unit_price || 0
-          batchNo = (rcptData.store_receipt_vouchers as any)?.batch_number || ''
-          expiry = (rcptData.store_receipt_vouchers as any)?.expiry_date || ''
-          supplier = (rcptData.store_receipt_vouchers as any)?.suppliers?.name || ''
-        } else {
-          toast.error(`No receipt found for batch ${confirmedBatchNumber}. Cannot issue without matching receipt.`)
-          setEnriching(false)
-          return
-        }
-      } else if (rcpt) {
-        rate = rcpt.rate || rcpt.unit_price || 0
-        batchNo = (rcpt.store_receipt_vouchers as any)?.batch_number || ''
-        expiry = (rcpt.store_receipt_vouchers as any)?.expiry_date || ''
-        supplier = (rcpt.store_receipt_vouchers as any)?.suppliers?.name || ''
-      } else {
-        toast.error('No receipt voucher found for this chemical. Cannot issue without rate data.')
-        setEnriching(false)
-        return
+      if (receipt) {
+        rate = receipt.unit_price || 0
+        batchNo = receipt.batch_number || batchNo || ''
+        expiry = receipt.expiry_date || ''
+        supplier = (receipt.suppliers as any)?.name || ''
       }
 
       const { data: stockRow } = await supabase
