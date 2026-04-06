@@ -40,6 +40,7 @@ const RegionManagement = dynamic(() => import("@/components/region-management").
 const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
 const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
 const StockTab = dynamic(() => import("@/components/stock-tab").then(mod => ({ default: mod.StockTab })), { loading: LoadingFallback, ssr: false })
+const StockInventoryAnalytics = dynamic(() => import("@/components/stock-inventory-analytics").then(mod => ({ default: mod.StockInventoryAnalytics })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -159,6 +160,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isDistrictOfficer = user?.user_roles?.name?.toLowerCase().includes("district officer")
 
   const isZonalOfficer = user?.user_roles?.name?.toLowerCase().includes("zonal")
+
+  const isRegionalKeeper = user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "Regional Storekeeper"
 
   const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
     user?.user_roles?.name === "Research" ||
@@ -756,6 +759,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
+                    {/* Stock Inventory Analytics — HO Central Keeper, HO Executive, Account Head, Regional Keeper */}
+                    {(isHOCentralKeeper || isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalKeeper) && (
+                      <TabsTrigger value="stock-analytics" className="text-xs md:text-sm py-2">
+                        <Package className="h-3 w-3 mr-1" />
+                        Stock & Allocation
+                      </TabsTrigger>
+                    )}
 
                     {isKeeper && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                       <TabsTrigger value="requisitions-management" className="text-xs md:text-sm py-2">
@@ -1015,6 +1025,20 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {isHOCentralKeeper && (
                     <TabsContent value="tally-cards" className="mt-0 space-y-4">
                       <TallyCardSystem />
+                    </TabsContent>
+                  )}
+
+                  {/* Stock Inventory Analytics — Shows concurrent stock at hand and stock while approving */}
+                  {(isHOCentralKeeper || isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalKeeper) && (
+                    <TabsContent value="stock-analytics" className="mt-0 space-y-4">
+                      <StockInventoryAnalytics
+                        isHeadOfficeKeeper={isHOCentralKeeper}
+                        isRegionalKeeper={isRegionalKeeper}
+                        isHeadOfficeExecutive={isHeadOfficeExecutive}
+                        isAccountHead={isHeadOfficeAccountHead}
+                        userRegion={user?.qcc_regions?.name}
+                        userLocation={user?.location_id}
+                      />
                     </TabsContent>
                   )}
 

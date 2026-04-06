@@ -27,6 +27,7 @@ export async function POST(request: NextRequest) {
       .update({
         quantity_figures: new_quantity,
         quantity_issued: new_quantity,
+        approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString()
       })
       .eq('id', item_id)
