@@ -161,8 +161,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const isZonalOfficer = user?.user_roles?.name?.toLowerCase().includes("zonal")
 
-  const isRegionalKeeper = user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "Regional Storekeeper"
-
   const isResearchStaff = user?.user_roles?.name === "Research Staff" ||
     user?.user_roles?.name === "Research" ||
     user?.user_roles?.name === "QA Research" ||
