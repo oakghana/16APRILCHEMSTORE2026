@@ -1130,5 +1130,5 @@ export function BatchInspectionRequest() {
         </Dialog>
         </>
       )
-    }
-}
+    )
+  }
