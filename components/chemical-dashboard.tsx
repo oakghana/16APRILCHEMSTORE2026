@@ -51,6 +51,7 @@ const RestockTransferConfirmation = dynamic(() => import("@/components/restock-t
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
 const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
+const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -59,6 +60,7 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { NotificationDropdown } from "@/components/notification-dropdown"
 import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
+import { AdminBatchApprovalTab } from "@/components/admin-batch-approval-tab"
 
 
 interface DashboardStats {
