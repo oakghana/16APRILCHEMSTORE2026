@@ -164,34 +164,49 @@ export async function POST(req: Request) {
     }
 
     // 7. Batch insert staff_issuances
-    const staffIssuanceRows = items.map((it: any) => ({
-      chemical_id: it.chemical_id,
-      issued_to_staff_id: issuedToUserId || null,
-      issued_by_user_id: issuedByUserId || null,
-      issue_date: issueDate || timestamp.split('T')[0],
-      quantity_issued: it.issued_qty,
-      quantity_remaining: it.issued_qty,
-      quantity_used: 0,
-      measurement_unit: it.unit || 'units',
-      rate: it.rate_ghc || 0,
-      amount_ghs: (it.issued_qty || 0) * (it.rate_ghc || 0),
-      siv_number: voucherNum,
-      requisition_number: requisitionNumber || '',
-      issue_to_station: issuingLocationName || '',
-      from_location_id: issuingLocationId || null,
-      notes: [
-        additionalNotes,
-        it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
-      ].filter(Boolean).join(' | ') || '',
-      status: 'active',
-    }))
+    const staffIssuanceRows = items.map((it: any) => {
+      const row: any = {
+        chemical_id: it.chemical_id,
+        issued_to_staff_id: issuedToUserId || null,
+        issued_by_user_id: issuedByUserId || null,
+        issue_date: issueDate || timestamp.split('T')[0],
+        quantity_issued: it.issued_qty || 0,
+        quantity_remaining: it.issued_qty || 0,
+        quantity_used: 0,
+        measurement_unit: it.unit || 'units',
+        rate: it.rate_ghc || 0,
+        amount_ghs: (it.issued_qty || 0) * (it.rate_ghc || 0),
+        siv_number: voucherNum || '',
+        requisition_number: requisitionNumber || '',
+        issue_to_station: issuingLocationName || '',
+        from_location_id: issuingLocationId || null,
+        notes: [
+          additionalNotes,
+          it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
+        ].filter(Boolean).join(' | ') || '',
+        status: 'active', // CRITICAL: Must be set to satisfy check constraint
+      }
+      return row
+    })
 
     const { error: siErr } = await supabase
       .from('staff_issuances')
       .insert(staffIssuanceRows)
 
     if (siErr) {
-      console.warn('[v0] Warning: insert staff_issuances failed:', siErr)
+      console.error('[v0] Error: insert staff_issuances failed:', {
+        code: siErr.code,
+        message: siErr.message,
+        details: siErr.details,
+        hint: siErr.hint,
+        rows_attempted: staffIssuanceRows.length,
+        first_row_sample: staffIssuanceRows[0] ? {
+          ...staffIssuanceRows[0],
+          notes: staffIssuanceRows[0].notes?.substring(0, 50) + '...'
+        } : null
+      })
+      // Don't fail the entire operation - staff_issuances is supplementary
+      // The main voucher and items have been created successfully
     }
 
     // 8. Batch deduct stock from chemical_stock
