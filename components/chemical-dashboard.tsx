@@ -34,6 +34,18 @@ const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod
 const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
 const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
+const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
+const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
+const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })), { loading: LoadingFallback, ssr: false })
+const CustomReports = dynamic(() => import("@/components/custom-reports").then(mod => ({ default: mod.CustomReports })), { loading: LoadingFallback, ssr: false })
+const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
+const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
+const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
+const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
+const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
+const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
+const SupplierManagement = dynamic(() => import("@/components/supplier-management").then(mod => ({ default: mod.SupplierManagement })), { loading: LoadingFallback, ssr: false })
+const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
