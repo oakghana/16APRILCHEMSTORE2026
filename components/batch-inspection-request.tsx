@@ -439,7 +439,8 @@ export function BatchInspectionRequest() {
           </CardContent>
         </Card>
       ) : (
-        <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'pending' | 'completed')} className="space-y-3">
+        <>
+          <Tabs value={activeTab} onValueChange={(val) => setActiveTab(val as 'pending' | 'completed')} className="space-y-3">
           <TabsList className="w-full">
             <TabsTrigger value="pending" className="flex-1">
               Pending
@@ -895,8 +896,8 @@ export function BatchInspectionRequest() {
           </TabsContent>
         </Tabs>
 
-      {/* ── Create Inspection Dialog ── */}
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+        {/* ── Create Inspection Dialog ── */}
+        <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
@@ -1020,10 +1021,10 @@ export function BatchInspectionRequest() {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
+        </Dialog>
 
-      {/* ── Preparation Rates View Dialog ── */}
-      <Dialog open={prepRateDialogOpen} onOpenChange={setPrepRateDialogOpen}>
+        {/* ── Preparation Rates View Dialog ── */}
+        <Dialog open={prepRateDialogOpen} onOpenChange={setPrepRateDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base">
@@ -1146,7 +1147,8 @@ export function BatchInspectionRequest() {
             </Button>
           </DialogFooter>
         </DialogContent>
-      </Dialog>
-    </div>
-  )
-}
+        </Dialog>
+        </>
+      )
+    }
+  }
