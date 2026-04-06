@@ -99,6 +99,17 @@ export function ResearchStaffBatchView() {
     if (user) fetchInspections()
   }, [user])
 
+  // Refresh data when rate dialog closes
+  useEffect(() => {
+    if (!rateDialogOpen && selectedInspection) {
+      // Delay slightly to ensure state is fully updated
+      const timer = setTimeout(() => {
+        fetchInspections()
+      }, 300)
+      return () => clearTimeout(timer)
+    }
+  }, [rateDialogOpen])
+
   const fetchInspections = useCallback(async () => {
     setIsLoading(true)
     try {
@@ -259,7 +270,10 @@ export function ResearchStaffBatchView() {
       })
       
       // Fetch fresh data to ensure DB consistency
-      fetchInspections()
+      // Only refresh if the rate dialog is not open (to avoid interrupting the user)
+      if (!rateDialogOpen) {
+        fetchInspections()
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to submit rates')
     } finally {
@@ -313,7 +327,10 @@ export function ResearchStaffBatchView() {
         research_notes: '',
       })
       
-      fetchInspections()
+      // Only refresh if the rate dialog is not open
+      if (!rateDialogOpen) {
+        fetchInspections()
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete rate')
     } finally {
@@ -339,7 +356,10 @@ export function ResearchStaffBatchView() {
       if (!res.ok) throw new Error(result.error || 'Failed to confirm')
       toast.success('Research confirmation submitted')
       setConfirmDialogOpen(false)
-      fetchInspections()
+      // Refresh after closing the dialog
+      setTimeout(() => {
+        fetchInspections()
+      }, 300)
     } catch (err: any) {
       toast.error(err?.message || 'Failed to submit confirmation')
     } finally {
