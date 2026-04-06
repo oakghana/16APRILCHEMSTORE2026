@@ -40,7 +40,6 @@ const RegionManagement = dynamic(() => import("@/components/region-management").
 const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
 const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
 const StockTab = dynamic(() => import("@/components/stock-tab").then(mod => ({ default: mod.StockTab })), { loading: LoadingFallback, ssr: false })
-const StockInventoryAnalytics = dynamic(() => import("@/components/stock-inventory-analytics").then(mod => ({ default: mod.StockInventoryAnalytics })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -754,14 +753,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     {isHOCentralKeeper && (
                       <TabsTrigger value="tally-cards" className="text-xs md:text-sm py-2">
                         Tally Cards
-                      </TabsTrigger>
-                    )}
-
-                    {/* Stock Inventory Analytics — HO Central Keeper, HO Executive, Account Head, Regional Keeper */}
-                    {(isHOCentralKeeper || isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalKeeper) && (
-                      <TabsTrigger value="stock-analytics" className="text-xs md:text-sm py-2">
-                        <Package className="h-3 w-3 mr-1" />
-                        Stock & Allocation
                       </TabsTrigger>
                     )}
 

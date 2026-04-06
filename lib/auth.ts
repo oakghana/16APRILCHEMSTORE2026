@@ -22,10 +22,6 @@ export interface QCCUser {
     type: string
     region_id: number
   }
-  qcc_regions?: {
-    id: number
-    name: string
-  }
 }
 
 export function useAuth() {
@@ -34,21 +30,9 @@ export function useAuth() {
 
   useEffect(() => {
     // Check for stored user session
-    try {
-      const storedUser = localStorage.getItem("qcc_user")
-      if (storedUser) {
-        const parsedUser = JSON.parse(storedUser)
-        if (parsedUser && typeof parsedUser === 'object' && parsedUser.id) {
-          setUser(parsedUser)
-        } else {
-          // Clear invalid data
-          localStorage.removeItem("qcc_user")
-        }
-      }
-    } catch (e) {
-      // Clear corrupt localStorage data
-      console.error('[v0] Error parsing stored user:', e)
-      localStorage.removeItem("qcc_user")
+    const storedUser = localStorage.getItem("qcc_user")
+    if (storedUser) {
+      setUser(JSON.parse(storedUser))
     }
     setLoading(false)
   }, [])
