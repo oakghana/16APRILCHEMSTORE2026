@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import {
   Loader2, CheckCircle2, AlertTriangle, Plus, Phone, Mail, User,
   FlaskConical, Package, MapPin, Clock, ChevronRight, Layers,
-  Lock, Unlock, FileSearch, ArrowRight, Circle, Zap
+  Lock, Unlock, FileSearch, ArrowRight, Circle, Zap, RefreshCw
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -146,7 +146,7 @@ export function BatchInspectionRequest() {
       const endpoint = isResearchStaff ? '/api/inspections/completed' : '/api/inspections/list'
       
       console.log('[v0] Using endpoint:', endpoint, 'for research staff:', isResearchStaff)
-      const response = await fetch(endpoint)
+      const response = await fetch(endpoint, { cache: 'no-store' })
       console.log('[v0] Fetch response status:', response.status)
       
       if (!response.ok) {
@@ -156,7 +156,11 @@ export function BatchInspectionRequest() {
       }
       
       const data = await response.json()
-      console.log('[v0] Fetched inspections: ', data?.length || 0, 'items', data)
+      console.log('[v0] Fetched inspections: ', data?.length || 0, 'items')
+      
+      if (data && data.length > 0) {
+        console.log('[v0] First inspection:', data[0])
+      }
       
       // For research staff, filter to only show batches that don't have preparation rates yet
       let filteredData = Array.isArray(data) ? data : []
@@ -183,9 +187,7 @@ export function BatchInspectionRequest() {
         }
       } else {
         const pendingInspections = filteredData.filter((insp: any) => insp.status === 'pending' || insp.status === 'scheduled') || []
-        if (pendingInspections.length > 0) {
-          console.log('[v0] Found pending inspections:', pendingInspections.length)
-        }
+        console.log('[v0] Found pending inspections:', pendingInspections.length, pendingInspections)
       }
     } catch (err) {
       console.error('[v0] fetchInspections error:', err)
@@ -272,7 +274,12 @@ export function BatchInspectionRequest() {
       setSelectedBatches([])
       setNotes('')
       fetchBatches()
-      fetchInspections()
+      
+      // Fetch immediately and also after a short delay to ensure data is fresh
+      setTimeout(() => {
+        console.log('[v0] Refreshing inspections list after creation')
+        fetchInspections()
+      }, 500)
     } catch (err: any) {
       toast.error(err.message || 'Could not start inspection request')
     } finally {
@@ -350,6 +357,16 @@ export function BatchInspectionRequest() {
               {isAutoApproving ? 'Processing...' : `Auto-Approve (${pendingInspections.length})`}
             </Button>
           )}
+          <Button
+            onClick={fetchInspections}
+            size="sm"
+            variant="outline"
+            className="gap-1.5 flex-1 sm:flex-none"
+            title="Refresh inspection list"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Refresh
+          </Button>
           <Button
             onClick={handleOpenDialog}
             size="sm"
