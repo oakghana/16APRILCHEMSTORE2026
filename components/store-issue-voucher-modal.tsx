@@ -256,27 +256,54 @@ export function StoreIssueVoucherModal({
           let rate = 0, stock = 0, batchNo = '', expiry = '', supplier = ''
 
           if (chemId) {
-            // FIRST: Check if this chemical has any CONFIRMED batches (inspection approved)
-            const { data: confirmedBatches } = await supabase
+            // FIRST: Check if this chemical has been inspected AND all departments confirmed
+            // Step 1: Get all inspection requests for this chemical
+            const { data: inspectionBatches } = await supabase
               .from('inspection_batches')
-              .select('batch_number')
+              .select('id, inspection_id, batch_number')
               .eq('chemical_id', chemId)
-              .eq('research_approval_status', 'approved')
 
-            const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
-
-            // If no confirmed batches for this chemical, skip it (return null)
-            if (confirmedBatchNumbers.length === 0) {
-              console.log(`[v0] Chemical ${chemId} has no confirmed batches - skipping`)
+            if (!inspectionBatches || inspectionBatches.length === 0) {
+              console.log(`[v0] Chemical ${chemId} has no inspection batches - skipping`)
               return null
             }
 
-            // Get latest CONFIRMED receipt for rate/batch/expiry
+            // Step 2: For each batch, check if ALL 4 departments have confirmed
+            let hasFullConfirmation = false
+            let confirmedBatchNumber = ''
+            
+            for (const batch of inspectionBatches) {
+              const { data: confirmations } = await supabase
+                .from('inspection_confirmations')
+                .select('department, confirmed_at')
+                .eq('inspection_id', batch.inspection_id)
+                .in('department', ['Audit', 'Procurement', 'Security', 'User Department'])
+
+              // Check if all 4 departments have confirmed
+              const confirmedDepts = new Set(
+                (confirmations || [])
+                  .filter(c => c.confirmed_at)
+                  .map(c => c.department)
+              )
+
+              if (confirmedDepts.size === 4) {
+                hasFullConfirmation = true
+                confirmedBatchNumber = batch.batch_number || ''
+                break
+              }
+            }
+
+            if (!hasFullConfirmation) {
+              console.log(`[v0] Chemical ${chemId} has no fully confirmed batches - skipping`)
+              return null
+            }
+
+            // Get latest receipt for rate/batch/expiry
             const { data: rcpt } = await supabase
               .from('chemical_receipts')
               .select('unit_price, batch_number, expiry_date, suppliers(name)')
               .eq('chemical_id', chemId)
-              .in('batch_number', confirmedBatchNumbers)
+              .eq('batch_number', confirmedBatchNumber)
               .order('receipt_date', { ascending: false })
               .limit(1)
               .maybeSingle()
@@ -393,19 +420,42 @@ export function StoreIssueVoucherModal({
     try {
       let rate = 0, batchNo = '', expiry = '', supplier = '', stock = 0
 
-      // Only get receipts where the batch has been CONFIRMED (inspection approved)
-      // First check if there's a confirmed batch for this chemical
-      const { data: confirmedBatches } = await supabase
+      // Check if this chemical has been inspected AND all departments confirmed
+      const { data: inspectionBatches } = await supabase
         .from('inspection_batches')
-        .select('batch_number')
+        .select('id, inspection_id, batch_number')
         .eq('chemical_id', chemical.id)
-        .eq('research_approval_status', 'approved')
 
-      const confirmedBatchNumbers = confirmedBatches?.map(b => b.batch_number) || []
+      if (!inspectionBatches || inspectionBatches.length === 0) {
+        toast.error('This chemical has not been inspected yet. Cannot issue.')
+        setEnriching(false)
+        return
+      }
 
-      // If no confirmed batches, show warning and don't populate
-      if (confirmedBatchNumbers.length === 0) {
-        toast.error('This chemical has not been inspected/confirmed yet. Cannot issue.')
+      // Check if all 4 departments have confirmed for ANY batch
+      let confirmedBatchNumber = ''
+      
+      for (const batch of inspectionBatches) {
+        const { data: confirmations } = await supabase
+          .from('inspection_confirmations')
+          .select('department, confirmed_at')
+          .eq('inspection_id', batch.inspection_id)
+          .in('department', ['Audit', 'Procurement', 'Security', 'User Department'])
+
+        const confirmedDepts = new Set(
+          (confirmations || [])
+            .filter(c => c.confirmed_at)
+            .map(c => c.department)
+        )
+
+        if (confirmedDepts.size === 4) {
+          confirmedBatchNumber = batch.batch_number || ''
+          break
+        }
+      }
+
+      if (!confirmedBatchNumber) {
+        toast.error('This chemical has not been confirmed by all departments yet. Cannot issue.')
         setEnriching(false)
         return
       }
@@ -423,6 +473,7 @@ export function StoreIssueVoucherModal({
           )
         `)
         .eq('chemical_id', chemical.id)
+        .eq('store_receipt_vouchers.batch_number', confirmedBatchNumber)
         .order('store_receipt_vouchers(receipt_date)', { ascending: false })
         .limit(1)
         .maybeSingle()
