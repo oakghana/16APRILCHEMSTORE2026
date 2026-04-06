@@ -38,29 +38,6 @@ const MonitoringDashboard = dynamic(() => import("@/components/monitoring-dashbo
 const LocationManagement = dynamic(() => import("@/components/location-management").then(mod => ({ default: mod.LocationManagement })), { loading: LoadingFallback, ssr: false })
 const RegionManagement = dynamic(() => import("@/components/region-management").then(mod => ({ default: mod.RegionManagement })), { loading: LoadingFallback, ssr: false })
 const ZoneManagement = dynamic(() => import("@/components/zone-management").then(mod => ({ default: mod.ZoneManagement })), { loading: LoadingFallback, ssr: false })
-const AllRequisitionsView = dynamic(() => import("@/components/all-requisitions-view").then(mod => ({ default: mod.AllRequisitionsView })), { loading: LoadingFallback, ssr: false })
-const ModernChemicalAllocation = dynamic(() => import("@/components/modern-chemical-allocation").then(mod => ({ default: mod.ModernChemicalAllocation })), { loading: LoadingFallback, ssr: false })
-const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
-const ModernKeeperMonitoring = dynamic(() => import("@/components/modern-keeper-monitoring").then(mod => ({ default: mod.ModernKeeperMonitoringDashboard })), { loading: LoadingFallback, ssr: false })
-const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
-const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
-const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
-const RegionalStockTransfer = dynamic(() => import("@/components/regional-stock-transfer").then(mod => ({ default: mod.RegionalStockTransfer })), { loading: LoadingFallback, ssr: false })
-const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
-const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspection-request").then(mod => ({ default: mod.BatchInspectionRequest })), { loading: LoadingFallback, ssr: false })
-const HODApprovals = dynamic(() => import("@/components/hod-approvals").then(mod => ({ default: mod.HODApprovals })), { loading: LoadingFallback, ssr: false })
-const InspectionTeamConfirmation = dynamic(() => import("@/components/inspection-team-confirmation").then(mod => ({ default: mod.InspectionTeamConfirmation })), { loading: LoadingFallback, ssr: false })
-const AdminBatchApprovalTab = dynamic(() => import("@/components/admin-batch-approval-tab").then(mod => ({ default: mod.AdminBatchApprovalTab })), { loading: LoadingFallback, ssr: false })
-const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
-const StorekeeperIssuanceDashboard = dynamic(() => import("@/components/storekeeper-issuance-dashboard").then(mod => ({ default: mod.StorekeeperIssuanceDashboard })), { loading: LoadingFallback, ssr: false })
-const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
-const ModernNotificationSystem = dynamic(() => import("@/components/modern-notification-system").then(mod => ({ default: mod.ModernNotificationSystem })), { loading: LoadingFallback, ssr: false })
-const AuditTrailViewer = dynamic(() => import("@/components/audit-trail-viewer").then(mod => ({ default: mod.AuditTrailViewer })), { loading: LoadingFallback, ssr: false })
-const DepartmentManagement = dynamic(() => import("@/components/department-management").then(mod => ({ default: mod.DepartmentManagement })), { loading: LoadingFallback, ssr: false })
-const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
-const RestockTransferConfirmation = dynamic(() => import("@/components/restock-transfer-confirmation").then(mod => ({ default: mod.RestockTransferConfirmation })), { loading: LoadingFallback, ssr: false })
-const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
-const InventoryManagementCombined = dynamic(() => import("@/components/inventory-management-combined").then(mod => ({ default: mod.InventoryManagementCombined })), { loading: LoadingFallback, ssr: false })
 const TallyCardSystem = dynamic(() => import("@/components/tally-card-system").then(mod => ({ default: mod.TallyCardSystem })), { loading: LoadingFallback, ssr: false })
 const StockTab = dynamic(() => import("@/components/stock-tab").then(mod => ({ default: mod.StockTab })), { loading: LoadingFallback, ssr: false })
 
@@ -786,13 +763,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       </TabsTrigger>
                     )}
 
-                    {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
-                    {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
-                      <TabsTrigger value="all-requisitions" className="text-xs md:text-sm py-2">
-                        All Requisitions <span className="ml-1 text-[10px] text-muted-foreground">(View)</span>
-                      </TabsTrigger>
-                    )}
-
                     {/* Admin-only tabs */}
                     {isAdmin && (
                       <>
@@ -1048,27 +1018,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                     </TabsContent>
                   )}
 
-                  {/* Chemical Requisition Form �� NOT for HO Executive or HO Account Head */}
-                  {!isAdmin && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
-                    <TabsContent value="requisitions" className="mt-0 space-y-4">
-                      <ChemicalRequisitionForm
-                        onStartIssuance={(reqId) => { setPreselectedRequisitionId(reqId); setActiveTab("requisitions-management") }}
-                        isHOD={isHOHeadOfDepartment}
-                      />
-                    </TabsContent>
-                  )}
-
-                  {/* All Requisitions — HO Central Keeper sees all HO requisitions, Regional Keeper sees their region's requisitions (view-only) */}
-                  {!isAdmin && (isHOCentralKeeper || isRegionalKeeper) && (
-                    <TabsContent value="all-requisitions" className="mt-0 space-y-4">
-                      <AllRequisitionsView
-                        user={user}
-                        isHeadOfficeKeeper={isHOCentralKeeper}
-                        isRegionalKeeper={isRegionalKeeper}
-                      />
-                    </TabsContent>
-                  )}
-
                   {/* Digital Requisition Workflow — Regional Manager & HO Executive only */}
                   {!isAdmin && (isRegionalManager || isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOHeadOfDepartment) && (
                     <TabsContent value="digital-requisitions" className="mt-0 space-y-4">
@@ -1145,6 +1094,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                         preselectedRequisitionId={preselectedRequisitionId}
                         user={user}
                         department={user?.department}
+                        isHOCentralKeeper={isHOCentralKeeper}
+                        isRegionalKeeper={isRegionalKeeper}
                       />
                     </TabsContent>
                   )}
