@@ -39,6 +39,56 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'No items to issue' }, { status: 400 })
     }
 
+    // CRITICAL: Determine the actual SOURCE store for stock deduction
+    // Head Office requisitions are issued FROM Head Office-Nsawam Stores (the central store)
+    // The issuingLocationId is WHERE the stock goes TO, not where it comes FROM
+    let sourceStoreId = issuingLocationId
+    let sourceStoreName = issuingLocationName
+
+    // Check if issuing location is "Head Office" - if so, find the central store
+    const { data: issuingLocation } = await supabase
+      .from('locations')
+      .select('id, name, type, parent_location_id')
+      .eq('id', issuingLocationId)
+      .single()
+
+    if (issuingLocation) {
+      // If this is Head Office (not a sub-store), find the central store child location
+      if (issuingLocation.name?.toLowerCase().includes('head office') && 
+          !issuingLocation.name?.toLowerCase().includes('nsawam') &&
+          !issuingLocation.name?.toLowerCase().includes('store')) {
+        
+        // Find Head Office-Nsawam Stores (the central store)
+        const { data: centralStore } = await supabase
+          .from('locations')
+          .select('id, name')
+          .or(`parent_location_id.eq.${issuingLocationId},name.ilike.%Head Office-Nsawam%`)
+          .ilike('name', '%store%')
+          .limit(1)
+          .maybeSingle()
+
+        if (centralStore) {
+          sourceStoreId = centralStore.id
+          sourceStoreName = centralStore.name
+          console.log(`[v0] Source store determined: ${sourceStoreName} (ID: ${sourceStoreId}) for destination: ${issuingLocationName}`)
+        } else {
+          // Fallback: look for any child location with stock
+          const { data: childWithStock } = await supabase
+            .from('locations')
+            .select('id, name')
+            .eq('parent_location_id', issuingLocationId)
+            .limit(1)
+            .maybeSingle()
+          
+          if (childWithStock) {
+            sourceStoreId = childWithStock.id
+            sourceStoreName = childWithStock.name
+            console.log(`[v0] Using child location as source: ${sourceStoreName} (ID: ${sourceStoreId})`)
+          }
+        }
+      }
+    }
+
     // 1. Check for existing voucher (idempotent)
     if (requisitionId) {
       const { data: existing } = await supabase
@@ -97,6 +147,7 @@ export async function POST(req: Request) {
     const timestamp = new Date().toISOString()
 
     // 4-5. Insert voucher and issuance_record in parallel
+    // station = where stock goes TO (destination), we add notes about source
     const [voucherResult, issuanceResult] = await Promise.all([
       supabase
         .from('store_issue_vouchers_new')
@@ -106,10 +157,10 @@ export async function POST(req: Request) {
           department: department || '',
           issue_to: issuedToName || '',
           receiver_title: issuedToTitle || '',
-          station: issuingLocationName || '',
+          station: `${issuingLocationName || ''} (From: ${sourceStoreName || 'Central Store'})`,
           issued_by: issuedByUserId || null,
           issued_at: timestamp,
-          location_id: issuingLocationId || null,
+          location_id: destinationLocationId || issuingLocationId || null, // Track destination
           total_amount_ghc: Math.floor(totalGhc),
           total_amount_gp: Math.round((totalGhc % 1) * 100),
           stock_deducted: false,
@@ -122,7 +173,7 @@ export async function POST(req: Request) {
         .insert({
           requisition_id: requisitionId || null,
           issued_by_id: issuedByUserId || null,
-          issued_location_id: issuingLocationId || null,
+          issued_location_id: sourceStoreId || null, // Track the SOURCE store where stock came from
           issue_voucher_number: voucherNum,
           issued_date: timestamp,
           total_amount: Math.round(totalGhc * 100) / 100,
@@ -179,7 +230,7 @@ export async function POST(req: Request) {
         siv_number: voucherNum || '',
         requisition_number: requisitionNumber || '',
         issue_to_station: issuingLocationName || '',
-        from_location_id: issuingLocationId || null,
+        from_location_id: sourceStoreId || null, // Use the actual SOURCE store (e.g., Head Office-Nsawam Stores)
         notes: [
           additionalNotes,
           it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
@@ -209,13 +260,15 @@ export async function POST(req: Request) {
       // The main voucher and items have been created successfully
     }
 
-    // 8. Batch deduct stock and handle location hierarchy
-    // Fetch all stock rows in parallel for items at issuing location
+    // 8. Batch deduct stock from the SOURCE STORE (not the destination)
+    // The sourceStoreId is where stock physically comes from (e.g., Head Office-Nsawam Stores)
     const chemicalIds = items.map(it => it.chemical_id).filter(Boolean)
+    console.log(`[v0] Deducting stock from source store: ${sourceStoreName} (ID: ${sourceStoreId})`)
+    
     const { data: stockRows } = await supabase
       .from('chemical_stock')
       .select('id, chemical_id, current_stock, reserved_stock, location_id')
-      .eq('location_id', issuingLocationId)
+      .eq('location_id', sourceStoreId) // Use SOURCE store, not issuing location
       .in('chemical_id', chemicalIds)
 
     // Prepare batch updates
