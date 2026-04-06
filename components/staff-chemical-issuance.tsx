@@ -196,7 +196,7 @@ export function StaffChemicalIssuance() {
       const supabase = createClient()
 
       // Create issuance request
-      const { error } = await supabase.from("chemical_issuances").insert([
+      const { data: issuanceData, error } = await supabase.from("chemical_issuances").insert([
         {
           chemical_id: requestForm.chemical_id,
           issued_to: user.id,
@@ -211,8 +211,10 @@ export function StaffChemicalIssuance() {
           unit_type: selectedChemical.measurement_unit,
           total_volume: requestForm.expected_volume,
           notes: `Staff request for ${requestForm.area_to_treat} hectares treatment`,
+          authorization_status: 'pending', // Set to pending for approval
         },
       ])
+      .select()
 
       if (error) {
         console.error("Error submitting request:", error)
@@ -220,6 +222,38 @@ export function StaffChemicalIssuance() {
           position: "bottom-left",
         })
         return
+      }
+
+      // Deduct stock after issuance is created
+      if (issuanceData && issuanceData.length > 0) {
+        const issuanceId = issuanceData[0].id
+        try {
+          const stockUpdateRes = await fetch('/api/stock/deduct', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              transactionType: 'issuance',
+              location_id: user.location_id,
+              chemical_id: requestForm.chemical_id,
+              quantity_change: -requestForm.quantity_requested, // Negative for deduction
+              reference_id: `issuance-${issuanceId}`,
+              reference_type: 'issuance',
+              approval_required: true, // Requires authorization
+              approval_status: 'pending',
+              remarks: `Staff issuance for ${requestForm.area_to_treat} hectares`
+            })
+          })
+          
+          const stockUpdateData = await stockUpdateRes.json()
+          console.log('[v0] Stock update response:', stockUpdateData)
+          
+          if (!stockUpdateRes.ok) {
+            console.warn('[v0] Stock deduction initiated (pending approval):', stockUpdateData.message)
+          }
+        } catch (stockErr) {
+          console.warn('[v0] Could not update stock:', stockErr)
+          // Don't fail the issuance if stock update fails
+        }
       }
 
       toast.success("Issuance request submitted successfully.", {
