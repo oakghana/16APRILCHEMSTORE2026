@@ -59,6 +59,7 @@ const ModernNotificationSystem = dynamic(() => import("@/components/modern-notif
 const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const StockRestockRequest = dynamic(() => import("@/components/stock-restock-request").then(mod => ({ default: mod.StockRestockRequest })), { loading: LoadingFallback, ssr: false })
 const CombinedAnalyticsDashboard = dynamic(() => import("@/components/combined-analytics-dashboard").then(mod => ({ default: mod.CombinedAnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
+const StaffIncomingIssuances = dynamic(() => import("@/components/staff-incoming-issuances").then(mod => ({ default: mod.StaffIncomingIssuances })), { loading: LoadingFallback, ssr: false })
 
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
@@ -571,10 +572,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                       Batch Inspection
                     </TabsTrigger>
                     {isResearchStaff && (
-                      <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
-                        <CheckCircle2 className="h-3 w-3 mr-1" />
-                        Confirmations
-                      </TabsTrigger>
+                      <>
+                        <TabsTrigger value="confirmations" className="text-xs md:text-sm py-2">
+                          <CheckCircle2 className="h-3 w-3 mr-1" />
+                          Confirmations
+                        </TabsTrigger>
+                        <TabsTrigger value="incoming-issuances" className="text-xs md:text-sm py-2">
+                          <Truck className="h-3 w-3 mr-1" />
+                          My Issuances
+                        </TabsTrigger>
+                      </>
                     )}
                     <TabsTrigger value="requisitions" className="text-xs md:text-sm py-2">
                       Requisitions
@@ -1000,6 +1007,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                   {(isKeeperRole || isRegionalOrDistrictStoreUser || isResearchStaff) && !isHeadOfficeExecutive && !isHeadOfficeAccountHead && (
                     <TabsContent value="confirmations" className="mt-0 space-y-4">
                       <IssuanceConfirmation />
+                    </TabsContent>
+                  )}
+
+                  {/* Incoming Issuances — Staff see chemicals issued to them for confirmation */}
+                  {isResearchStaff && (
+                    <TabsContent value="incoming-issuances" className="mt-0 space-y-4">
+                      <StaffIncomingIssuances />
                     </TabsContent>
                   )}
 
