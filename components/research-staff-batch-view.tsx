@@ -107,30 +107,13 @@ export function ResearchStaffBatchView() {
       if (!res.ok) throw new Error('Failed to fetch')
       const data: InspectionItem[] = await res.json()
 
-      // Enrich each inspection with its batches and any existing preparation rates
+      // Enrich each inspection with preparation rates and confirmation details
       const enriched = await Promise.all(
         (data || []).filter(Boolean).map(async (insp) => {
           if (!insp || !insp.id) return null
           
           try {
-            const [batchRes, ratesRes, confirmRes] = await Promise.all([
-              supabase
-                .from('inspection_batches')
-                .select(`
-                  *,
-                  chemicals(id, name, measurement_unit),
-                  chemical_receipts(
-                    id,
-                    supplier_id,
-                    expiry_date,
-                    total_volume,
-                    total_weight,
-                    unit_volume,
-                    unit_weight,
-                    suppliers(id, name)
-                  )
-                `)
-                .eq('inspection_id', insp.id),
+            const [ratesRes, confirmRes] = await Promise.all([
               supabase
                 .from('preparation_rates')
                 .select('*')
@@ -138,12 +121,9 @@ export function ResearchStaffBatchView() {
               fetch(`/api/inspections/${insp.id}/confirmations`).then(r => r.ok ? r.json() : []),
             ])
             
-            // Enrich batches with receipt info
-            const enrichedBatches = (batchRes.data || []).map((batch: any) => ({
+            // Use inspection_batches from API response (already includes chemicals & details)
+            const enrichedBatches = (insp.inspection_batches || []).map((batch: any) => ({
               ...batch,
-              expiry_date: batch.chemical_receipts?.[0]?.expiry_date,
-              supplier_name: batch.chemical_receipts?.[0]?.suppliers?.[0]?.name,
-              receipt_info: batch.chemical_receipts?.[0],
               measurement_unit: batch.chemicals?.measurement_unit || 'units'
             }))
 
@@ -153,7 +133,8 @@ export function ResearchStaffBatchView() {
               prep_rates: ratesRes.data || [],
               confirmed_departments: (Array.isArray(confirmRes) ? confirmRes : []).map((c: any) => c.department),
             }
-          } catch {
+          } catch (err) {
+            console.error('[v0] Enrichment error for inspection', insp.id, err)
             return null
           }
         })
