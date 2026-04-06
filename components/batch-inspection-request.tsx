@@ -282,6 +282,34 @@ export function BatchInspectionRequest() {
     }
   }
 
+  const handleIssueBatch = async (inspection: any) => {
+    if (!user) return
+    try {
+      const batchIds = inspection.inspection_batches?.map((b: any) => b.id) || []
+      if (batchIds.length === 0) {
+        toast.error('No batches to issue')
+        return
+      }
+
+      const response = await fetch('/api/inspections/issue-batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inspectionId: inspection.id,
+          batchIds,
+          issuedByUserId: user.id,
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Failed to issue batch')
+      toast.success('Batch issued successfully for staff use')
+      fetchInspections()
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to issue batch')
+    }
+  }
+
+
   const handleCreateInspection = async () => {
     if (selectedBatches.length === 0) { toast.error('Select at least one item'); return }
     if (!user) { toast.error('Please refresh and try again'); return }
@@ -641,6 +669,22 @@ export function BatchInspectionRequest() {
                       {user?.user_roles?.name?.toLowerCase().includes('research') && inspection.status === 'completed' && (
                         <p className="text-xs text-blue-600 mt-1">✓ Ready for rate entry</p>
                       )}
+                    </div>
+                  )}
+
+                  {/* Issue batch button - Show when all departments confirmed and has research rates */}
+                  {inspection.status === 'pending' && 
+                   inspection.confirmed_departments?.length === 4 && 
+                   inspection.inspection_batches?.every((b: any) => !b.issued_at) && (
+                    <div className="px-4 pb-3 pt-3 border-t">
+                      <Button
+                        size="sm"
+                        className="w-full text-xs gap-1 bg-emerald-600 hover:bg-emerald-700"
+                        onClick={() => handleIssueBatch(inspection)}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Issue Batch for Staff Use
+                      </Button>
                     </div>
                   )}
                 </CardContent>

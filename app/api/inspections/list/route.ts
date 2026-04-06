@@ -34,6 +34,8 @@ export async function GET() {
           chemical_id,
           location_id,
           is_locked,
+          locked_at,
+          issued_at,
           chemicals (
             name,
             measurement_unit
