@@ -94,6 +94,19 @@ export function BatchConfirmationDialog({
       const result = await res.json()
       console.log("[v0] Confirmation response:", result, "Status:", res.status)
 
+      // Handle 409 Conflict (already submitted) as success since it was saved before
+      if (res.status === 409) {
+        systemToasts.success("Already Confirmed", `${department} confirmation was already submitted for this inspection`)
+        inspectionToasts.confirmed(department)
+        setRemarks("")
+        setConfirmationMode(null)
+        setTimeout(() => {
+          onClose()
+          onConfirmed()
+        }, 500)
+        return
+      }
+
       if (!res.ok) {
         throw new Error(result.error || "Failed to confirm inspection")
       }
@@ -102,8 +115,10 @@ export function BatchConfirmationDialog({
       inspectionToasts.confirmed(department)
       setRemarks("")
       setConfirmationMode(null)
-      onClose()
-      onConfirmed()
+      setTimeout(() => {
+        onClose()
+        onConfirmed()
+      }, 500)
     } catch (err: any) {
       console.error("[v0] Confirmation error:", err)
       const errorMessage = err.message || "Failed to submit confirmation"
@@ -148,6 +163,19 @@ export function BatchConfirmationDialog({
       const result = await res.json()
       console.log("[v0] Rejection response:", result, "Status:", res.status)
 
+      // Handle 409 Conflict (already submitted) as success since it was saved before
+      if (res.status === 409) {
+        systemToasts.success("Already Rejected", `${department} rejection was already submitted for this inspection`)
+        inspectionToasts.rejected(department, rejectionReason)
+        setRejectionReason("")
+        setConfirmationMode(null)
+        setTimeout(() => {
+          onClose()
+          onConfirmed()
+        }, 500)
+        return
+      }
+
       if (!res.ok) {
         throw new Error(result.error || "Failed to submit rejection")
       }
@@ -156,8 +184,10 @@ export function BatchConfirmationDialog({
       inspectionToasts.rejected(department, rejectionReason)
       setRejectionReason("")
       setConfirmationMode(null)
-      onClose()
-      onConfirmed()
+      setTimeout(() => {
+        onClose()
+        onConfirmed()
+      }, 500)
     } catch (err: any) {
       console.error("[v0] Rejection error:", err)
       const errorMessage = err.message || "Failed to submit rejection"
