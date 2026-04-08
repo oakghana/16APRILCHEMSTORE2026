@@ -38,6 +38,7 @@ interface ChemicalStock {
   unit_price: number
   current_stock: number
   unit_type?: string
+  location_id?: number
 }
 
 interface Location {
@@ -155,6 +156,35 @@ interface IssuanceTrackingProps {
 export function IssuanceTracking({ readOnly = false, prePopulateRequisition = null, onPrePopulateConsumed }: IssuanceTrackingProps) {
   const { user } = useAuth()
 
+  const describeQueryError = (error: unknown): string | null => {
+    if (!error) return null
+    if (typeof error === "string") return error
+
+    if (typeof error === "object") {
+      const err = error as Record<string, any>
+      const message = [err.message, err.details, err.hint, err.code].filter(Boolean).join(" | ")
+      if (message) return message
+
+      const keys = Object.keys(err)
+      if (keys.length === 0) return null
+
+      try {
+        return JSON.stringify(err)
+      } catch {
+        return String(err)
+      }
+    }
+
+    return String(error)
+  }
+
+  const logQueryError = (label: string, error: unknown) => {
+    const details = describeQueryError(error)
+    if (details) {
+      console.error(`[v0] ${label} error: ${details}`)
+    }
+  }
+
   // Reference data
   const [chemicals, setChemicals] = useState<Chemical[]>([])
   const [chemicalStocks, setChemicalStocks] = useState<ChemicalStock[]>([])
@@ -223,6 +253,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [receiptRows, setReceiptRows] = useState<VoucherRow[]>([emptyRow()])
   const [receiptStorekeeperSig, setReceiptStorekeeperSig] = useState("")
   const [suppliers, setSuppliers] = useState<{ id: number; name: string }[]>([])
+  const [receiptRateMap, setReceiptRateMap] = useState<Record<string, number>>({})
 
   // ── Material Return form state ──
   const [returnDate, setReturnDate] = useState(new Date().toISOString().split("T")[0])
@@ -362,6 +393,21 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     }
     const userRes = await userQuery
 
+    // Latest non-zero unit rates from chemical_receipts (fallback when stock rate is 0)
+    let receiptRatesQuery = supabase
+      .from("chemical_receipts")
+      .select("chemical_id, location_id, unit_price, receipt_date, created_at")
+      .eq("is_deactivated", false)
+      .gt("unit_price", 0)
+      .order("receipt_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1000)
+
+    if (!isHOUser() && userLocationId) {
+      receiptRatesQuery = receiptRatesQuery.eq("location_id", userLocationId)
+    }
+    const receiptRatesRes = await receiptRatesQuery
+
     // For HO Central Store Keeper: filter to Regional Store Keepers + HO staff only
     let filteredUsers = userRes.data || []
     if (userRole === "Head Office Central Stores Keeper") {
@@ -382,6 +428,24 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     if (suppRes.data) setSuppliers(suppRes.data as any)
     if (locRes.data) setLocations(locRes.data as any)
     setUsers(filteredUsers as any)
+
+    if (receiptRatesRes.data) {
+      const map: Record<string, number> = {}
+      for (const rec of receiptRatesRes.data as any[]) {
+        const chemId = Number(rec.chemical_id)
+        const locId = Number(rec.location_id)
+        const rate = Number(rec.unit_price || 0)
+        if (!chemId || !locId || rate <= 0) continue
+
+        const byLocationKey = `${chemId}:${locId}`
+        const fallbackKey = `${chemId}:any`
+
+        // Query is newest-first, so keep first seen as latest value.
+        if (map[byLocationKey] == null) map[byLocationKey] = rate
+        if (map[fallbackKey] == null) map[fallbackKey] = rate
+      }
+      setReceiptRateMap(map)
+    }
   }, [user, isHOUser, userRole, userLocationId, userRegionId])
 
   // ── Auto-set from-location to logged-in user's location (only when dialogs are closed) ──
@@ -453,10 +517,10 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
       console.log('[v0] issuanceRes data:', issuanceRes.data?.length || 0, 'items', issuanceRes.data)
       console.log('[v0] sivRes data:', sivRes.data?.length || 0, 'items')
-      if (issuanceRes.error) console.error("[v0] issuance error:", issuanceRes.error)
-      if (sivRes.error) console.error("[v0] siv error:", sivRes.error)
-      if (receiptRes.error) console.error("[v0] receipt error:", receiptRes.error)
-      if (returnRes.error) console.error("[v0] material_returns error:", returnRes.error)
+      logQueryError("issuance", issuanceRes.error)
+      logQueryError("siv", sivRes.error)
+      logQueryError("receipt", receiptRes.error)
+      logQueryError("material_returns", returnRes.error)
 
       // Map store_issue_vouchers_new rows to IssuanceRecord shape so they appear in the same list.
       // Each voucher may have multiple items — expand one synthetic record per item.
@@ -575,12 +639,13 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         const chemicalId = item.chemical_id || item.chemical?.id || item.chemicals?.id
         const relevantStocks = chemicalStocks.filter(s => s.chemical_id === chemicalId)
         const stockInfo = relevantStocks.find(s => s.location_id === userLocationId) || relevantStocks[0]
+        const fallbackRate = getLatestReceiptRateForChemical(chemicalId, userLocationId)
         const chemical = chemicals.find(c => c.id === chemicalId)
         return {
           chemical_id: chemicalId,
           quantity: item.quantity_figures,
           unit_type: chemical?.measurement_unit || item.chemical?.measurement_unit || item.chemicals?.measurement_unit || "units",
-          rate: stockInfo?.unit_price || 0,
+          rate: (stockInfo?.unit_price && stockInfo.unit_price > 0) ? stockInfo.unit_price : fallbackRate,
           ledger_folio: item.ledger_folio || "",
         }
       })
@@ -601,7 +666,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         onPrePopulateConsumed()
       }
     }
-  }, [prePopulateRequisition, chemicals, onPrePopulateConsumed])
+  }, [prePopulateRequisition, chemicals, onPrePopulateConsumed, receiptRateMap, userLocationId])
 
   // ── Auto-populate rate when chemical selected in voucher row ──
   const getStockForChemical = (chemId: number): ChemicalStock | undefined => {
@@ -614,6 +679,18 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     }
     // Fall back to first available stock
     return relevantStocks[0]
+  }
+
+  const getLatestReceiptRateForChemical = (chemId: number, locationId?: number | null) => {
+    if (!chemId) return 0
+
+    if (locationId) {
+      const byLocation = receiptRateMap[`${chemId}:${locationId}`]
+      if (byLocation != null && byLocation > 0) return byLocation
+    }
+
+    const fallback = receiptRateMap[`${chemId}:any`]
+    return fallback != null && fallback > 0 ? fallback : 0
   }
 
   const getAvailableChemicals = () => {
@@ -646,11 +723,16 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
       const newRow = { ...row, [field]: value }
       // Auto-populate rate and unit_type from stock/chemical when chemical selected
       if (field === "chemical_id" && value) {
-        const stock = getStockForChemical(Number(value))
-        const chemical = chemicals.find(c => c.id === Number(value))
-        
-        if (stock) {
-          newRow.rate = stock.unit_price ?? 0
+        const selectedChemicalId = Number(value)
+        const stock = getStockForChemical(selectedChemicalId)
+        const chemical = chemicals.find(c => c.id === selectedChemicalId)
+        const selectedLocationId = fromLocationId ?? userLocationId
+        const fallbackRate = getLatestReceiptRateForChemical(selectedChemicalId, selectedLocationId)
+
+        if (stock && Number(stock.unit_price || 0) > 0) {
+          newRow.rate = Number(stock.unit_price)
+        } else {
+          newRow.rate = fallbackRate
         }
         if (chemical) {
           newRow.unit_type = chemical.measurement_unit ?? ""

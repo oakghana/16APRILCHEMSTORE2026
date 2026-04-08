@@ -358,14 +358,25 @@ export function DepartmentManagement() {
                 sortable: false,
                 render: (_v, row) => (
                   <div className="flex items-center justify-end gap-2">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => { e.stopPropagation(); handleToggleActive(row) }}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="inline-flex h-9 items-center rounded-md px-2 hover:bg-accent"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleToggleActive(row)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          handleToggleActive(row)
+                        }
+                      }}
                       title={row.is_active ? "Deactivate" : "Activate"}
                     >
                       <Switch checked={row.is_active} className="pointer-events-none" />
-                    </Button>
+                    </div>
                     <Button
                       variant="ghost"
                       size="sm"

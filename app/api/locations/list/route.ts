@@ -3,27 +3,56 @@ import { NextRequest, NextResponse } from 'next/server'
 
 export async function GET(request: NextRequest) {
   try {
+    const searchParams = request.nextUrl.searchParams
+    const userIdParam = searchParams.get('userId')
+    const userRoleParam = searchParams.get('userRole') || ''
+    const locationIdParam = searchParams.get('locationId')
+
     const supabase = await createClient()
 
     // Get current user for authorization
     const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (!authUser) {
+
+    let resolvedUser: any = null
+
+    if (authUser) {
+      const { data: userById } = await supabase
+        .from('qcc_users')
+        .select('id, email, location_id, region_id, user_roles(name)')
+        .eq('id', authUser.id)
+        .maybeSingle()
+
+      if (userById) {
+        resolvedUser = userById
+      } else if (authUser.email) {
+        const { data: userByEmail } = await supabase
+          .from('qcc_users')
+          .select('id, email, location_id, region_id, user_roles(name)')
+          .eq('email', authUser.email.toLowerCase())
+          .maybeSingle()
+        resolvedUser = userByEmail || null
+      }
+    }
+
+    if (!resolvedUser && userIdParam) {
+      const parsedId = Number(userIdParam)
+      if (!Number.isNaN(parsedId)) {
+        const { data: userByParam } = await supabase
+          .from('qcc_users')
+          .select('id, email, location_id, region_id, user_roles(name)')
+          .eq('id', parsedId)
+          .maybeSingle()
+        resolvedUser = userByParam || null
+      }
+    }
+
+    if (!resolvedUser && !userRoleParam) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
     // Fetch user role to check if they're a head office user
-    const { data: userData } = await supabase
-      .from('qcc_users')
-      .select('id, user_roles(name)')
-      .eq('id', authUser.id)
-      .single()
-
-    if (!userData) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
-
-    const roleName = (userData.user_roles as any)?.name || ''
-    const isHeadOfficeUser = ['Admin', 'Head Office Central Stores Keeper'].includes(roleName)
+    const roleName = (resolvedUser?.user_roles as any)?.name || userRoleParam
+    const isHeadOfficeUser = ['Admin', 'Head Office Central Stores Keeper', 'Head Office Executive'].includes(roleName)
 
     let query = supabase
       .from('qcc_locations')
@@ -33,15 +62,13 @@ export async function GET(request: NextRequest) {
 
     // If not head office user, filter by their location
     if (!isHeadOfficeUser) {
-      const { data: userLocationData } = await supabase
-        .from('qcc_users')
-        .select('location_id, region_id')
-        .eq('id', authUser.id)
-        .single()
+      const regionId = resolvedUser?.region_id
+      const fallbackLocationId = locationIdParam ? Number(locationIdParam) : null
 
-      if (userLocationData) {
-        // For regional users, show locations in their region
-        query = query.eq('region_id', userLocationData.region_id)
+      if (regionId) {
+        query = query.eq('region_id', regionId)
+      } else if (fallbackLocationId && !Number.isNaN(fallbackLocationId)) {
+        query = query.eq('id', fallbackLocationId)
       }
     }
 

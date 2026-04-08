@@ -160,11 +160,11 @@ export function LocationFilteredUserSelect({
         </SelectTrigger>
         <SelectContent className="max-h-64">
           {loading ? (
-            <SelectItem value="" disabled>
+            <SelectItem value="__loading_users__" disabled>
               Loading users...
             </SelectItem>
           ) : users.length === 0 ? (
-            <SelectItem value="" disabled>
+            <SelectItem value="__no_users__" disabled>
               No users available
             </SelectItem>
           ) : (

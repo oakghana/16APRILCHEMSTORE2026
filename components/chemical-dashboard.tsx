@@ -32,9 +32,10 @@ const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod
 const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })), { loading: LoadingFallback, ssr: false })
 const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
 const ReportsAllocationsDashboard = dynamic(() => import("@/components/reports-allocations-dashboard").then(mod => ({ default: mod.ReportsAllocationsDashboard })), { loading: LoadingFallback, ssr: false })
+const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
+const AdminModulesDashboard = dynamic(() => import("@/components/admin-modules-dashboard").then(mod => ({ default: mod.AdminModulesDashboard })), { loading: LoadingFallback, ssr: false })
 
 // Issuance and confirmation modules
-const StaffIncomingIssuances = dynamic(() => import("@/components/staff-incoming-issuances").then(mod => ({ default: mod.StaffIncomingIssuances })), { loading: LoadingFallback, ssr: false })
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
 
 // Batch and Inspection modules
@@ -107,6 +108,23 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
 
+  useEffect(() => {
+    const savedTheme = localStorage.getItem("theme")
+    if (savedTheme === "dark" || savedTheme === "light") {
+      setTheme(savedTheme)
+    }
+  }, [])
+
+  useEffect(() => {
+    const html = document.documentElement
+    if (theme === "dark") {
+      html.classList.add("dark")
+    } else {
+      html.classList.remove("dark")
+    }
+    localStorage.setItem("theme", theme)
+  }, [theme])
+
   const isKeeperRole = user?.user_roles?.name === "District Store Keeper" ||
     user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "Head Office Central Stores Keeper"
@@ -142,33 +160,104 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [user, isHeadOfficeExecutive, isRegionalOrDistrictStoreUser, isKeeperRole])
 
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes("research") || false
   const isHeadOfficeStorekeeper = user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "HO Storekeeper"
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
+  const canAccessBatchInspection = Boolean(
+    user?.user_roles?.name?.includes("Inspection") || isResearchStaff || isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
+  )
+  const canAccessAdminModules = isAdmin
+
+  const visibleTabs = useMemo(() => {
+    if (isAdmin) {
+      return ["reports", "admin"]
+    }
+
+    const tabs: string[] = ["issuance", "confirmations", "transfers"]
+    if (canSeeExpirationTab) tabs.push("expiration")
+    tabs.push("batch-inspection", "requisitions", "reports")
+    return tabs
+  }, [isAdmin, canSeeExpirationTab])
+
+  useEffect(() => {
+    if (!activeTab || !visibleTabs.includes(activeTab)) {
+      setActiveTab(visibleTabs[0] || "issuance")
+    }
+  }, [activeTab, visibleTabs])
+
+  const mobilePrimaryTabs = useMemo(() => {
+    const base = ["issuance", "confirmations", "transfers", "reports"]
+    if (canAccessAdminModules) base.push("admin")
+    return base.filter((tab) => visibleTabs.includes(tab))
+  }, [visibleTabs, canAccessAdminModules])
+
+  const tabLabelMap: Record<string, string> = {
+    issuance: "Issuance",
+    confirmations: "Confirmations",
+    transfers: "Transfers",
+    expiration: "Expiration",
+    "batch-inspection": "Batch Inspection",
+    requisitions: "Requisitions",
+    reports: "Reports & Allocations",
+    admin: "Admin",
+  }
 
   // Fetch dashboard stats
   useEffect(() => {
     const fetchStats = async () => {
       try {
         const supabase = await createClient()
-        
-        // Fetch chemical count
-        const { count: chemicalCount } = await supabase
-          .from("chemicals")
-          .select("*", { count: "exact" })
-          .limit(0)
 
-        // Fetch location count
-        const { count: locationCount } = await supabase
-          .from("qcc_locations")
-          .select("*", { count: "exact" })
-          .limit(0)
+        const today = new Date()
+        const in30Days = new Date(today)
+        in30Days.setDate(today.getDate() + 30)
+        const todayStr = today.toISOString().split("T")[0]
+        const in30DaysStr = in30Days.toISOString().split("T")[0]
+
+        // Active inventory: unique chemicals that currently have stock > 0.
+        const [
+          { data: activeStockRows, error: activeStockError },
+          { data: lowStockRows, error: lowStockError },
+          { count: expiringCount, error: expiringError },
+          { count: locationCount, error: locationError },
+        ] = await Promise.all([
+          supabase
+            .from("chemical_stock")
+            .select("chemical_id,current_stock")
+            .gt("current_stock", 0),
+          supabase
+            .from("chemical_stock")
+            .select("id,current_stock,minimum_stock"),
+          supabase
+            .from("chemical_receipts")
+            .select("id", { count: "exact", head: true })
+            .eq("is_deactivated", false)
+            .gte("expiry_date", todayStr)
+            .lte("expiry_date", in30DaysStr),
+          supabase
+            .from("qcc_locations")
+            .select("id", { count: "exact", head: true })
+            .eq("active", true),
+        ])
+
+        if (activeStockError) throw activeStockError
+        if (lowStockError) throw lowStockError
+        if (expiringError) throw expiringError
+        if (locationError) throw locationError
+
+        const uniqueActiveChemicalCount = new Set((activeStockRows || []).map((r: any) => r.chemical_id).filter(Boolean)).size
+        const lowStockCount = (lowStockRows || []).filter((r: any) => {
+          const currentStock = Number(r.current_stock || 0)
+          const minimumStock = Number(r.minimum_stock || 0)
+          return currentStock <= minimumStock
+        }).length
 
         setStats({
-          totalChemicals: chemicalCount || 0,
-          lowStockItems: 0,
-          expiringItems: 0,
+          totalChemicals: uniqueActiveChemicalCount,
+          lowStockItems: lowStockCount || 0,
+          expiringItems: expiringCount || 0,
           totalLocations: locationCount || 0,
         })
       } catch (error) {
@@ -189,7 +278,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Issuance Tab */}
         <TabsContent value="issuance" className="space-y-4">
           {isKeeper ? (
-            <StaffIncomingIssuances />
+            <IssuanceTracking
+              prePopulateRequisition={prePopulateIssuanceRequisition}
+              onPrePopulateConsumed={() => setPrePopulateIssuanceRequisition(null)}
+            />
           ) : isStaff ? (
             <IssuanceConfirmation />
           ) : (
@@ -228,24 +320,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Batch Inspection Tab */}
         <TabsContent value="batch-inspection" className="space-y-4">
-          {roleName?.includes("Inspection") ? (
+          {canAccessBatchInspection ? (
             <BatchInspectionRequest />
           ) : (
             <InspectionTeamConfirmation />
           )}
-        </TabsContent>
-
-        {/* Tally Cards Tab - placeholder */}
-        <TabsContent value="tally-cards" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Tally Cards</CardTitle>
-              <CardDescription>Chemical usage tracking and tally management</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="text-gray-500">Tally card system coming soon</p>
-            </CardContent>
-          </Card>
         </TabsContent>
 
         {/* Requisitions Tab */}
@@ -261,8 +340,19 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Reports & Allocations Tab */}
         <TabsContent value="reports" className="space-y-4">
-          <ReportsAllocationsDashboard />
+          <ReportsAllocationsDashboard
+            userId={user?.id ? String(user.id) : undefined}
+            userRole={user?.user_roles?.name}
+            locationId={user?.location_id ? String(user.location_id) : undefined}
+          />
         </TabsContent>
+
+        {/* Admin Tab */}
+        {canAccessAdminModules && (
+          <TabsContent value="admin" className="space-y-4">
+            <AdminModulesDashboard />
+          </TabsContent>
+        )}
       </>
     )
   }
@@ -271,24 +361,24 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     <div className="min-h-screen bg-background">
       {/* Header */}
       <div className="border-b bg-white">
-        <div className="flex items-center justify-between p-4 max-w-7xl mx-auto">
+        <div className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 max-w-7xl mx-auto">
           <div className="flex items-center gap-3">
             <Image
-              src="/qcc-logo.png"
+              src="/logo.png"
               alt="QCC"
               width={40}
               height={40}
               className="rounded"
             />
-            <h1 className="text-2xl font-bold">QCC CHEMSTORE</h1>
+            <h1 className="text-lg sm:text-2xl font-bold">QCC CHEMSTORE</h1>
           </div>
           
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-4 w-full sm:w-auto">
             <Input
               placeholder="Search..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-80"
+              className="w-full sm:w-80"
             />
             <NotificationDropdown userId={user?.id} />
             <Button
@@ -327,8 +417,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       </div>
 
       {/* Stats Cards */}
-      <div className="max-w-7xl mx-auto p-4">
-        <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="max-w-7xl mx-auto p-3 sm:p-4 pb-24 sm:pb-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-6">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">Active in inventory</CardTitle>
@@ -372,19 +462,53 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Main Content Tabs */}
         <Tabs value={activeTab || "issuance"} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="grid grid-cols-8 w-full bg-white border">
-            <TabsTrigger value="issuance">Issuance</TabsTrigger>
-            <TabsTrigger value="confirmations">Confirmations</TabsTrigger>
-            <TabsTrigger value="transfers">Transfers</TabsTrigger>
-            {canSeeExpirationTab && <TabsTrigger value="expiration">Expiration</TabsTrigger>}
-            <TabsTrigger value="batch-inspection">Batch Inspection</TabsTrigger>
-            <TabsTrigger value="tally-cards">Tally Cards</TabsTrigger>
-            <TabsTrigger value="requisitions">Requisitions</TabsTrigger>
-            <TabsTrigger value="reports">Reports & Allocations</TabsTrigger>
+          <TabsList className="w-full h-auto p-1 bg-white border flex gap-1 overflow-x-auto whitespace-nowrap justify-start">
+            {visibleTabs.map((tab) => (
+              <TabsTrigger key={tab} value={tab} className="shrink-0">
+                {tabLabelMap[tab] || tab}
+              </TabsTrigger>
+            ))}
           </TabsList>
 
           {renderRoleContent()}
         </Tabs>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
+        <div className={`grid gap-1 px-2 py-2 ${mobilePrimaryTabs.length <= 2 ? "grid-cols-2" : mobilePrimaryTabs.length <= 4 ? "grid-cols-4" : "grid-cols-5"}`}>
+          {mobilePrimaryTabs.map((tab) => {
+            const isActive = (activeTab || "issuance") === tab
+            const label =
+              tab === "issuance"
+                ? "Issue"
+                : tab === "confirmations"
+                  ? "Confirm"
+                  : tab === "transfers"
+                    ? "Transfer"
+                    : tab === "reports"
+                      ? "Reports"
+                      : "Admin"
+
+            return (
+              <Button
+                key={tab}
+                type="button"
+                variant={isActive ? "default" : "ghost"}
+                size="sm"
+                className="h-12 flex flex-col items-center justify-center gap-0.5 text-[11px]"
+                onClick={() => setActiveTab(tab)}
+              >
+                {tab === "issuance" && <Package className="h-4 w-4" />}
+                {tab === "confirmations" && <CheckCircle2 className="h-4 w-4" />}
+                {tab === "transfers" && <ArrowRightLeft className="h-4 w-4" />}
+                {tab === "reports" && <BarChart3 className="h-4 w-4" />}
+                {tab === "admin" && <Shield className="h-4 w-4" />}
+                <span>{label}</span>
+              </Button>
+            )
+          })}
+        </div>
       </div>
 
       {/* Dialogs */}

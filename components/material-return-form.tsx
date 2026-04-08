@@ -833,7 +833,7 @@ export function MaterialReturnFormComponent() {
                           </SelectTrigger>
                           <SelectContent>
                             {locationChemicalStock.length === 0 ? (
-                              <SelectItem value="" disabled>
+                              <SelectItem value="__no_stock_chemicals__" disabled>
                                 No chemicals in stock
                               </SelectItem>
                             ) : (

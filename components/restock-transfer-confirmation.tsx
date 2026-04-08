@@ -43,11 +43,28 @@ export function RestockTransferConfirmation() {
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
   const [confirmedQuantity, setConfirmedQuantity] = useState("")
 
+  const getErrorMessage = (error: unknown): string | null => {
+    if (!error) return null
+    if (typeof error === "string") return error
+    if (typeof error === "object") {
+      const err = error as Record<string, any>
+      const msg = [err.message, err.details, err.hint, err.code].filter(Boolean).join(" | ")
+      return msg || null
+    }
+    return String(error)
+  }
+
   useEffect(() => {
-    loadTransferNotifications()
-  }, [])
+    if (user?.id) {
+      loadTransferNotifications()
+    } else {
+      setTransfers([])
+    }
+  }, [user?.id])
 
   const loadTransferNotifications = async () => {
+    if (!user?.id) return
+
     try {
       const supabase = createClient()
 
@@ -60,8 +77,11 @@ export function RestockTransferConfirmation() {
 
       if (error) throw error
       setTransfers(data || [])
-    } catch (error: any) {
-      console.error("Error loading transfer notifications:", error)
+    } catch (error: unknown) {
+      const message = getErrorMessage(error)
+      if (message) {
+        console.warn("Error loading transfer notifications:", message)
+      }
     }
   }
 

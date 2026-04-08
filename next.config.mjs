@@ -1,6 +1,9 @@
 // Fixed: Removed broken webpack cacheGroups config - 2026-04-01
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: {
+    optimizePackageImports: [],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -20,8 +23,12 @@ const nextConfig = {
   poweredByHeader: false,
   trailingSlash: false,
   reactStrictMode: true,
-  experimental: {
-    optimizePackageImports: ['lucide-react', '@radix-ui/react-icons', 'date-fns'],
+  webpack: (config, { dev }) => {
+    // Prevent intermittent ENOENT errors from webpack's persistent filesystem cache on Windows.
+    if (dev) {
+      config.cache = false
+    }
+    return config
   },
 }
 

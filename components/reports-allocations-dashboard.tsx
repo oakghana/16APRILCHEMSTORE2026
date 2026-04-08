@@ -45,14 +45,28 @@ export function ReportsAllocationsDashboard({
   const fetchLocations = async () => {
     setIsLoadingLocations(true)
     try {
-      const response = await fetch(`/api/locations/list`)
-      if (!response.ok) throw new Error('Failed to fetch locations')
+      const params = new URLSearchParams()
+      const fallbackUserId = user?.id || userId
+      const fallbackRole = user?.user_roles?.name || userRole
+      const fallbackLocationId = user?.location_id || locationId
+
+      if (fallbackUserId) params.append('userId', String(fallbackUserId))
+      if (fallbackRole) params.append('userRole', String(fallbackRole))
+      if (fallbackLocationId) params.append('locationId', String(fallbackLocationId))
+
+      const response = await fetch(`/api/locations/list?${params}`)
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}))
+        setLocations([])
+        toast.error(errorBody?.error || 'Unable to load location filters')
+        return
+      }
 
       const data = await response.json()
       setLocations(data.locations || [])
     } catch (error) {
-      console.error('[v0] Fetch locations error:', error)
-      // Non-blocking error - locations are optional
+      setLocations([])
+      toast.error('Unable to load location filters')
     } finally {
       setIsLoadingLocations(false)
     }
@@ -73,12 +87,16 @@ export function ReportsAllocationsDashboard({
       if (locationId) params.append('locationId', locationId)
 
       const response = await fetch(`/api/allocations/list?${params}`)
-      if (!response.ok) throw new Error('Failed to fetch allocations')
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}))
+        setAllocationData([])
+        toast.error(errorBody?.error || 'Failed to load allocations')
+        return
+      }
 
       const data = await response.json()
       setAllocationData(data.allocations || [])
     } catch (error) {
-      console.error('[v0] Fetch allocations error:', error)
       toast.error('Failed to load allocations')
     } finally {
       setIsLoadingAllocations(false)

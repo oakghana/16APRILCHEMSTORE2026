@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
       .from('chemical_receipts')
       .select(`
         id, receipt_date, chemical_id, batch_number,
-        number_of_units, unit_price, total_cost, siv_number,
+        number_of_units, unit_price, total_cost, siv_number, expiry_date,
         location_id, supplier_id,
         chemicals(id, name),
         suppliers(id, name)
@@ -250,6 +250,30 @@ export async function GET(req: NextRequest) {
     }
 
     // ── Stock by location ─────────────────────────────────────────────────────
+    const latestReceiptMetaByIdKey = new Map<string, any>()
+    const latestReceiptMetaByNameKey = new Map<string, any>()
+
+    for (const r of (receipts || [])) {
+      const locationName = locNameMap.get(r.location_id) || `Location #${r.location_id}`
+      const receiptMeta = {
+        supplier_name: (r.suppliers as any)?.name || 'Unknown Supplier',
+        expiry_date: r.expiry_date || null,
+        unit_price: Number(r.unit_price || 0),
+        receipt_date: r.receipt_date,
+        batch_number: r.batch_number || null,
+      }
+
+      const idKey = `${r.chemical_id}:${r.location_id}`
+      if (!latestReceiptMetaByIdKey.has(idKey)) {
+        latestReceiptMetaByIdKey.set(idKey, receiptMeta)
+      }
+
+      const nameKey = `${r.chemical_id}:${locationName}`
+      if (!latestReceiptMetaByNameKey.has(nameKey)) {
+        latestReceiptMetaByNameKey.set(nameKey, receiptMeta)
+      }
+    }
+
     const locationStockMap = new Map<number, any>()
     for (const stock of (stockLevels || [])) {
       const locId = stock.location_id
@@ -266,14 +290,27 @@ export async function GET(req: NextRequest) {
       const loc = locationStockMap.get(locId)!
       loc.current_stock += stock.current_stock || 0
       loc.reserved_stock += stock.reserved_stock || 0
+
+      const receiptMeta =
+        latestReceiptMetaByIdKey.get(`${stock.chemical_id}:${locId}`) ||
+        latestReceiptMetaByNameKey.get(`${stock.chemical_id}:${locName}`) ||
+        null
+
+      const unitPrice = Number(receiptMeta?.unit_price || 0)
+      const currentStock = Number(stock.current_stock || 0)
       loc.chemicals.push({
         chemical_id: stock.chemical_id,
         chemical_name: (stock.chemicals as any)?.name,
         unit: (stock.chemicals as any)?.measurement_unit,
-        current_stock: stock.current_stock,
-        reserved_stock: stock.reserved_stock,
-        minimum_stock: stock.minimum_stock,
-        maximum_stock: stock.maximum_stock,
+        current_stock: currentStock,
+        reserved_stock: Number(stock.reserved_stock || 0),
+        minimum_stock: Number(stock.minimum_stock || 0),
+        maximum_stock: Number(stock.maximum_stock || 0),
+        supplier_name: receiptMeta?.supplier_name || '-',
+        expiry_date: receiptMeta?.expiry_date || null,
+        unit_price: unitPrice,
+        stock_value: Number((currentStock * unitPrice).toFixed(2)),
+        latest_batch_number: receiptMeta?.batch_number || null,
       })
     }
 

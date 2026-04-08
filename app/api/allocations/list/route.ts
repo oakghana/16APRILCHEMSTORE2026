@@ -11,70 +11,125 @@ export async function GET(request: NextRequest) {
 
     // Get current user for authorization
     const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (!authUser) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    let userData: any = null
+
+    if (authUser) {
+      const { data: byId } = await supabase
+        .from('qcc_users')
+        .select('id, email, location_id, region_id, user_roles(name)')
+        .eq('id', authUser.id)
+        .maybeSingle()
+
+      if (byId) {
+        userData = byId
+      } else if (authUser.email) {
+        const { data: byEmail } = await supabase
+          .from('qcc_users')
+          .select('id, email, location_id, region_id, user_roles(name)')
+          .eq('email', authUser.email.toLowerCase())
+          .maybeSingle()
+        userData = byEmail || null
+      }
     }
 
-    // Fetch user info to check location restrictions
-    const { data: userData } = await supabase
-      .from('auth.users')
-      .select('id, location_id, region_id')
-      .eq('id', authUser.id)
-      .single()
+    if (!userData && userId) {
+      const parsedId = Number(userId)
+      if (!Number.isNaN(parsedId)) {
+        const { data: byParam } = await supabase
+          .from('qcc_users')
+          .select('id, email, location_id, region_id, user_roles(name)')
+          .eq('id', parsedId)
+          .maybeSingle()
+        userData = byParam || null
+      }
+    }
 
-    // Build query for staff allocations (from staff_issuances table)
+    if (!userData) {
+      return NextResponse.json({ error: 'User profile not found for allocations' }, { status: 404 })
+    }
+
+    const roleName = (userData.user_roles as any)?.name || ''
+    const isHeadOfficeUser = ['Admin', 'Head Office Central Stores Keeper', 'Head Office Executive'].includes(roleName)
+
+    // Build query for staff allocations (aligned to staff_issuances schema)
     let query = supabase
       .from('staff_issuances')
-      .select(`
-        id,
-        chemical_id,
-        chemicals!staff_issuances_chemical_id_fkey(name, measurement_unit),
-        to_location_id,
-        qcc_locations!staff_issuances_to_location_id_fkey(name),
-        user_id,
-        auth_users!staff_issuances_user_id_fkey(full_name),
-        quantity_issued,
-        measurement_unit,
-        created_at,
-        status
-      `)
+      .select('id, chemical_id, from_location_id, issued_to_staff_id, issued_by_user_id, quantity_issued, measurement_unit, issue_date, created_at, status')
       .order('created_at', { ascending: false })
 
-    // Apply location filter if user is not HO Executive
-    if (userData?.location_id && locationId !== 'all') {
-      query = query.eq('to_location_id', userData.location_id)
-    } else if (locationId && locationId !== 'all') {
-      query = query.eq('to_location_id', locationId)
+    // Apply user/location scope
+    if (!isHeadOfficeUser) {
+      query = query.eq('issued_to_staff_id', userData.id)
     }
 
     // Apply user filter if provided
     if (userId) {
-      query = query.eq('user_id', userId)
+      query = query.eq('issued_to_staff_id', Number(userId))
     }
 
     const { data: allocations, error } = await query
 
     if (error) {
       console.error('[v0] Allocations query error:', error)
-      return NextResponse.json({ error: 'Failed to fetch allocations' }, { status: 500 })
+      return NextResponse.json({ error: error.message || 'Failed to fetch allocations' }, { status: 500 })
     }
 
+    const rows = allocations || []
+
+    const chemicalIds = Array.from(new Set(rows.map((r: any) => r.chemical_id).filter(Boolean)))
+    const recipientIds = Array.from(new Set(rows.map((r: any) => r.issued_to_staff_id).filter(Boolean)))
+    const issuerIds = Array.from(new Set(rows.map((r: any) => r.issued_by_user_id).filter(Boolean)))
+    const staffIds = Array.from(new Set([...recipientIds, ...issuerIds]))
+
+    const [chemicalsRes, usersRes] = await Promise.all([
+      chemicalIds.length
+        ? supabase.from('chemicals').select('id, name, measurement_unit').in('id', chemicalIds)
+        : Promise.resolve({ data: [], error: null } as any),
+      staffIds.length
+        ? supabase.from('qcc_users').select('id, full_name, location_id').in('id', staffIds)
+        : Promise.resolve({ data: [], error: null } as any),
+    ])
+
+    const chemMap = new Map((chemicalsRes.data || []).map((c: any) => [c.id, c]))
+    const recipients = (usersRes.data || []).filter((u: any) => recipientIds.includes(u.id))
+    const recipientLocationIds = Array.from(new Set(recipients.map((u: any) => u.location_id).filter(Boolean)))
+
+    const { data: recipientLocations } = recipientLocationIds.length
+      ? await supabase.from('qcc_locations').select('id, name').in('id', recipientLocationIds)
+      : { data: [] as any[] }
+
+    const locMap = new Map((recipientLocations || []).map((l: any) => [l.id, l]))
+    const userMap = new Map((usersRes.data || []).map((u: any) => [u.id, u]))
+
     // Format response
-    const formattedAllocations = (allocations || []).map((item: any) => ({
-      id: item.id,
-      staff_name: item.auth_users?.full_name || 'Unknown',
-      chemical_name: item.chemicals?.name || 'Unknown',
-      chemical: item.chemicals?.name || 'Unknown',
-      quantity: item.quantity_issued,
-      unit: item.chemicals?.measurement_unit || item.measurement_unit,
-      location_name: item.qcc_locations?.name || 'Unknown',
-      allocation_date: item.created_at,
-      status: item.status === 'CONFIRMED' ? 'Active' : item.status === 'COMPLETED' ? 'Completed' : 'Pending',
-    }))
+    const formattedAllocations = rows.map((item: any) => {
+      const chem = chemMap.get(item.chemical_id)
+      const staff = userMap.get(item.issued_to_staff_id)
+      const loc = locMap.get(staff?.location_id)
+
+      return {
+        id: item.id,
+        staff_name: staff?.full_name || 'Unknown',
+        chemical_name: chem?.name || 'Unknown',
+        chemical: chem?.name || 'Unknown',
+        quantity: item.quantity_issued,
+        unit: chem?.measurement_unit || item.measurement_unit,
+        location_id: staff?.location_id || null,
+        location_name: loc?.name || 'Unknown',
+        allocation_date: item.issue_date || item.created_at,
+        status: item.status === 'CONFIRMED' ? 'Active' : item.status === 'COMPLETED' ? 'Completed' : 'Pending',
+      }
+    })
+
+    const filteredAllocations =
+      isHeadOfficeUser && locationId && locationId !== 'all'
+        ? formattedAllocations.filter((a: any) => String(a.location_id || '') === String(locationId))
+        : formattedAllocations
 
     return NextResponse.json({
-      allocations: formattedAllocations,
-      count: formattedAllocations.length,
+      allocations: filteredAllocations,
+      count: filteredAllocations.length,
     })
   } catch (error) {
     console.error('[v0] Allocations list error:', error)

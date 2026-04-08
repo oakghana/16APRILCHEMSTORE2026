@@ -27,7 +27,7 @@ import {
   TrendingUp, TrendingDown, Package, ArrowUpRight, ArrowDownRight,
   Download, RefreshCw, Search, Filter, Printer, Calendar,
   ChevronDown, FileSpreadsheet, Layers, MapPin, Activity,
-  CheckCircle2, Clock, AlertTriangle, BarChart3, PieChartIcon,
+  CheckCircle2, Clock, AlertTriangle, BarChart3, PieChartIcon, ArrowUpDown,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -87,6 +87,17 @@ interface Analytics {
   issuancesByDestination: Record<string, number>
 }
 
+interface ReportColumn {
+  key: string
+  label: string
+  align?: 'left' | 'right'
+  format?: 'currency'
+}
+
+interface ReportRow {
+  [key: string]: string | number
+}
+
 // ── Colour palette ─────────────────────────────────────────────────────────────
 const COLORS = ['#10b981', '#f59e0b', '#3b82f6', '#8b5cf6', '#ec4899', '#06b6d4']
 
@@ -96,6 +107,15 @@ function fmtDate(d: string) {
 }
 function fmtShort(d: string) {
   return new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+}
+
+function fmtCurrency(value: number) {
+  return new Intl.NumberFormat('en-GH', {
+    style: 'currency',
+    currency: 'GHS',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(value || 0))
 }
 
 // ── Stat Card ─────────────────────────────────────────────────────────────────
@@ -178,14 +198,20 @@ const tooltipStyle = {
 
 // ── Main Component ────────────────────────────────────────────────────────────
 export function AnalyticsDashboard() {
+  const ALL_LOCATIONS = 'all_locations'
+  const ALL_CHEMICALS = 'all_chemicals'
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
   const [loading, setLoading] = useState(true)
   const [days, setDays] = useState('30')
-  const [locationFilter, setLocationFilter] = useState('')
-  const [chemicalFilter, setChemicalFilter] = useState('')
+  const [locationFilter, setLocationFilter] = useState(ALL_LOCATIONS)
+  const [chemicalFilter, setChemicalFilter] = useState(ALL_CHEMICALS)
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement'>('overview')
+  const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement' | 'reports'>('overview')
+  const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation'>('stock')
+  const [reportSearch, setReportSearch] = useState('')
+  const [reportSortKey, setReportSortKey] = useState('')
+  const [reportSortDirection, setReportSortDirection] = useState<'asc' | 'desc'>('desc')
   const [currentUser, setCurrentUser] = useState<any>(null)
   const printRef = useRef<HTMLDivElement>(null)
 
@@ -203,8 +229,8 @@ export function AnalyticsDashboard() {
     setLoading(true)
     try {
       const params = new URLSearchParams({ days })
-      if (locationFilter) params.append('location', locationFilter)
-      if (chemicalFilter) params.append('chemical', chemicalFilter)
+      if (locationFilter !== ALL_LOCATIONS) params.append('location', locationFilter)
+      if (chemicalFilter !== ALL_CHEMICALS) params.append('chemical', chemicalFilter)
       if (currentUser?.id) params.append('userId', String(currentUser.id))
 
       const res = await fetch(`/api/analytics/transactions?${params}`)
@@ -291,6 +317,188 @@ export function AnalyticsDashboard() {
 
     return { daily, locationStock, allocationPie, destinationBar }
   }, [analytics, days])
+
+  const reportColumns = useMemo<Record<string, ReportColumn[]>>(() => ({
+    stock: [
+      { key: 'location', label: 'Location' },
+      { key: 'chemical', label: 'Chemical' },
+      { key: 'supplierName', label: 'Supplier' },
+      { key: 'expiryDate', label: 'Expiry Date' },
+      { key: 'currentStock', label: 'Current', align: 'right' },
+      { key: 'reservedStock', label: 'Reserved', align: 'right' },
+      { key: 'availableStock', label: 'Available', align: 'right' },
+      { key: 'unitPrice', label: 'Unit Price', align: 'right', format: 'currency' },
+      { key: 'stockValue', label: 'Stock Value', align: 'right', format: 'currency' },
+      { key: 'minimumStock', label: 'Minimum', align: 'right' },
+      { key: 'maximumStock', label: 'Maximum', align: 'right' },
+    ],
+    issuance: [
+      { key: 'date', label: 'Date' },
+      { key: 'chemical', label: 'Chemical' },
+      { key: 'fromLocation', label: 'From' },
+      { key: 'toStation', label: 'To' },
+      { key: 'quantity', label: 'Quantity', align: 'right' },
+      { key: 'amount', label: 'Amount (GHS)', align: 'right', format: 'currency' },
+      { key: 'status', label: 'Status' },
+      { key: 'reference', label: 'Reference' },
+    ],
+    receipt: [
+      { key: 'date', label: 'Date' },
+      { key: 'chemical', label: 'Chemical' },
+      { key: 'supplier', label: 'Supplier' },
+      { key: 'toStation', label: 'To Location' },
+      { key: 'quantity', label: 'Quantity', align: 'right' },
+      { key: 'amount', label: 'Amount (GHS)', align: 'right', format: 'currency' },
+      { key: 'reference', label: 'Reference' },
+    ],
+    usage: [
+      { key: 'chemical', label: 'Chemical' },
+      { key: 'issuedQty', label: 'Issued Qty', align: 'right' },
+      { key: 'issuanceCount', label: 'Transactions', align: 'right' },
+      { key: 'destinationCount', label: 'Destinations', align: 'right' },
+      { key: 'lastIssued', label: 'Last Issued' },
+    ],
+    allocation: [
+      { key: 'voucherNumber', label: 'Voucher' },
+      { key: 'issuedAt', label: 'Date' },
+      { key: 'issueTo', label: 'Issued To' },
+      { key: 'department', label: 'Department' },
+      { key: 'locationName', label: 'Location' },
+      { key: 'totalAmountGhc', label: 'Amount (GHS)', align: 'right', format: 'currency' },
+      { key: 'status', label: 'Status' },
+    ],
+  }), [])
+
+  const reportRows = useMemo<ReportRow[]>(() => {
+    if (!analytics) return []
+
+    if (reportType === 'stock') {
+      return (analytics.locations || []).flatMap((loc: any) =>
+        (loc.chemicals || []).map((chemical: any) => {
+          const current = chemical.current_stock || 0
+          const reserved = chemical.reserved_stock || 0
+          return {
+            location: loc.location_name || '-',
+            chemical: chemical.chemical_name || '-',
+            supplierName: chemical.supplier_name || '-',
+            expiryDate: chemical.expiry_date ? fmtDate(chemical.expiry_date) : '-',
+            currentStock: current,
+            reservedStock: reserved,
+            availableStock: Math.max(0, current - reserved),
+            unitPrice: Number((chemical.unit_price || 0).toFixed(2)),
+            stockValue: Number((chemical.stock_value || current * Number(chemical.unit_price || 0)).toFixed(2)),
+            minimumStock: chemical.minimum_stock || 0,
+            maximumStock: chemical.maximum_stock || 0,
+          }
+        })
+      )
+    }
+
+    if (reportType === 'issuance') {
+      return (analytics.transactions || [])
+        .filter(t => t.type === 'ISSUANCE')
+        .map((t: any) => ({
+          date: fmtDate(t.date),
+          chemical: t.chemical || '-',
+          fromLocation: t.fromLocation || '-',
+          toStation: t.toStation || '-',
+          quantity: t.quantity || 0,
+          amount: Number((t.amount || 0).toFixed(2)),
+          status: t.status || '-',
+          reference: t.sivNumber || '-',
+        }))
+    }
+
+    if (reportType === 'receipt') {
+      return (analytics.transactions || [])
+        .filter(t => t.type === 'RECEIPT')
+        .map((t: any) => ({
+          date: fmtDate(t.date),
+          chemical: t.chemical || '-',
+          supplier: t.fromLocation || '-',
+          toStation: t.toStation || '-',
+          quantity: t.quantity || 0,
+          amount: Number((t.amount || 0).toFixed(2)),
+          reference: t.sivNumber || '-',
+        }))
+    }
+
+    if (reportType === 'usage') {
+      const grouped = new Map<string, { chemical: string; issuedQty: number; issuanceCount: number; destinations: Set<string>; lastIssuedAt: string }>()
+      ;(analytics.transactions || [])
+        .filter(t => t.type === 'ISSUANCE')
+        .forEach((t: any) => {
+          const key = t.chemical || 'Unknown'
+          if (!grouped.has(key)) {
+            grouped.set(key, {
+              chemical: key,
+              issuedQty: 0,
+              issuanceCount: 0,
+              destinations: new Set<string>(),
+              lastIssuedAt: t.date,
+            })
+          }
+          const item = grouped.get(key)!
+          item.issuedQty += t.quantity || 0
+          item.issuanceCount += 1
+          if (t.toStation) item.destinations.add(t.toStation)
+          if (new Date(t.date).getTime() > new Date(item.lastIssuedAt).getTime()) item.lastIssuedAt = t.date
+        })
+
+      return Array.from(grouped.values()).map(item => ({
+        chemical: item.chemical,
+        issuedQty: Number(item.issuedQty.toFixed(2)),
+        issuanceCount: item.issuanceCount,
+        destinationCount: item.destinations.size,
+        lastIssued: fmtDate(item.lastIssuedAt),
+      }))
+    }
+
+    return (analytics.vouchers || []).map((v: any) => ({
+      voucherNumber: v.voucherNumber || `SIV-${v.id}`,
+      issuedAt: fmtDate(v.issuedAt),
+      issueTo: v.issueTo || v.station || '-',
+      department: v.department || '-',
+      locationName: v.locationName || '-',
+      totalAmountGhc: Number((v.totalAmountGhc || 0).toFixed(2)),
+      status: v.stockDeducted ? 'Confirmed' : 'Issued',
+    }))
+  }, [analytics, reportType])
+
+  const filteredAndSortedReportRows = useMemo(() => {
+    const normalizedSearch = reportSearch.trim().toLowerCase()
+    const filtered = normalizedSearch
+      ? reportRows.filter(row =>
+          Object.values(row).some(value => String(value).toLowerCase().includes(normalizedSearch))
+        )
+      : reportRows
+
+    if (!reportSortKey) return filtered
+
+    return [...filtered].sort((a, b) => {
+      const left = a[reportSortKey]
+      const right = b[reportSortKey]
+
+      if (typeof left === 'number' && typeof right === 'number') {
+        return reportSortDirection === 'asc' ? left - right : right - left
+      }
+
+      const leftStr = String(left ?? '').toLowerCase()
+      const rightStr = String(right ?? '').toLowerCase()
+      if (leftStr < rightStr) return reportSortDirection === 'asc' ? -1 : 1
+      if (leftStr > rightStr) return reportSortDirection === 'asc' ? 1 : -1
+      return 0
+    })
+  }, [reportRows, reportSearch, reportSortDirection, reportSortKey])
+
+  const handleReportSort = (columnKey: string) => {
+    if (reportSortKey === columnKey) {
+      setReportSortDirection(prev => (prev === 'asc' ? 'desc' : 'asc'))
+      return
+    }
+    setReportSortKey(columnKey)
+    setReportSortDirection('desc')
+  }
 
   // ── CSV Export ───────────────────────────────────────────────────────────
   const exportCSV = () => {
@@ -450,7 +658,7 @@ export function AnalyticsDashboard() {
             <SelectValue placeholder="All Locations" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="">All Locations</SelectItem>
+            <SelectItem value={ALL_LOCATIONS}>All Locations</SelectItem>
             {(analytics.allLocations || []).map((loc: any) => (
               <SelectItem key={loc.id} value={String(loc.id)}>{loc.name}</SelectItem>
             ))}
@@ -463,7 +671,7 @@ export function AnalyticsDashboard() {
             <SelectValue placeholder="All Chemicals" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="">All Chemicals</SelectItem>
+            <SelectItem value={ALL_CHEMICALS}>All Chemicals</SelectItem>
             {(analytics.allChemicals || []).map((c: any) => (
               <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
             ))}
@@ -519,7 +727,7 @@ export function AnalyticsDashboard() {
 
       {/* ── View Tabs ───────────────────────────────────────────────────────── */}
       <div className="flex gap-1 p-1 bg-muted/50 rounded-lg w-fit print:hidden">
-        {(['overview', 'allocations', 'movement'] as const).map(v => (
+        {(['overview', 'allocations', 'movement', 'reports'] as const).map(v => (
           <button
             key={v}
             onClick={() => setActiveView(v)}
@@ -529,7 +737,7 @@ export function AnalyticsDashboard() {
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            {v === 'overview' ? 'Overview' : v === 'allocations' ? 'SIV Allocations' : 'Stock Movement'}
+            {v === 'overview' ? 'Overview' : v === 'allocations' ? 'SIV Allocations' : v === 'movement' ? 'Stock Movement' : 'Report Center'}
           </button>
         ))}
       </div>
@@ -955,6 +1163,104 @@ export function AnalyticsDashboard() {
                             )}
                           </div>
                         </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* ══ REPORT CENTER TAB ═════════════════════════════════════════════════ */}
+      {activeView === 'reports' && (
+        <div className="space-y-4">
+          <Card className="border">
+            <CardHeader className="pb-3 px-5 pt-4">
+              <CardTitle className="text-sm font-semibold">Store Keeper Report Center</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Filter and sort location stock, issuance, receipt, usage, and allocation reports.
+              </p>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-col md:flex-row gap-2 md:items-center">
+                <Select
+                  value={reportType}
+                  onValueChange={(value: 'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation') => {
+                    setReportType(value)
+                    setReportSortKey('')
+                    setReportSortDirection('desc')
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-full md:w-[260px] text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stock">Location Stock Report</SelectItem>
+                    <SelectItem value="issuance">Issuance Report</SelectItem>
+                    <SelectItem value="receipt">Receipt Report</SelectItem>
+                    <SelectItem value="usage">Usage Summary Report</SelectItem>
+                    <SelectItem value="allocation">Allocation Report</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <div className="relative w-full md:max-w-sm">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    placeholder="Search report rows..."
+                    value={reportSearch}
+                    onChange={e => setReportSearch(e.target.value)}
+                    className="pl-9 h-9 text-sm"
+                  />
+                </div>
+
+                <Badge variant="outline" className="h-9 px-3 flex items-center justify-center">
+                  {filteredAndSortedReportRows.length} row(s)
+                </Badge>
+              </div>
+
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/40">
+                      {(reportColumns[reportType] || []).map(column => (
+                        <th
+                          key={column.key}
+                          className={`p-3 text-xs font-medium text-muted-foreground ${column.align === 'right' ? 'text-right' : 'text-left'}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleReportSort(column.key)}
+                            className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                          >
+                            {column.label}
+                            <ArrowUpDown className="h-3.5 w-3.5" />
+                          </button>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAndSortedReportRows.length === 0 && (
+                      <tr>
+                        <td colSpan={(reportColumns[reportType] || []).length} className="p-10 text-center text-sm text-muted-foreground">
+                          No report rows match your filters.
+                        </td>
+                      </tr>
+                    )}
+                    {filteredAndSortedReportRows.map((row, idx) => (
+                      <tr key={`${reportType}-${idx}`} className="border-b hover:bg-muted/30 transition-colors">
+                        {(reportColumns[reportType] || []).map(column => (
+                          <td
+                            key={column.key}
+                            className={`p-3 ${column.align === 'right' ? 'text-right font-mono' : ''}`}
+                          >
+                            {column.format === 'currency'
+                              ? fmtCurrency(Number(row[column.key] || 0))
+                              : String(row[column.key] ?? '-')}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>

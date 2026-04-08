@@ -76,18 +76,12 @@ export async function GET(req: Request) {
       .select(`
         id, voucher_number, issued_at, issue_to, station,
         total_amount_ghc, stock_deducted, location_id,
-        issued_by, confirmation_status,
+        issued_by,
         issuer:issued_by(id, full_name)
       `)
       .eq('location_id', userLocationId)
       .eq('is_deactivated', false)
       .order('issued_at', { ascending: false })
-
-    // Filter by confirmation status
-    if (status !== 'all') {
-      const confirmStatus = status === 'pending' ? 'pending' : 'confirmed'
-      incomingVouchersQuery = incomingVouchersQuery.eq('confirmation_status', confirmStatus)
-    }
 
     const { data: incomingVouchers, error: vouchersError } = await incomingVouchersQuery
 
@@ -117,7 +111,7 @@ export async function GET(req: Request) {
         total_amount: v.total_amount_ghc,
         destination: v.issue_to || v.station,
         issued_by: (v.issuer as any)?.full_name,
-        status: v.confirmation_status || 'pending',
+        status: v.stock_deducted ? 'confirmed' : 'pending',
       })),
       count: {
         staff_issuances: incomingIssuances?.length || 0,
