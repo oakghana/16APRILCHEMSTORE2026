@@ -20,11 +20,19 @@ export async function GET(request: NextRequest) {
 
     // Fetch user info to check location restrictions
     const { data: userData } = await supabase
-      .from('users')
-      .select('id, location_id, region_id, user_roles(name)')
+      .from('qcc_users')
+      .select('id, location_id, region_id, role_id, user_roles(name)')
       .eq('id', authUser.id)
       .single()
 
+    if (!userData) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    // Determine user's data scope and role
+    const roleName = (userData.user_roles as any)?.name || ''
+    const isHeadOfficeUser = ['Admin', 'Head Office Central Stores Keeper'].includes(roleName)
+    
     let records: any[] = []
 
     if (reportType === 'stock-levels') {
@@ -43,14 +51,12 @@ export async function GET(request: NextRequest) {
           qcc_locations(name)
         `, { count: 'exact' })
 
-      // Apply location filter if user is not HO Executive
-      const isHOExecutive = userData?.user_roles && Array.isArray(userData.user_roles) 
-        ? userData.user_roles.some((r: any) => r.name?.includes('Executive'))
-        : false
-
-      if (!isHOExecutive && userData?.location_id) {
+      // Apply location filter based on user role
+      if (!isHeadOfficeUser) {
+        // Regional/District users see only their location
         query = query.eq('location_id', userData.location_id)
       } else if (location && location !== 'all') {
+        // Head Office users can filter by specific location
         query = query.eq('location_id', location)
       }
 
@@ -65,7 +71,6 @@ export async function GET(request: NextRequest) {
         if (chemData && chemData.length > 0) {
           query = query.eq('chemical_id', chemData[0].id)
         } else {
-          // No matching chemical found, return empty results
           return NextResponse.json({
             records: [],
             count: 0,
@@ -131,10 +136,12 @@ export async function GET(request: NextRequest) {
         query = query.lte('created_at', `${dateTo}T23:59:59`)
       }
 
-      // Apply location filter
-      if (userData?.location_id && location !== 'all') {
+      // Apply location filter based on user role
+      if (!isHeadOfficeUser) {
+        // Regional/District users see only their location's issuances
         query = query.or(`from_location_id.eq.${userData.location_id},to_location_id.eq.${userData.location_id}`)
       } else if (location && location !== 'all') {
+        // Head Office users can filter by specific location
         query = query.or(`from_location_id.eq.${location},to_location_id.eq.${location}`)
       }
 
@@ -155,6 +162,86 @@ export async function GET(request: NextRequest) {
         unit: item.chemicals?.measurement_unit || 'units',
         date: new Date(item.created_at).toLocaleDateString('en-GB'),
       }))
+    } else if (reportType === 'receipt') {
+      // Build receipt query
+      let query = supabase
+        .from('chemical_receipts')
+        .select(`
+          id,
+          chemical_id,
+          chemicals(name, measurement_unit),
+          supplier_id,
+          suppliers(name),
+          location_id,
+          qcc_locations(name),
+          batch_number,
+          number_of_units,
+          unit_price,
+          total_cost,
+          receipt_date,
+          received_by,
+          created_at
+        `, { count: 'exact' })
+        .order('created_at', { ascending: false })
+
+      // Apply date filters
+      if (dateFrom) {
+        query = query.gte('receipt_date', dateFrom)
+      }
+      if (dateTo) {
+        query = query.lte('receipt_date', dateTo)
+      }
+
+      // Apply location filter based on user role
+      if (!isHeadOfficeUser) {
+        // Regional/District users see only their location's receipts
+        query = query.eq('location_id', userData.location_id)
+      } else if (location && location !== 'all') {
+        // Head Office users can filter by specific location
+        query = query.eq('location_id', location)
+      }
+
+      if (chemical && chemical !== 'all') {
+        // Filter by chemical name
+        const { data: chemData } = await supabase
+          .from('chemicals')
+          .select('id')
+          .ilike('name', `%${chemical}%`)
+          .limit(1)
+
+        if (chemData && chemData.length > 0) {
+          query = query.eq('chemical_id', chemData[0].id)
+        }
+      }
+
+      const { data: receiptData, error } = await query
+
+      if (error) {
+        console.error('[v0] Receipt query error:', error)
+        return NextResponse.json({ error: 'Failed to fetch receipts', details: error.message }, { status: 500 })
+      }
+
+      records = (receiptData || []).map((item: any) => ({
+        id: item.id,
+        chemical: item.chemicals?.name || 'Unknown',
+        chemical_name: item.chemicals?.name || 'Unknown',
+        supplier: item.suppliers?.name || 'Unknown',
+        supplier_name: item.suppliers?.name || 'Unknown',
+        location: item.qcc_locations?.name || 'Unknown',
+        location_name: item.qcc_locations?.name || 'Unknown',
+        batchNumber: item.batch_number,
+        batch_number: item.batch_number,
+        quantity: item.number_of_units,
+        number_of_units: item.number_of_units,
+        unitPrice: item.unit_price || 0,
+        unit_price: item.unit_price || 0,
+        totalCost: item.total_cost || 0,
+        total_cost: item.total_cost || 0,
+        unit: item.chemicals?.measurement_unit || 'units',
+        receiptDate: new Date(item.receipt_date).toLocaleDateString('en-GB'),
+        receipt_date: new Date(item.receipt_date).toLocaleDateString('en-GB'),
+        date: new Date(item.receipt_date).toLocaleDateString('en-GB'),
+      }))
     } else if (reportType === 'allocations') {
       // Build allocations query
       let query = supabase
@@ -173,10 +260,12 @@ export async function GET(request: NextRequest) {
         `, { count: 'exact' })
         .order('created_at', { ascending: false })
 
-      // Apply location filter
-      if (userData?.location_id && location !== 'all') {
+      // Apply location filter based on user role
+      if (!isHeadOfficeUser) {
+        // Regional/District users see only their location's allocations
         query = query.eq('location_id', userData.location_id)
       } else if (location && location !== 'all') {
+        // Head Office users can filter by specific location
         query = query.eq('location_id', location)
       }
 
@@ -217,6 +306,7 @@ export async function GET(request: NextRequest) {
       records,
       count: records.length,
       reportType,
+      isHeadOfficeUser,
     })
   } catch (error) {
     console.error('[v0] Reports generation error:', error)

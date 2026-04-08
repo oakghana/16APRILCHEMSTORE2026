@@ -12,6 +12,9 @@ interface ReportBuilderProps {
   onGenerateReport?: (config: ReportConfig) => Promise<void>
   onExport?: (format: 'csv' | 'excel', data: any[]) => void
   reportData?: any[]
+  userRole?: string
+  isHeadOfficeUser?: boolean
+  locations?: Array<{ id: string; name: string }>
 }
 
 export interface ReportConfig {
@@ -19,16 +22,23 @@ export interface ReportConfig {
   dateFrom: string
   dateTo: string
   chemical: string
-  location: string
+  location: string | string[]
 }
 
-export function ReportBuilder({ onGenerateReport, onExport, reportData }: ReportBuilderProps) {
+export function ReportBuilder({ 
+  onGenerateReport, 
+  onExport, 
+  reportData,
+  userRole,
+  isHeadOfficeUser,
+  locations = []
+}: ReportBuilderProps) {
   const [config, setConfig] = useState<ReportConfig>({
     reportType: 'stock-levels',
     dateFrom: '',
     dateTo: '',
     chemical: 'all',
-    location: 'all',
+    location: isHeadOfficeUser ? [] : 'all',
   })
   const [isLoading, setIsLoading] = useState(false)
   const [hasGenerated, setHasGenerated] = useState(false)
@@ -113,6 +123,7 @@ export function ReportBuilder({ onGenerateReport, onExport, reportData }: Report
                   <SelectContent>
                     <SelectItem value="stock-levels">Stock Levels Report</SelectItem>
                     <SelectItem value="issuance">Issuance Report</SelectItem>
+                    <SelectItem value="receipt">Receipt Report</SelectItem>
                     <SelectItem value="allocations">Allocations Report</SelectItem>
                   </SelectContent>
                 </Select>
@@ -158,19 +169,27 @@ export function ReportBuilder({ onGenerateReport, onExport, reportData }: Report
           </div>
 
           {/* Location Filter */}
-          <div className="space-y-4">
-            <h3 className="font-semibold text-sm text-gray-700">Location Filter</h3>
-            <Select value={config.location} onValueChange={(value) => setConfig({ ...config, location: value })}>
-              <SelectTrigger className="w-full md:w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Locations</SelectItem>
-                <SelectItem value="head-office">Head Office-Nsawam Stores</SelectItem>
-                <SelectItem value="ashanti">Ashanti Regional Office</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          {isHeadOfficeUser && (
+            <div className="space-y-4">
+              <h3 className="font-semibold text-sm text-gray-700">Location Filter</h3>
+              <Select 
+                value={Array.isArray(config.location) ? config.location[0] || 'all' : config.location} 
+                onValueChange={(value) => setConfig({ ...config, location: value })}
+              >
+                <SelectTrigger className="w-full md:w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Locations</SelectItem>
+                  {locations && locations.length > 0 && locations.map((loc: any) => (
+                    <SelectItem key={loc.id} value={loc.id}>
+                      {loc.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div className="flex flex-wrap items-center gap-3 border-t pt-6">
