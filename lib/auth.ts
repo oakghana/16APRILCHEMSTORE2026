@@ -1,6 +1,7 @@
 "use client"
 
 import { createClient } from "@/lib/supabase/client"
+import { isCentralKeeperRole } from "@/lib/role-utils"
 import { useState, useEffect } from "react"
 
 export interface QCCUser {
@@ -102,7 +103,7 @@ export function useAuth() {
     const roleName = user.user_roles.name
 
     // Admin and Central Stores Keeper can access all locations
-    if (["Admin", "Head Office Central Stores Keeper"].includes(roleName)) {
+    if (roleName === "Admin" || isCentralKeeperRole(roleName)) {
       return true
     }
 
@@ -157,7 +158,7 @@ export function useAuth() {
     const roleName = user.user_roles.name
     
     // These roles can always access HO pages
-    if (["Admin", "HO Executive", "Head Office Central Stores Keeper"].includes(roleName)) {
+    if (roleName === "Admin" || roleName === "HO Executive" || isCentralKeeperRole(roleName)) {
       return true
     }
 
@@ -207,7 +208,7 @@ export function useAuth() {
     canPerformAdminAction,
     getDataScope,
     isAdmin: isRole("Admin"),
-    isCentralKeeper: isRole("Head Office Central Stores Keeper"),
+    isCentralKeeper: isCentralKeeperRole(user?.user_roles?.name),
     isRegionalKeeper: isRole("Regional Store Keeper"),
     isDistrictKeeper: isRole("District Store Keeper"),
     isHeadOfficeStaff: isRole("Head Office Staff"),

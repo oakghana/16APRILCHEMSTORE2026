@@ -9,24 +9,55 @@ export async function GET(request: NextRequest) {
     const dateTo = searchParams.get('dateTo')
     const chemical = searchParams.get('chemical')
     const location = searchParams.get('location')
+    const userIdParam = searchParams.get('userId')
 
     const supabase = await createClient()
 
-    // Get current user for authorization
+    // Get current authenticated user when available
     const { data: { user: authUser } } = await supabase.auth.getUser()
-    if (!authUser) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    // Resolve app user context from (1) explicit userId param, (2) auth user id, (3) auth user email
+    if (!authUser && !userIdParam) {
+      return NextResponse.json({ error: 'Unauthorized. Missing auth session and userId parameter.' }, { status: 401 })
     }
 
-    // Fetch user info to check location restrictions
-    const { data: userData } = await supabase
-      .from('qcc_users')
-      .select('id, location_id, region_id, role_id, user_roles(name)')
-      .eq('id', authUser.id)
-      .single()
+    let userData: any = null
+
+    if (userIdParam) {
+      const { data, error } = await supabase
+        .from('qcc_users')
+        .select('id, location_id, region_id, role_id, email, user_roles(name)')
+        .eq('id', userIdParam)
+        .maybeSingle()
+
+      if (error) {
+        return NextResponse.json({ error: 'Failed to resolve user context', details: error.message }, { status: 500 })
+      }
+      userData = data
+    }
+
+    if (!userData && authUser?.id) {
+      const { data } = await supabase
+        .from('qcc_users')
+        .select('id, location_id, region_id, role_id, email, user_roles(name)')
+        .eq('id', authUser.id)
+        .maybeSingle()
+
+      userData = data
+    }
+
+    if (!userData && authUser?.email) {
+      const { data } = await supabase
+        .from('qcc_users')
+        .select('id, location_id, region_id, role_id, email, user_roles(name)')
+        .eq('email', authUser.email)
+        .maybeSingle()
+
+      userData = data
+    }
 
     if (!userData) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+      return NextResponse.json({ error: 'User context not found for report access' }, { status: 404 })
     }
 
     // Determine user's data scope and role

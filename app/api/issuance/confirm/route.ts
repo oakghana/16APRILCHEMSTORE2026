@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { isCentralKeeperRole } from '@/lib/role-utils'
 
 function getAdmin() {
   return createClient(
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
         'Head Office Storekeeper',
         'Admin',
       ]
-      const isAllowed = allowedRoles.some(r =>
+      const isAllowed = isCentralKeeperRole(confirmedByRole) || allowedRoles.some(r =>
         confirmedByRole.toLowerCase().includes(r.toLowerCase())
       )
       if (!isAllowed) {

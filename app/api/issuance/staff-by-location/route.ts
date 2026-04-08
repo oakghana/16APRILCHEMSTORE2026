@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { isCentralKeeperRole, isHeadOfficeScopeRole } from '@/lib/role-utils'
 
 function getAdmin() {
   return createClient(
@@ -24,7 +25,7 @@ export async function POST(req: Request) {
 
     if (!userId) return NextResponse.json({ error: 'userId required' }, { status: 400 })
 
-    const isHO = roleName?.toLowerCase().includes('head office') || roleName?.toLowerCase().includes('ho ')
+    const isHO = isHeadOfficeScopeRole(roleName) || isCentralKeeperRole(roleName)
     const isRegional = roleName?.toLowerCase().includes('regional')
     const isZonal = roleName?.toLowerCase().includes('zonal')
 

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { isCentralKeeperRole } from "@/lib/role-utils"
 import { formatCurrency } from "@/lib/utils/currency"
 import { toast } from "sonner"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -322,7 +323,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const userRegionId: number | null = (user as any)?.region_id ?? null
 
   const isHOUser = useCallback(() => {
-    return userRole === "Admin" || userRole === "Head Office Executive" || userRole === "Head Office Central Stores Keeper"
+    return userRole === "Admin" || userRole === "Head Office Executive" || isCentralKeeperRole(userRole)
   }, [userRole])
 
   // Regional & District Store Keepers cannot create receipts
@@ -331,8 +332,12 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   }, [userRole])
 
   const isHOCentralKeeper = useCallback(() => {
-    return userRole === "Head Office Central Stores Keeper"
+    return isCentralKeeperRole(userRole)
   }, [userRole])
+
+  const canViewReceiptsTab = useCallback(() => {
+    return isHOUser() || isHOCentralKeeper() || canCreateReceipt()
+  }, [isHOUser, isHOCentralKeeper, canCreateReceipt])
 
   // ── Load reference data filtered by user's region/location ──
   const loadReferenceData = useCallback(async () => {
@@ -381,7 +386,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     .eq("status", "active")
     .order("full_name")
 
-    if (userRole === "Head Office Central Stores Keeper") {
+    if (isCentralKeeperRole(userRole)) {
       // Only show Regional Store Keepers and Head Office staff (any HO role)
       // We filter client-side after fetch since Supabase can't OR across joined tables easily
     } else if (!isHOUser()) {
@@ -408,15 +413,14 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     }
     const receiptRatesRes = await receiptRatesQuery
 
-    // For HO Central Store Keeper: filter to Regional Store Keepers + HO staff only
+    // For HO Central-equivalent roles (including Nsawam Stores Keeper):
+    // issue only to Regional Store Keeper and Head Office Staff.
     let filteredUsers = userRes.data || []
-    if (userRole === "Head Office Central Stores Keeper") {
+    if (isCentralKeeperRole(userRole)) {
       filteredUsers = filteredUsers.filter((u: any) => {
         const roleName = u.user_roles?.name || ""
-        const locType = u.qcc_locations?.type?.toLowerCase() || ""
         const isRegionalSK = roleName === "Regional Store Keeper"
-        const isHOStaff = locType === "ho" || locType === "head_office" || locType === "headoffice" ||
-          u.qcc_locations?.name?.toLowerCase().includes("head office")
+        const isHOStaff = roleName === "Head Office Staff"
         return isRegionalSK || isHOStaff
       })
     }
@@ -481,12 +485,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         .select(`
           id, voucher_number, requisition_id, location_id, issued_by,
           issue_to, station, department, stock_deducted, issued_at, created_at,
-          store_issue_voucher_items(
-            id, chemical_id, qty_issued, unit,
-            chemicals:chemical_id(name, measurement_unit)
-          ),
-          from_qcc_locations:location_id(name),
-          to_qcc_locations:issue_to(name)
+          from_qcc_locations:location_id(name)
         `)
         .order("created_at", { ascending: false })
         .limit(100)
@@ -506,7 +505,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
       // Non-HO users see only issuances FROM their location (they issued) OR TO their location (they received)
       if (!isHOUser() && userLocationId) {
         issuanceQuery = issuanceQuery.or(`from_location_id.eq.${userLocationId},to_location_id.eq.${userLocationId}`)
-        sivQuery = sivQuery.or(`location_id.eq.${userLocationId},issue_to.eq.${userLocationId}`)
+        sivQuery = sivQuery.eq("location_id", userLocationId)
         receiptQuery = receiptQuery.eq("location_id", userLocationId)
         returnQuery = returnQuery.eq("from_location_id", userLocationId)
       }
@@ -515,18 +514,52 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         issuanceQuery, sivQuery, receiptQuery, returnQuery
       ])
 
+      // Fetch SIV items in a separate query to avoid schema-cache FK issues on nested joins.
+      let sivItems: any[] = []
+      let sivItemsError: any = null
+      const sivIds = (sivRes.data || []).map((v: any) => v.id).filter(Boolean)
+
+      if (sivIds.length > 0) {
+        const byVoucherIdRes = await supabase
+          .from("store_issue_voucher_items")
+          .select("id, chemical_id, qty_issued, unit, voucher_id, chemicals:chemical_id(name, measurement_unit)")
+          .in("voucher_id", sivIds)
+
+        if (byVoucherIdRes.error) {
+          // Fallback for schemas that use siv_id instead of voucher_id.
+          const bySivIdRes = await supabase
+            .from("store_issue_voucher_items")
+            .select("id, chemical_id, qty_issued, unit, siv_id, chemicals:chemical_id(name, measurement_unit)")
+            .in("siv_id", sivIds)
+
+          sivItems = bySivIdRes.data || []
+          sivItemsError = bySivIdRes.error
+        } else {
+          sivItems = byVoucherIdRes.data || []
+        }
+      }
+
       console.log('[v0] issuanceRes data:', issuanceRes.data?.length || 0, 'items', issuanceRes.data)
       console.log('[v0] sivRes data:', sivRes.data?.length || 0, 'items')
       logQueryError("issuance", issuanceRes.error)
       logQueryError("siv", sivRes.error)
+      logQueryError("siv_items", sivItemsError)
       logQueryError("receipt", receiptRes.error)
       logQueryError("material_returns", returnRes.error)
 
       // Map store_issue_vouchers_new rows to IssuanceRecord shape so they appear in the same list.
       // Each voucher may have multiple items — expand one synthetic record per item.
       const sivRecords: IssuanceRecord[] = []
+      const itemsByVoucher = new Map<number, any[]>()
+      for (const item of sivItems) {
+        const parentId = Number((item as any).voucher_id ?? (item as any).siv_id)
+        if (!parentId) continue
+        if (!itemsByVoucher.has(parentId)) itemsByVoucher.set(parentId, [])
+        itemsByVoucher.get(parentId)!.push(item)
+      }
+
       for (const v of (sivRes.data ?? [])) {
-        const items: any[] = (v as any).store_issue_voucher_items ?? []
+        const items: any[] = itemsByVoucher.get(Number((v as any).id)) ?? []
         if (items.length === 0) {
           // Voucher with no items — still show it as a placeholder row
           sivRecords.push({
@@ -550,7 +583,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
             created_at: (v as any).created_at,
             chemicals: null,
             from_qcc_locations: (v as any).from_qcc_locations,
-            to_qcc_locations: (v as any).to_qcc_locations,
+            to_qcc_locations: { name: (v as any).issue_to || (v as any).station || "Unknown destination" },
           } as any)
         } else {
           for (const item of items) {
@@ -575,7 +608,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
               created_at: (v as any).created_at,
               chemicals: item.chemicals ?? null,
               from_qcc_locations: (v as any).from_qcc_locations,
-              to_qcc_locations: (v as any).to_qcc_locations,
+              to_qcc_locations: { name: (v as any).issue_to || (v as any).station || "Unknown destination" },
             } as any)
           }
         }
@@ -1344,7 +1377,7 @@ setVoucherRows([emptyRow()])
       <Tabs defaultValue="issuances">
         <TabsList>
           <TabsTrigger value="issuances"><Package className="h-4 w-4 mr-1" />Issuances</TabsTrigger>
-          {isHOUser() && (
+          {canViewReceiptsTab() && (
             <TabsTrigger value="receipts"><FileText className="h-4 w-4 mr-1" />Receipts</TabsTrigger>
           )}
           <TabsTrigger value="returns"><RotateCcw className="h-4 w-4 mr-1" />Material Returns</TabsTrigger>

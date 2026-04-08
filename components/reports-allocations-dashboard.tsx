@@ -124,14 +124,17 @@ export function ReportsAllocationsDashboard({
       if (userId) params.append('userId', userId)
 
       const response = await fetch(`/api/reports/generate?${params}`)
-      if (!response.ok) throw new Error('Failed to generate report')
+      if (!response.ok) {
+        const errorBody = await response.json().catch(() => ({}))
+        throw new Error(errorBody?.error || errorBody?.details || 'Failed to generate report')
+      }
 
       const data = await response.json()
       setReportData(data.records || [])
       toast.success(`Report generated with ${(data.records || []).length} records`)
     } catch (error) {
       console.error('[v0] Generate report error:', error)
-      toast.error('Failed to generate report')
+      toast.error(error instanceof Error ? error.message : 'Failed to generate report')
       throw error
     } finally {
       setIsLoadingReport(false)

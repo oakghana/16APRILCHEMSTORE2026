@@ -10,8 +10,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { AlertCircle, CheckCircle, Loader } from 'lucide-react'
 
 interface User {
-  id: number
+  id: number | string
   email: string
+  role_id?: number
   user_roles?: {
     id: number
     name: string
@@ -51,7 +52,7 @@ export function AdminUserRoleManager() {
       // Fetch active users with their current roles
       const { data: usersData, error: usersError } = await supabase
         .from('qcc_users')
-        .select('id, email, user_roles(id, name), location_id')
+        .select('id, email, role_id, user_roles!qcc_users_role_id_fkey(id, name), location_id')
         .order('email', { ascending: true })
 
       if (usersError) throw usersError
@@ -74,14 +75,16 @@ export function AdminUserRoleManager() {
     }
   }
 
-  const handleRoleChange = async (userId: number, roleId: number) => {
+  const handleRoleChange = async (userId: number | string, roleId: number) => {
     try {
       setUpdating(userId)
 
-      const { error } = await supabase
+      const { data: updatedUser, error } = await supabase
         .from('qcc_users')
         .update({ role_id: roleId })
         .eq('id', userId)
+        .select('id, email, role_id, user_roles!qcc_users_role_id_fkey(id, name), location_id')
+        .single()
 
       if (error) throw error
 
@@ -95,11 +98,34 @@ export function AdminUserRoleManager() {
           user.id === userId
             ? {
                 ...user,
+                role_id: roleId,
                 user_roles: updatedRole || user.user_roles,
               }
             : user
         )
       )
+
+      // If currently logged-in user role was changed, sync local auth cache immediately.
+      try {
+        const raw = localStorage.getItem('qcc_user')
+        if (raw) {
+          const cachedUser = JSON.parse(raw)
+          if (String(cachedUser?.id) === String(userId)) {
+            const synced = {
+              ...cachedUser,
+              role_id: roleId,
+              user_roles: {
+                ...(cachedUser?.user_roles || {}),
+                id: updatedRole?.id || updatedUser?.user_roles?.id,
+                name: updatedRole?.name || updatedUser?.user_roles?.name || cachedUser?.user_roles?.name,
+              },
+            }
+            localStorage.setItem('qcc_user', JSON.stringify(synced))
+          }
+        }
+      } catch (syncError) {
+        console.warn('[v0] Failed to sync updated role to local cache:', syncError)
+      }
     } catch (error) {
       console.error('Error updating user role:', error)
       setMessage({ type: 'error', text: 'Failed to update user role' })

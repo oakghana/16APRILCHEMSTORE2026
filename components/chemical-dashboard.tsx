@@ -17,6 +17,7 @@ import { UserProfileDialog } from "@/components/user-profile-dialog"
 import { ModuleLoadingFallback } from "@/components/module-loading-fallback"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { isCentralKeeperRole, normalizeRoleName } from "@/lib/role-utils"
 import { PermissionGuard } from "@/components/permission-guard"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -47,6 +48,7 @@ const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requ
 const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
+const CentralKeeperTransferPage = dynamic(() => import("@/components/central-keeper-transfer-page").then(mod => ({ default: mod.CentralKeeperTransferPage })), { loading: LoadingFallback, ssr: false })
 
 // Approval modules
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
@@ -61,6 +63,12 @@ interface DashboardStats {
   lowStockItems: number
   expiringItems: number
   totalLocations: number
+  activeInventoryDetails?: Array<{
+    name: string
+    location: string
+    current_stock: number
+    unit?: string
+  }>
   lowStockDetails?: Array<{
     name: string
     location: string
@@ -85,10 +93,14 @@ interface DashboardStats {
   }>
 }
 
+type MetricType = "active" | "low" | "expiring" | "locations"
+
 export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide?: () => void }) {
   const router = useRouter()
   const { user, logout, hasPermission, isRole, isAdmin, isCentralKeeper, isRegionalKeeper, isDistrictKeeper } = useAuth()
-  const isKeeper = isDistrictKeeper || isRegionalKeeper || isCentralKeeper
+  const normalizedRoleName = normalizeRoleName(user?.user_roles?.name)
+  const isHOCentralKeeperRole = isCentralKeeperRole(user?.user_roles?.name)
+  const isKeeper = isDistrictKeeper || isRegionalKeeper || isHOCentralKeeperRole
   const isStaff = isRole("Head Office Staff") || isRole("Regional Staff") || isRole("District Staff")
   const [stats, setStats] = useState<DashboardStats>({
     totalChemicals: 0,
@@ -106,6 +118,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
   const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
+  const [metricDetailsLoading, setMetricDetailsLoading] = useState(false)
+  const [loadedMetricDetails, setLoadedMetricDetails] = useState<Record<MetricType, boolean>>({
+    active: false,
+    low: false,
+    expiring: false,
+    locations: false,
+  })
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
 
   useEffect(() => {
@@ -125,9 +144,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     localStorage.setItem("theme", theme)
   }, [theme])
 
-  const isKeeperRole = user?.user_roles?.name === "District Store Keeper" ||
-    user?.user_roles?.name === "Regional Store Keeper" ||
-    user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isKeeperRole = isKeeper
 
   const isRegionalOrDistrictStoreUser = user?.user_roles?.name === "Regional Store Keeper" ||
     user?.user_roles?.name === "District Store Keeper" ||
@@ -159,9 +176,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     return allUsers
   }, [user, isHeadOfficeExecutive, isRegionalOrDistrictStoreUser, isKeeperRole])
 
-  const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isHOCentralKeeper = isHOCentralKeeperRole
   const isResearchStaff = user?.user_roles?.name?.toLowerCase().includes("research") || false
-  const isHeadOfficeStorekeeper = user?.user_roles?.name === "Head Office Central Stores Keeper" || user?.user_roles?.name === "HO Storekeeper"
+  const isHeadOfficeStorekeeper = isHOCentralKeeperRole || user?.user_roles?.name === "HO Storekeeper"
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
@@ -208,7 +225,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   useEffect(() => {
     const fetchStats = async () => {
       try {
-        const supabase = await createClient()
+        const supabase = createClient()
 
         const today = new Date()
         const in30Days = new Date(today)
@@ -268,6 +285,163 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     fetchStats()
   }, [])
 
+  const openMetricDetails = useCallback(async (metric: MetricType) => {
+    setSelectedMetric(metric)
+    setMetricsDialogOpen(true)
+
+    if (loadedMetricDetails[metric]) return
+
+    try {
+      setMetricDetailsLoading(true)
+      const supabase = createClient()
+
+      if (metric === "active") {
+        const { data, error } = await supabase
+          .from("chemical_stock")
+          .select("chemical_id,current_stock,chemicals(name,measurement_unit),qcc_locations(name)")
+          .gt("current_stock", 0)
+          .order("current_stock", { ascending: false })
+          .limit(120)
+
+        if (error) throw error
+
+        const activeInventoryDetails = (data || []).map((row: any) => ({
+          name: row.chemicals?.name || "Unknown Chemical",
+          location: row.qcc_locations?.name || "Unknown Location",
+          current_stock: Number(row.current_stock || 0),
+          unit: row.chemicals?.measurement_unit || "",
+        }))
+
+        setStats((prev) => ({ ...prev, activeInventoryDetails }))
+      }
+
+      if (metric === "low") {
+        const { data, error } = await supabase
+          .from("chemical_stock")
+          .select("current_stock,minimum_stock,chemicals(name,measurement_unit),qcc_locations(name)")
+          .not("minimum_stock", "is", null)
+          .order("current_stock", { ascending: true })
+          .limit(200)
+
+        if (error) throw error
+
+        const lowStockDetails = (data || [])
+          .filter((row: any) => Number(row.current_stock || 0) <= Number(row.minimum_stock || 0))
+          .map((row: any) => ({
+            name: row.chemicals?.name || "Unknown Chemical",
+            location: row.qcc_locations?.name || "Unknown Location",
+            current_stock: Number(row.current_stock || 0),
+            minimum_level: Number(row.minimum_stock || 0),
+            unit: row.chemicals?.measurement_unit || "",
+          }))
+
+        setStats((prev) => ({ ...prev, lowStockDetails }))
+      }
+
+      if (metric === "expiring") {
+        const today = new Date()
+        const in30Days = new Date(today)
+        in30Days.setDate(today.getDate() + 30)
+        const todayStr = today.toISOString().split("T")[0]
+        const in30DaysStr = in30Days.toISOString().split("T")[0]
+
+        const { data: receipts, error: receiptsError } = await supabase
+          .from("chemical_receipts")
+          .select("chemical_id,location_id,number_of_units,expiry_date,batch_number")
+          .gte("expiry_date", todayStr)
+          .lte("expiry_date", in30DaysStr)
+          .order("expiry_date", { ascending: true })
+          .limit(200)
+
+        if (receiptsError) throw receiptsError
+
+        const chemicalIds = Array.from(new Set((receipts || []).map((item: any) => item.chemical_id).filter(Boolean)))
+        const locationIds = Array.from(new Set((receipts || []).map((item: any) => item.location_id).filter(Boolean)))
+
+        const [chemicalsResult, locationsResult] = await Promise.all([
+          chemicalIds.length
+            ? supabase.from("chemicals").select("id,name,measurement_unit").in("id", chemicalIds)
+            : Promise.resolve({ data: [], error: null } as any),
+          locationIds.length
+            ? supabase.from("qcc_locations").select("id,name").in("id", locationIds)
+            : Promise.resolve({ data: [], error: null } as any),
+        ])
+
+        if (chemicalsResult.error) throw chemicalsResult.error
+        if (locationsResult.error) throw locationsResult.error
+
+        const chemicalsMap = new Map((chemicalsResult.data || []).map((item: any) => [item.id, item]))
+        const locationsMap = new Map((locationsResult.data || []).map((item: any) => [item.id, item]))
+
+        const expiringDetails = (receipts || []).map((item: any) => {
+          const expiryDate = new Date(item.expiry_date)
+          const daysRemaining = Math.ceil((expiryDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+          const chemical = chemicalsMap.get(item.chemical_id)
+          const location = locationsMap.get(item.location_id)
+
+          return {
+            name: chemical?.name || "Unknown Chemical",
+            expiry_date: item.expiry_date,
+            location: location?.name || "Unknown Location",
+            quantity: Number(item.number_of_units || 0),
+            unit: chemical?.measurement_unit || "",
+            batch_number: item.batch_number || "N/A",
+            days_remaining: daysRemaining,
+          }
+        })
+
+        setStats((prev) => ({ ...prev, expiringDetails }))
+      }
+
+      if (metric === "locations") {
+        const [locationsResult, activeStockResult] = await Promise.all([
+          supabase
+            .from("qcc_locations")
+            .select("id,name,type,region_id")
+            .eq("active", true)
+            .order("name", { ascending: true }),
+          supabase
+            .from("chemical_stock")
+            .select("location_id,chemical_id,current_stock")
+            .gt("current_stock", 0),
+        ])
+
+        if (locationsResult.error) throw locationsResult.error
+        if (activeStockResult.error) throw activeStockResult.error
+
+        const stockByLocation = new Map<number, Set<number>>()
+        for (const row of activeStockResult.data || []) {
+          const locationId = Number(row.location_id)
+          const chemicalId = Number(row.chemical_id)
+          if (!stockByLocation.has(locationId)) stockByLocation.set(locationId, new Set<number>())
+          stockByLocation.get(locationId)?.add(chemicalId)
+        }
+
+        const locationDetails = (locationsResult.data || []).map((location: any) => ({
+          name: location.name || "Unknown Location",
+          type: location.type || "Unknown",
+          region: location.region_id ? `Region ${location.region_id}` : "-",
+          chemical_count: stockByLocation.get(Number(location.id))?.size || 0,
+        }))
+
+        setStats((prev) => ({ ...prev, locationDetails }))
+      }
+
+      setLoadedMetricDetails((prev) => ({ ...prev, [metric]: true }))
+    } catch (error) {
+      console.error("[v0] Error loading metric details:", error)
+    } finally {
+      setMetricDetailsLoading(false)
+    }
+  }, [loadedMetricDetails])
+
+  const metricLabelMap: Record<string, string> = {
+    active: "Active in Inventory",
+    low: "Below Minimum",
+    expiring: "In 30 Days",
+    locations: "Active Storage",
+  }
+
   const renderRoleContent = () => {
     if (!user) return null
 
@@ -304,6 +478,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         <TabsContent value="transfers" className="space-y-4">
           {isHeadOfficeExecutive ? (
             <InterTransferWorkflow />
+          ) : isHOCentralKeeper ? (
+            <CentralKeeperTransferPage />
           ) : isKeeperRole ? (
             <RegionalStockTransfer />
           ) : (
@@ -381,6 +557,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               className="w-full sm:w-80"
             />
             <NotificationDropdown userId={user?.id} />
+            <Badge variant="secondary" className="max-w-[200px] truncate" title={user?.user_roles?.name || "No role assigned"}>
+              {user?.user_roles?.name || "No role assigned"}
+            </Badge>
             <Button
               variant="ghost"
               size="icon"
@@ -394,6 +573,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <Button
               variant="ghost"
               size="icon"
+              title={user?.user_roles?.name || "User profile"}
               onClick={() => setShowProfileDialog(true)}
             >
               <Avatar className="h-8 w-8">
@@ -418,8 +598,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
       {/* Stats Cards */}
       <div className="max-w-7xl mx-auto p-3 sm:p-4 pb-24 sm:pb-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-6">
-          <Card>
+        <div className="mb-6 flex gap-3 sm:gap-4 overflow-x-auto pb-2">
+          <Card className="min-w-[220px] flex-1 cursor-pointer transition-shadow hover:shadow-md" onClick={() => openMetricDetails("active")}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">Active in inventory</CardTitle>
             </CardHeader>
@@ -429,7 +609,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-[220px] flex-1 cursor-pointer transition-shadow hover:shadow-md" onClick={() => openMetricDetails("low")}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">Below minimum</CardTitle>
             </CardHeader>
@@ -439,7 +619,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-[220px] flex-1 cursor-pointer transition-shadow hover:shadow-md" onClick={() => openMetricDetails("expiring")}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">In 30 days</CardTitle>
             </CardHeader>
@@ -449,7 +629,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-[220px] flex-1 cursor-pointer transition-shadow hover:shadow-md" onClick={() => openMetricDetails("locations")}>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground">Active storage</CardTitle>
             </CardHeader>
@@ -522,6 +702,72 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         open={showAddDialog}
         onOpenChange={setShowAddDialog}
       />
+
+      <Dialog open={metricsDialogOpen} onOpenChange={setMetricsDialogOpen}>
+        <DialogContent className="max-w-3xl max-h-[80vh] overflow-hidden flex flex-col">
+          <DialogHeader>
+            <DialogTitle>{selectedMetric ? metricLabelMap[selectedMetric] : "Metric Details"}</DialogTitle>
+            <DialogDescription>
+              Breakdown of records that make up this dashboard value.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="overflow-y-auto pr-1 space-y-2 text-sm">
+            {metricDetailsLoading && <p className="text-muted-foreground">Loading details...</p>}
+
+            {!metricDetailsLoading && selectedMetric === "active" && (stats.activeInventoryDetails || []).length === 0 && (
+              <p className="text-muted-foreground">No active inventory rows found.</p>
+            )}
+            {!metricDetailsLoading && selectedMetric === "active" && (stats.activeInventoryDetails || []).map((item, index) => (
+              <div key={`active-${index}`} className="rounded border p-2">
+                <div className="font-medium">{item.name}</div>
+                <div className="text-muted-foreground">{item.location}</div>
+                <div>Stock: <span className="font-semibold">{item.current_stock} {item.unit || ""}</span></div>
+              </div>
+            ))}
+
+            {!metricDetailsLoading && selectedMetric === "low" && (stats.lowStockDetails || []).length === 0 && (
+              <p className="text-muted-foreground">No low stock items found.</p>
+            )}
+            {!metricDetailsLoading && selectedMetric === "low" && (stats.lowStockDetails || []).map((item, index) => (
+              <div key={`low-${index}`} className="rounded border p-2">
+                <div className="font-medium">{item.name}</div>
+                <div className="text-muted-foreground">{item.location}</div>
+                <div>
+                  Current: <span className="font-semibold">{item.current_stock} {item.unit || ""}</span>
+                  {" "}| Minimum: <span className="font-semibold">{item.minimum_level} {item.unit || ""}</span>
+                </div>
+              </div>
+            ))}
+
+            {!metricDetailsLoading && selectedMetric === "expiring" && (stats.expiringDetails || []).length === 0 && (
+              <p className="text-muted-foreground">No expiring items in 30 days.</p>
+            )}
+            {!metricDetailsLoading && selectedMetric === "expiring" && (stats.expiringDetails || []).map((item, index) => (
+              <div key={`exp-${index}`} className="rounded border p-2">
+                <div className="font-medium">{item.name} {item.batch_number ? `(${item.batch_number})` : ""}</div>
+                <div className="text-muted-foreground">{item.location}</div>
+                <div>
+                  Qty: <span className="font-semibold">{item.quantity} {item.unit || ""}</span>
+                  {" "}| Expiry: <span className="font-semibold">{item.expiry_date}</span>
+                  {" "}| Days left: <span className="font-semibold">{item.days_remaining ?? "-"}</span>
+                </div>
+              </div>
+            ))}
+
+            {!metricDetailsLoading && selectedMetric === "locations" && (stats.locationDetails || []).length === 0 && (
+              <p className="text-muted-foreground">No active storage locations found.</p>
+            )}
+            {!metricDetailsLoading && selectedMetric === "locations" && (stats.locationDetails || []).map((item, index) => (
+              <div key={`loc-${index}`} className="rounded border p-2">
+                <div className="font-medium">{item.name}</div>
+                <div className="text-muted-foreground">{item.type}</div>
+                <div>Active chemicals: <span className="font-semibold">{item.chemical_count}</span></div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

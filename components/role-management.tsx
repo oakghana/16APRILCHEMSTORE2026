@@ -31,6 +31,26 @@ interface UserRole {
   user_count?: number
 }
 
+function normalizePermissions(input: unknown): Record<string, boolean> {
+  if (!input) return {}
+
+  if (typeof input === 'string') {
+    try {
+      const parsed = JSON.parse(input)
+      if (parsed && typeof parsed === 'object') return parsed as Record<string, boolean>
+      return {}
+    } catch {
+      return {}
+    }
+  }
+
+  if (typeof input === 'object') {
+    return input as Record<string, boolean>
+  }
+
+  return {}
+}
+
 const ALL_PERMISSIONS = [
   // ===== MODULE VISIBILITY (Tab Control) =====
   { key: "tab_chemicals", label: "Tab: Chemicals" },
@@ -141,7 +161,7 @@ export function RoleManagement() {
       setRoles(
         (rolesData || []).map((r) => ({
           ...r,
-          permissions: r.permissions && typeof r.permissions === 'object' ? r.permissions : {},
+          permissions: normalizePermissions(r.permissions),
           user_count: countMap[r.id] || 0,
         }))
       )
@@ -202,22 +222,34 @@ export function RoleManagement() {
         name: formData.name.trim(),
         description: formData.description.trim() || null,
         active: formData.active,
-        permissions: formData.permissions,
+        permissions: { ...formData.permissions },
         updated_at: new Date().toISOString(),
       }
 
       console.log("[v0] Saving role with payload:", payload)
 
       if (editingRole) {
-        const { error } = await supabase.from("user_roles").update(payload).eq("id", editingRole.id)
+        const { data: updatedRole, error } = await supabase
+          .from("user_roles")
+          .update(payload)
+          .eq("id", editingRole.id)
+          .select('*')
+          .single()
+
         if (error) throw error
+        if (!updatedRole) throw new Error("Role update returned no data")
+
         toast.success(`Role "${formData.name}" updated successfully.`)
         
         // Update local state immediately
         setRoles((prevRoles) =>
           prevRoles.map((r) =>
             r.id === editingRole.id
-              ? { ...r, ...payload, updated_at: payload.updated_at }
+              ? {
+                  ...r,
+                  ...updatedRole,
+                  permissions: normalizePermissions(updatedRole.permissions),
+                }
               : r
           )
         )
