@@ -86,7 +86,6 @@ export async function POST(req: Request) {
       .from('chemical_issuances')
       .update({
         confirmed: true,
-        confirmed_at: timestamp,
       } as any)
       .eq('id', issuanceId)
 

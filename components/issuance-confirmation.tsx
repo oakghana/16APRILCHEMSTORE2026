@@ -424,7 +424,6 @@ export function IssuanceConfirmation() {
         .from("chemical_issuances")
         .update({
           confirmed: true,
-          confirmed_at: new Date().toISOString()
         })
         .eq("id", selectedIssuance.id)
 
@@ -432,38 +431,8 @@ export function IssuanceConfirmation() {
         console.error("[v0] Update error:", updateError)
       }
 
-      // Create notification for the issuer (non-blocking)
-      try {
-        const { data: issuance, error: fetchIssuerError } = await supabase
-          .from("chemical_issuances")
-          .select("issued_by")
-          .eq("id", selectedIssuance.id)
-          .single()
-
-        if (fetchIssuerError) {
-          console.warn("[v0] Error fetching issuer info:", fetchIssuerError)
-        }
-
-        if (issuance?.issued_by) {
-          console.log("[v0] Sending confirmation notification to issuer:", issuance.issued_by)
-          
-          // Use authorization_notifications table which has correct schema for integer user_id
-          const { error: notifError } = await supabase.from("authorization_notifications").insert({
-            user_id: issuance.issued_by,
-            title: "Issuance Confirmed",
-            description: `${user.full_name} confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}`,
-            type: "issuance_confirmed",
-            related_issuance_id: selectedIssuance.id,
-            read: false,
-          })
-          
-          if (notifError) console.error("[v0] Notification error:", notifError)
-        } else {
-          console.log("[v0] No issuer found for this issuance - skipping notification")
-        }
-      } catch (notifErr) {
-        console.error("[v0] Notification error (non-blocking):", notifErr)
-      }
+      // Notification is created by /api/issuance/confirm (server-side).
+      // Skip duplicate client-side notification inserts to avoid noisy non-blocking errors.
 
       console.log("[v0] Issuance confirmation complete")
 
