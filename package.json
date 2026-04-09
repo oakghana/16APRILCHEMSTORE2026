@@ -7,7 +7,9 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
-    "cleanup:chemical-data": "node scripts/cleanup-chemical-data.mjs"
+    "cleanup:chemical-data": "node scripts/cleanup-chemical-data.mjs",
+    "reset:transactions": "node scripts/reset-transactional-data.mjs",
+    "admin:reset-db": "node scripts/reset-transactional-data.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
