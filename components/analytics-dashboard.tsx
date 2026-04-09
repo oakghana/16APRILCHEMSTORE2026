@@ -223,7 +223,8 @@ export function AnalyticsDashboard() {
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement' | 'reports'>('overview')
-  const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation'>('stock')
+  const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity'>('stock')
+  const [reportPeriod, setReportPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [reportSearch, setReportSearch] = useState('')
   const [reportSortKey, setReportSortKey] = useState('')
   const [reportSortDirection, setReportSortDirection] = useState<'asc' | 'desc'>('desc')
@@ -387,6 +388,17 @@ export function AnalyticsDashboard() {
       { key: 'totalAmountGhc', label: 'Amount (GHS)', align: 'right', format: 'currency' },
       { key: 'status', label: 'Status' },
     ],
+    'user-activity': [
+      { key: 'period', label: 'Period' },
+      { key: 'user', label: 'User' },
+      { key: 'actions', label: 'Actions', align: 'right' },
+      { key: 'receipts', label: 'Receipts', align: 'right' },
+      { key: 'issuances', label: 'Issuances', align: 'right' },
+      { key: 'vouchers', label: 'Vouchers', align: 'right' },
+      { key: 'quantityMoved', label: 'Qty Moved', align: 'right' },
+      { key: 'amount', label: 'Amount (GHS)', align: 'right', format: 'currency' },
+      { key: 'lastActivity', label: 'Last Activity' },
+    ],
   }), [])
 
   const reportRows = useMemo<ReportRow[]>(() => {
@@ -479,6 +491,24 @@ export function AnalyticsDashboard() {
       }))
     }
 
+    if (reportType === 'user-activity') {
+      const sourceRows = Array.isArray((analytics as any)?.userActivities?.[reportPeriod])
+        ? (analytics as any).userActivities[reportPeriod]
+        : []
+
+      return sourceRows.map((row: any) => ({
+        period: row.period || '-',
+        user: row.user || 'Unknown User',
+        actions: Number(row.actions || 0),
+        receipts: Number(row.receipts || 0),
+        issuances: Number(row.issuances || 0),
+        vouchers: Number(row.vouchers || 0),
+        quantityMoved: Number(row.quantityMoved || 0),
+        amount: Number((row.amount || 0).toFixed(2)),
+        lastActivity: row.lastActivity ? fmtDate(row.lastActivity) : '-',
+      }))
+    }
+
     return (analytics.vouchers || []).map((v: any) => ({
       voucherNumber: v.voucherNumber || `SIV-${v.id}`,
       issuedAt: fmtDate(v.issuedAt),
@@ -488,7 +518,7 @@ export function AnalyticsDashboard() {
       totalAmountGhc: Number((v.totalAmountGhc || 0).toFixed(2)),
       status: v.stockDeducted ? 'Confirmed' : 'Issued',
     }))
-  }, [analytics, reportType])
+  }, [analytics, reportType, reportPeriod])
 
   const filteredAndSortedReportRows = useMemo(() => {
     const normalizedSearch = reportSearch.trim().toLowerCase()
@@ -523,6 +553,67 @@ export function AnalyticsDashboard() {
     }
     setReportSortKey(columnKey)
     setReportSortDirection('desc')
+  }
+
+  const exportReportPDF = async () => {
+    if (!filteredAndSortedReportRows.length) {
+      toast.error('No report rows to export')
+      return
+    }
+
+    try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ])
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+      const titleMap: Record<string, string> = {
+        stock: 'Location Stock Report',
+        issuance: 'Issuance Report',
+        receipt: 'Receipt Report',
+        usage: 'Usage Summary Report',
+        allocation: 'Allocation Report',
+        'user-activity': `User Activity Report (${reportPeriod})`,
+      }
+
+      const cols = reportColumns[reportType] || []
+      const head = [cols.map((c) => c.label)]
+      const body = filteredAndSortedReportRows.map((row) =>
+        cols.map((c) => {
+          const value = row[c.key]
+          if (c.format === 'currency') return fmtCurrency(Number(value || 0))
+          return String(value ?? '-')
+        })
+      )
+
+      doc.setFontSize(14)
+      doc.text('QCC CHEMSTORE - Smart Report Export', 40, 36)
+      doc.setFontSize(10)
+      doc.text(titleMap[reportType] || 'Report', 40, 54)
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 68)
+      doc.text(`Rows: ${filteredAndSortedReportRows.length}`, 40, 82)
+      if (reportSearch.trim()) {
+        doc.text(`Search Filter: ${reportSearch.trim()}`, 40, 96)
+      }
+
+      autoTable(doc as any, {
+        startY: reportSearch.trim() ? 108 : 98,
+        head,
+        body,
+        styles: { fontSize: 8, cellPadding: 4 },
+        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255] },
+        theme: 'grid',
+        margin: { left: 24, right: 24 },
+      })
+
+      const stamp = new Date().toISOString().split('T')[0]
+      doc.save(`chemstore-${reportType}-${stamp}.pdf`)
+      toast.success('Smart PDF report exported')
+    } catch (error) {
+      console.error('[analytics] PDF export failed:', error)
+      toast.error('Failed to export PDF report')
+    }
   }
 
   // ── CSV Export ───────────────────────────────────────────────────────────
@@ -1242,7 +1333,7 @@ export function AnalyticsDashboard() {
               <div className="flex flex-col md:flex-row gap-2 md:items-center">
                 <Select
                   value={reportType}
-                  onValueChange={(value: 'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation') => {
+                  onValueChange={(value: 'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity') => {
                     setReportType(value)
                     setReportSortKey('')
                     setReportSortDirection('desc')
@@ -1257,8 +1348,22 @@ export function AnalyticsDashboard() {
                     <SelectItem value="receipt">Receipt Report</SelectItem>
                     <SelectItem value="usage">Usage Summary Report</SelectItem>
                     <SelectItem value="allocation">Allocation Report</SelectItem>
+                    <SelectItem value="user-activity">User Activity Report</SelectItem>
                   </SelectContent>
                 </Select>
+
+                {reportType === 'user-activity' && (
+                  <Select value={reportPeriod} onValueChange={(value: 'daily' | 'weekly' | 'monthly') => setReportPeriod(value)}>
+                    <SelectTrigger className="h-9 w-full md:w-[180px] text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="daily">Daily Activity</SelectItem>
+                      <SelectItem value="weekly">Weekly Activity</SelectItem>
+                      <SelectItem value="monthly">Monthly Activity</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
 
                 <div className="relative w-full md:max-w-sm">
                   <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -1273,6 +1378,10 @@ export function AnalyticsDashboard() {
                 <Badge variant="outline" className="h-9 px-3 flex items-center justify-center">
                   {filteredAndSortedReportRows.length} row(s)
                 </Badge>
+
+                <Button variant="outline" size="sm" className="h-9" onClick={exportReportPDF}>
+                  <Printer className="h-3.5 w-3.5 mr-1.5" /> Smart PDF
+                </Button>
               </div>
 
               <div className="overflow-x-auto rounded-md border">

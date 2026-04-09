@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
     const chemical = searchParams.get('chemical')
     const location = searchParams.get('location')
     const userIdParam = searchParams.get('userId')
+    const period = (searchParams.get('period') || 'daily').toLowerCase()
 
     const supabase = await createClient()
 
@@ -402,6 +403,164 @@ export async function GET(request: NextRequest) {
         status: item.status || 'Active',
         date: new Date(item.created_at).toLocaleDateString('en-GB'),
       }))
+    } else if (reportType === 'user-activity') {
+      const startOfWeek = (date: Date) => {
+        const d = new Date(date)
+        d.setHours(0, 0, 0, 0)
+        const day = d.getDay()
+        const diff = day === 0 ? -6 : 1 - day
+        d.setDate(d.getDate() + diff)
+        return d
+      }
+
+      const toPeriod = (dateInput: string | Date) => {
+        const date = new Date(dateInput)
+        if (Number.isNaN(date.getTime())) return 'Unknown'
+
+        if (period === 'weekly') {
+          const start = startOfWeek(date)
+          const end = new Date(start)
+          end.setDate(start.getDate() + 6)
+          return `${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]}`
+        }
+
+        if (period === 'monthly') {
+          return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+        }
+
+        return date.toISOString().split('T')[0]
+      }
+
+      let receiptQuery = supabase
+        .from('chemical_receipts')
+        .select('id, receipt_date, number_of_units, total_cost, location_id, received_by')
+        .order('receipt_date', { ascending: false })
+
+      let issuanceQuery = supabase
+        .from('staff_issuances')
+        .select('id, issue_date, quantity_issued, amount_ghs, from_location_id, issued_by_user_id')
+        .order('issue_date', { ascending: false })
+
+      let voucherQuery = supabase
+        .from('store_issue_vouchers_new')
+        .select('id, issued_at, total_amount_ghc, location_id, issued_by')
+        .order('issued_at', { ascending: false })
+
+      if (dateFrom) {
+        receiptQuery = receiptQuery.gte('receipt_date', dateFrom)
+        issuanceQuery = issuanceQuery.gte('issue_date', dateFrom)
+        voucherQuery = voucherQuery.gte('issued_at', `${dateFrom}T00:00:00`)
+      }
+      if (dateTo) {
+        receiptQuery = receiptQuery.lte('receipt_date', dateTo)
+        issuanceQuery = issuanceQuery.lte('issue_date', dateTo)
+        voucherQuery = voucherQuery.lte('issued_at', `${dateTo}T23:59:59`)
+      }
+
+      if (!isHeadOfficeUser) {
+        receiptQuery = receiptQuery.eq('location_id', userData.location_id)
+        issuanceQuery = issuanceQuery.eq('from_location_id', userData.location_id)
+        voucherQuery = voucherQuery.eq('location_id', userData.location_id)
+      } else if (location && location !== 'all') {
+        receiptQuery = receiptQuery.eq('location_id', location)
+        issuanceQuery = issuanceQuery.eq('from_location_id', location)
+        voucherQuery = voucherQuery.eq('location_id', location)
+      }
+
+      const [receiptRes, issuanceRes, voucherRes] = await Promise.all([receiptQuery, issuanceQuery, voucherQuery])
+
+      const receiptRows = receiptRes.data || []
+      const issuanceRows = issuanceRes.data || []
+      const voucherRows = voucherRes.data || []
+
+      const actorIds = Array.from(new Set([
+        ...receiptRows.map((r: any) => Number(r.received_by || 0)),
+        ...issuanceRows.map((r: any) => Number(r.issued_by_user_id || 0)),
+        ...voucherRows.map((r: any) => Number(r.issued_by || 0)),
+      ].filter(Boolean)))
+
+      const actorMap = new Map<number, string>()
+      if (actorIds.length > 0) {
+        const { data: users } = await supabase
+          .from('qcc_users')
+          .select('id, full_name, email')
+          .in('id', actorIds)
+        for (const u of users || []) {
+          actorMap.set(Number((u as any).id), String((u as any).full_name || (u as any).email || `User #${(u as any).id}`))
+        }
+      }
+
+      const grouped = new Map<string, any>()
+      const ensure = (periodKey: string, userName: string) => {
+        const key = `${periodKey}:${userName}`
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            period: periodKey,
+            user: userName,
+            receipts: 0,
+            issuances: 0,
+            vouchers: 0,
+            quantity_moved: 0,
+            amount_ghs: 0,
+            actions: 0,
+            last_activity: '',
+          })
+        }
+        return grouped.get(key)
+      }
+
+      for (const row of receiptRows) {
+        const actor = actorMap.get(Number((row as any).received_by || 0)) || 'Unknown User'
+        const p = toPeriod((row as any).receipt_date)
+        const g = ensure(p, actor)
+        g.receipts += 1
+        g.actions += 1
+        g.quantity_moved += Number((row as any).number_of_units || 0)
+        g.amount_ghs += Number((row as any).total_cost || 0)
+        const activityDate = String((row as any).receipt_date || '')
+        if (!g.last_activity || new Date(activityDate).getTime() > new Date(g.last_activity).getTime()) {
+          g.last_activity = activityDate
+        }
+      }
+
+      for (const row of issuanceRows) {
+        const actor = actorMap.get(Number((row as any).issued_by_user_id || 0)) || 'Unknown User'
+        const p = toPeriod((row as any).issue_date)
+        const g = ensure(p, actor)
+        g.issuances += 1
+        g.actions += 1
+        g.quantity_moved += Number((row as any).quantity_issued || 0)
+        g.amount_ghs += Number((row as any).amount_ghs || 0)
+        const activityDate = String((row as any).issue_date || '')
+        if (!g.last_activity || new Date(activityDate).getTime() > new Date(g.last_activity).getTime()) {
+          g.last_activity = activityDate
+        }
+      }
+
+      for (const row of voucherRows) {
+        const actor = actorMap.get(Number((row as any).issued_by || 0)) || 'Unknown User'
+        const p = toPeriod((row as any).issued_at)
+        const g = ensure(p, actor)
+        g.vouchers += 1
+        g.actions += 1
+        g.amount_ghs += Number((row as any).total_amount_ghc || 0)
+        const activityDate = String((row as any).issued_at || '')
+        if (!g.last_activity || new Date(activityDate).getTime() > new Date(g.last_activity).getTime()) {
+          g.last_activity = activityDate
+        }
+      }
+
+      records = Array.from(grouped.values())
+        .map((row: any) => ({
+          ...row,
+          quantity_moved: Number(Number(row.quantity_moved || 0).toFixed(2)),
+          amount_ghs: Number(Number(row.amount_ghs || 0).toFixed(2)),
+          last_activity: row.last_activity ? new Date(row.last_activity).toLocaleDateString('en-GB') : '-',
+        }))
+        .sort((a, b) => {
+          if (a.period === b.period) return String(a.user).localeCompare(String(b.user))
+          return String(a.period) < String(b.period) ? 1 : -1
+        })
     }
 
     return NextResponse.json({

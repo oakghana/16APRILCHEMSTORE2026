@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
       .select(`
         id, receipt_date, chemical_id, batch_number,
         number_of_units, unit_price, total_cost, siv_number, expiry_date,
-        location_id, supplier_id,
+        location_id, supplier_id, received_by,
         chemicals(id, name, measurement_unit),
         suppliers(id, name)
       `)
@@ -155,6 +155,25 @@ export async function GET(req: NextRequest) {
       legacyLocationsQuery,
     ])
 
+    const issuanceActorIds = Array.from(new Set((staffIssuances || []).map((row: any) => Number(row.issued_by_user_id || 0)).filter(Boolean)))
+    const receiptActorIds = Array.from(new Set((receipts || []).map((row: any) => Number(row.received_by || 0)).filter(Boolean)))
+    const voucherActorIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.issued_by || 0)).filter(Boolean)))
+    const actorIds = Array.from(new Set([...issuanceActorIds, ...receiptActorIds, ...voucherActorIds]))
+
+    const actorNameById = new Map<number, string>()
+    if (actorIds.length > 0) {
+      const { data: actorRows } = await supabase
+        .from('qcc_users')
+        .select('id, full_name, email')
+        .in('id', actorIds)
+
+      for (const row of actorRows || []) {
+        const id = Number((row as any).id || 0)
+        if (!id) continue
+        actorNameById.set(id, String((row as any).full_name || (row as any).email || `User #${id}`))
+      }
+    }
+
     if (receiptsError) console.error('[analytics] Receipts error:', receiptsError.message)
     if (vouchersError) console.error('[analytics] Vouchers error:', vouchersError.message)
     if (staffIssuancesError) console.error('[analytics] Staff issuances error:', staffIssuancesError.message)
@@ -212,6 +231,7 @@ export async function GET(req: NextRequest) {
         locationId: r.location_id,
         supplier: (r.suppliers as any)?.name || 'Unknown Supplier',
         sivNumber: r.siv_number,
+        receivedBy: actorNameById.get(Number(r.received_by || 0)) || 'Unknown User',
         fromLocation: (r.suppliers as any)?.name || 'Supplier',
         toStation: locName,
         status: 'COMPLETED',
@@ -270,6 +290,7 @@ export async function GET(req: NextRequest) {
         preparation_rate: Number(prepMeta?.preparation_rate || 0),
         rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
+        issuedBy: actorNameById.get(Number(si.issued_by_user_id || 0)) || 'Unknown User',
         fromLocation: fromLocName,
         fromLocationId: si.from_location_id,
         toStation: si.issue_to_station || 'Unknown Destination',
@@ -418,6 +439,112 @@ export async function GET(req: NextRequest) {
       issuancesByDestination[dest] = (issuancesByDestination[dest] || 0) + (si.quantity_issued || 0)
     }
 
+    const startOfWeek = (date: Date) => {
+      const d = new Date(date)
+      d.setHours(0, 0, 0, 0)
+      const day = d.getDay()
+      const diff = day === 0 ? -6 : 1 - day
+      d.setDate(d.getDate() + diff)
+      return d
+    }
+
+    const formatBucket = (dateInput: string | Date, period: 'daily' | 'weekly' | 'monthly') => {
+      const date = new Date(dateInput)
+      if (Number.isNaN(date.getTime())) return 'Unknown'
+
+      if (period === 'daily') {
+        return date.toISOString().split('T')[0]
+      }
+
+      if (period === 'weekly') {
+        const start = startOfWeek(date)
+        const end = new Date(start)
+        end.setDate(start.getDate() + 6)
+        return `${start.toISOString().split('T')[0]} to ${end.toISOString().split('T')[0]}`
+      }
+
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+    }
+
+    const buildActivitySummary = (period: 'daily' | 'weekly' | 'monthly') => {
+      const grouped = new Map<string, {
+        period: string
+        user: string
+        receipts: number
+        issuances: number
+        vouchers: number
+        quantityMoved: number
+        amount: number
+        actions: number
+        lastActivity: string
+      }>()
+
+      for (const t of transactions) {
+        const actor = String(t.type === 'ISSUANCE' ? (t.issuedBy || 'Unknown User') : (t.receivedBy || 'Unknown User'))
+        const bucket = formatBucket(t.date, period)
+        const key = `${bucket}:${actor}`
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            period: bucket,
+            user: actor,
+            receipts: 0,
+            issuances: 0,
+            vouchers: 0,
+            quantityMoved: 0,
+            amount: 0,
+            actions: 0,
+            lastActivity: t.date,
+          })
+        }
+        const row = grouped.get(key)!
+        row.actions += 1
+        row.quantityMoved += Number(t.quantity || 0)
+        row.amount += Number(t.amount || 0)
+        if (t.type === 'RECEIPT') row.receipts += 1
+        if (t.type === 'ISSUANCE') row.issuances += 1
+        if (new Date(t.date).getTime() > new Date(row.lastActivity).getTime()) {
+          row.lastActivity = t.date
+        }
+      }
+
+      for (const v of (vouchers || [])) {
+        const actor = String((v.issuer as any)?.full_name || actorNameById.get(Number(v.issued_by || 0)) || 'Unknown User')
+        const bucket = formatBucket(v.issued_at, period)
+        const key = `${bucket}:${actor}`
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            period: bucket,
+            user: actor,
+            receipts: 0,
+            issuances: 0,
+            vouchers: 0,
+            quantityMoved: 0,
+            amount: 0,
+            actions: 0,
+            lastActivity: v.issued_at,
+          })
+        }
+        const row = grouped.get(key)!
+        row.actions += 1
+        row.vouchers += 1
+        row.amount += Number(v.total_amount_ghc || 0)
+        if (new Date(v.issued_at).getTime() > new Date(row.lastActivity).getTime()) {
+          row.lastActivity = v.issued_at
+        }
+      }
+
+      return Array.from(grouped.values())
+        .map((row) => ({
+          ...row,
+          quantityMoved: Number(row.quantityMoved.toFixed(2)),
+          amount: Number(row.amount.toFixed(2)),
+        }))
+        .sort((a, b) => {
+          if (a.period === b.period) return a.user.localeCompare(b.user)
+          return a.period < b.period ? 1 : -1
+        })
+    }
+
     return NextResponse.json({
       success: true,
       data: {
@@ -466,6 +593,11 @@ export async function GET(req: NextRequest) {
         allChemicals: allChemicals || [],
         allocationsByDest,
         issuancesByDestination,
+        userActivities: {
+          daily: buildActivitySummary('daily'),
+          weekly: buildActivitySummary('weekly'),
+          monthly: buildActivitySummary('monthly'),
+        },
       },
     })
   } catch (error) {
