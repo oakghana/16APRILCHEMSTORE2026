@@ -155,6 +155,9 @@ export async function GET(request: NextRequest) {
           qcc_locations_from:qcc_locations!staff_issuances_from_location_id_fkey(name),
           qcc_locations_to:qcc_locations!staff_issuances_to_location_id_fkey(name),
           quantity_issued,
+          rate,
+          amount_ghs,
+          siv_number,
           created_at
         `, { count: 'exact' })
         .order('created_at', { ascending: false })
@@ -183,16 +186,84 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: 'Failed to fetch issuances', details: error.message }, { status: 500 })
       }
 
-      records = (issuanceData || []).map((item: any) => ({
-        id: item.id,
-        chemical: item.chemicals?.name || 'Unknown',
-        chemical_name: item.chemicals?.name || 'Unknown',
-        fromLocation: item.qcc_locations_from?.name || 'Unknown',
-        toLocation: item.qcc_locations_to?.name || 'Unknown',
-        quantity: item.quantity_issued,
-        unit: item.chemicals?.measurement_unit || 'units',
-        date: new Date(item.created_at).toLocaleDateString('en-GB'),
-      }))
+      const issuanceRows = issuanceData || []
+      const chemicalIds = Array.from(new Set(issuanceRows.map((item: any) => Number(item.chemical_id)).filter(Boolean)))
+      const fromLocationIds = Array.from(new Set(issuanceRows.map((item: any) => Number(item.from_location_id)).filter(Boolean)))
+
+      const [receiptMetaRes, prepRateRes] = await Promise.all([
+        chemicalIds.length > 0
+          ? supabase
+              .from('chemical_receipts')
+              .select('chemical_id, location_id, supplier_id, suppliers(name), expiry_date, unit_price, batch_number, receipt_date, created_at')
+              .in('chemical_id', chemicalIds)
+              .in('location_id', fromLocationIds.length ? fromLocationIds : [0])
+              .order('receipt_date', { ascending: false })
+          : Promise.resolve({ data: [], error: null } as any),
+        chemicalIds.length > 0
+          ? supabase
+              .from('preparation_rates')
+              .select('chemical_id, preparation_rate, rate_unit, status, created_at')
+              .in('chemical_id', chemicalIds)
+              .eq('status', 'confirmed')
+              .order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null } as any),
+      ])
+
+      const receiptMetaByKey = new Map<string, any>()
+      const receiptMetaByChemical = new Map<number, any>()
+      for (const row of receiptMetaRes.data || []) {
+        const chemId = Number((row as any).chemical_id || 0)
+        const locId = Number((row as any).location_id || 0)
+        const key = `${chemId}:${locId}`
+        if (!receiptMetaByKey.has(key)) {
+          receiptMetaByKey.set(key, row)
+        }
+        if (chemId && !receiptMetaByChemical.has(chemId)) {
+          receiptMetaByChemical.set(chemId, row)
+        }
+      }
+
+      const prepByChemical = new Map<number, any>()
+      for (const row of prepRateRes.data || []) {
+        const chemId = Number((row as any).chemical_id || 0)
+        if (chemId && !prepByChemical.has(chemId)) {
+          prepByChemical.set(chemId, row)
+        }
+      }
+
+      records = issuanceRows.map((item: any) => {
+        const chemId = Number(item.chemical_id || 0)
+        const fromLocId = Number(item.from_location_id || 0)
+        const receiptMeta =
+          receiptMetaByKey.get(`${chemId}:${fromLocId}`) ||
+          receiptMetaByChemical.get(chemId) ||
+          null
+        const prepMeta = prepByChemical.get(chemId) || null
+
+        const unitPrice = Number(item.rate || receiptMeta?.unit_price || 0)
+
+        return {
+          id: item.id,
+          chemical: item.chemicals?.name || 'Unknown',
+          chemical_name: item.chemicals?.name || 'Unknown',
+          fromLocation: item.qcc_locations_from?.name || 'Unknown',
+          toLocation: item.qcc_locations_to?.name || 'Unknown',
+          quantity: Number(item.quantity_issued || 0),
+          unit: item.chemicals?.measurement_unit || 'units',
+          unit_price: unitPrice,
+          unitPrice,
+          amount: Number(item.amount_ghs || unitPrice * Number(item.quantity_issued || 0)),
+          amount_ghs: Number(item.amount_ghs || unitPrice * Number(item.quantity_issued || 0)),
+          supplier: receiptMeta?.suppliers?.name || 'Unknown Supplier',
+          supplier_name: receiptMeta?.suppliers?.name || 'Unknown Supplier',
+          expiry_date: receiptMeta?.expiry_date || null,
+          batch_number: receiptMeta?.batch_number || null,
+          preparation_rate: Number(prepMeta?.preparation_rate || 0),
+          rate_unit: prepMeta?.rate_unit || item.chemicals?.measurement_unit || 'units',
+          reference: item.siv_number || '-',
+          date: new Date(item.created_at).toLocaleDateString('en-GB'),
+        }
+      })
     } else if (reportType === 'receipt') {
       // Build receipt query
       let query = supabase

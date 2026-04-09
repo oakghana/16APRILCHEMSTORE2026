@@ -62,6 +62,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [editItems, setEditItems] = useState<any[]>([])
   const [editPurpose, setEditPurpose] = useState('immediate_use')
   const [editNotes, setEditNotes] = useState('')
+  const [isEditItemsLoading, setIsEditItemsLoading] = useState(false)
   const [isSavingEdit, setIsSavingEdit] = useState(false)
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [isDeletingReq, setIsDeletingReq] = useState(false)
@@ -416,6 +417,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setEditPurpose(req.purpose || 'immediate_use')
     setEditNotes(req.notes || '')
     setEditItems([]) // Reset items first so loading state is visible
+    setIsEditItemsLoading(true)
     setEditModalOpen(true) // Open modal before fetching items
     
     // Fetch existing items for this requisition
@@ -426,9 +428,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           id,
           chemical_id,
           quantity_figures,
+          quantity_required,
           description,
           works_order_no,
-          chemicals(id, name, measurement_unit)
+          chemical:chemical_id(id, name, measurement_unit)
         `)
         .eq('requisition_id', req.id)
       
@@ -440,16 +443,24 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       
       const mappedItems = (existingItems || []).map((it: any) => ({
         chemical_id: String(it.chemical_id),
-        quantity: String(it.quantity_figures || 0),
+        quantity: String(it.quantity_figures ?? it.quantity_required ?? 0),
         unit_type: '',
         works_order_no: it.works_order_no || '',
-        chemical_name: it.chemicals?.name || `Chemical ${it.chemical_id}`,
+        chemical_name: it.chemical?.name || `Chemical ${it.chemical_id}`,
+        measurement_unit: it.chemical?.measurement_unit || '',
       }))
-      
-      setEditItems(mappedItems)
+
+      if (mappedItems.length > 0) {
+        setEditItems(mappedItems)
+      } else {
+        setEditItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
+      }
     } catch (err) {
       console.error('Error fetching edit items:', err)
       toast.error('Failed to load requisition items')
+      setEditItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
+    } finally {
+      setIsEditItemsLoading(false)
     }
   }
 
@@ -460,6 +471,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       toast.error('Add at least one chemical item with a valid quantity')
       return
     }
+    if (isEditItemsLoading) {
+      toast.error('Please wait for requisition items to finish loading')
+      return
+    }
+
     setIsSavingEdit(true)
     try {
       // Call the improved API endpoint
@@ -1265,8 +1281,19 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
             {/* Chemical Items */}
             <div className="space-y-2">
               <Label>Chemical Items</Label>
+              {isEditItemsLoading && (
+                <div className="rounded-md border p-3 text-sm text-muted-foreground flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Loading selected chemical items...
+                </div>
+              )}
               {editItems.map((item, idx) => {
                 const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
+                const selectedChemicalLabel = selectedChem
+                  ? `${selectedChem.name} (Stock: ${selectedChem.stock} ${selectedChem.measurement_unit})`
+                  : item.chemical_name
+                    ? `${item.chemical_name}${item.measurement_unit ? ` (${item.measurement_unit})` : ''} (Selected in requisition)`
+                    : null
                 return (
                   <div key={idx} className="flex gap-3 items-end border rounded-md p-3">
                     <div className="flex-1 space-y-1">
@@ -1283,6 +1310,9 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           <SelectValue placeholder="Select chemical" />
                         </SelectTrigger>
                         <SelectContent>
+                          {!selectedChem && item.chemical_id && selectedChemicalLabel && (
+                            <SelectItem value={item.chemical_id}>{selectedChemicalLabel}</SelectItem>
+                          )}
                           {chemicals.map(c => (
                             <SelectItem key={c.id} value={String(c.id)}>
                               {c.name} (Stock: {c.stock} {c.measurement_unit})
@@ -1360,7 +1390,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
             <Button variant="outline" onClick={() => { setEditModalOpen(false); setEditingReq(null) }} disabled={isSavingEdit}>
               Cancel
             </Button>
-            <Button onClick={handleSaveEdit} disabled={isSavingEdit} className="gap-2">
+            <Button onClick={handleSaveEdit} disabled={isSavingEdit || isEditItemsLoading} className="gap-2">
               {isSavingEdit ? (
                 <><Loader2 className="h-4 w-4 animate-spin" /> Saving...</>
               ) : (

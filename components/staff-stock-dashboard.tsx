@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Package, TrendingUp, AlertTriangle, CheckCircle, Search, RefreshCw, MapPin, Building, Globe } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
+import { isCentralKeeperRole } from "@/lib/role-utils"
 
 interface StockLevelCard {
   chemical_name: string
@@ -46,14 +47,19 @@ export function StaffStockDashboard() {
 
   // Determine user scope based on role
   const userRole = user?.user_roles?.name || ""
+  const isAnyStaffRole = userRole === "Head Office Staff" || userRole === "Regional Staff" || userRole === "District Staff"
   const isRegionalManager = userRole === "Regional Manager"
   const isDistrictOfficer = userRole === "District Officer"
   const isZonalOfficer = userRole === "Zonal Officer"
-  const isHeadOfficeUser = userRole.includes("Head Office") || userRole === "Admin"
-  const isNonHeadOfficeUser = !isHeadOfficeUser
+  const isHeadOfficeUser =
+    userRole === "Admin" ||
+    userRole === "Head Office Executive" ||
+    userRole === "Head Office Account Head" ||
+    isCentralKeeperRole(userRole)
 
   // Determine the scope description
   const getScopeDescription = () => {
+    if (isAnyStaffRole) return "Your personal issued stock card"
     if (isHeadOfficeUser) return "All locations nationwide"
     if (isRegionalManager) return "All district stocks in your region"
     if (isZonalOfficer) return "All district stocks in your zone"
@@ -66,6 +72,17 @@ export function StaffStockDashboard() {
     if (!user) return
     const supabase = createClient()
     try {
+      if (isAnyStaffRole) {
+        const { data: myLocation } = await supabase
+          .from("qcc_locations")
+          .select("id, name, type")
+          .eq("id", user.location_id)
+          .maybeSingle()
+
+        setLocations(myLocation ? [myLocation] : [])
+        return
+      }
+
       let query = supabase.from("qcc_locations").select("id, name, type").eq("active", true)
 
       if (isHeadOfficeUser) {
@@ -101,13 +118,89 @@ export function StaffStockDashboard() {
     } catch (error) {
       console.error("Error loading locations:", error)
     }
-  }, [user, isHeadOfficeUser, isRegionalManager, isZonalOfficer, isDistrictOfficer])
+  }, [user, isAnyStaffRole, isHeadOfficeUser, isRegionalManager, isZonalOfficer, isDistrictOfficer])
 
   const loadStockLevels = useCallback(async () => {
     if (!user) return
 
     try {
       const supabase = createClient()
+
+      if (isAnyStaffRole) {
+        const { data: issuedRows, error: issuedError } = await supabase
+          .from("chemical_issuances")
+          .select("id, chemical_id, issued_to, to_location_id, number_of_units, unit_type, issuance_date")
+          .eq("issued_to", user.id)
+          .order("issuance_date", { ascending: false })
+
+        if (issuedError) {
+          console.error("Error loading staff issuances:", issuedError)
+          setStockLevels([])
+          setFilteredStockLevels([])
+          setLoading(false)
+          return
+        }
+
+        const issuanceIds = (issuedRows || []).map((row: any) => row.id)
+        const chemicalIds = [...new Set((issuedRows || []).map((row: any) => row.chemical_id).filter(Boolean))]
+        const locationIds = [...new Set((issuedRows || []).map((row: any) => row.to_location_id).filter(Boolean))]
+
+        const [chemicalsRes, locationsRes, usageRes] = await Promise.all([
+          chemicalIds.length > 0
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+            : Promise.resolve({ data: [], error: null } as any),
+          locationIds.length > 0
+            ? supabase.from("qcc_locations").select("id, name, type").in("id", locationIds)
+            : Promise.resolve({ data: [], error: null } as any),
+          issuanceIds.length > 0
+            ? supabase.from("chemical_usage").select("issuance_id, quantity_used").in("issuance_id", issuanceIds)
+            : Promise.resolve({ data: [], error: null } as any),
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map((c: any) => [c.id, c]))
+        const locationsMap = new Map((locationsRes.data || []).map((l: any) => [l.id, l]))
+
+        const usageTotals = (usageRes.data || []).reduce((acc: Record<number, number>, row: any) => {
+          const key = Number(row.issuance_id)
+          acc[key] = (acc[key] || 0) + Number(row.quantity_used || 0)
+          return acc
+        }, {})
+
+        const processedStock: StockLevelCard[] = (issuedRows || []).map((item: any) => {
+          const assignedQty = Number(item.number_of_units || 0)
+          const usedQty = usageTotals[Number(item.id)] || 0
+          const remaining = Math.max(0, assignedQty - usedQty)
+          const chemical = chemicalsMap.get(item.chemical_id)
+          const location = locationsMap.get(item.to_location_id)
+          const lowThreshold = assignedQty > 0 ? assignedQty * 0.25 : 0
+
+          let status: "critical" | "low" | "normal" | "overstocked" = "normal"
+          if (remaining <= 0) status = "critical"
+          else if (remaining <= lowThreshold) status = "low"
+
+          return {
+            chemical_name: chemical?.name || "Unknown Chemical",
+            current_stock: Number(remaining.toFixed(2)),
+            minimum_stock: Number(lowThreshold.toFixed(2)),
+            maximum_stock: Number(assignedQty.toFixed(2)),
+            measurement_unit: chemical?.measurement_unit || item.unit_type || "units",
+            status,
+            location_name: location?.name || "Assigned Stock",
+            location_id: item.to_location_id || user.location_id,
+          }
+        })
+
+        setStockLevels(processedStock)
+        setFilteredStockLevels(processedStock)
+        setStats({
+          totalChemicals: processedStock.length,
+          criticalStock: processedStock.filter((s) => s.status === "critical").length,
+          lowStock: processedStock.filter((s) => s.status === "low").length,
+          normalStock: processedStock.filter((s) => s.status === "normal" || s.status === "overstocked").length,
+        })
+
+        return
+      }
 
       // Build the query based on user role scope
       let stockQuery = supabase.from("chemical_stock").select("*")
@@ -249,7 +342,7 @@ export function StaffStockDashboard() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [user, isHeadOfficeUser, isRegionalManager, isZonalOfficer])
+  }, [user, isAnyStaffRole, isHeadOfficeUser, isRegionalManager, isZonalOfficer])
 
   useEffect(() => {
     if (user) {

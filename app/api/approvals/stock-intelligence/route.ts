@@ -19,7 +19,7 @@ const APPROVAL_QUEUE_BY_ROLE: Record<string, string[]> = {
   'head office account head': ['ho_approved'],
 }
 
-const APPROVED_NOT_ISSUED_STATUSES = ['regional_approved', 'account_approved']
+const APPROVED_NOT_ISSUED_STATUSES = ['regional_approved', 'hod_approved', 'ho_approved', 'account_approved', 'approved']
 
 export async function GET(req: Request) {
   const supabase = getAdmin()

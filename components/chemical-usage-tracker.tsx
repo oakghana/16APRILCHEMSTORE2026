@@ -28,9 +28,15 @@ interface ChemicalUsage {
   staff_id: number
   usage_date: string
   volume_used: number
+  quantity_used: number
   area_treated: number
   effectiveness_rating: number
   notes: string
+  usage_location?: string
+  site_dimensions?: string
+  free_text_notes?: string
+  assigned_quantity?: number
+  remaining_quantity?: number
   created_at: string
   chemical_name?: string
   measurement_unit?: string
@@ -56,9 +62,40 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     volume_used: "",
     quantity_used: "",
     area_treated: "",
+    usage_location: "",
+    site_dimensions: "",
     notes: "",
   })
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
+
+  const parseUsageNotes = (raw: string | null | undefined) => {
+    const text = String(raw || "")
+    const locationMatch = text.match(/Location::\s*(.+)/i)
+    const dimensionsMatch = text.match(/Dimensions::\s*(.+)/i)
+    const notesMatch = text.match(/Notes::\s*([\s\S]+)/i)
+
+    if (!locationMatch && !dimensionsMatch && !notesMatch) {
+      return {
+        usage_location: "",
+        site_dimensions: "",
+        free_text_notes: text,
+      }
+    }
+
+    return {
+      usage_location: locationMatch?.[1]?.trim() || "",
+      site_dimensions: dimensionsMatch?.[1]?.trim() || "",
+      free_text_notes: notesMatch?.[1]?.trim() || "",
+    }
+  }
+
+  const composeUsageNotes = () => {
+    return [
+      `Location:: ${usageForm.usage_location || "-"}`,
+      `Dimensions:: ${usageForm.site_dimensions || "-"}`,
+      `Notes:: ${usageForm.notes || "-"}`,
+    ].join("\n")
+  }
 
   useEffect(() => {
     loadUsages()
@@ -95,7 +132,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
       // Get related data separately
       const [issuancesData, chemicalsData, usersData] = await Promise.all([
-        supabase.from("chemical_issuances").select("id, chemical_id"),
+        supabase.from("chemical_issuances").select("id, chemical_id, number_of_units"),
         supabase.from("chemicals").select("id, name, measurement_unit"),
         supabase.from("qcc_users").select("id, full_name"),
       ])
@@ -105,18 +142,32 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
       const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
 
+      const usageTotalsByIssuance: Record<number, number> = {}
+      for (const row of usageData || []) {
+        const key = Number(row.issuance_id)
+        usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
+      }
+
       // Enrich usage data
       const enrichedUsages =
         usageData?.map((usage) => {
           const issuance = issuancesMap.get(usage.issuance_id)
           const chemical = chemicalsMap.get(issuance?.chemical_id)
           const staff = usersMap.get(usage.staff_id)
+          const parsedNotes = parseUsageNotes(usage.notes)
+          const assignedQty = Number((issuance as any)?.number_of_units || 0)
+          const totalUsed = usageTotalsByIssuance[Number(usage.issuance_id)] || 0
 
           return {
             ...usage,
             chemical_name: chemical?.name || "Unknown",
             measurement_unit: chemical?.measurement_unit || "units",
             staff_name: staff?.full_name || "Unknown",
+            usage_location: parsedNotes.usage_location,
+            site_dimensions: parsedNotes.site_dimensions,
+            free_text_notes: parsedNotes.free_text_notes,
+            assigned_quantity: assignedQty,
+            remaining_quantity: Math.max(0, assignedQty - totalUsed),
           }
         }) || []
 
@@ -271,7 +322,9 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       volume_used: usage.volume_used?.toString() ?? "",
       quantity_used: (usage as any).quantity_used?.toString() ?? "",
       area_treated: usage.area_treated?.toString() ?? "",
-      notes: usage.notes ?? "",
+      usage_location: usage.usage_location ?? "",
+      site_dimensions: usage.site_dimensions ?? "",
+      notes: usage.free_text_notes ?? usage.notes ?? "",
     })
     setAddDialog(true)
   }
@@ -296,7 +349,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           volume_used: Number.parseFloat(usageForm.volume_used),
           quantity_used: Number.parseFloat(usageForm.quantity_used),
           area_treated: Number.parseFloat(usageForm.area_treated),
-          notes: usageForm.notes,
+          notes: composeUsageNotes(),
         })
         .eq("id", editingUsage.id)
         .eq("staff_id", user?.id)
@@ -309,7 +362,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       toast.success("Usage record updated successfully.")
       setEditingUsage(null)
       setAddDialog(false)
-      setUsageForm({ issuance_id: issuanceId || 0, usage_date: new Date().toISOString().split("T")[0], volume_used: "", quantity_used: "", area_treated: "", notes: "" })
+      setUsageForm({ issuance_id: issuanceId || 0, usage_date: new Date().toISOString().split("T")[0], volume_used: "", quantity_used: "", area_treated: "", usage_location: "", site_dimensions: "", notes: "" })
       loadUsages()
       onUsageRecorded?.()
     } catch (error) {
@@ -318,18 +371,25 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
   }
 
   const handleSave = async () => {
-    if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated || !usageForm.quantity_used) {
+    if (!usageForm.issuance_id || !usageForm.volume_used || !usageForm.area_treated || !usageForm.quantity_used || !usageForm.usage_location) {
       toast.error("Please fill in all required fields.")
       return
     }
 
     // Find the selected issuance to get assigned quantity
     const selectedIssuance = availableIssuances.find(i => i.id === usageForm.issuance_id)
-    const assignedQty = selectedIssuance?.number_of_units ?? 0
-    const totalUsed = Number.parseFloat(usageForm.quantity_used)
+    const assignedQty = Number(selectedIssuance?.number_of_units ?? 0)
+    const alreadyUsed = Number(selectedIssuance?.totalUsed ?? 0)
+    const qtyUsedNow = Number.parseFloat(usageForm.quantity_used)
+    const availableQty = Math.max(0, assignedQty - alreadyUsed)
 
-    if (totalUsed > assignedQty) {
-      toast.error("Quantity used cannot exceed quantity assigned.")
+    if (!Number.isFinite(qtyUsedNow) || qtyUsedNow <= 0) {
+      toast.error("Quantity used must be greater than 0.")
+      return
+    }
+
+    if (qtyUsedNow > availableQty) {
+      toast.error(`Quantity used cannot exceed remaining quantity (${availableQty}).`)
       return
     }
 
@@ -343,7 +403,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           volume_used: Number.parseFloat(usageForm.volume_used),
           area_treated: Number.parseFloat(usageForm.area_treated),
           quantity_used: Number.parseFloat(usageForm.quantity_used),
-          notes: usageForm.notes,
+          notes: composeUsageNotes(),
         },
       ])
 
@@ -376,6 +436,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
         volume_used: "",
         quantity_used: "",
         area_treated: "",
+        usage_location: "",
+        site_dimensions: "",
         notes: "",
       })
       loadUsages()
@@ -502,8 +564,11 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                     <TableRow>
                       <TableHead>Date</TableHead>
                       <TableHead>Chemical</TableHead>
+                      <TableHead>Qty Used</TableHead>
+                      <TableHead>Qty Left</TableHead>
                       <TableHead>Volume Treated (M3)</TableHead>
-                      <TableHead>Area Treated</TableHead>
+                      <TableHead>Area / Dimensions</TableHead>
+                      <TableHead>Place Used</TableHead>
                       <TableHead>Notes</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -520,16 +585,27 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                         <TableCell className="font-medium">{usage.chemical_name}</TableCell>
                         <TableCell>
                           <Badge variant="secondary">
+                            {usage.quantity_used || 0} {usage.measurement_unit || "units"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={Number(usage.remaining_quantity || 0) > 0 ? "outline" : "default"}>
+                            {Number(usage.remaining_quantity || 0).toFixed(2)} {usage.measurement_unit || "units"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="secondary">
                             {usage.volume_used} m³
                           </Badge>
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-1">
                             <MapPin className="h-3 w-3 text-muted-foreground" />
-                            {usage.area_treated} m²
+                            {usage.area_treated} m²{usage.site_dimensions ? ` (${usage.site_dimensions})` : ""}
                           </div>
                         </TableCell>
-                        <TableCell className="max-w-xs truncate">{usage.notes || "No notes"}</TableCell>
+                        <TableCell className="max-w-xs truncate">{usage.usage_location || "Not specified"}</TableCell>
+                        <TableCell className="max-w-xs truncate">{usage.free_text_notes || "No notes"}</TableCell>
                         <TableCell className="text-right">
                           <Button variant="ghost" size="sm" onClick={() => handleEditUsage(usage)} title="Edit usage record">
                             <Edit className="h-4 w-4" />
@@ -617,14 +693,32 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   placeholder="Enter area in m²"
                 />
               </div>
+              <div className="grid gap-4">
+                <Label htmlFor="usage-location">Place/Location Used</Label>
+                <Input
+                  id="usage-location"
+                  value={usageForm.usage_location}
+                  onChange={(e) => setUsageForm({ ...usageForm, usage_location: e.target.value })}
+                  placeholder="Example: Greenhouse Block A"
+                />
+              </div>
+              <div className="grid gap-4">
+                <Label htmlFor="site-dimensions">Site Dimensions</Label>
+                <Input
+                  id="site-dimensions"
+                  value={usageForm.site_dimensions}
+                  onChange={(e) => setUsageForm({ ...usageForm, site_dimensions: e.target.value })}
+                  placeholder="Example: 120m x 80m"
+                />
+              </div>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="usage-notes">Location</Label>
+              <Label htmlFor="usage-notes">Additional Notes</Label>
               <Textarea
                 id="usage-notes"
                 value={usageForm.notes}
                 onChange={(e) => setUsageForm({ ...usageForm, notes: e.target.value })}
-                placeholder="Enter the location or service area where chemical was applied"
+                placeholder="Enter observations from field usage"
                 rows={3}
               />
             </div>

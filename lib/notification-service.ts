@@ -161,7 +161,12 @@ export class NotificationService {
         }
 
         const json = await response.json()
-        const mapped = (Array.isArray(json?.notifications) ? json.notifications : []).map((row: any) =>
+        const sourceRows = Array.isArray(json?.notifications)
+          ? json.notifications
+          : Array.isArray(json)
+            ? json
+            : []
+        const mapped = sourceRows.map((row: any) =>
           this.mapAuthNotificationToNotification(row),
         )
 
@@ -193,8 +198,22 @@ export class NotificationService {
         .eq("id", notificationId)
 
       if (error) {
-        console.error("Error marking notification as read:", error)
-        return false
+        const userId = this.getCurrentQccUserId()
+        if (!userId) {
+          console.error("Error marking notification as read:", error)
+          return false
+        }
+
+        const response = await fetch('/api/notifications/auth/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: [notificationId], userId }),
+        })
+
+        if (!response.ok) {
+          console.error("Error marking notification as read:", error)
+          return false
+        }
       }
 
       await auditLogger.log({
@@ -219,8 +238,40 @@ export class NotificationService {
         .is("read_at", null)
 
       if (error) {
-        console.error("Error marking all notifications as read:", error)
-        return false
+        const userId = this.getCurrentQccUserId()
+        if (!userId) {
+          console.error("Error marking all notifications as read:", error)
+          return false
+        }
+
+        const res = await fetch(`/api/notifications/auth?userId=${userId}`)
+        if (!res.ok) {
+          console.error("Error marking all notifications as read:", error)
+          return false
+        }
+
+        const json = await res.json()
+        const authRows = Array.isArray(json?.notifications)
+          ? json.notifications
+          : Array.isArray(json)
+            ? json
+            : []
+        const unreadIds = authRows
+          .filter((row: any) => !(row?.is_read ?? row?.read))
+          .map((row: any) => row.id)
+
+        if (unreadIds.length > 0) {
+          const markRes = await fetch('/api/notifications/auth/mark-read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: unreadIds, userId }),
+          })
+
+          if (!markRes.ok) {
+            console.error("Error marking all notifications as read:", error)
+            return false
+          }
+        }
       }
 
       await auditLogger.log({

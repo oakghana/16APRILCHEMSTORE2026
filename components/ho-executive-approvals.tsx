@@ -2236,7 +2236,6 @@ export function HOExecutiveApprovals() {
                               <input
                                 type="number"
                                 min={0}
-                                max={item.quantity_figures}
                                 value={approvedQuantities[item.id] ?? item.quantity_figures ?? ""}
                                 onChange={(e) =>
                                   setApprovedQuantities(prev => ({

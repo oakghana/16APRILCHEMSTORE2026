@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -18,7 +17,6 @@ interface AllRequisitionsViewProps {
 }
 
 export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegionalKeeper = false }: AllRequisitionsViewProps) {
-  const supabase = createClient()
   const [requisitions, setRequisitions] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
@@ -30,64 +28,33 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
   const loadAllRequisitions = useCallback(async () => {
     try {
       setLoading(true)
-      
-      let query = supabase
-        .from('chemical_requisitions')
-        .select(`
-          id,
-          requisition_number,
-          status,
-          created_at,
-          updated_at,
-          department,
-          officer_name,
-          location_id,
-          requested_by,
-          target_store_id,
-          purpose,
-          notes,
-          qcc_locations!chemical_requisitions_location_id_fkey(name, type),
-          qcc_users!chemical_requisitions_requested_by_fkey(full_name, email),
-          requisition_items (
-            id,
-            chemical_id,
-            quantity_figures,
-            stock_on_hand,
-            unit_rate,
-            amount_ghc,
-            chemical:chemical_id (
-              id,
-              name,
-              measurement_unit
-            )
-          )
-        `)
-        .order('created_at', { ascending: false })
-        .limit(500)
+      const params = new URLSearchParams()
+      if (user?.id) params.set('userId', String(user.id))
 
-      // Head Office Central Stores Keeper sees all requisitions across all locations nationwide
       if (isHeadOfficeKeeper) {
-        // No location filter — see everything nationwide
-      }
-      // Regional Store Keeper sees only requisitions from their own location
-      else if (isRegionalKeeper && user?.location_id) {
-        query = query.eq('location_id', user.location_id)
+        params.set('scope', 'nationwide')
+      } else if (isRegionalKeeper && user?.location_id) {
+        params.set('scope', 'location')
+        params.set('locationId', String(user.location_id))
+      } else {
+        params.set('scope', 'self')
       }
 
-      const { data, error } = await query
+      const response = await fetch(`/api/requisitions/list?${params.toString()}`, { cache: 'no-store' })
+      const json = await response.json()
 
-      if (error) {
-        throw error
+      if (!response.ok) {
+        throw new Error(json?.error || 'Failed to load requisitions')
       }
-      
-      setRequisitions(data || [])
+
+      setRequisitions(Array.isArray(json?.data) ? json.data : [])
     } catch (err) {
       console.error('Error loading requisitions:', err)
       toast.error('Failed to load requisitions')
     } finally {
       setLoading(false)
     }
-  }, [supabase, isHeadOfficeKeeper, isRegionalKeeper, user?.location_id])
+  }, [isHeadOfficeKeeper, isRegionalKeeper, user?.id, user?.location_id])
 
   useEffect(() => {
     loadAllRequisitions()

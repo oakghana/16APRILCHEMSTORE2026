@@ -77,6 +77,8 @@ interface UsageMetrics {
   total_quantity_used: number
   total_quantity_assigned: number
   location_count: number
+  expiring_soon_count: number
+  expired_unused_count: number
   top_chemical: string
   top_location: string
   department_breakdown: DepartmentPoint[]
@@ -133,8 +135,8 @@ export function ModernStaffUsageDashboard() {
         if (userErr) throw userErr
         if (locationErr) throw locationErr
 
-        const deptList = [...new Set((userRows || []).map((row: any) => normalizeString(row.department)))]
-          .filter(Boolean)
+        const deptList = ([...new Set(((userRows || []) as any[]).map((row: any) => normalizeString(row.department)))] as string[])
+          .filter((dept) => Boolean(dept))
           .sort((a, b) => a.localeCompare(b))
 
         setDepartments(deptList)
@@ -152,9 +154,38 @@ export function ModernStaffUsageDashboard() {
       try {
         setLoading(true)
 
+        const loadStaffIssuances = async () => {
+          // Some deployments may not have expiry_date or issuance_date on chemical_issuances.
+          const primary = await supabase
+            .from('chemical_issuances')
+            .select('id, issued_to, number_of_units, expiry_date, to_location_id, issuance_date')
+
+          if (!primary.error) {
+            return primary
+          }
+
+          const fallback = await supabase
+            .from('chemical_issuances')
+            .select('id, issued_to, number_of_units, to_location_id, created_at')
+
+          if (fallback.error) {
+            throw fallback.error
+          }
+
+          const normalized = (fallback.data || []).map((row: any) => ({
+            ...row,
+            expiry_date: null,
+            issuance_date: row.created_at || null,
+          }))
+
+          return { data: normalized, error: null }
+        }
+
         const cutoffDate = new Date()
         cutoffDate.setHours(0, 0, 0, 0)
         cutoffDate.setDate(cutoffDate.getDate() - (PERIOD_DAYS[selectedPeriod] - 1))
+
+        const staffIssuancesRes = await loadStaffIssuances()
 
         const [
           { data: assignments, error: assignmentsError },
@@ -178,6 +209,8 @@ export function ModernStaffUsageDashboard() {
           supabase.from('qcc_locations').select('id, name'),
         ])
 
+        const staffIssuances = staffIssuancesRes.data || []
+
         if (assignmentsError) throw assignmentsError
         if (chemicalsError) throw chemicalsError
         if (usersError) throw usersError
@@ -185,10 +218,10 @@ export function ModernStaffUsageDashboard() {
         if (issuancesError) throw issuancesError
         if (locationsError) throw locationsError
 
-        const userMap = new Map((users || []).map((u: any) => [u.id, u]))
-        const issuanceMap = new Map((issuances || []).map((i: any) => [i.id, i]))
-        const chemicalMap = new Map((chemicals || []).map((c: any) => [c.id, c.name]))
-        const locationMap = new Map((locationRows || []).map((loc: any) => [loc.id, loc.name]))
+        const userMap = new Map<number, any>(((users || []) as any[]).map((u: any) => [Number(u.id), u]))
+        const issuanceMap = new Map<number, any>(((issuances || []) as any[]).map((i: any) => [Number(i.id), i]))
+        const chemicalMap = new Map<number, string>(((chemicals || []) as any[]).map((c: any) => [Number(c.id), String(c.name || 'Unknown Chemical')]))
+        const locationMap = new Map<number, string>(((locationRows || []) as any[]).map((loc: any) => [Number(loc.id), String(loc.name || 'Unknown Location')]))
 
         const matchDepartment = (userId: number) => {
           if (selectedDepartment === 'all') return true
@@ -314,6 +347,43 @@ export function ModernStaffUsageDashboard() {
         const topChemical = chemicalBreakdown[0]?.name || 'N/A'
         const topLocation = locationBreakdown[0]?.name || 'N/A'
 
+        const usageTotalsByIssuance = (usages || []).reduce((acc: Record<number, number>, row: any) => {
+          const key = Number(row.issuance_id)
+          acc[key] = (acc[key] || 0) + Number(row.quantity_used || 0)
+          return acc
+        }, {})
+
+        const today = new Date()
+        today.setHours(0, 0, 0, 0)
+
+        const scopedOutstanding = (staffIssuances || []).filter((item: any) => {
+          const staffId = Number(item.issued_to || 0)
+          if (!staffId) return false
+          if (!matchDepartment(staffId)) return false
+          if (!matchLocation(staffId, Number(item.id))) return false
+
+          const assignedQty = Number(item.number_of_units || 0)
+          const usedQty = Number(usageTotalsByIssuance[Number(item.id)] || 0)
+          return Math.max(0, assignedQty - usedQty) > 0
+        })
+
+        let expiringSoonCount = 0
+        let expiredUnusedCount = 0
+
+        for (const issuance of scopedOutstanding) {
+          if (!issuance.expiry_date) continue
+          const expiry = new Date(issuance.expiry_date)
+          if (Number.isNaN(expiry.getTime())) continue
+          expiry.setHours(0, 0, 0, 0)
+
+          const daysToExpiry = Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+          if (daysToExpiry < 0) {
+            expiredUnusedCount += 1
+          } else if (daysToExpiry <= 30) {
+            expiringSoonCount += 1
+          }
+        }
+
         setMetrics({
           total_users: uniqueUsers.size,
           total_allocations: totalAllocations,
@@ -322,6 +392,8 @@ export function ModernStaffUsageDashboard() {
           total_quantity_used: Number(totalQuantityUsed.toFixed(2)),
           total_quantity_assigned: Number(totalQuantityAssigned.toFixed(2)),
           location_count: locationBreakdown.length,
+          expiring_soon_count: expiringSoonCount,
+          expired_unused_count: expiredUnusedCount,
           top_chemical: topChemical,
           top_location: topLocation,
           department_breakdown: departmentBreakdown,
@@ -428,7 +500,7 @@ export function ModernStaffUsageDashboard() {
         </Select>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
         <Card className="bg-gradient-to-br from-blue-50/50 to-blue-50/30 dark:from-blue-950/20 dark:to-blue-950/10 border-blue-200/30 dark:border-blue-800/30">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium text-muted-foreground">Active Users</CardTitle>
@@ -512,6 +584,21 @@ export function ModernStaffUsageDashboard() {
                 <p className="text-xs text-muted-foreground mt-1">{selectedLocationName}</p>
               </div>
               <MapPin className="w-10 h-10 text-sky-500 opacity-20" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-orange-50/50 to-orange-50/30 dark:from-orange-950/20 dark:to-orange-950/10 border-orange-200/30 dark:border-orange-800/30">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Expiring Soon</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-3xl font-bold text-foreground">{metrics.expiring_soon_count}</p>
+                <p className="text-xs text-muted-foreground mt-1">Outstanding issues in 30 days</p>
+              </div>
+              <AlertCircle className="w-10 h-10 text-orange-500 opacity-20" />
             </div>
           </CardContent>
         </Card>
@@ -658,6 +745,20 @@ export function ModernStaffUsageDashboard() {
           <CardContent>
             <p className="text-sm text-muted-foreground">
               Top chemical by consumed quantity: <span className="font-medium text-foreground">{metrics.top_chemical}</span>. Total used is <span className="font-medium text-foreground">{metrics.total_quantity_used}</span> units in the selected period.
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="border-red-200/50 bg-red-50/30 dark:border-red-900/40 dark:bg-red-950/10">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400" />
+              <CardTitle className="text-sm">Expiry Risk</CardTitle>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-muted-foreground">
+              Expired but still outstanding staff issuances: <span className="font-medium text-foreground">{metrics.expired_unused_count}</span>. Use this to verify field usage and trigger follow-up checks.
             </p>
           </CardContent>
         </Card>

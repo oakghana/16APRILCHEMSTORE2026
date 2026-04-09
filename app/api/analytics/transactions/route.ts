@@ -160,6 +160,27 @@ export async function GET(req: NextRequest) {
     if (staffIssuancesError) console.error('[analytics] Staff issuances error:', staffIssuancesError.message)
     if (stockError) console.error('[analytics] Stock error:', stockError.message)
 
+    const prepRatesByChemical = new Map<number, { preparation_rate: number; rate_unit: string | null }>()
+    const prepChemicalIds = Array.from(new Set((staffIssuances || []).map((row: any) => Number(row.chemical_id)).filter(Boolean)))
+    if (prepChemicalIds.length > 0) {
+      const { data: prepRows } = await supabase
+        .from('preparation_rates')
+        .select('chemical_id, preparation_rate, rate_unit, status, created_at')
+        .in('chemical_id', prepChemicalIds)
+        .eq('status', 'confirmed')
+        .order('created_at', { ascending: false })
+
+      for (const row of prepRows || []) {
+        const chemId = Number((row as any).chemical_id || 0)
+        if (chemId && !prepRatesByChemical.has(chemId)) {
+          prepRatesByChemical.set(chemId, {
+            preparation_rate: Number((row as any).preparation_rate || 0),
+            rate_unit: (row as any).rate_unit || null,
+          })
+        }
+      }
+    }
+
     // ── Build unified transaction list ────────────────────────────────────────
     const transactions: any[] = []
 
@@ -198,9 +219,39 @@ export async function GET(req: NextRequest) {
       })
     }
 
+    const latestReceiptMetaByIssuanceKey = new Map<string, any>()
+    const latestReceiptMetaByChemical = new Map<number, any>()
+    for (const r of (receipts || [])) {
+      const chemId = Number(r.chemical_id || 0)
+      const locId = Number(r.location_id || 0)
+      const key = `${chemId}:${locId}`
+      if (!latestReceiptMetaByIssuanceKey.has(key)) {
+        latestReceiptMetaByIssuanceKey.set(key, {
+          supplier_name: (r.suppliers as any)?.name || 'Unknown Supplier',
+          expiry_date: r.expiry_date || null,
+          unit_price: Number(r.unit_price || 0),
+          batch_number: r.batch_number || null,
+        })
+      }
+      if (chemId && !latestReceiptMetaByChemical.has(chemId)) {
+        latestReceiptMetaByChemical.set(chemId, {
+          supplier_name: (r.suppliers as any)?.name || 'Unknown Supplier',
+          expiry_date: r.expiry_date || null,
+          unit_price: Number(r.unit_price || 0),
+          batch_number: r.batch_number || null,
+        })
+      }
+    }
+
     for (const si of (staffIssuances || [])) {
       // Resolve location name from our map since we removed the FK join
       const fromLocName = locNameMap.get(si.from_location_id) || `Location #${si.from_location_id}`
+      const receiptMeta =
+        latestReceiptMetaByIssuanceKey.get(`${Number(si.chemical_id || 0)}:${Number(si.from_location_id || 0)}`) ||
+        latestReceiptMetaByChemical.get(Number(si.chemical_id || 0)) ||
+        null
+      const prepMeta = prepRatesByChemical.get(Number(si.chemical_id || 0)) || null
+      const unitPrice = Number(si.rate || receiptMeta?.unit_price || 0)
       transactions.push({
         id: `issuance-${si.id}`,
         type: 'ISSUANCE',
@@ -210,8 +261,14 @@ export async function GET(req: NextRequest) {
         quantity: si.quantity_issued || 0,
         remaining: si.quantity_remaining || 0,
         unit: si.measurement_unit || 'units',
-        rate: si.rate || 0,
+        rate: unitPrice,
         amount: si.amount_ghs || 0,
+        supplier_name: receiptMeta?.supplier_name || 'Unknown Supplier',
+        expiry_date: receiptMeta?.expiry_date || null,
+        unit_price: unitPrice,
+        batch_number: receiptMeta?.batch_number || null,
+        preparation_rate: Number(prepMeta?.preparation_rate || 0),
+        rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
         fromLocation: fromLocName,
         fromLocationId: si.from_location_id,

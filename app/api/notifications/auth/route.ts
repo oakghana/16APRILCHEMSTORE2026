@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 export async function GET(request: NextRequest) {
   try {
     const userId = request.nextUrl.searchParams.get('userId')
-    if (!userId) return NextResponse.json([])
+    if (!userId) return NextResponse.json({ notifications: [] })
 
     const supabaseAdmin = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -19,9 +19,16 @@ export async function GET(request: NextRequest) {
       .limit(20)
 
     if (error) throw error
-    return NextResponse.json(data || [])
+
+    const notifications = (data || []).map((row: any) => ({
+      ...row,
+      is_read: Boolean(row?.is_read ?? row?.read ?? false),
+      read: Boolean(row?.read ?? row?.is_read ?? false),
+    }))
+
+    return NextResponse.json({ notifications })
   } catch (error: any) {
     console.error('[notifications/auth] GET error:', error)
-    return NextResponse.json([])
+    return NextResponse.json({ notifications: [] })
   }
 }

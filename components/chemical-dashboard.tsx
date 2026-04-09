@@ -34,8 +34,9 @@ const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").
 const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
 const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
 const AdminModulesDashboard = dynamic(() => import("@/components/admin-modules-dashboard").then(mod => ({ default: mod.AdminModulesDashboard })), { loading: LoadingFallback, ssr: false })
-const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
+const ModernStaffUsageDashboard = dynamic(() => import("./modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
+const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })), { loading: LoadingFallback, ssr: false })
 const NotificationCenter = dynamic(() => import("@/components/notification-center").then(mod => ({ default: mod.NotificationCenter })), { loading: LoadingFallback, ssr: false })
 const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
 const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { loading: LoadingFallback, ssr: false })
@@ -53,6 +54,7 @@ const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const KeeperRequestCenter = dynamic(() => import("@/components/keeper-request-center").then(mod => ({ default: mod.KeeperRequestCenter })), { loading: LoadingFallback, ssr: false })
+const ChemicalProcurementQueue = dynamic(() => import("@/components/chemical-procurement-queue").then(mod => ({ default: mod.ChemicalProcurementQueue })), { loading: LoadingFallback, ssr: false })
 const CentralKeeperTransferPage = dynamic(() => import("@/components/central-keeper-transfer-page").then(mod => ({ default: mod.CentralKeeperTransferPage })), { loading: LoadingFallback, ssr: false })
 const ApproverStockIntelligenceDialog = dynamic(() => import("@/components/approver-stock-intelligence-dialog").then(mod => ({ default: mod.ApproverStockIntelligenceDialog })), { loading: LoadingFallback, ssr: false })
 
@@ -136,8 +138,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [unreadNotificationCount, setUnreadNotificationCount] = useState<number>(0)
 
   const getUserInitials = useCallback(() => {
-    const firstName = String(user?.first_name || "").trim()
-    const lastName = String(user?.last_name || "").trim()
+    const firstName = ""
+    const lastName = ""
     const fullName = String(user?.full_name || "").trim()
 
     if (firstName || lastName) {
@@ -192,12 +194,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isRegionalOrDistrictStoreUser || isKeeperRole) {
-      const userRegionId = user?.qcc_regions?.id
+      const userRegionId = user?.region_id
       const userLocationId = user?.location_id
       
       return allUsers.filter((u: any) => {
         if (u.location_id === userLocationId) return true
-        if (u.qcc_regions?.id === userRegionId) return true
+        if (u.region_id === userRegionId) return true
         if (u.user_roles?.name === "Head Office Executive") return true
         return false
       })
@@ -221,6 +223,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isRegionalStaffRole = roleName === "Regional Staff"
   const isDistrictStaffRole = roleName === "District Staff"
   const isAnyStaffRole = isHeadOfficeStaffRole || isRegionalStaffRole || isDistrictStaffRole
+  const canMonitorStaffUsage = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeperRole || isHeadOfDepartment || isAdmin
   const isApproverRole = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHeadOfDepartment || isDistrictOfficerRole || isZonalOfficerRole
   const isStoreKeeperDashboardRole = isHeadOfficeStorekeeper || isRegionalStoreKeeperRole
   const canSendGlobalMessage = useMemo(() => {
@@ -297,6 +300,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     void loadStockIntelSummary()
+    const intervalId = window.setInterval(() => {
+      void loadStockIntelSummary()
+    }, 30000)
+
+    return () => window.clearInterval(intervalId)
   }, [canAccessStockIntelligence, user?.id, stockIntelDialogOpen])
 
   useEffect(() => {
@@ -314,7 +322,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         }
 
         const json = await response.json()
-        const notifications = Array.isArray(json?.notifications) ? json.notifications : []
+        const notifications = Array.isArray(json?.notifications)
+          ? json.notifications
+          : Array.isArray(json)
+            ? json
+            : []
         const unread = notifications.filter((n: any) => !n.is_read).length
         setUnreadNotificationCount(unread)
       } catch {
@@ -345,15 +357,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const visibleTabs = useMemo(() => {
     if (isAdmin) {
-      return withNotificationsByDefault(["admin", "requisitions"])
+      return withNotificationsByDefault(["admin", "requisitions", "procurement"])
     }
 
     if (isHeadOfficeExecutive) {
-      return ["issuance", "transfers", "approvals", "expiration", "analytics"]
+      return ["issuance", "transfers", "approvals", "procurement", "usage", "expiration", "analytics"]
     }
 
     if (isHeadOfficeAccountHead) {
-      return ["issuance", "transfers", "approvals", "analytics"]
+      return ["issuance", "transfers", "approvals", "procurement", "usage", "analytics"]
     }
 
     if (isHeadOfDepartment) {
@@ -361,7 +373,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isHeadOfficeStorekeeper) {
-      return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "expiration", "batch-inspection", "analytics"])
+      return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "procurement", "expiration", "batch-inspection", "analytics"])
     }
 
     if (isRegionalStoreKeeperRole) {
@@ -411,7 +423,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [activeTab, visibleTabs])
 
   const mobilePrimaryTabs = useMemo(() => {
-    const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "analytics", "my-staff", "batch-inspection", "admin"]
+    const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "procurement", "analytics", "my-staff", "batch-inspection", "admin"]
     return preferredOrder.filter((tab) => visibleTabs.includes(tab))
   }, [visibleTabs])
 
@@ -428,6 +440,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     expiration: "Expiration",
     "batch-inspection": "Batch Inspection",
     "keeper-requests": "Keeper Requests",
+    procurement: "Need To Buy",
     requisitions: "Requisitions",
     admin: "Admin",
   }
@@ -517,10 +530,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         if (error) throw error
 
         const activeInventoryDetails = (data || []).map((row: any) => ({
-          name: row.chemicals?.name || "Unknown Chemical",
-          location: row.qcc_locations?.name || "Unknown Location",
+          name: (row.chemicals as any)?.name || "Unknown Chemical",
+          location: (row.qcc_locations as any)?.name || "Unknown Location",
           current_stock: Number(row.current_stock || 0),
-          unit: row.chemicals?.measurement_unit || "",
+          unit: (row.chemicals as any)?.measurement_unit || "",
         }))
 
         setStats((prev) => ({ ...prev, activeInventoryDetails }))
@@ -587,8 +600,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         const expiringDetails = (receipts || []).map((item: any) => {
           const expiryDate = new Date(item.expiry_date)
           const daysRemaining = Math.ceil((expiryDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-          const chemical = chemicalsMap.get(item.chemical_id)
-          const location = locationsMap.get(item.location_id)
+          const chemical = chemicalsMap.get(item.chemical_id) as any
+          const location = locationsMap.get(item.location_id) as any
 
           return {
             name: chemical?.name || "Unknown Chemical",
@@ -678,6 +691,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Usage Tab */}
         <TabsContent value="usage" className="space-y-4">
           {isAnyStaffRole ? (
+            <ChemicalUsageTracker />
+          ) : canMonitorStaffUsage ? (
             <ModernStaffUsageDashboard />
           ) : (
             <div className="text-center p-8 text-gray-500">
@@ -770,6 +785,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Keeper Requests Tab */}
         <TabsContent value="keeper-requests" className="space-y-4">
           <KeeperRequestCenter />
+        </TabsContent>
+
+        {/* Procurement Queue Tab */}
+        <TabsContent value="procurement" className="space-y-4">
+          <ChemicalProcurementQueue currentUserName={user?.full_name || user?.email || 'System User'} />
         </TabsContent>
 
         {/* Analytics Tab */}
@@ -981,6 +1001,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                           ? "Workflow"
                           : tab === "keeper-requests"
                             ? "Requests"
+                            : tab === "procurement"
+                              ? "Buy"
                           : tab === "analytics"
                             ? "Analytics"
                             : tab === "my-staff"
@@ -1005,6 +1027,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 {tab === "transfers" && <ArrowRightLeft className="h-4 w-4" />}
                 {tab === "approval-workflow" && <Workflow className="h-4 w-4" />}
                 {tab === "keeper-requests" && <ClipboardCheck className="h-4 w-4" />}
+                {tab === "procurement" && <Truck className="h-4 w-4" />}
                 {tab === "analytics" && <BarChart3 className="h-4 w-4" />}
                 {tab === "my-staff" && <Users className="h-4 w-4" />}
                 {tab === "admin" && <Shield className="h-4 w-4" />}
@@ -1030,6 +1053,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       <AddChemicalDialog
         open={showAddDialog}
         onOpenChange={setShowAddDialog}
+        onSuccess={() => {
+          // Keep dialog contract satisfied; inventory refresh happens via existing tab workflows.
+        }}
       />
 
       <ApproverStockIntelligenceDialog

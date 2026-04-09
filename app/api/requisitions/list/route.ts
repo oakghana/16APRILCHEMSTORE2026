@@ -15,6 +15,9 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url)
     const userId = searchParams.get('userId')
     const roleHOTracker = searchParams.get('hoTracker') === 'true'
+    const scope = searchParams.get('scope')
+    const locationId = searchParams.get('locationId')
+    const locationIdNumber = locationId ? parseInt(locationId, 10) : null
 
     let query = supabaseAdmin
       .from('chemical_requisitions')
@@ -23,13 +26,18 @@ export async function GET(req: NextRequest) {
         requisition_number,
         status,
         created_at,
+        updated_at,
         department,
         officer_name,
         location_id,
         requested_by,
         target_store_id,
+        purpose,
+        notes,
         regional_store_keeper_id,
         district_store_keeper_id,
+        qcc_locations!chemical_requisitions_location_id_fkey(name, type),
+        qcc_users!chemical_requisitions_requested_by_fkey(full_name, email),
         requisition_items (
           id,
           chemical_id,
@@ -48,10 +56,17 @@ export async function GET(req: NextRequest) {
         )
       `, { count: 'exact' })
       .order('created_at', { ascending: false })
-      .limit(roleHOTracker ? 100 : 20)
+      .limit(scope === 'nationwide' || scope === 'location' || roleHOTracker ? 500 : 50)
 
-    // Non-HO roles only see their own requisitions
-    if (!roleHOTracker && userId) {
+    // Scope-based visibility:
+    // - nationwide: all requisitions (for HO central/nsawam keepers)
+    // - location: requisitions for one location (regional keeper)
+    // - default: own requisitions only
+    if (scope === 'location' && locationIdNumber) {
+      query = query.eq('location_id', locationIdNumber)
+    } else if (scope === 'nationwide') {
+      // No filter
+    } else if (!roleHOTracker && userId) {
       query = query.eq('requested_by', parseInt(userId, 10))
     }
 

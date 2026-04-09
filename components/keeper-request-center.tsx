@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { isCentralKeeperRole } from "@/lib/role-utils"
 import { toast } from "sonner"
-import { ClipboardList, Package, Send, ShieldCheck } from "lucide-react"
+import { ClipboardList, Package, Send, ShieldCheck, Edit2, Save, X } from "lucide-react"
 
 interface ChemicalOption {
   id: number
@@ -37,7 +37,7 @@ interface StorekeeperRow {
   reason: string
   status: string
   created_at: string
-  chemical?: { name?: string }
+  chemical?: { name?: string; measurement_unit?: string | null }
 }
 
 export function KeeperRequestCenter() {
@@ -60,6 +60,9 @@ export function KeeperRequestCenter() {
 
   const [myAuthRequests, setMyAuthRequests] = useState<AuthorizationRow[]>([])
   const [myStorekeeperRequests, setMyStorekeeperRequests] = useState<StorekeeperRow[]>([])
+  const [editingStorekeeperRequestId, setEditingStorekeeperRequestId] = useState<number | null>(null)
+  const [editStorekeeperQty, setEditStorekeeperQty] = useState<string>("")
+  const [editStorekeeperReason, setEditStorekeeperReason] = useState<string>("")
 
   const selectedAuthChemical = useMemo(
     () => chemicals.find((c) => String(c.id) === authChemicalId),
@@ -218,6 +221,50 @@ export function KeeperRequestCenter() {
       await loadData()
     } catch (error: any) {
       toast.error(error?.message || "Failed to submit storekeeper request")
+    }
+  }
+
+  const beginEditStorekeeperRequest = (row: StorekeeperRow) => {
+    if (row.status !== "pending") return
+    setEditingStorekeeperRequestId(row.id)
+    setEditStorekeeperQty(String(row.quantity || ""))
+    setEditStorekeeperReason(String(row.reason || ""))
+  }
+
+  const cancelEditStorekeeperRequest = () => {
+    setEditingStorekeeperRequestId(null)
+    setEditStorekeeperQty("")
+    setEditStorekeeperReason("")
+  }
+
+  const saveEditStorekeeperRequest = async (row: StorekeeperRow) => {
+    const qty = parseQuantity(editStorekeeperQty)
+    const reason = editStorekeeperReason.trim()
+
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast.error("Quantity must be greater than 0")
+      return
+    }
+    if (!reason) {
+      toast.error("Enter a reason for replenishment")
+      return
+    }
+
+    try {
+      const { error } = await supabase
+        .from("storekeeper_requests")
+        .update({ quantity: qty, reason, updated_at: new Date().toISOString() })
+        .eq("id", row.id)
+        .eq("storekeeper_id", user?.id)
+        .eq("status", "pending")
+
+      if (error) throw error
+
+      toast.success("Storekeeper request updated")
+      cancelEditStorekeeperRequest()
+      await loadData()
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to update request")
     }
   }
 
@@ -390,12 +437,49 @@ export function KeeperRequestCenter() {
                   <div key={r.id} className="border rounded-md p-3 flex items-start justify-between gap-3">
                     <div>
                       <p className="font-medium text-sm">{r.chemical?.name || "Unknown chemical"}</p>
-                      <p className="text-xs text-muted-foreground">{r.quantity} {selectedSkChemical?.measurement_unit || "units"} • {new Date(r.created_at).toLocaleDateString()}</p>
-                      <p className="text-xs text-muted-foreground line-clamp-2">{r.reason}</p>
+                      {editingStorekeeperRequestId === r.id ? (
+                        <div className="space-y-2 mt-2">
+                          <Input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={editStorekeeperQty}
+                            onChange={(e) => setEditStorekeeperQty(e.target.value)}
+                            className="h-8"
+                          />
+                          <Textarea
+                            value={editStorekeeperReason}
+                            onChange={(e) => setEditStorekeeperReason(e.target.value)}
+                            rows={2}
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <p className="text-xs text-muted-foreground">{r.quantity} {r.chemical?.measurement_unit || "units"} • {new Date(r.created_at).toLocaleDateString()}</p>
+                          <p className="text-xs text-muted-foreground line-clamp-2">{r.reason}</p>
+                        </>
+                      )}
                     </div>
-                    <Badge variant={r.status === "approved" ? "default" : r.status === "rejected" ? "destructive" : "secondary"}>
-                      {r.status}
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={r.status === "approved" ? "default" : r.status === "rejected" ? "destructive" : "secondary"}>
+                        {r.status}
+                      </Badge>
+                      {r.status === "pending" && editingStorekeeperRequestId !== r.id && (
+                        <Button size="sm" variant="outline" onClick={() => beginEditStorekeeperRequest(r)}>
+                          <Edit2 className="h-3.5 w-3.5 mr-1" /> Edit
+                        </Button>
+                      )}
+                      {editingStorekeeperRequestId === r.id && (
+                        <>
+                          <Button size="sm" onClick={() => saveEditStorekeeperRequest(r)}>
+                            <Save className="h-3.5 w-3.5 mr-1" /> Save
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={cancelEditStorekeeperRequest}>
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))
               )}
