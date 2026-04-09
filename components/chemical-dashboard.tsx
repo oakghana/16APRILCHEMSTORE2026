@@ -133,6 +133,29 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
   const [stockIntelDialogOpen, setStockIntelDialogOpen] = useState(false)
   const [stockIntelAtRiskCount, setStockIntelAtRiskCount] = useState<number>(0)
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState<number>(0)
+
+  const getUserInitials = useCallback(() => {
+    const firstName = String(user?.first_name || "").trim()
+    const lastName = String(user?.last_name || "").trim()
+    const fullName = String(user?.full_name || "").trim()
+
+    if (firstName || lastName) {
+      const first = firstName.charAt(0)
+      const last = lastName.charAt(0)
+      return `${first}${last}`.toUpperCase() || "U"
+    }
+
+    if (fullName) {
+      const parts = fullName.split(/\s+/).filter(Boolean)
+      const first = parts[0]?.charAt(0) || ""
+      const last = parts.length > 1 ? parts[parts.length - 1]?.charAt(0) || "" : ""
+      return `${first}${last}`.toUpperCase() || first.toUpperCase() || "U"
+    }
+
+    const email = String(user?.email || "")
+    return email ? email.charAt(0).toUpperCase() : "U"
+  }, [user])
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme")
@@ -275,6 +298,43 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
     void loadStockIntelSummary()
   }, [canAccessStockIntelligence, user?.id, stockIntelDialogOpen])
+
+  useEffect(() => {
+    const loadUnreadNotifications = async () => {
+      if (!user?.id) {
+        setUnreadNotificationCount(0)
+        return
+      }
+
+      try {
+        const response = await fetch(`/api/notifications/auth?userId=${user.id}`)
+        if (!response.ok) {
+          setUnreadNotificationCount(0)
+          return
+        }
+
+        const json = await response.json()
+        const notifications = Array.isArray(json?.notifications) ? json.notifications : []
+        const unread = notifications.filter((n: any) => !n.is_read).length
+        setUnreadNotificationCount(unread)
+      } catch {
+        setUnreadNotificationCount(0)
+      }
+    }
+
+    void loadUnreadNotifications()
+    const intervalId = window.setInterval(() => {
+      void loadUnreadNotifications()
+    }, 60000)
+
+    return () => window.clearInterval(intervalId)
+  }, [user?.id])
+
+  const getTabBadgeCount = useCallback((tab: string) => {
+    if (tab === "notifications") return unreadNotificationCount
+    if (tab === "stock") return stats.lowStockItems
+    return 0
+  }, [unreadNotificationCount, stats.lowStockItems])
 
   const withNotificationsByDefault = (tabs: string[]) => {
     // Every role should see Notifications except HO Executive and HO Account Head.
@@ -807,9 +867,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               title={user?.user_roles?.name || "User profile"}
               onClick={() => setShowProfileDialog(true)}
             >
-              <Avatar className="h-8 w-8">
-                <AvatarFallback>
-                  {user?.first_name?.charAt(0)}{user?.last_name?.charAt(0)}
+              <Avatar className="h-9 w-9 ring-2 ring-primary/25 shadow-sm">
+                <AvatarFallback className="bg-gradient-to-br from-primary/20 to-primary/35 text-foreground font-semibold tracking-wide">
+                  {getUserInitials()}
                 </AvatarFallback>
               </Avatar>
             </Button>
@@ -880,7 +940,15 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 value={tab}
                 className="shrink-0 text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
               >
-                {tabLabelMap[tab] || tab}
+                <span>{tabLabelMap[tab] || tab}</span>
+                {getTabBadgeCount(tab) > 0 && (
+                  <Badge
+                    variant={tab === "stock" ? "destructive" : "secondary"}
+                    className="ml-1 h-5 min-w-5 px-1 text-[10px] leading-5"
+                  >
+                    {getTabBadgeCount(tab) > 99 ? "99+" : getTabBadgeCount(tab)}
+                  </Badge>
+                )}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -941,6 +1009,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 {tab === "my-staff" && <Users className="h-4 w-4" />}
                 {tab === "admin" && <Shield className="h-4 w-4" />}
                 <span>{label}</span>
+                {getTabBadgeCount(tab) > 0 && (
+                  <span className="-mt-0.5 rounded-full bg-red-500 text-white text-[9px] px-1 min-w-4 text-center leading-4">
+                    {getTabBadgeCount(tab) > 99 ? "99+" : getTabBadgeCount(tab)}
+                  </span>
+                )}
               </Button>
             )
           })}

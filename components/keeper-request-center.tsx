@@ -71,6 +71,25 @@ export function KeeperRequestCenter() {
     [chemicals, skChemicalId],
   )
 
+  const parseQuantity = (value: string) => {
+    const normalized = value.trim().replace(/,/g, ".")
+    const parsed = Number(normalized)
+    return Number.isFinite(parsed) ? parsed : NaN
+  }
+
+  const authQtyNumber = useMemo(() => parseQuantity(authQty), [authQty])
+  const skQtyNumber = useMemo(() => parseQuantity(skQty), [skQty])
+
+  const canSubmitAuthorization = Boolean(authChemicalId) && Number.isFinite(authQtyNumber) && authQtyNumber > 0
+  const canSubmitStorekeeper =
+    Boolean(skChemicalId) && Number.isFinite(skQtyNumber) && skQtyNumber > 0 && skReason.trim().length > 0
+
+  useEffect(() => {
+    if (selectedAuthChemical?.measurement_unit && !authUnit.trim()) {
+      setAuthUnit(selectedAuthChemical.measurement_unit)
+    }
+  }, [selectedAuthChemical, authUnit])
+
   const loadData = useCallback(async () => {
     if (!user?.id || !canAccess) return
 
@@ -116,12 +135,17 @@ export function KeeperRequestCenter() {
 
   const submitAuthorizationRequest = async () => {
     if (!user?.id || !canAccess) return
-    if (!authChemicalId || !authQty) {
-      toast.error("Select chemical and quantity")
+    if (!authChemicalId) {
+      toast.error("Select a chemical")
       return
     }
 
-    const qty = Number(authQty)
+    if (!authQty.trim()) {
+      toast.error("Enter quantity")
+      return
+    }
+
+    const qty = authQtyNumber
     if (!Number.isFinite(qty) || qty <= 0) {
       toast.error("Quantity must be greater than 0")
       return
@@ -155,12 +179,22 @@ export function KeeperRequestCenter() {
 
   const submitStorekeeperRequest = async () => {
     if (!user?.id || !canAccess) return
-    if (!skChemicalId || !skQty || !skReason.trim()) {
-      toast.error("Select chemical, quantity, and reason")
+    if (!skChemicalId) {
+      toast.error("Select a chemical")
       return
     }
 
-    const qty = Number(skQty)
+    if (!skQty.trim()) {
+      toast.error("Enter quantity")
+      return
+    }
+
+    if (!skReason.trim()) {
+      toast.error("Enter a reason for replenishment")
+      return
+    }
+
+    const qty = skQtyNumber
     if (!Number.isFinite(qty) || qty <= 0) {
       toast.error("Quantity must be greater than 0")
       return
@@ -241,7 +275,10 @@ export function KeeperRequestCenter() {
                   ))}
                 </SelectContent>
               </Select>
-              <Input type="number" min="0" step="0.01" placeholder="Quantity" value={authQty} onChange={(e) => setAuthQty(e.target.value)} />
+              <Input type="number" min="0.01" step="0.01" placeholder="Quantity" value={authQty} onChange={(e) => setAuthQty(e.target.value)} />
+              {authQty.trim().length > 0 && (!Number.isFinite(authQtyNumber) || authQtyNumber <= 0) && (
+                <p className="text-xs text-destructive md:col-span-2">Quantity must be greater than 0.</p>
+              )}
               <Input
                 placeholder="Unit type"
                 value={authUnit}
@@ -256,10 +293,15 @@ export function KeeperRequestCenter() {
                 className="md:col-span-2"
               />
               <div className="md:col-span-2 flex justify-end">
-                <Button onClick={submitAuthorizationRequest} disabled={loading}>
+                <Button onClick={submitAuthorizationRequest} disabled={loading || !canSubmitAuthorization}>
                   <Send className="h-4 w-4 mr-2" /> Submit Authorization
                 </Button>
               </div>
+              {!canSubmitAuthorization && (
+                <p className="text-xs text-muted-foreground md:col-span-2 text-right">
+                  Select chemical and enter a valid quantity to enable submission.
+                </p>
+              )}
             </CardContent>
           </Card>
 
@@ -307,7 +349,10 @@ export function KeeperRequestCenter() {
                   ))}
                 </SelectContent>
               </Select>
-              <Input type="number" min="0" step="0.01" placeholder="Quantity" value={skQty} onChange={(e) => setSkQty(e.target.value)} />
+              <Input type="number" min="0.01" step="0.01" placeholder="Quantity" value={skQty} onChange={(e) => setSkQty(e.target.value)} />
+              {skQty.trim().length > 0 && (!Number.isFinite(skQtyNumber) || skQtyNumber <= 0) && (
+                <p className="text-xs text-destructive md:col-span-2">Quantity must be greater than 0.</p>
+              )}
               <Input
                 value={selectedSkChemical?.measurement_unit || "units"}
                 readOnly
@@ -321,10 +366,15 @@ export function KeeperRequestCenter() {
                 className="md:col-span-2"
               />
               <div className="md:col-span-2 flex justify-end">
-                <Button onClick={submitStorekeeperRequest} disabled={loading}>
+                <Button onClick={submitStorekeeperRequest} disabled={loading || !canSubmitStorekeeper}>
                   <Send className="h-4 w-4 mr-2" /> Submit Storekeeper Request
                 </Button>
               </div>
+              {!canSubmitStorekeeper && (
+                <p className="text-xs text-muted-foreground md:col-span-2 text-right">
+                  Select chemical, enter valid quantity, and provide reason to submit.
+                </p>
+              )}
             </CardContent>
           </Card>
 

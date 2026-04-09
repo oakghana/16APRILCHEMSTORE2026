@@ -26,11 +26,13 @@ export function BatchInspectionRequest() {
   const supabase = createClient()
   const [isOpen, setIsOpen] = useState(false)
   const [batches, setBatches] = useState<any[]>([])
+  const [isBatchListLoading, setIsBatchListLoading] = useState(false)
   const [selectedBatches, setSelectedBatches] = useState<string[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
   const [inspections, setInspections] = useState<any[]>([])
+  const [inspectionsLoading, setInspectionsLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'pending' | 'completed'>('pending')
   const [prepRateDialogOpen, setPrepRateDialogOpen] = useState(false)
   const [selectedInspectionForRate, setSelectedInspectionForRate] = useState<any>(null)
@@ -39,7 +41,6 @@ export function BatchInspectionRequest() {
 
   useEffect(() => {
     fetchUser()
-    fetchBatches()
   }, [])
 
   useEffect(() => {
@@ -65,6 +66,7 @@ export function BatchInspectionRequest() {
   }
 
   const fetchBatches = async () => {
+    setIsBatchListLoading(true)
     try {
       const { data: nsawamLoc } = await supabase
         .from('qcc_locations')
@@ -95,36 +97,117 @@ export function BatchInspectionRequest() {
       setBatches(data || [])
     } catch (err) {
       console.error('[v0] Batch fetch error:', err)
+    } finally {
+      setIsBatchListLoading(false)
     }
   }
 
-  const fetchInspections = async () => {
-    try {
-      console.log('[v0] Fetching inspections from both endpoints')
-      
-      const [pendingRes, completedRes] = await Promise.all([
-        fetch('/api/inspections/list', { cache: 'no-store' }).catch(err => {
-          console.error('[v0] Pending fetch error:', err)
-          return new Response(JSON.stringify([]), { status: 200 })
-        }),
-        fetch('/api/inspections/completed', { cache: 'no-store' }).catch(err => {
-          console.error('[v0] Completed fetch error:', err)
-          return new Response(JSON.stringify([]), { status: 200 })
-        }),
-      ])
+  const normalizeStatus = (status?: string | null): 'pending' | 'scheduled' | 'completed' | 'rejected' => {
+    const normalized = (status || '').toLowerCase().trim()
+    if (normalized === 'completed') return 'completed'
+    if (normalized === 'rejected') return 'rejected'
+    if (normalized === 'scheduled' || normalized === 'in progress') return 'scheduled'
+    return 'pending'
+  }
 
+  const mergeUniqueInspections = (existing: any[], incoming: any[]) => {
+    const byId = new Map<string, any>()
+    for (const item of [...existing, ...incoming]) {
+      if (!item?.id) continue
+      byId.set(String(item.id), item)
+    }
+    return Array.from(byId.values()).sort((a, b) => {
+      const aTime = a?.created_at ? new Date(a.created_at).getTime() : 0
+      const bTime = b?.created_at ? new Date(b.created_at).getTime() : 0
+      return bTime - aTime
+    })
+  }
+
+  const fetchLegacyInspections = async () => {
+    const { data, error } = await supabase
+      .from('chemical_batch_inspections')
+      .select(`
+        id,
+        batch_number,
+        inspection_status,
+        created_at,
+        chemical_id,
+        quantity_expected,
+        is_locked,
+        chemicals (name, measurement_unit)
+      `)
+      .order('created_at', { ascending: false })
+      .limit(100)
+
+    if (error) {
+      console.error('[v0] Legacy inspection fallback error:', error)
+      return []
+    }
+
+    return (data || []).map((row: any) => ({
+      id: `legacy-${row.id}`,
+      request_number: row.batch_number || `BATCH-${row.id}`,
+      status: normalizeStatus(row.inspection_status),
+      created_at: row.created_at,
+      inspection_batches: [
+        {
+          id: `legacy-batch-${row.id}`,
+          chemical_id: row.chemical_id,
+          expected_quantity: row.quantity_expected || 0,
+          is_locked: !!row.is_locked,
+          chemicals: {
+            name: row.chemicals?.name,
+            measurement_unit: row.chemicals?.measurement_unit,
+          },
+        },
+      ],
+      confirmed_departments: [],
+      rejected_departments: [],
+      preparation_rates: [],
+    }))
+  }
+
+  const fetchInspections = async () => {
+    setInspectionsLoading(true)
+    try {
+      // Load pending first to reduce time-to-content, then merge completed.
+      const pendingRes = await fetch('/api/inspections/list', { cache: 'no-store' })
       const pending = pendingRes.ok ? await pendingRes.json() : []
+      const normalizedPending = (pending || []).map((item: any) => ({
+        ...item,
+        status: normalizeStatus(item?.status),
+      }))
+
+      setInspections(normalizedPending)
+      setInspectionsLoading(false)
+
+      const completedRes = await fetch('/api/inspections/completed', { cache: 'no-store' })
       const completed = completedRes.ok ? await completedRes.json() : []
-      
-      console.log('[v0] Fetched pending:', pending?.length || 0, 'completed:', completed?.length || 0)
-      
-      const allInspections = [...(pending || []), ...(completed || [])]
-      setInspections(allInspections)
-      
-      console.log('[v0] Total inspections loaded:', allInspections.length)
+      const normalizedCompleted = (completed || []).map((item: any) => ({
+        ...item,
+        status: normalizeStatus(item?.status),
+      }))
+
+      const merged = mergeUniqueInspections(normalizedPending, normalizedCompleted)
+
+      if (merged.length === 0) {
+        const legacyRows = await fetchLegacyInspections()
+        setInspections(legacyRows)
+      } else {
+        setInspections(merged)
+      }
     } catch (err) {
       console.error('[v0] Failed to fetch inspections:', err)
       // Don't show error toast for initial load, just log it
+    } finally {
+      setInspectionsLoading(false)
+    }
+  }
+
+  const openCreateRequestDialog = async () => {
+    setIsOpen(true)
+    if (batches.length === 0 && !isBatchListLoading) {
+      await fetchBatches()
     }
   }
 
@@ -218,13 +301,20 @@ export function BatchInspectionRequest() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Batch Inspection Confirmation</h2>
-        <Button onClick={() => setIsOpen(true)} size="sm">
+        <Button onClick={openCreateRequestDialog} size="sm">
           <Plus className="h-4 w-4 mr-2" />
           New Request
         </Button>
       </div>
 
-      {inspections.length === 0 ? (
+      {inspectionsLoading ? (
+        <Card>
+          <CardContent className="p-8 text-center">
+            <Loader2 className="h-8 w-8 text-muted-foreground mx-auto mb-2 animate-spin" />
+            <p className="text-muted-foreground">Loading inspections...</p>
+          </CardContent>
+        </Card>
+      ) : inspections.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center">
             <FileSearch className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
@@ -532,7 +622,12 @@ export function BatchInspectionRequest() {
           </DialogHeader>
 
           <div className="space-y-4 max-h-96 overflow-y-auto">
-            {batches.length === 0 ? (
+            {isBatchListLoading ? (
+              <div className="py-8 text-center text-muted-foreground">
+                <Loader2 className="h-5 w-5 mx-auto mb-2 animate-spin" />
+                Loading available stock...
+              </div>
+            ) : batches.length === 0 ? (
               <p className="text-muted-foreground">No batches available for inspection</p>
             ) : (
               batches.map((batch) => (

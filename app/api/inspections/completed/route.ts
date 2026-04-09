@@ -3,15 +3,11 @@ import { createClient } from '@supabase/supabase-js'
 
 export async function GET() {
   try {
-    console.log('[v0] /api/inspections/completed called')
-    
     // Use service-role key to bypass RLS
     const supabaseAdmin = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
-
-    console.log('[v0] Fetching COMPLETED inspection_requests from Supabase')
 
     const { data, error } = await supabaseAdmin
       .from('inspection_requests')
@@ -58,51 +54,45 @@ export async function GET() {
       throw error
     }
 
-    console.log('[v0] Completed inspections fetched:', data?.length || 0, 'records')
+    const inspectionIds = (data || []).map((insp: any) => insp.id).filter(Boolean)
+    const ratesByInspectionId = new Map<string, any[]>()
 
-    // Fetch preparation rates for each inspection
-    const enrichedWithRates = await Promise.all(
-      (data || []).map(async (insp: any) => {
-        try {
-          const { data: rates } = await supabaseAdmin
-            .from('preparation_rates')
-            .select('*')
-            .eq('inspection_id', insp.id)
-            .order('created_at', { ascending: false })
+    if (inspectionIds.length > 0) {
+      const { data: rates, error: ratesError } = await supabaseAdmin
+        .from('preparation_rates')
+        .select('*')
+        .in('inspection_id', inspectionIds)
+        .order('created_at', { ascending: false })
 
-          return {
-            ...insp,
-            preparation_rates: rates || [],
-            confirmed_departments: (insp.inspection_confirmations || [])
-              .filter((c: any) => c.confirmed_at && !c.rejected_at)
-              .map((c: any) => c.department),
-            pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
-              dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
-            ),
-            rejected_departments: (insp.inspection_confirmations || [])
-              .filter((c: any) => c.rejected_at && !c.confirmed_at)
-              .map((c: any) => c.department),
-          }
-        } catch (err) {
-          console.error('[v0] Error fetching rates for inspection', insp.id, err)
-          return {
-            ...insp,
-            preparation_rates: [],
-            confirmed_departments: (insp.inspection_confirmations || [])
-              .filter((c: any) => c.confirmed_at && !c.rejected_at)
-              .map((c: any) => c.department),
-            pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
-              dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
-            ),
-            rejected_departments: (insp.inspection_confirmations || [])
-              .filter((c: any) => c.rejected_at && !c.confirmed_at)
-              .map((c: any) => c.department),
+      if (ratesError) {
+        console.error('[v0] Failed to fetch preparation rates in batch:', ratesError)
+      } else {
+        for (const rate of rates || []) {
+          const key = String(rate.inspection_id)
+          const arr = ratesByInspectionId.get(key)
+          if (arr) {
+            arr.push(rate)
+          } else {
+            ratesByInspectionId.set(key, [rate])
           }
         }
-      })
-    )
+      }
+    }
 
-    console.log('[v0] /api/inspections/completed returning', enrichedWithRates.length, 'completed inspections with preparation rates')
+    const enrichedWithRates = (data || []).map((insp: any) => ({
+      ...insp,
+      preparation_rates: ratesByInspectionId.get(String(insp.id)) || [],
+      confirmed_departments: (insp.inspection_confirmations || [])
+        .filter((c: any) => c.confirmed_at && !c.rejected_at)
+        .map((c: any) => c.department),
+      pending_departments: ['Audit', 'Procurement', 'Security', 'User Department'].filter(
+        dept => !(insp.inspection_confirmations || []).some((c: any) => c.department === dept && (c.confirmed_at || c.rejected_at))
+      ),
+      rejected_departments: (insp.inspection_confirmations || [])
+        .filter((c: any) => c.rejected_at && !c.confirmed_at)
+        .map((c: any) => c.department),
+    }))
+
     return NextResponse.json(enrichedWithRates)
   } catch (error: any) {
     console.error('[v0] /api/inspections/completed Error:', error.message || error)

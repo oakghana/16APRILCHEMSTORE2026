@@ -44,29 +44,31 @@ export async function POST(req: NextRequest) {
 
     if (reqError) throw reqError
 
-    // Create inspection_batches entries for each selected chemical_stock row
-    // Each chemical is inspected individually, not as a full batch
-    for (const stockId of selectedStockIds) {
-      // Get the stock entry details
-      const { data: stockEntry } = await supabaseAdmin
-        .from('chemical_stock')
-        .select('chemical_id, location_id, current_stock')
-        .eq('id', stockId)
-        .single()
+    // Fetch all selected stock rows in one query and insert inspection batches in bulk.
+    const { data: stockEntries, error: stockError } = await supabaseAdmin
+      .from('chemical_stock')
+      .select('id, chemical_id, location_id, current_stock')
+      .in('id', selectedStockIds)
 
-      if (stockEntry) {
-        // Create individual batch entry for this chemical
-        // This marks this specific chemical as locked for inspection
-        await supabaseAdmin.from('inspection_batches').insert({
-          inspection_id: inspectionRequest.id,
-          chemical_id: stockEntry.chemical_id,
-          location_id: stockEntry.location_id,
-          expected_quantity: stockEntry.current_stock,
-          is_locked: true,
-          locked_at: new Date().toISOString(),
-          batch_number: `BATCH-${inspectionRequest.id}-${stockId}`,
-        })
-      }
+    if (stockError) throw stockError
+
+    const nowIso = new Date().toISOString()
+    const batchRows = (stockEntries || []).map((stockEntry: any) => ({
+      inspection_id: inspectionRequest.id,
+      chemical_id: stockEntry.chemical_id,
+      location_id: stockEntry.location_id,
+      expected_quantity: stockEntry.current_stock,
+      is_locked: true,
+      locked_at: nowIso,
+      batch_number: `BATCH-${inspectionRequest.id}-${stockEntry.id}`,
+    }))
+
+    if (batchRows.length > 0) {
+      const { error: batchInsertError } = await supabaseAdmin
+        .from('inspection_batches')
+        .insert(batchRows)
+
+      if (batchInsertError) throw batchInsertError
     }
 
     // Notify all relevant roles about the new batch inspection request
@@ -80,32 +82,42 @@ export async function POST(req: NextRequest) {
       'User Department',
     ]
 
-    for (const roleName of notifyRoleNames) {
-      const { data: role } = await supabaseAdmin
-        .from('user_roles')
+    const { data: roles, error: rolesError } = await supabaseAdmin
+      .from('user_roles')
+      .select('id, name')
+      .in('name', notifyRoleNames)
+
+    if (rolesError) throw rolesError
+
+    const roleIds = (roles || []).map((r: any) => r.id)
+    if (roleIds.length > 0) {
+      const { data: roleUsers, error: roleUsersError } = await supabaseAdmin
+        .from('qcc_users')
         .select('id')
-        .eq('name', roleName)
-        .maybeSingle()
+        .in('role_id', roleIds)
+        .eq('status', 'active')
 
-      if (role) {
-        const { data: roleUsers } = await supabaseAdmin
-          .from('qcc_users')
-          .select('id')
-          .eq('role_id', role.id)
-          .eq('status', 'active')
+      if (roleUsersError) throw roleUsersError
 
-        for (const u of roleUsers || []) {
-          if (u.id === userId) continue // skip self-notification
-          await supabaseAdmin.from('authorization_notifications').insert({
-            user_id: u.id,
-            type: 'inspection_pending',
-            title: 'Batch Inspection Request Pending Your Action',
-            description: `Inspection ${requestNumber} has been created and requires your department's participation. Please open the Batch Inspection tab on your dashboard to review and confirm.`,
-            action_url: '/dashboard?tab=batch-inspection',
-            read: false,
-            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          })
-        }
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+      const notificationRows = (roleUsers || [])
+        .filter((u: any) => u.id !== userId)
+        .map((u: any) => ({
+          user_id: u.id,
+          type: 'inspection_pending',
+          title: 'Batch Inspection Request Pending Your Action',
+          description: `Inspection ${requestNumber} has been created and requires your department's participation. Please open the Batch Inspection tab on your dashboard to review and confirm.`,
+          action_url: '/dashboard?tab=batch-inspection',
+          read: false,
+          expires_at: expiresAt,
+        }))
+
+      if (notificationRows.length > 0) {
+        const { error: notificationsError } = await supabaseAdmin
+          .from('authorization_notifications')
+          .insert(notificationRows)
+
+        if (notificationsError) throw notificationsError
       }
     }
 
