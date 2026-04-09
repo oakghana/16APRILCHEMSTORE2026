@@ -49,6 +49,7 @@ const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const CentralKeeperTransferPage = dynamic(() => import("@/components/central-keeper-transfer-page").then(mod => ({ default: mod.CentralKeeperTransferPage })), { loading: LoadingFallback, ssr: false })
+const ApproverStockIntelligenceDialog = dynamic(() => import("@/components/approver-stock-intelligence-dialog").then(mod => ({ default: mod.ApproverStockIntelligenceDialog })), { loading: LoadingFallback, ssr: false })
 
 // Approval modules
 const HOExecutiveApprovals = dynamic(() => import("@/components/ho-executive-approvals").then(mod => ({ default: mod.HOExecutiveApprovals })), { loading: LoadingFallback, ssr: false })
@@ -126,6 +127,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     locations: false,
   })
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
+  const [stockIntelDialogOpen, setStockIntelDialogOpen] = useState(false)
+  const [stockIntelAtRiskCount, setStockIntelAtRiskCount] = useState<number>(0)
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme")
@@ -182,10 +185,45 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
-  const canAccessBatchInspection = Boolean(
-    user?.user_roles?.name?.includes("Inspection") || isResearchStaff || isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
-  )
+  const canAccessBatchInspection = Boolean(isHOCentralKeeper)
   const canAccessAdminModules = isAdmin
+  const canAccessStockIntelligence = useMemo(() => {
+    const approverRoles = new Set([
+      "head office executive",
+      "head office account head",
+      "head office head of department",
+      "regional manager",
+      "district officer",
+      "zonal officer",
+      "zonal head",
+    ])
+    return approverRoles.has(normalizedRoleName)
+  }, [normalizedRoleName])
+
+  useEffect(() => {
+    const loadStockIntelSummary = async () => {
+      if (!canAccessStockIntelligence || !user?.id) {
+        setStockIntelAtRiskCount(0)
+        return
+      }
+
+      try {
+        const params = new URLSearchParams({ userId: String(user.id) })
+        const response = await fetch(`/api/approvals/stock-intelligence?${params.toString()}`)
+        if (!response.ok) {
+          setStockIntelAtRiskCount(0)
+          return
+        }
+
+        const result = await response.json()
+        setStockIntelAtRiskCount(Number(result?.summary?.atRiskCount || 0))
+      } catch {
+        setStockIntelAtRiskCount(0)
+      }
+    }
+
+    void loadStockIntelSummary()
+  }, [canAccessStockIntelligence, user?.id, stockIntelDialogOpen])
 
   const visibleTabs = useMemo(() => {
     if (isAdmin) {
@@ -194,9 +232,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
     const tabs: string[] = ["issuance", "confirmations", "transfers"]
     if (canSeeExpirationTab) tabs.push("expiration")
-    tabs.push("batch-inspection", "requisitions", "reports")
+    if (canAccessBatchInspection) tabs.push("batch-inspection")
+    tabs.push("requisitions", "reports")
     return tabs
-  }, [isAdmin, canSeeExpirationTab])
+  }, [isAdmin, canSeeExpirationTab, canAccessBatchInspection])
 
   useEffect(() => {
     if (!activeTab || !visibleTabs.includes(activeTab)) {
@@ -495,13 +534,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         )}
 
         {/* Batch Inspection Tab */}
-        <TabsContent value="batch-inspection" className="space-y-4">
-          {canAccessBatchInspection ? (
+        {canAccessBatchInspection && (
+          <TabsContent value="batch-inspection" className="space-y-4">
             <BatchInspectionRequest />
-          ) : (
-            <InspectionTeamConfirmation />
-          )}
-        </TabsContent>
+          </TabsContent>
+        )}
 
         {/* Requisitions Tab */}
         <TabsContent value="requisitions" className="space-y-4">
@@ -567,9 +604,22 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             >
               {theme === "light" ? <Moon className="h-5 w-5" /> : <Sun className="h-5 w-5" />}
             </Button>
-            <Button variant="ghost" size="icon">
-              <Globe className="h-5 w-5" />
-            </Button>
+            {canAccessStockIntelligence && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Approver stock intelligence"
+                onClick={() => setStockIntelDialogOpen(true)}
+                className="relative"
+              >
+                <Globe className="h-5 w-5" />
+                {stockIntelAtRiskCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-[10px] leading-5 text-center font-semibold">
+                    {stockIntelAtRiskCount > 99 ? "99+" : stockIntelAtRiskCount}
+                  </span>
+                )}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -701,6 +751,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       <AddChemicalDialog
         open={showAddDialog}
         onOpenChange={setShowAddDialog}
+      />
+
+      <ApproverStockIntelligenceDialog
+        open={stockIntelDialogOpen}
+        onOpenChange={setStockIntelDialogOpen}
+        userId={user?.id ? String(user.id) : undefined}
       />
 
       <Dialog open={metricsDialogOpen} onOpenChange={setMetricsDialogOpen}>
