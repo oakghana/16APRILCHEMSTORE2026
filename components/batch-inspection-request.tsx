@@ -27,7 +27,7 @@ export function BatchInspectionRequest() {
   const [isOpen, setIsOpen] = useState(false)
   const [batches, setBatches] = useState<any[]>([])
   const [isBatchListLoading, setIsBatchListLoading] = useState(false)
-  const [selectedBatches, setSelectedBatches] = useState<string[]>([])
+  const [selectedBatches, setSelectedBatches] = useState<number[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [notes, setNotes] = useState('')
   const [user, setUser] = useState<any>(null)
@@ -68,33 +68,50 @@ export function BatchInspectionRequest() {
   const fetchBatches = async () => {
     setIsBatchListLoading(true)
     try {
-      const { data: nsawamLoc } = await supabase
-        .from('qcc_locations')
-        .select('id')
-        .ilike('name', '%Nsawam%')
-        .maybeSingle()
+      let receiptQuery = supabase
+        .from('chemical_receipts')
+        .select(`
+          id,
+          batch_number,
+          chemical_id,
+          location_id,
+          number_of_units,
+          receipt_date,
+          chemicals (id, name, measurement_unit)
+        `)
+        .order('receipt_date', { ascending: false })
 
-      const { data: hoLocs } = await supabase
-        .from('qcc_locations')
-        .select('id')
-        .in('type', ['head_office', 'central', 'ho'])
-
-      const allowedLocationIds = [
-        ...(nsawamLoc ? [nsawamLoc.id] : []),
-        ...(hoLocs?.map((l: any) => l.id) || []),
-      ]
-
-      let query = supabase.from('chemical_stock').select(`
-        *,
-        chemicals (id, name, measurement_unit)
-      `)
-
-      if (allowedLocationIds.length > 0) {
-        query = query.in('location_id', allowedLocationIds)
+      if (user?.location_id) {
+        receiptQuery = receiptQuery.eq('location_id', user.location_id)
       }
 
-      const { data } = await query
-      setBatches(data || [])
+      const { data: receipts, error: receiptsError } = await receiptQuery
+      if (receiptsError) throw receiptsError
+
+      // Exclude any receipt batch already in active/completed inspection workflows.
+      const { data: inWorkflow } = await supabase
+        .from('inspection_requests')
+        .select('status, inspection_batches(batch_number)')
+        .in('status', ['pending', 'scheduled', 'completed'])
+        .limit(500)
+
+      const usedBatchNumbers = new Set<string>()
+      for (const req of inWorkflow || []) {
+        for (const batch of (req as any).inspection_batches || []) {
+          const batchNo = String((batch as any).batch_number || '').trim()
+          if (batchNo) usedBatchNumbers.add(batchNo)
+        }
+      }
+
+      const eligible = (receipts || [])
+        .filter((row: any) => Number(row.number_of_units || 0) > 0)
+        .filter((row: any) => {
+          const batchNo = String(row.batch_number || '').trim()
+          if (!batchNo) return true
+          return !usedBatchNumbers.has(batchNo)
+        })
+
+      setBatches(eligible)
     } catch (err) {
       console.error('[v0] Batch fetch error:', err)
     } finally {
@@ -211,7 +228,7 @@ export function BatchInspectionRequest() {
     }
   }
 
-  const handleToggleBatch = (batchId: string) => {
+  const handleToggleBatch = (batchId: number) => {
     setSelectedBatches(prev =>
       prev.includes(batchId)
         ? prev.filter(id => id !== batchId)
@@ -239,7 +256,7 @@ export function BatchInspectionRequest() {
       const payload = {
         userId: user.id,
         locationId: firstSelectedBatch.location_id,
-        selectedStockIds: selectedBatches,
+        selectedReceiptIds: selectedBatches,
         notes,
       }
 
@@ -625,10 +642,10 @@ export function BatchInspectionRequest() {
             {isBatchListLoading ? (
               <div className="py-8 text-center text-muted-foreground">
                 <Loader2 className="h-5 w-5 mx-auto mb-2 animate-spin" />
-                Loading available stock...
+                Loading receipted batches...
               </div>
             ) : batches.length === 0 ? (
-              <p className="text-muted-foreground">No batches available for inspection</p>
+              <p className="text-muted-foreground">No uninspected receipt batches available</p>
             ) : (
               batches.map((batch) => (
                 <div
@@ -645,7 +662,7 @@ export function BatchInspectionRequest() {
                     <div>
                       <p className="font-semibold">{batch.chemicals?.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        Qty: {batch.quantity_on_hand} {batch.chemicals?.measurement_unit}
+                        Batch: {batch.batch_number || `RECEIPT-${batch.id}`} • Qty: {batch.number_of_units} {batch.chemicals?.measurement_unit}
                       </p>
                     </div>
                     <div

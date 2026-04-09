@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Shield, Users, Building2, MapPin, Database, ClipboardList, Globe, Workflow, Layers } from "lucide-react"
+import { Shield, Users, Building2, MapPin, Database, ClipboardList, Globe, Workflow, Layers, Package } from "lucide-react"
 import { RoleManagement } from "@/components/role-management"
 import { UserManagement } from "@/components/user-management"
 import { SupplierManagement } from "@/components/supplier-management"
@@ -13,6 +13,7 @@ import { ZoneManagement } from "@/components/zone-management"
 import { LocationManagement } from "@/components/location-management"
 import { DatabaseBackup } from "@/components/database-backup"
 import { AuditTrailViewer } from "@/components/audit-trail-viewer"
+import { AdminInventoryCenter } from "@/components/admin-inventory-center"
 
 export function AdminModulesDashboard() {
   const [activeTab, setActiveTab] = useState("roles")
@@ -37,6 +38,7 @@ export function AdminModulesDashboard() {
               <TabsTrigger value="regions" className="shrink-0"><Globe className="h-4 w-4 mr-1" />Regions</TabsTrigger>
               <TabsTrigger value="zones" className="shrink-0"><Layers className="h-4 w-4 mr-1" />Zones</TabsTrigger>
               <TabsTrigger value="locations" className="shrink-0"><MapPin className="h-4 w-4 mr-1" />Locations</TabsTrigger>
+              <TabsTrigger value="inventory" className="shrink-0"><Package className="h-4 w-4 mr-1" />Inventory</TabsTrigger>
               <TabsTrigger value="backup" className="shrink-0"><Database className="h-4 w-4 mr-1" />Backup</TabsTrigger>
               <TabsTrigger value="audit" className="shrink-0"><ClipboardList className="h-4 w-4 mr-1" />Audit</TabsTrigger>
             </TabsList>
@@ -67,6 +69,10 @@ export function AdminModulesDashboard() {
 
             <TabsContent value="locations" className="space-y-4">
               <LocationManagement />
+            </TabsContent>
+
+            <TabsContent value="inventory" className="space-y-4">
+              <AdminInventoryCenter />
             </TabsContent>
 
             <TabsContent value="backup" className="space-y-4">

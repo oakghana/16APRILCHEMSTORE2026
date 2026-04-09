@@ -15,6 +15,7 @@ interface ReportBuilderProps {
   userRole?: string
   isHeadOfficeUser?: boolean
   locations?: Array<{ id: string; name: string }>
+  chemicals?: Array<{ id: string; name: string }>
 }
 
 export interface ReportConfig {
@@ -31,7 +32,8 @@ export function ReportBuilder({
   reportData,
   userRole,
   isHeadOfficeUser,
-  locations = []
+  locations = [],
+  chemicals = []
 }: ReportBuilderProps) {
   const [config, setConfig] = useState<ReportConfig>({
     reportType: 'stock-levels',
@@ -160,8 +162,9 @@ export function ReportBuilder({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Chemicals</SelectItem>
-                    <SelectItem value="odimafo">ODIMAFO</SelectItem>
-                    <SelectItem value="broody-paste">BROODY PASTE</SelectItem>
+                    {chemicals.map((chem) => (
+                      <SelectItem key={chem.id} value={chem.id}>{chem.name}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>

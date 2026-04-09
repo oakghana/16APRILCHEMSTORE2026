@@ -357,7 +357,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const visibleTabs = useMemo(() => {
     if (isAdmin) {
-      return withNotificationsByDefault(["admin", "requisitions", "procurement"])
+      return withNotificationsByDefault(["admin", "procurement"])
     }
 
     if (isHeadOfficeExecutive) {

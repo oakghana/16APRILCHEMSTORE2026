@@ -13,9 +13,14 @@ export async function POST(req: NextRequest) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
     const body = await req.json()
-    const { userId, locationId, notes, selectedStockIds } = body
+    const { userId, locationId, notes, selectedReceiptIds, selectedStockIds } = body
+    const receiptIds = Array.isArray(selectedReceiptIds)
+      ? selectedReceiptIds
+      : Array.isArray(selectedStockIds)
+        ? selectedStockIds
+        : []
 
-    if (!userId || !locationId || !selectedStockIds?.length) {
+    if (!userId || !locationId || receiptIds.length === 0) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
@@ -44,23 +49,57 @@ export async function POST(req: NextRequest) {
 
     if (reqError) throw reqError
 
-    // Fetch all selected stock rows in one query and insert inspection batches in bulk.
-    const { data: stockEntries, error: stockError } = await supabaseAdmin
-      .from('chemical_stock')
-      .select('id, chemical_id, location_id, current_stock')
-      .in('id', selectedStockIds)
+    // Fetch selected receipt rows in one query and insert inspection batches in bulk.
+    const { data: receiptEntries, error: receiptError } = await supabaseAdmin
+      .from('chemical_receipts')
+      .select('id, chemical_id, location_id, number_of_units, batch_number')
+      .in('id', receiptIds)
 
-    if (stockError) throw stockError
+    if (receiptError) throw receiptError
+
+    if (!receiptEntries || receiptEntries.length === 0) {
+      return NextResponse.json({ error: 'No eligible receipt batches found' }, { status: 400 })
+    }
+
+    const selectedBatchNumbers = receiptEntries
+      .map((r: any) => String(r.batch_number || '').trim())
+      .filter(Boolean)
+
+    // Prevent duplicate population: batches already in pending/scheduled/completed inspections are not allowed.
+    if (selectedBatchNumbers.length > 0) {
+      const { data: existingBatchRows } = await supabaseAdmin
+        .from('inspection_batches')
+        .select('batch_number, inspection_id')
+        .in('batch_number', selectedBatchNumbers)
+
+      const inspectionIds = Array.from(new Set((existingBatchRows || []).map((b: any) => b.inspection_id).filter(Boolean)))
+      if (inspectionIds.length > 0) {
+        const { data: existingRequests } = await supabaseAdmin
+          .from('inspection_requests')
+          .select('id, status')
+          .in('id', inspectionIds)
+          .in('status', ['pending', 'scheduled', 'completed'])
+
+        const activeInspectionIdSet = new Set((existingRequests || []).map((r: any) => r.id))
+        const conflictedBatch = (existingBatchRows || []).find((row: any) => activeInspectionIdSet.has(row.inspection_id))
+        if (conflictedBatch?.batch_number) {
+          return NextResponse.json(
+            { error: `Batch ${conflictedBatch.batch_number} is already in inspection workflow` },
+            { status: 409 }
+          )
+        }
+      }
+    }
 
     const nowIso = new Date().toISOString()
-    const batchRows = (stockEntries || []).map((stockEntry: any) => ({
+    const batchRows = (receiptEntries || []).map((receiptEntry: any) => ({
       inspection_id: inspectionRequest.id,
-      chemical_id: stockEntry.chemical_id,
-      location_id: stockEntry.location_id,
-      expected_quantity: stockEntry.current_stock,
+      chemical_id: receiptEntry.chemical_id,
+      location_id: receiptEntry.location_id,
+      expected_quantity: Number(receiptEntry.number_of_units || 0),
       is_locked: true,
       locked_at: nowIso,
-      batch_number: `BATCH-${inspectionRequest.id}-${stockEntry.id}`,
+      batch_number: receiptEntry.batch_number || `RECEIPT-${receiptEntry.id}`,
     }))
 
     if (batchRows.length > 0) {
