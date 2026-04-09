@@ -219,23 +219,44 @@ export function InterTransferWorkflow() {
     if (!user) return
 
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from("goods_return_requests")
         .select(`
           *,
           goods_return_items(*),
           goods_return_approvals(*)
         `)
-        .or(`requester_id.eq.${user.id},from_location_id.eq.${user.location_id}`)
         .order("created_at", { ascending: false })
 
-      if (error) throw error
+      const filters: string[] = []
+      if (user.id != null) {
+        filters.push(`requester_id.eq.${user.id}`)
+      }
+      if (user.location_id != null) {
+        filters.push(`from_location_id.eq.${user.location_id}`)
+      }
+
+      if (filters.length > 0) {
+        query = query.or(filters.join(","))
+      }
+
+      const { data, error } = await query
+
+      if (error) {
+        console.error("Error loading requests:", {
+          message: error.message,
+          details: error.details,
+          hint: error.hint,
+          code: error.code,
+        })
+        return
+      }
 
       // Enrich with location and user names
       const enrichedRequests = await enrichRequests(data || [])
       setRequests(enrichedRequests)
-    } catch (error) {
-      console.error("Error loading requests:", error)
+    } catch {
+      // Structured Supabase error details are logged above when available.
     }
   }
 
