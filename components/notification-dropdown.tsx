@@ -18,7 +18,7 @@ import {
 import { formatDistanceToNow } from "date-fns"
 
 interface NotificationDropdownProps {
-  onShowOnboarding: () => void
+  onShowOnboarding?: () => void
   userId?: number
 }
 
@@ -133,7 +133,7 @@ export function NotificationDropdown({ onShowOnboarding, userId }: NotificationD
           className="w-full flex items-center gap-3 px-4 py-3 bg-primary/5 hover:bg-primary/10 transition-colors text-left"
           onClick={() => {
             setIsOpen(false)
-            onShowOnboarding()
+            onShowOnboarding?.()
           }}
         >
           <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">

@@ -239,6 +239,28 @@ export function RoleManagement() {
         if (error) throw error
         if (!updatedRole) throw new Error("Role update returned no data")
 
+        try {
+          const raw = localStorage.getItem("qcc_user")
+          if (raw) {
+            const cachedUser = JSON.parse(raw)
+            if (Number(cachedUser?.role_id) === Number(editingRole.id)) {
+              const syncedUser = {
+                ...cachedUser,
+                user_roles: {
+                  ...(cachedUser?.user_roles || {}),
+                  id: updatedRole.id,
+                  name: updatedRole.name,
+                  permissions: normalizePermissions(updatedRole.permissions),
+                },
+              }
+              localStorage.setItem("qcc_user", JSON.stringify(syncedUser))
+              window.dispatchEvent(new Event("qcc-user-updated"))
+            }
+          }
+        } catch (syncError) {
+          console.warn("[v0] Failed to sync role permission changes to local cache:", syncError)
+        }
+
         toast.success(`Role "${formData.name}" updated successfully.`)
         
         // Update local state immediately

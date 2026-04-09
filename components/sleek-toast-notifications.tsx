@@ -100,30 +100,31 @@ export function showModernToast(
   const Icon = config.icon
   const { duration = 4000, dismissible = true } = options
 
-  // Create custom React element for more control
-  const customToast = (
-    <div className={`flex items-start gap-3 p-4 rounded-lg border backdrop-blur-sm ${config.bgColor} ${config.borderColor} ${config.textColor} shadow-lg hover:shadow-xl transition-all`}>
-      <div className={`flex-shrink-0 mt-0.5 ${config.accentColor}`}>
-        <Icon className="h-5 w-5" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-semibold text-sm leading-tight">{title}</p>
-        {description && (
-          <p className="text-xs opacity-90 mt-1 leading-relaxed">{description}</p>
-        )}
-      </div>
-    </div>
-  )
-
-  sonnerToast.custom(customToast, {
+  const baseOptions = {
+    description,
     duration,
-    position: 'bottom-right',
+    position: 'bottom-right' as const,
     dismissible,
-    className: 'toast-container',
-    style: {
-      fontSize: '0.875rem',
-    }
-  })
+    icon: <Icon className={`h-4 w-4 ${config.accentColor}`} />,
+    className: `${config.bgColor} ${config.borderColor} ${config.textColor}`,
+  }
+
+  if (type === 'error') {
+    sonnerToast.error(title, baseOptions)
+    return
+  }
+
+  if (type === 'warning' || type === 'delayed') {
+    sonnerToast.warning(title, baseOptions)
+    return
+  }
+
+  if (type === 'success' || type === 'approved') {
+    sonnerToast.success(title, baseOptions)
+    return
+  }
+
+  sonnerToast.info(title, baseOptions)
 }
 
 /**

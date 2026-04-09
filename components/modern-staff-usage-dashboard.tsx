@@ -1,12 +1,9 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -39,17 +36,37 @@ import {
   AlertCircle,
   Filter,
   Download,
-  ArrowUpRight,
-  ArrowDownRight,
+  MapPin,
+  FlaskConical,
 } from 'lucide-react'
 
-interface KPICard {
+type PeriodKey = '7d' | '30d' | '90d'
+
+type DepartmentPoint = {
+  name: string
+  users: number
+  allocations: number
+}
+
+type TrendPoint = {
+  date: string
+  quantity: number
+}
+
+type AllocationPoint = {
   label: string
-  value: string | number
-  change?: number
-  icon: React.ReactNode
-  trend?: 'up' | 'down'
-  description?: string
+  value: number
+}
+
+type LocationPoint = {
+  name: string
+  quantity: number
+  records: number
+}
+
+type ChemicalPoint = {
+  name: string
+  quantity: number
 }
 
 interface UsageMetrics {
@@ -57,162 +74,279 @@ interface UsageMetrics {
   total_allocations: number
   total_used: number
   utilization_rate: number
+  total_quantity_used: number
+  total_quantity_assigned: number
+  location_count: number
   top_chemical: string
-  department_breakdown: any[]
-  daily_trend: any[]
-  allocation_status: { label: string; value: number }[]
+  top_location: string
+  department_breakdown: DepartmentPoint[]
+  daily_trend: TrendPoint[]
+  allocation_status: AllocationPoint[]
+  location_breakdown: LocationPoint[]
+  chemical_quantity_breakdown: ChemicalPoint[]
+}
+
+const PERIOD_DAYS: Record<PeriodKey, number> = {
+  '7d': 7,
+  '30d': 30,
+  '90d': 90,
+}
+
+const CHART_COLORS = ['#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#3b82f6', '#06b6d4']
+
+function formatDayLabel(date: Date) {
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+function normalizeString(value: string | null | undefined) {
+  return (value || '').trim() || 'Unassigned'
 }
 
 export function ModernStaffUsageDashboard() {
-  const [metrics, setMetrics] = useState<UsageMetrics | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [selectedPeriod, setSelectedPeriod] = useState('7d')
-  const [selectedDepartment, setSelectedDepartment] = useState('all')
-  const [departments, setDepartments] = useState<string[]>([])
   const { toast } = useToast()
   const supabase = createClient()
 
+  const [loading, setLoading] = useState(true)
+  const [metrics, setMetrics] = useState<UsageMetrics | null>(null)
+
+  const [selectedPeriod, setSelectedPeriod] = useState<PeriodKey>('7d')
+  const [selectedDepartment, setSelectedDepartment] = useState('all')
+  const [selectedLocation, setSelectedLocation] = useState('all')
+
+  const [departments, setDepartments] = useState<string[]>([])
+  const [locations, setLocations] = useState<Array<{ id: number; name: string }>>([])
+
+  const selectedLocationName = useMemo(() => {
+    if (selectedLocation === 'all') return 'All Locations'
+    const found = locations.find((loc) => String(loc.id) === selectedLocation)
+    return found?.name || 'Selected Location'
+  }, [selectedLocation, locations])
+
   useEffect(() => {
-    loadMetrics()
-    loadDepartments()
-  }, [selectedPeriod, selectedDepartment])
+    const loadFilters = async () => {
+      try {
+        const [{ data: userRows, error: userErr }, { data: locationRows, error: locationErr }] = await Promise.all([
+          supabase.from('qcc_users').select('department').not('department', 'is', null),
+          supabase.from('qcc_locations').select('id, name').eq('active', true).order('name', { ascending: true }),
+        ])
 
-  const loadDepartments = async () => {
-    try {
-      const { data: depts, error } = await supabase
-        .from('qcc_users')
-        .select('department')
-        .not('department', 'is', null)
+        if (userErr) throw userErr
+        if (locationErr) throw locationErr
 
-      if (error) throw error
+        const deptList = [...new Set((userRows || []).map((row: any) => normalizeString(row.department)))]
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b))
 
-      const uniqueDepts = [...new Set(depts?.map((d) => d.department) || [])] as string[]
-      setDepartments(uniqueDepts)
-    } catch (error) {
-      console.error('Error loading departments:', error)
+        setDepartments(deptList)
+        setLocations(locationRows || [])
+      } catch (error) {
+        console.error('Error loading analytics filters:', error)
+      }
     }
-  }
 
-  const loadMetrics = async () => {
-    try {
-      setLoading(true)
+    void loadFilters()
+  }, [supabase])
 
-      // Fetch all data
-      const { data: assignments } = await supabase
-        .from('chemical_assignments')
-        .select('id, user_id, chemical_id, assigned_date, used, created_at')
-        .eq('active', true)
+  useEffect(() => {
+    const loadMetrics = async () => {
+      try {
+        setLoading(true)
 
-      const { data: chemicals } = await supabase
-        .from('chemicals')
-        .select('id, name, measurement_unit')
+        const cutoffDate = new Date()
+        cutoffDate.setHours(0, 0, 0, 0)
+        cutoffDate.setDate(cutoffDate.getDate() - (PERIOD_DAYS[selectedPeriod] - 1))
 
-      const { data: users } = await supabase.from('qcc_users').select('id, full_name, department')
+        const [
+          { data: assignments, error: assignmentsError },
+          { data: chemicals, error: chemicalsError },
+          { data: users, error: usersError },
+          { data: usages, error: usagesError },
+          { data: issuances, error: issuancesError },
+          { data: locationRows, error: locationsError },
+        ] = await Promise.all([
+          supabase
+            .from('chemical_assignments')
+            .select('id, user_id, chemical_id, assigned_date, used, created_at')
+            .eq('active', true),
+          supabase.from('chemicals').select('id, name'),
+          supabase.from('qcc_users').select('id, department, location_id'),
+          supabase
+            .from('chemical_usage')
+            .select('id, staff_id, issuance_id, quantity_used, usage_date')
+            .order('usage_date', { ascending: false }),
+          supabase.from('chemical_issuances').select('id, chemical_id, number_of_units, from_location_id, to_location_id'),
+          supabase.from('qcc_locations').select('id, name'),
+        ])
 
-      const { data: usageData } = await supabase
-        .from('chemical_usage')
-        .select('id, staff_id, quantity_used, usage_date, notes')
-        .order('usage_date', { ascending: false })
+        if (assignmentsError) throw assignmentsError
+        if (chemicalsError) throw chemicalsError
+        if (usersError) throw usersError
+        if (usagesError) throw usagesError
+        if (issuancesError) throw issuancesError
+        if (locationsError) throw locationsError
 
-      // Build calculations
-      const chemicalMap = chemicals?.reduce((acc: any, c: any) => ({ ...acc, [c.id]: c }), {}) || {}
-      const userMap = users?.reduce((acc: any, u: any) => ({ ...acc, [u.id]: u }), {}) || {}
+        const userMap = new Map((users || []).map((u: any) => [u.id, u]))
+        const issuanceMap = new Map((issuances || []).map((i: any) => [i.id, i]))
+        const chemicalMap = new Map((chemicals || []).map((c: any) => [c.id, c.name]))
+        const locationMap = new Map((locationRows || []).map((loc: any) => [loc.id, loc.name]))
 
-      // Filter by department if selected
-      let filteredAssignments = assignments || []
-      if (selectedDepartment !== 'all') {
-        filteredAssignments = filteredAssignments.filter((a) => {
-          const user = userMap[a.user_id]
-          return user?.department === selectedDepartment
-        })
-      }
-
-      const totalUsers = new Set(filteredAssignments.map((a) => a.user_id)).size
-      const totalAllocations = filteredAssignments.length
-      const usedAllocations = filteredAssignments.filter((a) => a.used).length
-      const utilizationRate = totalAllocations > 0 ? Math.round((usedAllocations / totalAllocations) * 100) : 0
-
-      // Department breakdown
-      const deptBreakdown = (users || [])
-        .filter((u) => selectedDepartment === 'all' || u.department === selectedDepartment)
-        .reduce(
-          (acc: any, user: any) => {
-            const userAllocations = filteredAssignments.filter((a) => a.user_id === user.id).length
-            if (userAllocations > 0) {
-              const existing = acc.find((d: any) => d.name === user.department)
-              if (existing) {
-                existing.users += 1
-                existing.allocations += userAllocations
-              } else {
-                acc.push({ name: user.department, users: 1, allocations: userAllocations })
-              }
-            }
-            return acc
-          },
-          []
-        )
-
-      // Daily trend (last 7 days)
-      const dailyUsage: { [key: string]: number } = {}
-      const today = new Date()
-      for (let i = 6; i >= 0; i--) {
-        const date = new Date(today)
-        date.setDate(date.getDate() - i)
-        const dateKey = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-        dailyUsage[dateKey] = 0
-      }
-
-      usageData?.forEach((usage: any) => {
-        const date = new Date(usage.usage_date)
-        const dateKey = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-        if (dateKey in dailyUsage) {
-          dailyUsage[dateKey] += usage.quantity_used || 1
+        const matchDepartment = (userId: number) => {
+          if (selectedDepartment === 'all') return true
+          const user = userMap.get(userId)
+          return normalizeString(user?.department) === selectedDepartment
         }
-      })
 
-      const dailyTrend = Object.entries(dailyUsage).map(([date, quantity]) => ({
-        date,
-        quantity,
-      }))
+        const matchLocation = (userId: number, issuanceId?: number | null) => {
+          if (selectedLocation === 'all') return true
+          const wanted = Number(selectedLocation)
+          const user = userMap.get(userId)
+          if (user?.location_id === wanted) return true
 
-      // Allocation status breakdown
-      const allocationStatus = [
-        { label: 'Used', value: usedAllocations },
-        { label: 'Pending', value: totalAllocations - usedAllocations },
-      ]
+          const issuance = issuanceId ? issuanceMap.get(issuanceId) : null
+          if (!issuance) return false
+          return issuance.to_location_id === wanted || issuance.from_location_id === wanted
+        }
 
-      // Find top chemical
-      const chemicalUsage: { [key: string]: number } = {}
-      usageData?.forEach((u: any) => {
-        chemicalUsage[u.id] = (chemicalUsage[u.id] || 0) + (u.quantity_used || 1)
-      })
-      const topChemical = Object.entries(chemicalUsage).length > 0
-        ? Object.entries(chemicalUsage).reduce((a, b) => (a[1] > b[1] ? a : b))[0]
-        : 'N/A'
+        const matchDate = (dateValue?: string | null) => {
+          if (!dateValue) return false
+          const d = new Date(dateValue)
+          if (Number.isNaN(d.getTime())) return false
+          return d >= cutoffDate
+        }
 
-      setMetrics({
-        total_users: totalUsers,
-        total_allocations: totalAllocations,
-        total_used: usedAllocations,
-        utilization_rate: utilizationRate,
-        top_chemical: topChemical,
-        department_breakdown: deptBreakdown,
-        daily_trend: dailyTrend,
-        allocation_status: allocationStatus,
-      })
-    } catch (error) {
-      console.error('Error loading metrics:', error)
-      toast({
-        title: 'Error',
-        description: 'Failed to load metrics',
-        variant: 'destructive',
-      })
-    } finally {
-      setLoading(false)
+        const filteredAssignments = (assignments || []).filter((a: any) => {
+          if (!matchDepartment(a.user_id)) return false
+          if (!matchLocation(a.user_id)) return false
+          return matchDate(a.assigned_date || a.created_at)
+        })
+
+        const filteredUsages = (usages || []).filter((u: any) => {
+          if (!matchDepartment(u.staff_id)) return false
+          if (!matchLocation(u.staff_id, u.issuance_id)) return false
+          return matchDate(u.usage_date)
+        })
+
+        const usedAllocations = filteredAssignments.filter((a: any) => Boolean(a.used)).length
+        const totalAllocations = filteredAssignments.length
+        const utilizationRate = totalAllocations > 0 ? Math.round((usedAllocations / totalAllocations) * 100) : 0
+
+        const uniqueUsers = new Set<number>()
+        const dailyMap = new Map<string, number>()
+        const locationQuantityMap = new Map<string, { quantity: number; records: number }>()
+        const chemicalQuantityMap = new Map<string, number>()
+
+        let totalQuantityUsed = 0
+        const issuanceIdsUsed = new Set<number>()
+
+        filteredUsages.forEach((usage: any) => {
+          const quantity = Number(usage.quantity_used || 0)
+          const usageDate = new Date(usage.usage_date)
+          const dayKey = formatDayLabel(usageDate)
+
+          uniqueUsers.add(usage.staff_id)
+          dailyMap.set(dayKey, (dailyMap.get(dayKey) || 0) + quantity)
+          totalQuantityUsed += quantity
+
+          if (usage.issuance_id) issuanceIdsUsed.add(usage.issuance_id)
+
+          const user = userMap.get(usage.staff_id)
+          const issuance = usage.issuance_id ? issuanceMap.get(usage.issuance_id) : null
+          const locationId = user?.location_id || issuance?.to_location_id || issuance?.from_location_id
+          const locationName = locationMap.get(locationId) || 'Unknown Location'
+
+          const locationAgg = locationQuantityMap.get(locationName) || { quantity: 0, records: 0 }
+          locationAgg.quantity += quantity
+          locationAgg.records += 1
+          locationQuantityMap.set(locationName, locationAgg)
+
+          const chemId = issuance?.chemical_id
+          const chemicalName = chemicalMap.get(chemId) || 'Unknown Chemical'
+          chemicalQuantityMap.set(chemicalName, (chemicalQuantityMap.get(chemicalName) || 0) + quantity)
+        })
+
+        let totalQuantityAssigned = 0
+        issuanceIdsUsed.forEach((id) => {
+          const issuance = issuanceMap.get(id)
+          totalQuantityAssigned += Number(issuance?.number_of_units || 0)
+        })
+
+        const windowDays = PERIOD_DAYS[selectedPeriod]
+        const dailyTrend: TrendPoint[] = []
+        for (let i = windowDays - 1; i >= 0; i--) {
+          const d = new Date()
+          d.setHours(0, 0, 0, 0)
+          d.setDate(d.getDate() - i)
+          const label = formatDayLabel(d)
+          dailyTrend.push({ date: label, quantity: Number((dailyMap.get(label) || 0).toFixed(2)) })
+        }
+
+        const departmentBreakdown = (users || []).reduce((acc: DepartmentPoint[], user: any) => {
+          if (selectedDepartment !== 'all' && normalizeString(user.department) !== selectedDepartment) return acc
+          if (selectedLocation !== 'all' && Number(user.location_id) !== Number(selectedLocation)) return acc
+
+          const allocationsForUser = filteredAssignments.filter((a: any) => a.user_id === user.id).length
+          if (!allocationsForUser) return acc
+
+          const deptName = normalizeString(user.department)
+          const existing = acc.find((item) => item.name === deptName)
+          if (existing) {
+            existing.users += 1
+            existing.allocations += allocationsForUser
+          } else {
+            acc.push({ name: deptName, users: 1, allocations: allocationsForUser })
+          }
+          return acc
+        }, [])
+
+        const locationBreakdown: LocationPoint[] = Array.from(locationQuantityMap.entries())
+          .map(([name, value]) => ({
+            name,
+            quantity: Number(value.quantity.toFixed(2)),
+            records: value.records,
+          }))
+          .sort((a, b) => b.quantity - a.quantity)
+
+        const chemicalBreakdown: ChemicalPoint[] = Array.from(chemicalQuantityMap.entries())
+          .map(([name, quantity]) => ({ name, quantity: Number(quantity.toFixed(2)) }))
+          .sort((a, b) => b.quantity - a.quantity)
+          .slice(0, 10)
+
+        const topChemical = chemicalBreakdown[0]?.name || 'N/A'
+        const topLocation = locationBreakdown[0]?.name || 'N/A'
+
+        setMetrics({
+          total_users: uniqueUsers.size,
+          total_allocations: totalAllocations,
+          total_used: usedAllocations,
+          utilization_rate: utilizationRate,
+          total_quantity_used: Number(totalQuantityUsed.toFixed(2)),
+          total_quantity_assigned: Number(totalQuantityAssigned.toFixed(2)),
+          location_count: locationBreakdown.length,
+          top_chemical: topChemical,
+          top_location: topLocation,
+          department_breakdown: departmentBreakdown,
+          daily_trend: dailyTrend,
+          allocation_status: [
+            { label: 'Used', value: usedAllocations },
+            { label: 'Pending', value: Math.max(0, totalAllocations - usedAllocations) },
+          ],
+          location_breakdown: locationBreakdown,
+          chemical_quantity_breakdown: chemicalBreakdown,
+        })
+      } catch (error) {
+        console.error('Error loading metrics:', error)
+        toast({
+          title: 'Error',
+          description: 'Failed to load analytics metrics',
+          variant: 'destructive',
+        })
+      } finally {
+        setLoading(false)
+      }
     }
-  }
 
-  const COLORS = ['#10b981', '#f59e0b', '#ef4444', '#8b5cf6']
+    void loadMetrics()
+  }, [selectedPeriod, selectedDepartment, selectedLocation, supabase, toast])
 
   if (loading) {
     return (
@@ -237,14 +371,11 @@ export function ModernStaffUsageDashboard() {
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Header with Controls */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">
-            Staff Usage Analytics
-          </h1>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">Staff Usage Analytics</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            Real-time chemical allocation and utilization metrics
+            Location-based chemical usage and quantity analytics
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -255,10 +386,9 @@ export function ModernStaffUsageDashboard() {
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Filter className="w-4 h-4 text-muted-foreground" />
-        <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+        <Select value={selectedPeriod} onValueChange={(v: PeriodKey) => setSelectedPeriod(v)}>
           <SelectTrigger className="w-40">
             <SelectValue />
           </SelectTrigger>
@@ -268,8 +398,9 @@ export function ModernStaffUsageDashboard() {
             <SelectItem value="90d">Last 90 Days</SelectItem>
           </SelectContent>
         </Select>
+
         <Select value={selectedDepartment} onValueChange={setSelectedDepartment}>
-          <SelectTrigger className="w-40">
+          <SelectTrigger className="w-44">
             <SelectValue placeholder="All Departments" />
           </SelectTrigger>
           <SelectContent>
@@ -281,32 +412,71 @@ export function ModernStaffUsageDashboard() {
             ))}
           </SelectContent>
         </Select>
+
+        <Select value={selectedLocation} onValueChange={setSelectedLocation}>
+          <SelectTrigger className="w-56">
+            <SelectValue placeholder="All Locations" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Locations</SelectItem>
+            {locations.map((loc) => (
+              <SelectItem key={loc.id} value={String(loc.id)}>
+                {loc.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="bg-gradient-to-br from-blue-50/50 to-blue-50/30 dark:from-blue-950/20 dark:to-blue-950/10 border-blue-200/30 dark:border-blue-800/30">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Total Users
-            </CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Active Users</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-3xl font-bold text-foreground">{metrics.total_users}</p>
-                <p className="text-xs text-muted-foreground mt-1">Active staff members</p>
+                <p className="text-xs text-muted-foreground mt-1">With usage records</p>
               </div>
               <Users className="w-10 h-10 text-blue-500 opacity-20" />
             </div>
           </CardContent>
         </Card>
 
+        <Card className="bg-gradient-to-br from-emerald-50/50 to-emerald-50/30 dark:from-emerald-950/20 dark:to-emerald-950/10 border-emerald-200/30 dark:border-emerald-800/30">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Quantity Used</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-3xl font-bold text-foreground">{metrics.total_quantity_used}</p>
+                <p className="text-xs text-muted-foreground mt-1">Total units consumed</p>
+              </div>
+              <FlaskConical className="w-10 h-10 text-emerald-500 opacity-20" />
+            </div>
+          </CardContent>
+        </Card>
+
         <Card className="bg-gradient-to-br from-amber-50/50 to-amber-50/30 dark:from-amber-950/20 dark:to-amber-950/10 border-amber-200/30 dark:border-amber-800/30">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Utilization Rate
-            </CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Assigned Quantity</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-3xl font-bold text-foreground">{metrics.total_quantity_assigned}</p>
+                <p className="text-xs text-muted-foreground mt-1">Allocated units</p>
+              </div>
+              <Beaker className="w-10 h-10 text-amber-500 opacity-20" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-purple-50/50 to-purple-50/30 dark:from-purple-950/20 dark:to-purple-950/10 border-purple-200/30 dark:border-purple-800/30">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium text-muted-foreground">Utilization Rate</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-end justify-between">
@@ -316,109 +486,67 @@ export function ModernStaffUsageDashboard() {
                   {metrics.utilization_rate >= 75 ? (
                     <>
                       <TrendingUp className="w-3 h-3 text-green-500" />
-                      <p className="text-xs text-green-600 dark:text-green-400">+12% this week</p>
+                      <p className="text-xs text-green-600 dark:text-green-400">Strong usage</p>
                     </>
                   ) : (
                     <>
                       <TrendingDown className="w-3 h-3 text-amber-500" />
-                      <p className="text-xs text-amber-600 dark:text-amber-400">-8% this week</p>
+                      <p className="text-xs text-amber-600 dark:text-amber-400">Needs attention</p>
                     </>
                   )}
                 </div>
               </div>
-              <Activity className="w-10 h-10 text-amber-500 opacity-20" />
+              <Activity className="w-10 h-10 text-purple-500 opacity-20" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="bg-gradient-to-br from-green-50/50 to-green-50/30 dark:from-green-950/20 dark:to-green-950/10 border-green-200/30 dark:border-green-800/30">
+        <Card className="bg-gradient-to-br from-sky-50/50 to-sky-50/30 dark:from-sky-950/20 dark:to-sky-950/10 border-sky-200/30 dark:border-sky-800/30">
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Allocations
-            </CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">Locations Active</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex items-end justify-between">
               <div>
-                <p className="text-3xl font-bold text-foreground">{metrics.total_allocations}</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {metrics.total_used} used, {metrics.total_allocations - metrics.total_used} pending
-                </p>
+                <p className="text-3xl font-bold text-foreground">{metrics.location_count}</p>
+                <p className="text-xs text-muted-foreground mt-1">{selectedLocationName}</p>
               </div>
-              <Beaker className="w-10 h-10 text-green-500 opacity-20" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-gradient-to-br from-purple-50/50 to-purple-50/30 dark:from-purple-950/20 dark:to-purple-950/10 border-purple-200/30 dark:border-purple-800/30">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Status Overview
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Used</span>
-                <span className="font-semibold">{metrics.total_used}</span>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-muted-foreground">Pending</span>
-                <span className="font-semibold">{metrics.total_allocations - metrics.total_used}</span>
-              </div>
+              <MapPin className="w-10 h-10 text-sky-500 opacity-20" />
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Daily Usage Trend */}
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle className="text-base">Usage Trend</CardTitle>
-            <CardDescription>Chemical usage over the selected period</CardDescription>
+            <CardDescription>Daily quantity used for selected filters</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={metrics.daily_trend}>
-                <defs>
-                  <linearGradient id="colorQuantity" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
                 <XAxis dataKey="date" stroke="#9ca3af" style={{ fontSize: '12px' }} />
                 <YAxis stroke="#9ca3af" style={{ fontSize: '12px' }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#1f2937',
-                    border: '1px solid #374151',
-                    borderRadius: '8px',
-                  }}
-                  labelStyle={{ color: '#f3f4f6' }}
-                />
+                <Tooltip />
                 <Line
                   type="monotone"
                   dataKey="quantity"
                   stroke="#3b82f6"
                   strokeWidth={2}
-                  dot={{ fill: '#3b82f6', r: 4 }}
-                  activeDot={{ r: 6 }}
-                  fillOpacity={1}
-                  fill="url(#colorQuantity)"
+                  dot={{ fill: '#3b82f6', r: 3 }}
+                  activeDot={{ r: 5 }}
                 />
               </LineChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
 
-        {/* Allocation Status */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Allocation Status</CardTitle>
-            <CardDescription>Distribution across staff</CardDescription>
+            <CardDescription>Used vs pending allocations</CardDescription>
           </CardHeader>
           <CardContent>
             <ResponsiveContainer width="100%" height={300}>
@@ -428,13 +556,12 @@ export function ModernStaffUsageDashboard() {
                   cx="50%"
                   cy="50%"
                   labelLine={false}
-                  label={({ label, value }) => `${label}: ${value}`}
+                  label={({ label, value }: any) => `${label}: ${value}`}
                   outerRadius={80}
-                  fill="#8884d8"
                   dataKey="value"
                 >
                   {metrics.allocation_status.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                    <Cell key={`${entry.label}-${index}`} fill={CHART_COLORS[index % CHART_COLORS.length]} />
                   ))}
                 </Pie>
                 <Tooltip />
@@ -444,7 +571,46 @@ export function ModernStaffUsageDashboard() {
         </Card>
       </div>
 
-      {/* Department Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Usage by Location</CardTitle>
+            <CardDescription>Quantity consumed per location</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={320}>
+              <BarChart data={metrics.location_breakdown.slice(0, 10)}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                <XAxis dataKey="name" stroke="#9ca3af" style={{ fontSize: '12px' }} />
+                <YAxis stroke="#9ca3af" style={{ fontSize: '12px' }} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="quantity" fill="#10b981" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Top Chemicals by Quantity</CardTitle>
+            <CardDescription>Most consumed chemicals in selected scope</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={320}>
+              <BarChart data={metrics.chemical_quantity_breakdown.slice(0, 10)}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                <XAxis dataKey="name" stroke="#9ca3af" style={{ fontSize: '12px' }} />
+                <YAxis stroke="#9ca3af" style={{ fontSize: '12px' }} />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="quantity" fill="#3b82f6" radius={[8, 8, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
       {metrics.department_breakdown.length > 0 && (
         <Card>
           <CardHeader>
@@ -457,37 +623,27 @@ export function ModernStaffUsageDashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
                 <XAxis dataKey="name" stroke="#9ca3af" style={{ fontSize: '12px' }} />
                 <YAxis stroke="#9ca3af" style={{ fontSize: '12px' }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#1f2937',
-                    border: '1px solid #374151',
-                    borderRadius: '8px',
-                  }}
-                  labelStyle={{ color: '#f3f4f6' }}
-                />
+                <Tooltip />
                 <Legend />
-                <Bar dataKey="users" fill="#3b82f6" radius={[8, 8, 0, 0]} />
-                <Bar dataKey="allocations" fill="#10b981" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="users" fill="#8b5cf6" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="allocations" fill="#f59e0b" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
       )}
 
-      {/* Alerts and Insights */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Card className="border-amber-200/50 bg-amber-50/30 dark:border-amber-800/50 dark:bg-amber-950/10">
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-              <CardTitle className="text-sm">Low Utilization Alert</CardTitle>
+              <CardTitle className="text-sm">Location Insight</CardTitle>
             </div>
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground">
-              {metrics.utilization_rate < 60
-                ? `Current utilization is ${metrics.utilization_rate}%. Consider reviewing allocation strategies.`
-                : 'Utilization is on track. Keep monitoring for consistency.'}
+              Highest usage location: <span className="font-medium text-foreground">{metrics.top_location}</span>. Apply the location filter to inspect each site independently.
             </p>
           </CardContent>
         </Card>
@@ -496,12 +652,12 @@ export function ModernStaffUsageDashboard() {
           <CardHeader className="pb-3">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-green-600 dark:text-green-400" />
-              <CardTitle className="text-sm">Performance Summary</CardTitle>
+              <CardTitle className="text-sm">Chemical Quantity Insight</CardTitle>
             </div>
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground">
-              {metrics.total_users} staff members across {metrics.department_breakdown.length} departments are managing allocations efficiently.
+              Top chemical by consumed quantity: <span className="font-medium text-foreground">{metrics.top_chemical}</span>. Total used is <span className="font-medium text-foreground">{metrics.total_quantity_used}</span> units in the selected period.
             </p>
           </CardContent>
         </Card>

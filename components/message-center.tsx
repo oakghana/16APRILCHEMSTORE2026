@@ -132,13 +132,20 @@ export function MessageCenter() {
           setCurrentUserRole(roleName)
           setQccUser(userDetails as QCCUser)
           
-          // Admin, District Store Head, Regional Store Head, and Head Office Store Keeper can send messages
+          const canSendRoles = [
+            "admin",
+            "regional manager",
+            "head office executive",
+            "head office account head",
+            "head office head of department",
+            "head office central store keeper",
+            "head office central stores keeper",
+            "ho central store keeper",
+            "ho central stores keeper",
+          ]
           const canSend =
-            roleName === "admin" ||
-            roleName.includes("admin") ||
-            (roleName.includes("district") && roleName.includes("head")) ||
-            (roleName.includes("regional") && roleName.includes("head")) ||
-            (roleName.includes("head office") && roleName.includes("keeper"))
+            canSendRoles.includes(roleName) ||
+            (roleName.includes("nsawam") && (roleName.includes("store keeper") || roleName.includes("stores keeper")))
           
           setCanSendMessages(canSend)
         }
@@ -197,13 +204,22 @@ export function MessageCenter() {
     
     let filtered: User[] = []
     
-    // Head Office Store Keeper - can send to all store heads across the nation
-    if (roleName.includes("head office") && roleName.includes("keeper")) {
+    const canGlobalSend = [
+      "admin",
+      "regional manager",
+      "head office executive",
+      "head office account head",
+      "head office head of department",
+      "head office central store keeper",
+      "head office central stores keeper",
+      "ho central store keeper",
+      "ho central stores keeper",
+    ].includes(roleName) || (roleName.includes("nsawam") && (roleName.includes("store keeper") || roleName.includes("stores keeper")))
+
+    if (canGlobalSend) {
       filtered = users.filter(u => {
         if (u.id === currentUser.id) return false
-        const userRole = u.user_roles?.name?.toLowerCase() || ""
-        // Can send to District Store Heads, Regional Store Heads, and Admin
-        return userRole.includes("head") || userRole === "admin" || userRole.includes("admin")
+        return true
       })
     }
     // Regional Store Head - can send to staff in their region

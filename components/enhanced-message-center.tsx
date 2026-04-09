@@ -51,12 +51,20 @@ export function EnhancedMessageCenter() {
       if (userDetails) {
         const roleName = userDetails.user_roles?.name?.toLowerCase() || ""
         setCurrentUserRole(roleName)
+        const canSendRoles = [
+          "admin",
+          "regional manager",
+          "head office executive",
+          "head office account head",
+          "head office head of department",
+          "head office central store keeper",
+          "head office central stores keeper",
+          "ho central store keeper",
+          "ho central stores keeper",
+        ]
         setCanBroadcast(
-          roleName === "admin" ||
-          roleName.includes("store keeper") ||
-          roleName.includes("executive") ||
-          (roleName.includes("district") && roleName.includes("head")) ||
-          (roleName.includes("regional") && roleName.includes("head"))
+          canSendRoles.includes(roleName) ||
+          (roleName.includes("nsawam") && (roleName.includes("store keeper") || roleName.includes("stores keeper")))
         )
       }
     } catch (error) {
@@ -149,10 +157,12 @@ export function EnhancedMessageCenter() {
               <h2 className="text-base font-semibold mb-3">Who Can Send Broadcasts?</h2>
               <div className="space-y-2">
                 {[
-                  { role: "Admins", desc: "Can send to all staff members" },
-                  { role: "Executives", desc: "Can send to all staff and management" },
-                  { role: "Regional Store Keepers", desc: "Can send to district staff in their region" },
-                  { role: "District Store Keepers", desc: "Can send to staff in their district" },
+                  { role: "Admins", desc: "Can send broadcasts across users" },
+                  { role: "Regional Managers", desc: "Can send broadcasts across users" },
+                  { role: "HO Executive", desc: "Can send broadcasts across users" },
+                  { role: "HO Account Head", desc: "Can send broadcasts across users" },
+                  { role: "HO Head of Department", desc: "Can send broadcasts across users" },
+                  { role: "HO Central/Nsawam Store Keeper", desc: "Can send broadcasts across users" },
                 ].map((item) => (
                   <div key={item.role} className="flex items-start gap-3 p-3 rounded-lg border border-border bg-card">
                     <span className="w-1.5 h-1.5 rounded-full bg-primary mt-2 flex-shrink-0" />

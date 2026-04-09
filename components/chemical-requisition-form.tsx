@@ -148,33 +148,25 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setLocations(data || [])
   }, [])
 
-  const fetchMyRequisitions = useCallback(async (userId: number, roleName?: string) => {
-    // HO Central SK, HO Executive, HO Accounts Head, and Admin see ALL requisitions for tracking
-    const isHOTracker = roleName && [
-      'Head Office Central Stores Keeper',
-      'Head Office Executive',
-      'Head Office Authority',
-      'Head Office Account Head',
-      'Admin',
-    ].includes(roleName)
-
+  const fetchMyRequisitions = useCallback(async (userId: number) => {
     try {
       const params = new URLSearchParams({
         userId: String(userId),
-        hoTracker: isHOTracker ? 'true' : 'false',
+        hoTracker: 'false',
       })
       const res = await fetch(`/api/requisitions/list?${params}`)
       if (!res.ok) throw new Error('Failed to fetch requisitions')
       const json = await res.json()
       // API returns { data: [...], count: N }
-      setRequisitions(Array.isArray(json) ? json : (json.data || []))
+      const rows = Array.isArray(json) ? json : (json.data || [])
+      setRequisitions(rows.filter((req: any) => req.requested_by === userId))
     } catch (err) {
       console.error('[v0] fetchMyRequisitions error:', err)
     }
   }, [])
 
-  const fetchRequisitions = useCallback(async (userId: number, roleName?: string) => {
-    fetchMyRequisitions(userId, roleName)
+  const fetchRequisitions = useCallback(async (userId: number) => {
+    fetchMyRequisitions(userId)
   }, [fetchMyRequisitions])
 
   // Load user from localStorage on mount — no Supabase round-trip needed
@@ -196,7 +188,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   useEffect(() => {
     if (!user) return
     fetchChemicalsWithStock(user.location_id || null)
-    fetchRequisitions(user.id, user.user_roles?.name)
+    fetchRequisitions(user.id)
   }, [user])
 
   const handleAddItem = () => {
@@ -499,7 +491,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       setEditingReq(null)
       
       // Refresh the requisitions list
-      fetchMyRequisitions(user.id, user.user_roles?.name)
+      fetchMyRequisitions(user.id)
     } catch (err: any) {
       toast.error('Failed to save changes: ' + (err?.message || 'Unknown error'))
       console.error('Edit error:', err)
@@ -539,7 +531,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       
       toast.success(`Requisition ${reqNumber} deleted`)
       setDeleteConfirmId(null)
-      fetchMyRequisitions(user.id, user.user_roles?.name)
+      fetchMyRequisitions(user.id)
     } catch (err: any) {
       toast.error('Failed to delete: ' + (err?.message || 'Unknown error'))
       console.error('Delete error:', err)
@@ -831,7 +823,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       
       // Refetch requisitions to update the "Your Requisitions" list
       if (user?.id) {
-        fetchMyRequisitions(user.id, user.user_roles?.name)
+        fetchMyRequisitions(user.id)
       }
       
       // Show brief success toast (not a full-screen overlay)
@@ -1219,7 +1211,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           setIsVoucherModalOpen(false)
           setSelectedRequisitionForIssuance(null)
           if (user?.id) {
-            fetchMyRequisitions(user.id, user.user_roles?.name)
+            fetchMyRequisitions(user.id)
           }
         }}
       />
@@ -1236,7 +1228,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           setIsConfirmModalOpen(false)
           setSelectedRequisitionForConfirm(null)
           if (user?.id) {
-            fetchMyRequisitions(user.id, user.user_roles?.name)
+            fetchMyRequisitions(user.id)
           }
         }}
       />

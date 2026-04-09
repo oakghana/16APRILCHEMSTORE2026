@@ -159,6 +159,17 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: reqErr.message }, { status: 500 })
     }
 
+    // Stock for approval decisions should come from the issuing store (Nsawam) when target_store_id is not set.
+    const { data: nsawamLocation } = await supabase
+      .from('qcc_locations')
+      .select('id, name')
+      .or('name.ilike.%nsawam%,name.ilike.%head office%nsawam%')
+      .eq('active', true)
+      .limit(1)
+      .maybeSingle()
+
+    const defaultStockLocationId = Number((nsawamLocation as any)?.id || 0)
+
     const items = (requisitions || []).flatMap((r: any) =>
       (r.requisition_items || []).map((it: any) => ({
         requisition_id: r.id,
@@ -166,13 +177,14 @@ export async function GET(req: Request) {
         status: r.status,
         department: r.department,
         officer_name: r.officer_name,
-        location_id: Number(r.target_store_id || r.location_id || 0),
+        requester_location_id: Number(r.location_id || 0),
+        stock_location_id: Number(r.target_store_id || defaultStockLocationId || r.location_id || 0),
         chemical_id: Number(it.chemical_id || 0),
         requested_qty: Number(it.quantity_figures || 0),
         chemical_name: it.chemical?.name || `Chemical #${it.chemical_id}`,
         unit: it.chemical?.measurement_unit || 'units',
       }))
-    ).filter((x: any) => x.location_id && x.chemical_id && x.requested_qty > 0)
+    ).filter((x: any) => x.stock_location_id && x.chemical_id && x.requested_qty > 0)
 
     if (items.length === 0) {
       return NextResponse.json({
@@ -186,13 +198,13 @@ export async function GET(req: Request) {
     }
 
     const uniqueChemicalIds = Array.from(new Set(items.map((i: any) => i.chemical_id)))
-    const uniqueLocationIds = Array.from(new Set(items.map((i: any) => i.location_id)))
+    const uniqueStockLocationIds = Array.from(new Set(items.map((i: any) => i.stock_location_id)))
 
     const { data: stockRows, error: stockErr } = await supabase
       .from('chemical_stock')
       .select('chemical_id, location_id, current_stock, reserved_stock')
       .in('chemical_id', uniqueChemicalIds)
-      .in('location_id', uniqueLocationIds)
+      .in('location_id', uniqueStockLocationIds)
 
     if (stockErr) {
       return NextResponse.json({ error: stockErr.message }, { status: 500 })
@@ -237,7 +249,7 @@ export async function GET(req: Request) {
 
     const approvedPendingMap: Record<string, number> = {}
     for (const req of approvedReqs || []) {
-      const sourceLocationId = Number((req as any).target_store_id || (req as any).location_id || 0)
+      const sourceLocationId = Number((req as any).target_store_id || defaultStockLocationId || (req as any).location_id || 0)
       for (const it of (req as any).requisition_items || []) {
         const chemicalId = Number((it as any).chemical_id || 0)
         const qty = Number((it as any).quantity_figures || 0)
@@ -254,7 +266,7 @@ export async function GET(req: Request) {
     }
 
     const rows = items.map((item: any) => {
-      const key = `${item.location_id}:${item.chemical_id}`
+      const key = `${item.stock_location_id}:${item.chemical_id}`
       const stock = stockMap.get(key)
       const currentStock = Number(stock?.current_stock || 0)
       const reservedStock = Number(stock?.reserved_stock || 0)
@@ -268,7 +280,7 @@ export async function GET(req: Request) {
         approvalStatus: item.status,
         department: item.department || '',
         requester: item.officer_name || '',
-        locationId: item.location_id,
+        locationId: item.stock_location_id,
         locationName: '',
         chemicalId: item.chemical_id,
         chemicalName: item.chemical_name,

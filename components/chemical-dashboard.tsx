@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, ThumbsUp, BarChart3 } from "lucide-react"
+import { Search, AlertTriangle, TrendingUp, Users, LogOut, Bell, Package, Mail, Moon, Sun, Globe, MapPin, CheckCircle2, ArrowRightLeft, Shield, HelpCircle, ClipboardCheck, Truck, ThumbsUp, BarChart3, Activity, FileText, Workflow } from "lucide-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
 import { AddChemicalDialog } from "@/components/add-chemical-dialog"
@@ -35,6 +35,11 @@ const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monit
 const ReportsAllocationsDashboard = dynamic(() => import("@/components/reports-allocations-dashboard").then(mod => ({ default: mod.ReportsAllocationsDashboard })), { loading: LoadingFallback, ssr: false })
 const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
 const AdminModulesDashboard = dynamic(() => import("@/components/admin-modules-dashboard").then(mod => ({ default: mod.AdminModulesDashboard })), { loading: LoadingFallback, ssr: false })
+const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
+const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
+const NotificationCenter = dynamic(() => import("@/components/notification-center").then(mod => ({ default: mod.NotificationCenter })), { loading: LoadingFallback, ssr: false })
+const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
+const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { loading: LoadingFallback, ssr: false })
 
 // Issuance and confirmation modules
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
@@ -48,6 +53,7 @@ const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requ
 const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
+const KeeperRequestCenter = dynamic(() => import("@/components/keeper-request-center").then(mod => ({ default: mod.KeeperRequestCenter })), { loading: LoadingFallback, ssr: false })
 const CentralKeeperTransferPage = dynamic(() => import("@/components/central-keeper-transfer-page").then(mod => ({ default: mod.CentralKeeperTransferPage })), { loading: LoadingFallback, ssr: false })
 const ApproverStockIntelligenceDialog = dynamic(() => import("@/components/approver-stock-intelligence-dialog").then(mod => ({ default: mod.ApproverStockIntelligenceDialog })), { loading: LoadingFallback, ssr: false })
 
@@ -102,7 +108,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const normalizedRoleName = normalizeRoleName(user?.user_roles?.name)
   const isHOCentralKeeperRole = isCentralKeeperRole(user?.user_roles?.name)
   const isKeeper = isDistrictKeeper || isRegionalKeeper || isHOCentralKeeperRole
-  const isStaff = isRole("Head Office Staff") || isRole("Regional Staff") || isRole("District Staff")
   const [stats, setStats] = useState<DashboardStats>({
     totalChemicals: 0,
     lowStockItems: 0,
@@ -129,6 +134,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
   const [stockIntelDialogOpen, setStockIntelDialogOpen] = useState(false)
   const [stockIntelAtRiskCount, setStockIntelAtRiskCount] = useState<number>(0)
+  const [analyticsSubTab, setAnalyticsSubTab] = useState<"analytics" | "reports">("analytics")
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme")
@@ -184,6 +190,53 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isHeadOfficeStorekeeper = isHOCentralKeeperRole || user?.user_roles?.name === "HO Storekeeper"
   const isHeadOfficeAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
+  const roleName = user?.user_roles?.name || ""
+  const isRegionalStoreKeeperRole = roleName === "Regional Store Keeper"
+  const isDistrictOfficerRole = roleName === "District Officer"
+  const isZonalOfficerRole = roleName === "Zonal Officer" || roleName === "Zonal Head"
+  const isAuditInspectorRole = roleName === "Audit Inspector"
+  const isResearchStaffRole = roleName === "Research Staff" || roleName.toLowerCase().includes("research")
+  const isHeadOfficeStaffRole = roleName === "Head Office Staff"
+  const isRegionalStaffRole = roleName === "Regional Staff"
+  const isDistrictStaffRole = roleName === "District Staff"
+  const isAnyStaffRole = isHeadOfficeStaffRole || isRegionalStaffRole || isDistrictStaffRole
+  const isApproverRole = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHeadOfDepartment || isDistrictOfficerRole || isZonalOfficerRole
+  const isStoreKeeperDashboardRole = isHeadOfficeStorekeeper || isRegionalStoreKeeperRole
+  const canSendGlobalMessage = useMemo(() => {
+    const roles = new Set([
+      "admin",
+      "regional manager",
+      "head office executive",
+      "head office account head",
+      "head office head of department",
+    ])
+    return roles.has(normalizedRoleName) || isHOCentralKeeperRole
+  }, [normalizedRoleName, isHOCentralKeeperRole])
+  const rolePermissions = useMemo(() => {
+    const raw = user?.user_roles?.permissions
+    if (!raw) return {} as Record<string, unknown>
+    if (typeof raw === "string") {
+      try {
+        return JSON.parse(raw) as Record<string, unknown>
+      } catch {
+        return {} as Record<string, unknown>
+      }
+    }
+    if (typeof raw === "object") {
+      return raw as Record<string, unknown>
+    }
+    return {} as Record<string, unknown>
+  }, [user?.user_roles?.permissions])
+
+  const canSeeTabByPermission = useCallback((tabKey: string, fallback: boolean) => {
+    const key = `tab_${tabKey}`
+    const value = rolePermissions[key]
+    if (typeof value === "boolean") {
+      return value
+    }
+    return fallback
+  }, [rolePermissions])
+
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
   const canAccessBatchInspection = Boolean(isHOCentralKeeper)
   const canAccessAdminModules = isAdmin
@@ -225,17 +278,73 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     void loadStockIntelSummary()
   }, [canAccessStockIntelligence, user?.id, stockIntelDialogOpen])
 
+  const withNotificationsByDefault = (tabs: string[]) => {
+    // Every role should see Notifications except HO Executive and HO Account Head.
+    if (isHeadOfficeExecutive || isHeadOfficeAccountHead) return tabs
+    if (tabs.includes("notifications")) return tabs
+    return ["notifications", ...tabs]
+  }
+
   const visibleTabs = useMemo(() => {
     if (isAdmin) {
-      return ["reports", "admin"]
+      return withNotificationsByDefault(["reports", "admin", "requisitions"])
     }
 
-    const tabs: string[] = ["issuance", "confirmations", "transfers"]
-    if (canSeeExpirationTab) tabs.push("expiration")
-    if (canAccessBatchInspection) tabs.push("batch-inspection")
-    tabs.push("requisitions", "reports")
-    return tabs
-  }, [isAdmin, canSeeExpirationTab, canAccessBatchInspection])
+    if (isHeadOfficeExecutive) {
+      return ["issuance", "transfers", "approvals", "expiration", "analytics"]
+    }
+
+    if (isHeadOfficeAccountHead) {
+      return ["issuance", "transfers", "approvals", "analytics"]
+    }
+
+    if (isHeadOfDepartment) {
+      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "analytics"])
+    }
+
+    if (isHeadOfficeStorekeeper) {
+      return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "reports", "expiration", "batch-inspection", "analytics"])
+    }
+
+    if (isRegionalStoreKeeperRole) {
+      return withNotificationsByDefault(["issuance", "confirmations", "transfers", "requisitions", "analytics"])
+    }
+
+    if (isDistrictOfficerRole) {
+      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions"]
+    }
+
+    if (isZonalOfficerRole) {
+      return ["notifications", "confirmations", "stock", "transfers", "approvals", "requisitions"]
+    }
+
+    if (isAuditInspectorRole) {
+      return withNotificationsByDefault(["batch-inspection", "requisitions"])
+    }
+
+    if (isResearchStaffRole) {
+      return withNotificationsByDefault(["batch-inspection", "confirmations", "requisitions"])
+    }
+
+    if (isAnyStaffRole) {
+      return withNotificationsByDefault(["stock", "usage", "confirmations", "requisitions"])
+    }
+
+    return withNotificationsByDefault(["requisitions"])
+  }, [
+    isAdmin,
+    isHeadOfficeExecutive,
+    isHeadOfficeAccountHead,
+    isHeadOfDepartment,
+    isHeadOfficeStorekeeper,
+    isRegionalStoreKeeperRole,
+    isDistrictOfficerRole,
+    isZonalOfficerRole,
+    isAuditInspectorRole,
+    isResearchStaffRole,
+    isAnyStaffRole,
+    isHOCentralKeeperRole,
+  ])
 
   useEffect(() => {
     if (!activeTab || !visibleTabs.includes(activeTab)) {
@@ -244,17 +353,23 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [activeTab, visibleTabs])
 
   const mobilePrimaryTabs = useMemo(() => {
-    const base = ["issuance", "confirmations", "transfers", "reports"]
-    if (canAccessAdminModules) base.push("admin")
-    return base.filter((tab) => visibleTabs.includes(tab))
-  }, [visibleTabs, canAccessAdminModules])
+    const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "reports", "analytics", "my-staff", "batch-inspection", "admin"]
+    return preferredOrder.filter((tab) => visibleTabs.includes(tab))
+  }, [visibleTabs])
 
   const tabLabelMap: Record<string, string> = {
+    notifications: "Notifications",
     issuance: "Issuance",
-    confirmations: "Confirmations",
+    usage: "Usage",
+    stock: "Stock",
+    analytics: "Analytics",
     transfers: "Transfers",
+    approvals: "Approvals",
+    "approval-workflow": "Approval Workflow",
+    "my-staff": "My Staff",
     expiration: "Expiration",
     "batch-inspection": "Batch Inspection",
+    "keeper-requests": "Keeper Requests",
     requisitions: "Requisitions",
     reports: "Reports & Allocations",
     admin: "Admin",
@@ -490,18 +605,38 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       <>
         {/* Issuance Tab */}
         <TabsContent value="issuance" className="space-y-4">
-          {isKeeper ? (
+          {isStoreKeeperDashboardRole || isHeadOfficeExecutive || isHeadOfficeAccountHead ? (
             <IssuanceTracking
+              readOnly={isHeadOfficeExecutive || isHeadOfficeAccountHead}
               prePopulateRequisition={prePopulateIssuanceRequisition}
               onPrePopulateConsumed={() => setPrePopulateIssuanceRequisition(null)}
             />
-          ) : isStaff ? (
-            <IssuanceConfirmation />
           ) : (
             <div className="text-center p-8 text-gray-500">
               You don&apos;t have access to this section
             </div>
           )}
+        </TabsContent>
+
+        {/* Usage Tab */}
+        <TabsContent value="usage" className="space-y-4">
+          {isAnyStaffRole ? (
+            <ModernStaffUsageDashboard />
+          ) : (
+            <div className="text-center p-8 text-gray-500">
+              You don&apos;t have access to this section
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Notifications Tab */}
+        <TabsContent value="notifications" className="space-y-4">
+          <NotificationCenter />
+        </TabsContent>
+
+        {/* Stock Tab */}
+        <TabsContent value="stock" className="space-y-4">
+          <StaffStockDashboard />
         </TabsContent>
 
         {/* Confirmations Tab */}
@@ -515,15 +650,33 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Transfers Tab */}
         <TabsContent value="transfers" className="space-y-4">
-          {isHeadOfficeExecutive ? (
-            <InterTransferWorkflow />
-          ) : isHOCentralKeeper ? (
+          {isHOCentralKeeper ? (
             <CentralKeeperTransferPage />
-          ) : isKeeperRole ? (
+          ) : isRegionalStoreKeeperRole ? (
             <RegionalStockTransfer />
+          ) : isHeadOfficeExecutive || isHeadOfficeAccountHead || isDistrictOfficerRole || isZonalOfficerRole ? (
+            <InterTransferWorkflow />
           ) : (
-            <RestockTransferConfirmation />
+            <div className="text-center p-8 text-gray-500">
+              You don&apos;t have access to this section
+            </div>
           )}
+        </TabsContent>
+
+        {/* Approvals Tab */}
+        {isApproverRole && (
+          <TabsContent value="approvals" className="space-y-4">
+            {isHeadOfDepartment ? (
+              <HODApprovals user={user} department={user?.department || ""} />
+            ) : (
+              <HOExecutiveApprovals />
+            )}
+          </TabsContent>
+        )}
+
+        {/* Approval Workflow Tab */}
+        <TabsContent value="approval-workflow" className="space-y-4">
+          <DigitalRequisitionWorkflow />
         </TabsContent>
 
         {/* Expiration Tab */}
@@ -536,28 +689,84 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Batch Inspection Tab */}
         {canAccessBatchInspection && (
           <TabsContent value="batch-inspection" className="space-y-4">
-            <BatchInspectionRequest />
+            {isResearchStaffRole ? <ResearchStaffBatchView /> : isAuditInspectorRole ? <InspectionTeamConfirmation /> : <BatchInspectionRequest />}
           </TabsContent>
         )}
 
         {/* Requisitions Tab */}
         <TabsContent value="requisitions" className="space-y-4">
-          {isStaff ? (
-            <ChemicalRequisitionForm />
-          ) : isHeadOfDepartment ? (
-            <RequisitionsManagement />
+          {isHeadOfficeStorekeeper ? (
+            <RequisitionsManagement
+              user={user}
+              isHOCentralKeeper={true}
+            />
+          ) : isRegionalStoreKeeperRole ? (
+            <RequisitionsManagement
+              user={user}
+              isRegionalKeeper={true}
+            />
           ) : (
-            <DigitalRequisitionWorkflow />
+            <ChemicalRequisitionForm />
           )}
+        </TabsContent>
+
+        {/* Keeper Requests Tab */}
+        <TabsContent value="keeper-requests" className="space-y-4">
+          <KeeperRequestCenter />
         </TabsContent>
 
         {/* Reports & Allocations Tab */}
         <TabsContent value="reports" className="space-y-4">
-          <ReportsAllocationsDashboard
-            userId={user?.id ? String(user.id) : undefined}
-            userRole={user?.user_roles?.name}
-            locationId={user?.location_id ? String(user.location_id) : undefined}
-          />
+          {isStoreKeeperDashboardRole || isHeadOfDepartment ? (
+            <ReportsAllocationsDashboard
+              userId={user?.id ? String(user.id) : undefined}
+              userRole={user?.user_roles?.name}
+              locationId={user?.location_id ? String(user.location_id) : undefined}
+            />
+          ) : (
+            <div className="text-center p-8 text-gray-500">
+              You don&apos;t have access to this section
+            </div>
+          )}
+        </TabsContent>
+
+        {/* Analytics Tab */}
+        <TabsContent value="analytics" className="space-y-4">
+          <Tabs value={analyticsSubTab} onValueChange={(v) => setAnalyticsSubTab(v as "analytics" | "reports")} className="space-y-4">
+            <TabsList className="grid w-full max-w-md grid-cols-2 bg-card border border-border">
+              <TabsTrigger value="analytics">Analytics</TabsTrigger>
+              <TabsTrigger value="reports">Reports & Allocations</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="analytics" className="space-y-4">
+              {isHeadOfDepartment ? <ModernStaffUsageDashboard /> : <AnalyticsDashboard />}
+            </TabsContent>
+
+            <TabsContent value="reports" className="space-y-4">
+              {isStoreKeeperDashboardRole || isHeadOfDepartment || isAdmin ? (
+                <ReportsAllocationsDashboard
+                  userId={user?.id ? String(user.id) : undefined}
+                  userRole={user?.user_roles?.name}
+                  locationId={user?.location_id ? String(user.location_id) : undefined}
+                />
+              ) : (
+                <div className="text-center p-8 text-gray-500">
+                  You don&apos;t have access to this section
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        </TabsContent>
+
+        {/* My Staff Tab */}
+        <TabsContent value="my-staff" className="space-y-4">
+          <div className="rounded-lg border p-4 bg-card">
+            <h3 className="text-lg font-semibold mb-3">My Staff</h3>
+            <div className="grid grid-cols-1 gap-4">
+              <ModernStaffUsageDashboard />
+              <UserManagement staffMode />
+            </div>
+          </div>
         </TabsContent>
 
         {/* Admin Tab */}
@@ -573,7 +782,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
-      <div className="border-b bg-white">
+      <div className="border-b bg-card">
         <div className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 max-w-7xl mx-auto">
           <div className="flex items-center gap-3">
             <Image
@@ -593,7 +802,20 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full sm:w-80"
             />
-            <NotificationDropdown userId={user?.id} />
+            {canSendGlobalMessage && (
+              <Button
+                variant="ghost"
+                size="icon"
+                title="Messaging"
+                onClick={() => router.push("/messages")}
+              >
+                <Mail className="h-5 w-5" />
+              </Button>
+            )}
+              <NotificationDropdown
+                userId={user?.id}
+                onShowOnboarding={() => setShowOnboardingGuide(true)}
+              />
             <Badge variant="secondary" className="max-w-[200px] truncate" title={user?.user_roles?.name || "No role assigned"}>
               {user?.user_roles?.name || "No role assigned"}
             </Badge>
@@ -691,10 +913,14 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         </div>
 
         {/* Main Content Tabs */}
-        <Tabs value={activeTab || "issuance"} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="w-full h-auto p-1 bg-white border flex gap-1 overflow-x-auto whitespace-nowrap justify-start">
+        <Tabs value={activeTab || visibleTabs[0] || "requisitions"} onValueChange={setActiveTab} className="space-y-4">
+          <TabsList className="w-full h-auto p-1 bg-card border border-border flex gap-1 overflow-x-auto whitespace-nowrap justify-start">
             {visibleTabs.map((tab) => (
-              <TabsTrigger key={tab} value={tab} className="shrink-0">
+              <TabsTrigger
+                key={tab}
+                value={tab}
+                className="shrink-0 text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
+              >
                 {tabLabelMap[tab] || tab}
               </TabsTrigger>
             ))}
@@ -705,20 +931,36 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
+      <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 border-t bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
         <div className={`grid gap-1 px-2 py-2 ${mobilePrimaryTabs.length <= 2 ? "grid-cols-2" : mobilePrimaryTabs.length <= 4 ? "grid-cols-4" : "grid-cols-5"}`}>
           {mobilePrimaryTabs.map((tab) => {
-            const isActive = (activeTab || "issuance") === tab
+            const isActive = (activeTab || visibleTabs[0] || "requisitions") === tab
             const label =
-              tab === "issuance"
-                ? "Issue"
-                : tab === "confirmations"
-                  ? "Confirm"
-                  : tab === "transfers"
-                    ? "Transfer"
-                    : tab === "reports"
-                      ? "Reports"
-                      : "Admin"
+              tab === "requisitions"
+                ? "Request"
+                : tab === "notifications"
+                  ? "Alerts"
+                : tab === "usage"
+                  ? "Usage"
+                  : tab === "issuance"
+                    ? "Issue"
+                    : tab === "stock"
+                      ? "Stock"
+                    : tab === "approvals"
+                      ? "Approve"
+                      : tab === "transfers"
+                        ? "Transfer"
+                        : tab === "approval-workflow"
+                          ? "Workflow"
+                          : tab === "keeper-requests"
+                            ? "Requests"
+                          : tab === "analytics"
+                            ? "Analytics"
+                            : tab === "my-staff"
+                              ? "Staff"
+                        : tab === "reports"
+                          ? "Reports"
+                          : "Admin"
 
             return (
               <Button
@@ -729,9 +971,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 className="h-12 flex flex-col items-center justify-center gap-0.5 text-[11px]"
                 onClick={() => setActiveTab(tab)}
               >
+                {tab === "notifications" && <Bell className="h-4 w-4" />}
+                {tab === "requisitions" && <FileText className="h-4 w-4" />}
+                {tab === "usage" && <Activity className="h-4 w-4" />}
                 {tab === "issuance" && <Package className="h-4 w-4" />}
-                {tab === "confirmations" && <CheckCircle2 className="h-4 w-4" />}
+                {tab === "stock" && <ClipboardCheck className="h-4 w-4" />}
+                {tab === "approvals" && <ThumbsUp className="h-4 w-4" />}
                 {tab === "transfers" && <ArrowRightLeft className="h-4 w-4" />}
+                {tab === "approval-workflow" && <Workflow className="h-4 w-4" />}
+                {tab === "keeper-requests" && <ClipboardCheck className="h-4 w-4" />}
+                {tab === "analytics" && <BarChart3 className="h-4 w-4" />}
+                {tab === "my-staff" && <Users className="h-4 w-4" />}
                 {tab === "reports" && <BarChart3 className="h-4 w-4" />}
                 {tab === "admin" && <Shield className="h-4 w-4" />}
                 <span>{label}</span>

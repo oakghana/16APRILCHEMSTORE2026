@@ -92,16 +92,16 @@ export class PermissionChecker {
   // Check if user can see a specific tab based on role permissions
   canSeeTab(tabKey: string): boolean {
     if (!this.user) return false
-    
-    // Admin can see all tabs except user management (needs specific permission)
-    if (this.user.user_roles.name === "Admin") {
-      return true
-    }
 
     // Check if tab permission exists in user's permissions
     const tabPermKey = `tab_${tabKey}`
-    if (this.permissions && this.permissions[tabPermKey]) {
+    if (this.permissions && this.permissions[tabPermKey] !== undefined) {
       return this.permissions[tabPermKey] === true
+    }
+
+    // If no explicit tab permission is configured, keep Admin full-access fallback.
+    if (this.user.user_roles.name === "Admin") {
+      return true
     }
 
     // Fallback to legacy permission structure for backward compatibility

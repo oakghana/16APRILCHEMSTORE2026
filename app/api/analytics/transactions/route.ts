@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
         id, receipt_date, chemical_id, batch_number,
         number_of_units, unit_price, total_cost, siv_number, expiry_date,
         location_id, supplier_id,
-        chemicals(id, name),
+        chemicals(id, name, measurement_unit),
         suppliers(id, name)
       `)
       .gte('receipt_date', startDateStr)
@@ -230,6 +230,46 @@ export async function GET(req: NextRequest) {
     const currentStock = (stockLevels || []).reduce((s, st) => s + (st.current_stock || 0), 0)
     const reservedStock = (stockLevels || []).reduce((s, st) => s + (st.reserved_stock || 0), 0)
 
+    const addToUnitMap = (map: Record<string, number>, unit: string | null | undefined, amount: number | null | undefined) => {
+      const normalizedUnit = (unit || 'units').trim() || 'units'
+      map[normalizedUnit] = Number((map[normalizedUnit] || 0) + Number(amount || 0))
+    }
+
+    const currentStockByUnit: Record<string, number> = {}
+    const receivedByUnit: Record<string, number> = {}
+    const issuedByUnit: Record<string, number> = {}
+
+    for (const stock of (stockLevels || [])) {
+      addToUnitMap(currentStockByUnit, (stock.chemicals as any)?.measurement_unit, stock.current_stock)
+    }
+
+    for (const receipt of (receipts || [])) {
+      addToUnitMap(receivedByUnit, (receipt.chemicals as any)?.measurement_unit, receipt.number_of_units)
+    }
+
+    for (const issuance of (staffIssuances || [])) {
+      addToUnitMap(issuedByUnit, issuance.measurement_unit, issuance.quantity_issued)
+    }
+
+    // Reconcile period movement per unit: opening + received - issued = closing(current)
+    const openingStockByUnit: Record<string, number> = {}
+    const closingStockByUnit: Record<string, number> = { ...currentStockByUnit }
+    const allUnits = new Set<string>([
+      ...Object.keys(currentStockByUnit),
+      ...Object.keys(receivedByUnit),
+      ...Object.keys(issuedByUnit),
+    ])
+
+    for (const unit of allUnits) {
+      const closing = Number(closingStockByUnit[unit] || 0)
+      const received = Number(receivedByUnit[unit] || 0)
+      const issued = Number(issuedByUnit[unit] || 0)
+      openingStockByUnit[unit] = Number((closing + issued - received).toFixed(3))
+      closingStockByUnit[unit] = Number(closing.toFixed(3))
+      receivedByUnit[unit] = Number(received.toFixed(3))
+      issuedByUnit[unit] = Number(issued.toFixed(3))
+    }
+
     // ── SIV Allocation Summary ────────────────────────────────────────────────
     // Group vouchers by destination for allocation chart
     const allocationsByDest: Record<string, { count: number; total_amount: number; vouchers: any[] }> = {}
@@ -345,6 +385,11 @@ export async function GET(req: NextRequest) {
           currentStock,
           reservedStock,
           availableStock: Math.max(0, currentStock - reservedStock),
+          currentStockByUnit,
+          openingStockByUnit,
+          receivedByUnit,
+          issuedByUnit,
+          closingStockByUnit,
           totalVouchers: (vouchers || []).length,
           uniqueChemicals: new Set([
             ...(receipts || []).map(r => r.chemical_id),

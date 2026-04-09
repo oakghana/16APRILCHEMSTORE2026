@@ -121,6 +121,7 @@ export function AdminUserRoleManager() {
               },
             }
             localStorage.setItem('qcc_user', JSON.stringify(synced))
+            window.dispatchEvent(new Event("qcc-user-updated"))
           }
         }
       } catch (syncError) {

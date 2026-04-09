@@ -69,18 +69,9 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
       if (isHeadOfficeKeeper) {
         // No location filter — see everything nationwide
       }
-      // Regional Store Keeper sees only requisitions from their region's locations
-      else if (isRegionalKeeper && user?.region_id) {
-        // Get all locations in this region, then filter requisitions from those locations
-        const { data: regionLocations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('region_id', user.region_id)
-
-        const regionLocationIds = (regionLocations || []).map((l: any) => l.id)
-        if (regionLocationIds.length > 0) {
-          query = query.in('location_id', regionLocationIds)
-        }
+      // Regional Store Keeper sees only requisitions from their own location
+      else if (isRegionalKeeper && user?.location_id) {
+        query = query.eq('location_id', user.location_id)
       }
 
       const { data, error } = await query
@@ -96,7 +87,7 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
     } finally {
       setLoading(false)
     }
-  }, [supabase, isHeadOfficeKeeper, isRegionalKeeper, user?.region_id])
+  }, [supabase, isHeadOfficeKeeper, isRegionalKeeper, user?.location_id])
 
   useEffect(() => {
     loadAllRequisitions()
@@ -104,11 +95,22 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
 
   // Filter requisitions based on search and status
   const filtered = requisitions.filter(req => {
+    const requisitionNumber = String(req.requisition_number || '').toLowerCase()
+    const department = String(req.department || '').toLowerCase()
+    const officerName = String(req.officer_name || '').toLowerCase()
+    const locationName = String(req.qcc_locations?.name || '').toLowerCase()
+    const requesterName = String(req.qcc_users?.full_name || '').toLowerCase()
+    const chemicalsText = (req.requisition_items || [])
+      .map((item: any) => String(item.chemical?.name || '').toLowerCase())
+      .join(' ')
+
     const matchesSearch = 
-      req.requisition_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.officer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      req.qcc_locations?.name.toLowerCase().includes(searchTerm.toLowerCase())
+      requisitionNumber.includes(searchTerm.toLowerCase()) ||
+      department.includes(searchTerm.toLowerCase()) ||
+      officerName.includes(searchTerm.toLowerCase()) ||
+      locationName.includes(searchTerm.toLowerCase()) ||
+      requesterName.includes(searchTerm.toLowerCase()) ||
+      chemicalsText.includes(searchTerm.toLowerCase())
     
     const matchesStatus = statusFilter === 'all' || req.status === statusFilter
     
@@ -146,12 +148,12 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
       <Card className="border shadow-sm">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg">
-            {isHeadOfficeKeeper ? 'All Nationwide Requisitions' : 'Regional Requisitions'}
+            {isHeadOfficeKeeper ? 'All Nationwide Requisitions' : 'Location Requisitions'}
           </CardTitle>
           <CardDescription>
             {isHeadOfficeKeeper 
               ? 'View all requisitions across all locations nationwide' 
-              : 'View all requisitions in your region'}
+              : 'View all requisitions in your assigned location'}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -203,8 +205,10 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="text-left py-3 px-4 font-semibold">Requisition #</th>
+                    <th className="text-left py-3 px-4 font-semibold">Requester</th>
                     <th className="text-left py-3 px-4 font-semibold">Department</th>
                     <th className="text-left py-3 px-4 font-semibold">Officer</th>
+                    <th className="text-left py-3 px-4 font-semibold">Chemicals</th>
                     <th className="text-left py-3 px-4 font-semibold">Location</th>
                     <th className="text-left py-3 px-4 font-semibold">Status</th>
                     <th className="text-left py-3 px-4 font-semibold">Created</th>
@@ -217,8 +221,15 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-primary">
                         {req.requisition_number}
                       </td>
+                      <td className="py-3 px-4 text-sm">
+                        {req.qcc_users?.full_name || "Unknown"}
+                      </td>
                       <td className="py-3 px-4 text-muted-foreground">{req.department}</td>
                       <td className="py-3 px-4">{req.officer_name}</td>
+                      <td className="py-3 px-4 text-xs text-muted-foreground max-w-[220px]">
+                        {(req.requisition_items || []).slice(0, 2).map((item: any) => item.chemical?.name).filter(Boolean).join(', ') || 'No items'}
+                        {(req.requisition_items || []).length > 2 ? ` +${(req.requisition_items || []).length - 2} more` : ''}
+                      </td>
                       <td className="py-3 px-4 text-xs text-muted-foreground">
                         {req.qcc_locations?.name}
                       </td>
@@ -228,7 +239,7 @@ export function AllRequisitionsView({ user, isHeadOfficeKeeper = false, isRegion
                         </Badge>
                       </td>
                       <td className="py-3 px-4 text-xs text-muted-foreground">
-                        {new Date(req.created_at).toLocaleDateString()}
+                        {new Date(req.created_at).toLocaleString()}
                       </td>
                       <td className="py-3 px-4 text-center">
                         <Button

@@ -27,6 +27,11 @@ export interface NotificationPreferences {
   email_enabled: boolean
   sms_enabled: boolean
   push_enabled: boolean
+  notification_types?: {
+    name?: string
+    description?: string
+    category?: string
+  }
 }
 
 export class NotificationService {
@@ -35,6 +40,59 @@ export class NotificationService {
   private eventSource?: EventSource
 
   private constructor() {}
+
+  private formatError(error: any) {
+    if (!error) return "Unknown error"
+    if (typeof error === "string") return error
+    if (error.message || error.code || error.details || error.hint) {
+      return {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint,
+      }
+    }
+    return error
+  }
+
+  private getCurrentQccUserId(): number | null {
+    if (typeof window === "undefined") return null
+    try {
+      const raw = localStorage.getItem("qcc_user") || localStorage.getItem("currentUser")
+      if (!raw) return null
+      const parsed = JSON.parse(raw)
+      return typeof parsed?.id === "number" ? parsed.id : null
+    } catch {
+      return null
+    }
+  }
+
+  private mapAuthNotificationToNotification(row: any): Notification {
+    const typeName = String(row?.type || "system").replace(/_/g, " ")
+    const level = String(row?.priority || "medium").toLowerCase()
+    const severity: Notification["severity"] =
+      level === "urgent" ? "CRITICAL" :
+      level === "high" ? "ERROR" :
+      level === "medium" ? "WARNING" : "INFO"
+
+    return {
+      id: String(row?.id),
+      notification_type_id: String(row?.type || "authorization"),
+      recipient_id: String(row?.user_id || ""),
+      title: row?.title || "Notification",
+      message: row?.message || "",
+      data: row?.data || null,
+      severity,
+      read_at: row?.is_read ? (row?.created_at || new Date().toISOString()) : undefined,
+      dismissed_at: undefined,
+      expires_at: undefined,
+      created_at: row?.created_at || new Date().toISOString(),
+      notification_types: {
+        name: typeName,
+        category: "system",
+      },
+    }
+  }
 
   public static getInstance(): NotificationService {
     if (!NotificationService.instance) {
@@ -89,13 +147,39 @@ export class NotificationService {
       const { data, error, count } = await query
 
       if (error) {
-        console.error("Error fetching notifications:", error)
-        return { data: [], count: 0 }
+        // Fallback path for deployments using authorization_notifications.
+        const userId = this.getCurrentQccUserId()
+        if (!userId) {
+          console.warn("Notifications fallback skipped: user id not found", this.formatError(error))
+          return { data: [], count: 0 }
+        }
+
+        const response = await fetch(`/api/notifications/auth?userId=${userId}`)
+        if (!response.ok) {
+          console.warn("Error fetching notifications:", this.formatError(error))
+          return { data: [], count: 0 }
+        }
+
+        const json = await response.json()
+        const mapped = (Array.isArray(json?.notifications) ? json.notifications : []).map((row: any) =>
+          this.mapAuthNotificationToNotification(row),
+        )
+
+        let filtered = mapped
+        if (filters?.unreadOnly) filtered = filtered.filter((n) => !n.read_at)
+        if (filters?.severity) filtered = filtered.filter((n) => n.severity === filters.severity)
+        if (filters?.category) filtered = filtered.filter((n) => n.notification_types?.category === filters.category)
+
+        const offset = filters?.offset || 0
+        const limit = filters?.limit || filtered.length || 100
+        const paged = filtered.slice(offset, offset + limit)
+
+        return { data: paged, count: filtered.length }
       }
 
       return { data: data || [], count: count || 0 }
     } catch (error) {
-      console.error("Error fetching notifications:", error)
+      console.warn("Error fetching notifications:", this.formatError(error))
       return { data: [], count: 0 }
     }
   }
@@ -225,14 +309,48 @@ export class NotificationService {
         `)
 
       if (error) {
-        console.error("Error fetching preferences:", error)
-        return []
+        // If preferences table/view is unavailable, return defaults from notification_types or local defaults.
+        const { data: types } = await this.supabase.from("notification_types").select("id, name, description, category")
+        if (types && types.length > 0) {
+          return types.map((t: any) => ({
+            notification_type_id: String(t.id),
+            in_app_enabled: true,
+            email_enabled: false,
+            sms_enabled: false,
+            push_enabled: false,
+            notification_types: {
+              name: t.name,
+              description: t.description,
+              category: t.category,
+            },
+          }))
+        }
+
+        return [
+          {
+            notification_type_id: "authorization",
+            in_app_enabled: true,
+            email_enabled: false,
+            sms_enabled: false,
+            push_enabled: false,
+            notification_types: { name: "Authorization", category: "system" },
+          },
+        ]
       }
 
       return data || []
     } catch (error) {
-      console.error("Error fetching preferences:", error)
-      return []
+      console.warn("Error fetching preferences:", this.formatError(error))
+      return [
+        {
+          notification_type_id: "authorization",
+          in_app_enabled: true,
+          email_enabled: false,
+          sms_enabled: false,
+          push_enabled: false,
+          notification_types: { name: "Authorization", category: "system" },
+        },
+      ]
     }
   }
 

@@ -1,0 +1,358 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { createClient } from "@/lib/supabase/client"
+import { useAuth } from "@/lib/auth"
+import { isCentralKeeperRole } from "@/lib/role-utils"
+import { toast } from "sonner"
+import { ClipboardList, Package, Send, ShieldCheck } from "lucide-react"
+
+interface ChemicalOption {
+  id: number
+  name: string
+  measurement_unit?: string | null
+}
+
+interface AuthorizationRow {
+  id: number
+  quantity: number
+  unit_type: string
+  status: string
+  required_approver_role: string
+  notes?: string | null
+  created_at: string
+  chemical?: { name?: string }
+}
+
+interface StorekeeperRow {
+  id: number
+  quantity: number
+  reason: string
+  status: string
+  created_at: string
+  chemical?: { name?: string }
+}
+
+export function KeeperRequestCenter() {
+  const supabase = createClient()
+  const { user } = useAuth()
+
+  const canAccess = useMemo(() => isCentralKeeperRole(user?.user_roles?.name), [user?.user_roles?.name])
+
+  const [chemicals, setChemicals] = useState<ChemicalOption[]>([])
+  const [loading, setLoading] = useState(false)
+
+  const [authChemicalId, setAuthChemicalId] = useState<string>("")
+  const [authQty, setAuthQty] = useState<string>("")
+  const [authUnit, setAuthUnit] = useState<string>("")
+  const [authNotes, setAuthNotes] = useState<string>("")
+
+  const [skChemicalId, setSkChemicalId] = useState<string>("")
+  const [skQty, setSkQty] = useState<string>("")
+  const [skReason, setSkReason] = useState<string>("")
+
+  const [myAuthRequests, setMyAuthRequests] = useState<AuthorizationRow[]>([])
+  const [myStorekeeperRequests, setMyStorekeeperRequests] = useState<StorekeeperRow[]>([])
+
+  const selectedAuthChemical = useMemo(
+    () => chemicals.find((c) => String(c.id) === authChemicalId),
+    [chemicals, authChemicalId],
+  )
+
+  const selectedSkChemical = useMemo(
+    () => chemicals.find((c) => String(c.id) === skChemicalId),
+    [chemicals, skChemicalId],
+  )
+
+  const loadData = useCallback(async () => {
+    if (!user?.id || !canAccess) return
+
+    setLoading(true)
+    try {
+      const [chemicalsRes, authRes, skRes] = await Promise.all([
+        supabase
+          .from("chemicals")
+          .select("id, name, measurement_unit")
+          .eq("is_deactivated", false)
+          .order("name", { ascending: true }),
+        supabase
+          .from("authorization_requests")
+          .select("id, quantity, unit_type, status, required_approver_role, notes, created_at, chemical:chemicals(name)")
+          .eq("requester_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("storekeeper_requests")
+          .select("id, quantity, reason, status, created_at, chemical:chemicals(name)")
+          .eq("storekeeper_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(20),
+      ])
+
+      if (chemicalsRes.error) throw chemicalsRes.error
+      if (authRes.error) throw authRes.error
+      if (skRes.error) throw skRes.error
+
+      setChemicals((chemicalsRes.data || []) as ChemicalOption[])
+      setMyAuthRequests((authRes.data || []) as AuthorizationRow[])
+      setMyStorekeeperRequests((skRes.data || []) as StorekeeperRow[])
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to load request center data")
+    } finally {
+      setLoading(false)
+    }
+  }, [supabase, user?.id, canAccess])
+
+  useEffect(() => {
+    loadData()
+  }, [loadData])
+
+  const submitAuthorizationRequest = async () => {
+    if (!user?.id || !canAccess) return
+    if (!authChemicalId || !authQty) {
+      toast.error("Select chemical and quantity")
+      return
+    }
+
+    const qty = Number(authQty)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast.error("Quantity must be greater than 0")
+      return
+    }
+
+    try {
+      const { error } = await supabase.from("authorization_requests").insert({
+        chemical_id: Number(authChemicalId),
+        quantity: qty,
+        unit_type: authUnit || selectedAuthChemical?.measurement_unit || "units",
+        status: "pending",
+        requester_id: user.id,
+        requester_role: user.user_roles?.name || "Head Office Central Stores Keeper",
+        location_id: user.location_id,
+        required_approver_role: "Head Office Executive",
+        notes: authNotes || null,
+      })
+
+      if (error) throw error
+
+      toast.success("Authorization request submitted to Head Office approvers")
+      setAuthChemicalId("")
+      setAuthQty("")
+      setAuthUnit("")
+      setAuthNotes("")
+      await loadData()
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to submit authorization request")
+    }
+  }
+
+  const submitStorekeeperRequest = async () => {
+    if (!user?.id || !canAccess) return
+    if (!skChemicalId || !skQty || !skReason.trim()) {
+      toast.error("Select chemical, quantity, and reason")
+      return
+    }
+
+    const qty = Number(skQty)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      toast.error("Quantity must be greater than 0")
+      return
+    }
+
+    try {
+      const { error } = await supabase.from("storekeeper_requests").insert({
+        chemical_id: Number(skChemicalId),
+        quantity: qty,
+        reason: skReason.trim(),
+        status: "pending",
+        storekeeper_id: user.id,
+      })
+
+      if (error) throw error
+
+      toast.success("Storekeeper replenishment request submitted to Head Office approvers")
+      setSkChemicalId("")
+      setSkQty("")
+      setSkReason("")
+      await loadData()
+    } catch (error: any) {
+      toast.error(error?.message || "Failed to submit storekeeper request")
+    }
+  }
+
+  if (!canAccess) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Request Center</CardTitle>
+          <CardDescription>Only Head Office Central/Nsawam Store Keeper can access this section.</CardDescription>
+        </CardHeader>
+      </Card>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ClipboardList className="h-5 w-5" />
+            Keeper Request Center
+          </CardTitle>
+          <CardDescription>
+            Submit requests that flow directly into the Approval tab queues for Head Office approvers.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+
+      <Tabs defaultValue="authorization" className="space-y-4">
+        <TabsList className="grid grid-cols-2 w-full">
+          <TabsTrigger value="authorization" className="gap-2">
+            <ShieldCheck className="h-4 w-4" /> Authorization Request
+          </TabsTrigger>
+          <TabsTrigger value="storekeeper" className="gap-2">
+            <Package className="h-4 w-4" /> Storekeeper Request
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="authorization" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">New Authorization Request</CardTitle>
+              <CardDescription>
+                Creates a pending record in Authorization queue for Head Office approvers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Select value={authChemicalId} onValueChange={setAuthChemicalId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select chemical" />
+                </SelectTrigger>
+                <SelectContent>
+                  {chemicals.map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input type="number" min="0" step="0.01" placeholder="Quantity" value={authQty} onChange={(e) => setAuthQty(e.target.value)} />
+              <Input
+                placeholder="Unit type"
+                value={authUnit}
+                onChange={(e) => setAuthUnit(e.target.value)}
+                className="md:col-span-1"
+              />
+              <Input value="Head Office Executive" readOnly className="bg-muted" />
+              <Textarea
+                placeholder="Notes (optional)"
+                value={authNotes}
+                onChange={(e) => setAuthNotes(e.target.value)}
+                className="md:col-span-2"
+              />
+              <div className="md:col-span-2 flex justify-end">
+                <Button onClick={submitAuthorizationRequest} disabled={loading}>
+                  <Send className="h-4 w-4 mr-2" /> Submit Authorization
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">My Authorization Requests</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {myAuthRequests.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No authorization requests submitted yet.</p>
+              ) : (
+                myAuthRequests.map((r) => (
+                  <div key={r.id} className="border rounded-md p-3 flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium text-sm">{r.chemical?.name || "Unknown chemical"}</p>
+                      <p className="text-xs text-muted-foreground">{r.quantity} {r.unit_type} • {new Date(r.created_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted-foreground">Approver: {r.required_approver_role}</p>
+                    </div>
+                    <Badge variant={r.status === "approved" ? "default" : r.status === "rejected" ? "destructive" : "secondary"}>
+                      {r.status}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="storekeeper" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">New Storekeeper Replenishment Request</CardTitle>
+              <CardDescription>
+                Creates a pending record in Storekeeper Requests queue for Head Office approvers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Select value={skChemicalId} onValueChange={setSkChemicalId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select chemical" />
+                </SelectTrigger>
+                <SelectContent>
+                  {chemicals.map((c) => (
+                    <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input type="number" min="0" step="0.01" placeholder="Quantity" value={skQty} onChange={(e) => setSkQty(e.target.value)} />
+              <Input
+                value={selectedSkChemical?.measurement_unit || "units"}
+                readOnly
+                className="md:col-span-1 bg-muted"
+              />
+              <div className="hidden md:block" />
+              <Textarea
+                placeholder="Reason for replenishment"
+                value={skReason}
+                onChange={(e) => setSkReason(e.target.value)}
+                className="md:col-span-2"
+              />
+              <div className="md:col-span-2 flex justify-end">
+                <Button onClick={submitStorekeeperRequest} disabled={loading}>
+                  <Send className="h-4 w-4 mr-2" /> Submit Storekeeper Request
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">My Storekeeper Requests</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {myStorekeeperRequests.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No storekeeper requests submitted yet.</p>
+              ) : (
+                myStorekeeperRequests.map((r) => (
+                  <div key={r.id} className="border rounded-md p-3 flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-medium text-sm">{r.chemical?.name || "Unknown chemical"}</p>
+                      <p className="text-xs text-muted-foreground">{r.quantity} {selectedSkChemical?.measurement_unit || "units"} • {new Date(r.created_at).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted-foreground line-clamp-2">{r.reason}</p>
+                    </div>
+                    <Badge variant={r.status === "approved" ? "default" : r.status === "rejected" ? "destructive" : "secondary"}>
+                      {r.status}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}

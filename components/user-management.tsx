@@ -469,6 +469,34 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
 
         if (error) throw error
 
+        try {
+          const raw = localStorage.getItem("qcc_user")
+          if (raw) {
+            const cachedUser = JSON.parse(raw)
+            if (String(cachedUser?.id) === String(editingUser.id)) {
+              const selectedRole = roles.find(r => r.id.toString() === formData.role_id)
+              const syncedUser = {
+                ...cachedUser,
+                full_name: formData.full_name,
+                email: formData.email,
+                employee_id: formData.employee_id,
+                role_id: Number.parseInt(formData.role_id),
+                location_id: Number.parseInt(formData.location_id),
+                department: formData.department,
+                user_roles: {
+                  ...(cachedUser?.user_roles || {}),
+                  id: Number.parseInt(formData.role_id),
+                  name: selectedRole?.name || cachedUser?.user_roles?.name,
+                },
+              }
+              localStorage.setItem("qcc_user", JSON.stringify(syncedUser))
+              window.dispatchEvent(new Event("qcc-user-updated"))
+            }
+          }
+        } catch (syncError) {
+          console.warn("[v0] Failed to sync edited user to local cache:", syncError)
+        }
+
         toast.success("User updated successfully.", {
           position: "bottom-left",
         })

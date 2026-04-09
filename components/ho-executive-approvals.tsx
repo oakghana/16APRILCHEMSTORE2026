@@ -203,9 +203,7 @@ export function HOExecutiveApprovals() {
       let workflowQuery = supabase
         .from("request_and_approval_workflow")
         .select(`
-          *,
-          requester:qcc_users!request_and_approval_workflow_requester_id_fkey(full_name, department),
-          location:qcc_locations!request_and_approval_workflow_requester_location_id_fkey(name, qcc_regions(name))
+          *
         `)
         .order("created_at", { ascending: false })
 
@@ -289,15 +287,54 @@ export function HOExecutiveApprovals() {
       const { data: workflows, error: wfError } = await workflowQuery
       
       if (wfError) {
-        console.error("[v0] Error loading workflow requests:", wfError)
+        console.error("[v0] Error loading workflow requests:", {
+          message: (wfError as any)?.message,
+          details: (wfError as any)?.details,
+          hint: (wfError as any)?.hint,
+          code: (wfError as any)?.code,
+        })
+        setWorkflowRequests([])
       } else {
         console.log("[v0] Workflows found:", workflows?.length, "Role:", userRole, "IsRM:", isRegionalManager)
-        const mappedWorkflows = (workflows || []).map(w => ({
-          ...w,
-          requester_name: w.requester?.full_name || "Unknown",
-          location_name: w.location?.name || "Unknown",
-          region_name: w.location?.qcc_regions?.name || "Unknown"
-        }))
+        const workflowRows = (workflows || []) as any[]
+
+        const requesterIds = Array.from(new Set(workflowRows.map((w) => Number(w.requester_id || 0)).filter(Boolean)))
+        const requesterLocationIds = Array.from(new Set(workflowRows.map((w) => Number(w.requester_location_id || 0)).filter(Boolean)))
+
+        const [requestersRes, locationsRes] = await Promise.all([
+          requesterIds.length > 0
+            ? supabase
+                .from("qcc_users")
+                .select("id, full_name, department")
+                .in("id", requesterIds)
+            : Promise.resolve({ data: [], error: null } as any),
+          requesterLocationIds.length > 0
+            ? supabase
+                .from("qcc_locations")
+                .select("id, name, region_id")
+                .in("id", requesterLocationIds)
+            : Promise.resolve({ data: [], error: null } as any),
+        ])
+
+        const regionIds = Array.from(new Set(((locationsRes.data || []) as any[]).map((l) => Number(l.region_id || 0)).filter(Boolean)))
+        const regionsRes = regionIds.length > 0
+          ? await supabase.from("qcc_regions").select("id, name").in("id", regionIds)
+          : ({ data: [], error: null } as any)
+
+        const requesterMap = new Map(((requestersRes.data || []) as any[]).map((r) => [Number(r.id), r]))
+        const locationMap = new Map(((locationsRes.data || []) as any[]).map((l) => [Number(l.id), l]))
+        const regionMap = new Map(((regionsRes.data || []) as any[]).map((r) => [Number(r.id), r.name]))
+
+        const mappedWorkflows = workflowRows.map((w) => {
+          const requester = requesterMap.get(Number(w.requester_id || 0))
+          const location = locationMap.get(Number(w.requester_location_id || 0))
+          return {
+            ...w,
+            requester_name: requester?.full_name || "Unknown",
+            location_name: location?.name || "Unknown",
+            region_name: regionMap.get(Number(location?.region_id || 0)) || "Unknown",
+          }
+        })
         // CRITICAL: Add restock requests if Regional Manager
         if (isRegionalManager) {
           console.log("[v0] RM loading restock requests with regional_manager_id:", user?.id)

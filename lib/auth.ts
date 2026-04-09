@@ -30,32 +30,56 @@ export function useAuth() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Check for stored user session with proper error handling
-    try {
-      const storedUser = localStorage.getItem("qcc_user")
-      if (storedUser) {
+    const loadUserFromStorage = () => {
+      try {
+        const storedUser = localStorage.getItem("qcc_user")
+        if (!storedUser) {
+          setUser(null)
+          return
+        }
+
         const parsed = JSON.parse(storedUser)
-        // Validate user object structure
-        if (parsed && typeof parsed === 'object' && parsed.id && parsed.email) {
+        if (parsed && typeof parsed === "object" && parsed.id && parsed.email) {
           setUser(parsed)
         } else {
-          // Invalid user object, clear it
           localStorage.removeItem("qcc_user")
-          console.warn('[v0] Invalid user object structure in localStorage')
+          setUser(null)
+          console.warn("[v0] Invalid user object structure in localStorage")
         }
+      } catch (error) {
+        console.warn("[v0] Error reading user from localStorage:", error)
+        localStorage.removeItem("qcc_user")
+        setUser(null)
       }
-    } catch (error) {
-      // Handle JSON parse errors or other localStorage issues
-      console.warn('[v0] Error reading user from localStorage:', error)
-      localStorage.removeItem("qcc_user")
     }
+
+    const handleStorageSync = (event: StorageEvent) => {
+      if (!event.key || event.key === "qcc_user") {
+        loadUserFromStorage()
+      }
+    }
+
+    const handleLocalSync = () => {
+      loadUserFromStorage()
+    }
+
+    loadUserFromStorage()
     setLoading(false)
+
+    window.addEventListener("storage", handleStorageSync)
+    window.addEventListener("qcc-user-updated", handleLocalSync)
+
+    return () => {
+      window.removeEventListener("storage", handleStorageSync)
+      window.removeEventListener("qcc-user-updated", handleLocalSync)
+    }
   }, [])
 
   const logout = async () => {
     const supabase = createClient()
     await supabase.auth.signOut()
     localStorage.removeItem("qcc_user")
+    window.dispatchEvent(new Event("qcc-user-updated"))
     setUser(null)
     window.location.href = "/auth/login"
   }

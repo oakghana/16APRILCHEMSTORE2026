@@ -72,6 +72,11 @@ interface Analytics {
     currentStock: number
     reservedStock: number
     availableStock: number
+    currentStockByUnit?: Record<string, number>
+    openingStockByUnit?: Record<string, number>
+    receivedByUnit?: Record<string, number>
+    issuedByUnit?: Record<string, number>
+    closingStockByUnit?: Record<string, number>
     totalVouchers: number
     uniqueChemicals: number
     transactionCount: number
@@ -116,6 +121,16 @@ function fmtCurrency(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(value || 0))
+}
+
+function fmtByUnit(map?: Record<string, number>) {
+  if (!map) return '0'
+  const entries = Object.entries(map).filter(([, value]) => Number(value || 0) !== 0)
+  if (entries.length === 0) return '0'
+  return entries
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([unit, value]) => `${Number(value).toLocaleString()} ${unit}`)
+    .join(' | ')
 }
 
 // ── Stat Card ─────────────────────────────────────────────────────────────────
@@ -583,6 +598,11 @@ export function AnalyticsDashboard() {
 
   const { summary } = analytics
   const netChange = summary.totalReceived - summary.totalIssuances
+  const currentStockByUnitText = fmtByUnit(summary.currentStockByUnit)
+  const openingByUnitText = fmtByUnit(summary.openingStockByUnit)
+  const receivedByUnitText = fmtByUnit(summary.receivedByUnit)
+  const issuedByUnitText = fmtByUnit(summary.issuedByUnit)
+  const closingByUnitText = fmtByUnit(summary.closingStockByUnit)
 
   return (
     <div ref={printRef} className="space-y-6 print:space-y-4">
@@ -694,23 +714,23 @@ export function AnalyticsDashboard() {
       {/* ── KPI Cards ───────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Current Stock"
-          value={summary.currentStock.toLocaleString()}
+          label="Current Stock (By Unit)"
+          value={currentStockByUnitText}
           sub={`${summary.uniqueChemicals} chemicals`}
           icon={Package}
           color="primary"
         />
         <StatCard
-          label="Total Received"
-          value={`+${summary.totalReceived.toLocaleString()}`}
+          label="Total Received (Period)"
+          value={`+ ${receivedByUnitText}`}
           sub={`${summary.receiptCount} receipt${summary.receiptCount !== 1 ? 's' : ''}`}
           icon={ArrowUpRight}
           color="emerald"
           trend="up"
         />
         <StatCard
-          label="Total Issued"
-          value={`-${summary.totalIssuances.toLocaleString()}`}
+          label="Total Issued (Period)"
+          value={`- ${issuedByUnitText}`}
           sub={`${summary.issuanceCount} issuance${summary.issuanceCount !== 1 ? 's' : ''}`}
           icon={ArrowDownRight}
           color="amber"
@@ -724,6 +744,31 @@ export function AnalyticsDashboard() {
           trend={netChange >= 0 ? 'up' : 'down'}
         />
       </div>
+
+      <Card className="border">
+        <CardHeader className="pb-2 pt-4 px-5">
+          <CardTitle className="text-sm font-semibold">Stock Reconciliation (Unit-Based)</CardTitle>
+          <p className="text-xs text-muted-foreground mt-0.5">Opening + Received - Issued = Closing for the selected period</p>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Opening</p>
+            <p className="font-medium mt-1">{openingByUnitText}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Received</p>
+            <p className="font-medium mt-1 text-emerald-600">+ {receivedByUnitText}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Issued</p>
+            <p className="font-medium mt-1 text-amber-600">- {issuedByUnitText}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Closing</p>
+            <p className="font-medium mt-1">{closingByUnitText}</p>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* ── View Tabs ───────────────────────────────────────────────────────── */}
       <div className="flex gap-1 p-1 bg-muted/50 rounded-lg w-fit print:hidden">

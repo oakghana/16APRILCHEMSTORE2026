@@ -61,11 +61,20 @@ export async function POST(request: NextRequest) {
 
     // Check permissions
     const roleName = currentUser.user_roles?.name?.toLowerCase() || ""
+    const canSendRoles = [
+      "admin",
+      "regional manager",
+      "head office executive",
+      "head office account head",
+      "head office head of department",
+      "head office central store keeper",
+      "head office central stores keeper",
+      "ho central store keeper",
+      "ho central stores keeper",
+    ]
     const canBroadcast = 
-      roleName === "admin" ||
-      roleName.includes("regional store keeper") ||
-      roleName.includes("district store keeper") ||
-      roleName.includes("head office central stores keeper")
+      canSendRoles.includes(roleName) ||
+      (roleName.includes("nsawam") && (roleName.includes("store keeper") || roleName.includes("stores keeper")))
 
     console.log("[v0] Role name:", roleName, "Can broadcast:", canBroadcast)
 

@@ -26,6 +26,7 @@ import {
   RefreshCw,
   Send,
   Inbox,
+  Eye,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
@@ -67,6 +68,19 @@ interface SentIssuance {
   rejection_reason: string | null
 }
 
+interface PreparationGuideRow {
+  id: number
+  chemical_name: string
+  preparation_rate: number | null
+  rate_unit: string | null
+  concentration_percentage: number | null
+  dilution_ratio: string | null
+  application_method: string | null
+  research_notes: string | null
+  location_name: string | null
+  confirmed_at: string | null
+}
+
 export function IssuanceConfirmation() {
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState("pending")
@@ -79,6 +93,10 @@ export function IssuanceConfirmation() {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
   const [selectedIssuance, setSelectedIssuance] = useState<PendingConfirmation | null>(null)
   const [rejectionReason, setRejectionReason] = useState("")
+  const [prepGuideDialogOpen, setPrepGuideDialogOpen] = useState(false)
+  const [prepGuideLoading, setPrepGuideLoading] = useState(false)
+  const [prepGuideRows, setPrepGuideRows] = useState<PreparationGuideRow[]>([])
+  const [prepGuideChemicalName, setPrepGuideChemicalName] = useState<string>("")
 
   const loadPendingConfirmations = async () => {
     if (!user) return
@@ -500,6 +518,35 @@ export function IssuanceConfirmation() {
     }
   }
 
+  const openPreparationGuide = async (issuance: PendingConfirmation | SentIssuance) => {
+    const chemicalName = issuance.chemical_name
+    setPrepGuideChemicalName(chemicalName)
+    setPrepGuideDialogOpen(true)
+    setPrepGuideLoading(true)
+
+    try {
+      const supabase = createClient()
+      const { data, error } = await supabase
+        .from("preparation_rates_executive_report")
+        .select("id, chemical_name, preparation_rate, rate_unit, concentration_percentage, dilution_ratio, application_method, research_notes, location_name, confirmed_at")
+        .eq("chemical_name", chemicalName)
+        .eq("storekeeper_confirmation", true)
+        .order("confirmed_at", { ascending: false })
+        .limit(5)
+
+      if (error) throw error
+      setPrepGuideRows((data || []) as PreparationGuideRow[])
+    } catch (error: any) {
+      console.error("Failed to load preparation guide:", error)
+      toast.error("Failed to load preparation guide", {
+        description: error?.message || "Please try again",
+      })
+      setPrepGuideRows([])
+    } finally {
+      setPrepGuideLoading(false)
+    }
+  }
+
   // IssuanceCard component displays a single chemical issuance  
   const IssuanceCard = ({
     issuance,
@@ -518,6 +565,16 @@ export function IssuanceConfirmation() {
               <Package className="h-4 w-4 text-primary" />
               <span className="font-semibold">{issuance.chemical_name}</span>
               {getStatusBadge(issuance.confirmation_status)}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 px-2"
+                title="View preparation guidance"
+                onClick={() => openPreparationGuide(issuance)}
+              >
+                <Eye className="h-3.5 w-3.5 mr-1" />
+                Guide
+              </Button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs sm:text-sm text-muted-foreground">
               <div>
@@ -803,6 +860,50 @@ export function IssuanceConfirmation() {
             >
               {loading ? "Confirming..." : "Confirm Receipt"}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Preparation Guide Dialog */}
+      <Dialog open={prepGuideDialogOpen} onOpenChange={setPrepGuideDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Preparation Guide</DialogTitle>
+            <DialogDescription>
+              {prepGuideChemicalName} - Latest confirmed preparation rates
+            </DialogDescription>
+          </DialogHeader>
+
+          {prepGuideLoading ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">Loading preparation guide...</div>
+          ) : prepGuideRows.length === 0 ? (
+            <div className="py-8 text-center text-sm text-muted-foreground">
+              No confirmed preparation rate found for this chemical yet.
+            </div>
+          ) : (
+            <div className="space-y-3 max-h-[60vh] overflow-y-auto">
+              {prepGuideRows.map((rate) => (
+                <div key={rate.id} className="rounded-lg border p-3 space-y-2">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+                    <p><span className="font-medium">Preparation Rate:</span> {rate.preparation_rate ?? "-"} {rate.rate_unit || ""}</p>
+                    <p><span className="font-medium">Concentration:</span> {rate.concentration_percentage != null ? `${rate.concentration_percentage}%` : "-"}</p>
+                    <p><span className="font-medium">Dilution Ratio:</span> {rate.dilution_ratio || "-"}</p>
+                    <p><span className="font-medium">Application Method:</span> {rate.application_method || "-"}</p>
+                    <p><span className="font-medium">Location:</span> {rate.location_name || "-"}</p>
+                    <p><span className="font-medium">Confirmed:</span> {rate.confirmed_at ? new Date(rate.confirmed_at).toLocaleString() : "-"}</p>
+                  </div>
+                  {rate.research_notes && (
+                    <div className="text-sm">
+                      <span className="font-medium">Research Notes:</span> {rate.research_notes}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPrepGuideDialogOpen(false)}>Close</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
