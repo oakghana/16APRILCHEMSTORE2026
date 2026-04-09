@@ -32,7 +32,6 @@ const LoadingFallback = () => <ModuleLoadingFallback />
 const ChemicalList = dynamic(() => import("@/components/chemical-list").then(mod => mod.ChemicalList), { loading: LoadingFallback, ssr: false })
 const IssuanceTracking = dynamic(() => import("@/components/issuance-tracking").then(mod => ({ default: mod.IssuanceTracking })), { loading: LoadingFallback, ssr: false })
 const ExpirationMonitoring = dynamic(() => import("@/components/expiration-monitoring").then(mod => ({ default: mod.ExpirationMonitoring })), { loading: LoadingFallback, ssr: false })
-const ReportsAllocationsDashboard = dynamic(() => import("@/components/reports-allocations-dashboard").then(mod => ({ default: mod.ReportsAllocationsDashboard })), { loading: LoadingFallback, ssr: false })
 const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboard").then(mod => ({ default: mod.AnalyticsDashboard })), { loading: LoadingFallback, ssr: false })
 const AdminModulesDashboard = dynamic(() => import("@/components/admin-modules-dashboard").then(mod => ({ default: mod.AdminModulesDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("@/components/modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
@@ -134,7 +133,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [showOnboardingGuide, setShowOnboardingGuide] = useState(false)
   const [stockIntelDialogOpen, setStockIntelDialogOpen] = useState(false)
   const [stockIntelAtRiskCount, setStockIntelAtRiskCount] = useState<number>(0)
-  const [analyticsSubTab, setAnalyticsSubTab] = useState<"analytics" | "reports">("analytics")
 
   useEffect(() => {
     const savedTheme = localStorage.getItem("theme")
@@ -287,7 +285,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
   const visibleTabs = useMemo(() => {
     if (isAdmin) {
-      return withNotificationsByDefault(["reports", "admin", "requisitions"])
+      return withNotificationsByDefault(["admin", "requisitions"])
     }
 
     if (isHeadOfficeExecutive) {
@@ -303,7 +301,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isHeadOfficeStorekeeper) {
-      return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "reports", "expiration", "batch-inspection", "analytics"])
+      return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "expiration", "batch-inspection", "analytics"])
     }
 
     if (isRegionalStoreKeeperRole) {
@@ -353,7 +351,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [activeTab, visibleTabs])
 
   const mobilePrimaryTabs = useMemo(() => {
-    const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "reports", "analytics", "my-staff", "batch-inspection", "admin"]
+    const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "analytics", "my-staff", "batch-inspection", "admin"]
     return preferredOrder.filter((tab) => visibleTabs.includes(tab))
   }, [visibleTabs])
 
@@ -371,7 +369,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     "batch-inspection": "Batch Inspection",
     "keeper-requests": "Keeper Requests",
     requisitions: "Requisitions",
-    reports: "Reports & Allocations",
     admin: "Admin",
   }
 
@@ -715,47 +712,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           <KeeperRequestCenter />
         </TabsContent>
 
-        {/* Reports & Allocations Tab */}
-        <TabsContent value="reports" className="space-y-4">
-          {isStoreKeeperDashboardRole || isHeadOfDepartment ? (
-            <ReportsAllocationsDashboard
-              userId={user?.id ? String(user.id) : undefined}
-              userRole={user?.user_roles?.name}
-              locationId={user?.location_id ? String(user.location_id) : undefined}
-            />
-          ) : (
-            <div className="text-center p-8 text-gray-500">
-              You don&apos;t have access to this section
-            </div>
-          )}
-        </TabsContent>
-
         {/* Analytics Tab */}
         <TabsContent value="analytics" className="space-y-4">
-          <Tabs value={analyticsSubTab} onValueChange={(v) => setAnalyticsSubTab(v as "analytics" | "reports")} className="space-y-4">
-            <TabsList className="grid w-full max-w-md grid-cols-2 bg-card border border-border">
-              <TabsTrigger value="analytics">Analytics</TabsTrigger>
-              <TabsTrigger value="reports">Reports & Allocations</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="analytics" className="space-y-4">
-              {isHeadOfDepartment ? <ModernStaffUsageDashboard /> : <AnalyticsDashboard />}
-            </TabsContent>
-
-            <TabsContent value="reports" className="space-y-4">
-              {isStoreKeeperDashboardRole || isHeadOfDepartment || isAdmin ? (
-                <ReportsAllocationsDashboard
-                  userId={user?.id ? String(user.id) : undefined}
-                  userRole={user?.user_roles?.name}
-                  locationId={user?.location_id ? String(user.location_id) : undefined}
-                />
-              ) : (
-                <div className="text-center p-8 text-gray-500">
-                  You don&apos;t have access to this section
-                </div>
-              )}
-            </TabsContent>
-          </Tabs>
+          {isHeadOfDepartment ? <ModernStaffUsageDashboard /> : <AnalyticsDashboard />}
         </TabsContent>
 
         {/* My Staff Tab */}
@@ -958,8 +917,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                             ? "Analytics"
                             : tab === "my-staff"
                               ? "Staff"
-                        : tab === "reports"
-                          ? "Reports"
                           : "Admin"
 
             return (
@@ -982,7 +939,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 {tab === "keeper-requests" && <ClipboardCheck className="h-4 w-4" />}
                 {tab === "analytics" && <BarChart3 className="h-4 w-4" />}
                 {tab === "my-staff" && <Users className="h-4 w-4" />}
-                {tab === "reports" && <BarChart3 className="h-4 w-4" />}
                 {tab === "admin" && <Shield className="h-4 w-4" />}
                 <span>{label}</span>
               </Button>
