@@ -107,10 +107,12 @@ export function IssuanceConfirmation() {
 
       const userRole = user.user_roles?.name || ''
       const userLocationId = user.location_id
+      const userRoleLower = userRole.toLowerCase()
 
+      // Check if user is a Staff role (they receive issuances via staff_issuances table)
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
+      
       // ROLE-BASED ACCESS CONTROL:
-      // Only authorised storekeeper/officer roles may see and confirm issuances.
-      // Regional Staff, Head Office Staff, and other non-storekeeper roles must NOT see these.
       const canConfirmRoles = [
         'regional store keeper',
         'regional storekeeper',
@@ -123,11 +125,87 @@ export function IssuanceConfirmation() {
         'head office storekeeper',
         'admin',
       ]
-      const userRoleLower = userRole.toLowerCase()
       const isAuthorisedToConfirm = canConfirmRoles.some(r => userRoleLower.includes(r))
       const isAdmin = userRoleLower.includes('admin')
 
-      // Non-storekeeper roles see nothing in the confirmation tab
+      // === STAFF ISSUANCES (for Staff roles) ===
+      if (isStaffRole) {
+        // Query staff_issuances where this staff member is the recipient
+        const { data: staffIssuances, error: staffError } = await supabase
+          .from("staff_issuances")
+          .select(`
+            id,
+            siv_number,
+            chemical_id,
+            issued_to_staff_id,
+            issued_by_user_id,
+            from_location_id,
+            quantity_issued,
+            quantity_remaining,
+            measurement_unit,
+            rate,
+            amount_ghs,
+            issue_date,
+            issue_to_station,
+            requisition_number,
+            notes,
+            status,
+            created_at
+          `)
+          .eq("issued_to_staff_id", user.id)
+          .eq("is_deactivated", false)
+          .in("status", ["issued", "pending"])
+          .order("created_at", { ascending: false })
+
+        if (staffError) throw staffError
+
+        // Fetch related data for staff issuances
+        const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+        const userIds = [...new Set((staffIssuances || []).flatMap(si => [si.issued_by_user_id]).filter(Boolean))]
+        const locationIds = [...new Set((staffIssuances || []).map(si => si.from_location_id).filter(Boolean))]
+
+        const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
+          chemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds) : { data: [] },
+          userIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", userIds) : { data: [] },
+          locationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", locationIds) : { data: [] },
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+        const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
+
+        const enrichedStaffIssuances: PendingConfirmation[] = (staffIssuances || []).map(si => {
+          const chemical = chemicalsMap.get(si.chemical_id)
+          const issuedBy = usersMap.get(si.issued_by_user_id)
+          const fromLocation = locationsMap.get(si.from_location_id)
+
+          return {
+            id: si.id,
+            issuance_id: si.id,
+            chemical_name: chemical?.name || "Unknown",
+            quantity: si.quantity_issued,
+            unit: si.measurement_unit || chemical?.measurement_unit || "units",
+            issued_by_name: issuedBy?.full_name || "Storekeeper",
+            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
+            from_location: fromLocation?.name || "Head Office",
+            to_location: si.issue_to_station || "Staff",
+            issuance_date: si.issue_date,
+            requisition_number: si.requisition_number || si.siv_number || "",
+            purpose: si.notes || "",
+            unit_price: si.rate || 0,
+            total_cost: si.amount_ghs || 0,
+            confirmation_status: si.status === "confirmed" ? "confirmed" : "pending",
+            created_at: si.created_at,
+          }
+        })
+
+        console.log("[v0] Staff pending issuances loaded:", enrichedStaffIssuances.length, "for user:", user.id)
+        setPendingConfirmations(enrichedStaffIssuances)
+        return
+      }
+
+      // === CHEMICAL ISSUANCES (for Storekeepers/Officers) ===
+      // Non-storekeeper roles see nothing in the confirmation tab (except Staff handled above)
       if (!isAuthorisedToConfirm) {
         setPendingConfirmations([])
         return
@@ -223,8 +301,17 @@ export function IssuanceConfirmation() {
 
     try {
       const supabase = createClient()
+      const userRole = user.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      // Load issuances sent by current user
+      // Staff don't send issuances, they only receive them
+      if (isStaffRole) {
+        setSentIssuances([])
+        return
+      }
+
+      // Load chemical_issuances sent by current user
       let query = supabase
         .from("chemical_issuances")
         .select(`
@@ -249,22 +336,58 @@ export function IssuanceConfirmation() {
       const { data: issuances, error } = await query
         .order("created_at", { ascending: false })
 
-      console.log("[v0] Sent issuances query - user:", user.id, "error:", error, "data count:", issuances?.length)
+      // Also load staff_issuances sent by this user (for storekeepers)
+      const { data: staffIssuancesSent, error: staffError } = await supabase
+        .from("staff_issuances")
+        .select(`
+          id,
+          siv_number,
+          chemical_id,
+          issued_to_staff_id,
+          issued_by_user_id,
+          from_location_id,
+          quantity_issued,
+          measurement_unit,
+          issue_date,
+          issue_to_station,
+          requisition_number,
+          status,
+          created_at
+        `)
+        .eq("issued_by_user_id", user.id)
+        .eq("is_deactivated", false)
+        .order("created_at", { ascending: false })
+
+      console.log("[v0] Sent issuances query - user:", user.id, "chemical_issuances:", issuances?.length, "staff_issuances:", staffIssuancesSent?.length)
 
       if (error) throw error
 
       // Fetch related data
+      const allChemicalIds = [
+        ...(issuances || []).map(i => i.chemical_id),
+        ...(staffIssuancesSent || []).map(s => s.chemical_id)
+      ].filter(Boolean)
+      const allUserIds = [
+        ...(issuances || []).map(i => i.issued_to),
+        ...(staffIssuancesSent || []).map(s => s.issued_to_staff_id)
+      ].filter(Boolean)
+      const allLocationIds = [
+        ...(issuances || []).flatMap(i => [i.from_location_id, i.to_location_id]),
+        ...(staffIssuancesSent || []).map(s => s.from_location_id)
+      ].filter(Boolean)
+
       const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
-        supabase.from("chemicals").select("id, name, measurement_unit"),
-        supabase.from("qcc_users").select("id, full_name, user_roles(name)"),
-        supabase.from("qcc_locations").select("id, name"),
+        allChemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", [...new Set(allChemicalIds)]) : { data: [] },
+        allUserIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", [...new Set(allUserIds)]) : { data: [] },
+        allLocationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", [...new Set(allLocationIds)]) : { data: [] },
       ])
 
-      const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
-      const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
-      const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
+      const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+      const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+      const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
 
-      const enrichedIssuances: SentIssuance[] = (issuances || []).map(issuance => {
+      // Enrich chemical_issuances
+      const enrichedChemicalIssuances: SentIssuance[] = (issuances || []).map(issuance => {
         const chemical = chemicalsMap.get(issuance.chemical_id)
         const issuedTo = usersMap.get(issuance.issued_to)
         const fromLocation = locationsMap.get(issuance.from_location_id)
@@ -276,7 +399,7 @@ export function IssuanceConfirmation() {
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
           issued_to_name: issuedTo?.full_name || "Unknown",
-          issued_to_role: issuedTo?.user_roles?.name || "Unknown",
+          issued_to_role: (issuedTo?.user_roles as any)?.name || "Unknown",
           from_location: fromLocation?.name || "Unknown",
           to_location: toLocation?.name || "Unknown",
           issuance_date: issuance.issuance_date,
@@ -287,7 +410,34 @@ export function IssuanceConfirmation() {
         }
       })
 
-      setSentIssuances(enrichedIssuances)
+      // Enrich staff_issuances
+      const enrichedStaffIssuances: SentIssuance[] = (staffIssuancesSent || []).map(si => {
+        const chemical = chemicalsMap.get(si.chemical_id)
+        const issuedTo = usersMap.get(si.issued_to_staff_id)
+        const fromLocation = locationsMap.get(si.from_location_id)
+
+        return {
+          id: si.id,
+          chemical_name: chemical?.name || "Unknown",
+          quantity: si.quantity_issued,
+          unit: si.measurement_unit || chemical?.measurement_unit || "units",
+          issued_to_name: issuedTo?.full_name || "Staff",
+          issued_to_role: (issuedTo?.user_roles as any)?.name || "Staff",
+          from_location: fromLocation?.name || "Unknown",
+          to_location: si.issue_to_station || "Staff",
+          issuance_date: si.issue_date,
+          requisition_number: si.requisition_number || si.siv_number || "",
+          confirmation_status: si.status === "confirmed" ? "confirmed" : "pending",
+          confirmed_at: si.created_at,
+          rejection_reason: null,
+        }
+      })
+
+      // Combine and sort by date
+      const allSent = [...enrichedChemicalIssuances, ...enrichedStaffIssuances]
+        .sort((a, b) => new Date(b.issuance_date).getTime() - new Date(a.issuance_date).getTime())
+
+      setSentIssuances(allSent)
     } catch (error: any) {
       console.error("Error loading sent issuances:", error)
     }
@@ -304,6 +454,85 @@ export function IssuanceConfirmation() {
       const confirmedIsAdmin = userRoleLower.includes('admin')
       const confirmedLocationId = user.location_id
 
+      // Check if user is a Staff role
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
+
+      // === STAFF CONFIRMED ISSUANCES ===
+      if (isStaffRole) {
+        const { data: confirmedStaffIssuances, error: staffError } = await supabase
+          .from("staff_issuances")
+          .select(`
+            id,
+            siv_number,
+            chemical_id,
+            issued_to_staff_id,
+            issued_by_user_id,
+            from_location_id,
+            quantity_issued,
+            quantity_remaining,
+            measurement_unit,
+            rate,
+            amount_ghs,
+            issue_date,
+            issue_to_station,
+            requisition_number,
+            notes,
+            status,
+            created_at
+          `)
+          .eq("issued_to_staff_id", user.id)
+          .eq("is_deactivated", false)
+          .eq("status", "confirmed")
+          .order("created_at", { ascending: false })
+          .limit(50)
+
+        if (staffError) throw staffError
+
+        // Fetch related data
+        const chemicalIds = [...new Set((confirmedStaffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+        const userIds = [...new Set((confirmedStaffIssuances || []).flatMap(si => [si.issued_by_user_id]).filter(Boolean))]
+        const locationIds = [...new Set((confirmedStaffIssuances || []).map(si => si.from_location_id).filter(Boolean))]
+
+        const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
+          chemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds) : { data: [] },
+          userIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", userIds) : { data: [] },
+          locationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", locationIds) : { data: [] },
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+        const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
+
+        const enrichedStaffConfirmed: PendingConfirmation[] = (confirmedStaffIssuances || []).map(si => {
+          const chemical = chemicalsMap.get(si.chemical_id)
+          const issuedBy = usersMap.get(si.issued_by_user_id)
+          const fromLocation = locationsMap.get(si.from_location_id)
+
+          return {
+            id: si.id,
+            issuance_id: si.id,
+            chemical_name: chemical?.name || "Unknown",
+            quantity: si.quantity_issued,
+            unit: si.measurement_unit || chemical?.measurement_unit || "units",
+            issued_by_name: issuedBy?.full_name || "Storekeeper",
+            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
+            from_location: fromLocation?.name || "Head Office",
+            to_location: si.issue_to_station || "Staff",
+            issuance_date: si.issue_date,
+            requisition_number: si.requisition_number || si.siv_number || "",
+            purpose: si.notes || "",
+            unit_price: si.rate || 0,
+            total_cost: si.amount_ghs || 0,
+            confirmation_status: "confirmed",
+            created_at: si.created_at,
+          }
+        })
+
+        setConfirmedIssuances(enrichedStaffConfirmed)
+        return
+      }
+
+      // === CHEMICAL ISSUANCES (for Storekeepers/Officers) ===
       const canConfirmRoles = [
         'regional store keeper', 'regional storekeeper',
         'district store keeper', 'district storekeeper',
@@ -414,9 +643,64 @@ export function IssuanceConfirmation() {
     try {
       setLoading(true)
 
-      console.log("[v0] Confirming issuance:", selectedIssuance.id, "selected issuance:", selectedIssuance)
+      const userRole = user.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      // Call the new issuance confirmation API which handles pending_stock -> current_stock transfer
+      console.log("[v0] Confirming issuance:", selectedIssuance.id, "isStaffRole:", isStaffRole)
+
+      const supabase = createClient()
+
+      // === STAFF ISSUANCE CONFIRMATION ===
+      if (isStaffRole) {
+        // Update staff_issuances table directly
+        const { error: staffUpdateError } = await supabase
+          .from("staff_issuances")
+          .update({
+            status: "confirmed",
+            staff_received_signature: user.full_name || user.email || "Confirmed",
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", selectedIssuance.id)
+          .eq("issued_to_staff_id", user.id)
+
+        if (staffUpdateError) {
+          console.error("[v0] Staff issuance update error:", staffUpdateError)
+          throw new Error(staffUpdateError.message || "Failed to confirm staff issuance")
+        }
+
+        // Create notification for the issuer
+        const { data: staffIssuance } = await supabase
+          .from("staff_issuances")
+          .select("issued_by_user_id, chemical_id, quantity_issued")
+          .eq("id", selectedIssuance.id)
+          .single()
+
+        if (staffIssuance?.issued_by_user_id) {
+          await supabase.from("authorization_notifications").insert({
+            user_id: staffIssuance.issued_by_user_id,
+            title: "Staff Confirmed Receipt",
+            description: `${user.full_name || 'Staff'} confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}`,
+            type: "staff_issuance_confirmed",
+            read: false,
+          })
+        }
+
+        console.log("[v0] Staff issuance confirmation complete")
+
+        toast.success("Receipt confirmed successfully!", {
+          description: `You have confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}.`,
+        })
+
+        setConfirmDialogOpen(false)
+        setSelectedIssuance(null)
+        loadPendingConfirmations()
+        loadConfirmedIssuances()
+        return
+      }
+
+      // === CHEMICAL ISSUANCE CONFIRMATION (Storekeepers/Officers) ===
+      // Call the issuance confirmation API
       const response = await fetch('/api/issuance/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -437,7 +721,6 @@ export function IssuanceConfirmation() {
       console.log("[v0] Issuance confirmation API response:", result)
 
       // Update issuance confirmation status for backward compatibility
-      const supabase = createClient()
       const { error: updateError } = await supabase
         .from("chemical_issuances")
         .update({
@@ -448,9 +731,6 @@ export function IssuanceConfirmation() {
       if (updateError) {
         console.error("[v0] Update error:", updateError)
       }
-
-      // Notification is created by /api/issuance/confirm (server-side).
-      // Skip duplicate client-side notification inserts to avoid noisy non-blocking errors.
 
       console.log("[v0] Issuance confirmation complete")
 
