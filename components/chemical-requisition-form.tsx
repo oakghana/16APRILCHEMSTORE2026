@@ -19,11 +19,13 @@ import {
 } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Separator } from '@/components/ui/separator'
-import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save, Eye } from 'lucide-react'
+import { Trash2, Plus, Loader2, Package, ClipboardList, Download, CheckCircle, Edit2, X, Save, Eye, Calculator as CalculatorIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
 import { StoreIssueVoucherModal } from '@/components/store-issue-voucher-modal'
 import { ConfirmChemicalReceiptModal } from '@/components/confirm-chemical-receipt-modal'
+import { ChemicalQuantityCalculator } from '@/components/chemical-quantity-calculator'
+import { QuantityCalculationHintSystem } from '@/components/quantity-calculation-hint-system'
 
 interface StockEntry {
   chemical_id: number
@@ -67,6 +69,10 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null)
   const [isDeletingReq, setIsDeletingReq] = useState(false)
   const [selectedReqForView, setSelectedReqForView] = useState<any>(null)
+
+  // Calculator state
+  const [calculatorModalOpen, setCalculatorModalOpen] = useState(false)
+  const [activeCalculatorItemIndex, setActiveCalculatorItemIndex] = useState<number | null>(null)
 
   const [formData, setFormData] = useState({
     department: '',
@@ -1023,14 +1029,28 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
 
                     <div className="w-24">
                       <Label htmlFor={`qty-${idx}`} className="text-sm mb-1 block">Qty</Label>
-                      <Input
-                        id={`qty-${idx}`}
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
-                        placeholder="Qty"
-                      />
+                      <div className="flex gap-2">
+                        <Input
+                          id={`qty-${idx}`}
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={e => handleItemChange(idx, 'quantity', e.target.value)}
+                          placeholder="Qty"
+                        />
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-9 w-9 p-0 flex-shrink-0"
+                          title="Use calculator to determine quantity"
+                          onClick={() => {
+                            setActiveCalculatorItemIndex(idx)
+                            setCalculatorModalOpen(true)
+                          }}
+                        >
+                          <CalculatorIcon className="h-4 w-4" />
+                        </Button>
+                      </div>
                       {selectedChem && (
                         <p className="text-xs text-muted-foreground mt-1">
                           {selectedChem.stock > 0 ? `Stock: ${selectedChem.stock} ${selectedChem.measurement_unit}` : 'No stock currently'}
@@ -1460,6 +1480,32 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
               {isDeletingReq ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting...</> : 'Delete'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Chemical Quantity Calculator Modal ──────────────────────── */}
+      <Dialog open={calculatorModalOpen} onOpenChange={setCalculatorModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Chemical Quantity Calculator</DialogTitle>
+            <DialogDescription>
+              Calculate the exact amount of chemical needed based on room dimensions and preparation rate
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <ChemicalQuantityCalculator
+              onQuantityCalculated={(quantity, unit) => {
+                if (activeCalculatorItemIndex !== null) {
+                  // Auto-populate the quantity field
+                  const rounded = Math.ceil(quantity * 100) / 100 // Round up to 2 decimals
+                  handleItemChange(activeCalculatorItemIndex, 'quantity', String(rounded))
+                  setCalculatorModalOpen(false)
+                  toast.success(`Quantity updated to ${rounded} ${unit}`)
+                }
+              }}
+              showIntegration={true}
+            />
+          </div>
         </DialogContent>
       </Dialog>
     </div>
