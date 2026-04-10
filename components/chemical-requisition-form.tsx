@@ -568,32 +568,52 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   // Download requisition as PDF (HTML format for now - can print to PDF)
   const downloadRequisitionPDF = async (req: any) => {
     try {
-      // Fetch items with chemical details
-      const { data: items, error: itemsError } = await supabase
-        .from('requisition_items')
-        .select(`
-          id,
-          chemical_id,
-          quantity_figures,
-          description,
-          chemical:chemical_id(id, name, measurement_unit)
-        `)
-        .eq('requisition_id', req.id)
+      let items = (req.requisition_items || req.items || []).slice() || []
+      let queryError: any = null
 
-      if (itemsError) {
-        console.error('Error fetching requisition items:', itemsError)
+      if (!items.length) {
+        const { data, error } = await supabase
+          .from('requisition_items')
+          .select(`
+            id,
+            chemical_id,
+            quantity_figures,
+            quantity,
+            quantity_required,
+            quantity_required_figures,
+            quantity_requested,
+            description,
+            unit_type,
+            chemical:chemical_id(id, name, measurement_unit),
+            chemicals:chemical_id(id, name, measurement_unit)
+          `)
+          .eq('requisition_id', req.id)
+
+        if (error) {
+          queryError = error
+          console.error('Error fetching requisition items:', error)
+        }
+
+        if (data && data.length) {
+          items = data
+        }
       }
 
-      // Build items HTML rows
-      const itemRows = items && items.length > 0 
-        ? items.map((item: any, idx: number) => `
-            <tr>
-              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${idx + 1}</td>
-              <td style="padding: 10px; border: 1px solid #ddd;">${item.chemical?.name || item.chemicals?.name || item.description || 'Unknown Chemical'}</td>
-              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.quantity_figures || item.quantity_required || item.quantity_required_figures || 0}</td>
-              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.chemical?.measurement_unit || item.chemicals?.measurement_unit || 'Units'}</td>
-            </tr>
-          `).join('')
+      const itemRows = items && items.length > 0
+        ? items.map((item: any, idx: number) => {
+            const chemicalName = item.chemical?.name || item.chemicals?.name || item.chemical_name || item.description || 'Unknown Chemical'
+            const chemicalUnit = item.chemical?.measurement_unit || item.chemicals?.measurement_unit || item.unit_type || 'Units'
+            const quantityValue = item.quantity_figures || item.quantity || item.quantity_required || item.quantity_required_figures || item.quantity_requested || 0
+
+            return `
+              <tr>
+                <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${idx + 1}</td>
+                <td style="padding: 10px; border: 1px solid #ddd;">${chemicalName}</td>
+                <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${quantityValue}</td>
+                <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${chemicalUnit}</td>
+              </tr>
+            `
+          }).join('')
         : `<tr><td colspan="4" style="padding: 10px; border: 1px solid #ddd; text-align: center; color: #666;">No items found</td></tr>`
 
       // Get requester name from nested data or fallback

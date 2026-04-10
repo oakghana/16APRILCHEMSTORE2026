@@ -81,7 +81,7 @@ interface PreparationGuideRow {
   confirmed_at: string | null
 }
 
-export function IssuanceConfirmation() {
+export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issuanceId: number) => void }) {
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState("pending")
   const [pendingConfirmations, setPendingConfirmations] = useState<PendingConfirmation[]>([])
@@ -194,7 +194,7 @@ export function IssuanceConfirmation() {
             purpose: si.notes || "",
             unit_price: si.rate || 0,
             total_cost: si.amount_ghs || 0,
-            confirmation_status: si.status === "confirmed" ? "confirmed" : "pending",
+            confirmation_status: si.status === "received" ? "confirmed" : "pending",
             created_at: si.created_at,
           }
         })
@@ -427,7 +427,7 @@ export function IssuanceConfirmation() {
           to_location: si.issue_to_station || "Staff",
           issuance_date: si.issue_date,
           requisition_number: si.requisition_number || si.siv_number || "",
-          confirmation_status: si.status === "confirmed" ? "confirmed" : "pending",
+          confirmation_status: si.status === "received" ? "confirmed" : "pending",
           confirmed_at: si.created_at,
           rejection_reason: null,
         }
@@ -482,7 +482,7 @@ export function IssuanceConfirmation() {
           `)
           .eq("issued_to_staff_id", user.id)
           .eq("is_deactivated", false)
-          .eq("status", "confirmed")
+          .eq("status", "received")
           .order("created_at", { ascending: false })
           .limit(50)
 
@@ -657,7 +657,7 @@ export function IssuanceConfirmation() {
         const { error: staffUpdateError } = await supabase
           .from("staff_issuances")
           .update({
-            status: "confirmed",
+            status: "received",
             staff_received_signature: user.full_name || user.email || "Confirmed",
             updated_at: new Date().toISOString(),
           })
@@ -822,7 +822,68 @@ export function IssuanceConfirmation() {
 
       const chemicalId = chemicalData.id
 
-      // Fetch from chemical_preparation_info (research staff entries)
+      // Try confirmed preparation rates first from the executive report view
+      const { data: confirmedRates, error: confirmedError } = await supabase
+        .from("preparation_rates_executive_report")
+        .select(
+          "id, preparation_rate, rate_unit, concentration_percentage, dilution_ratio, application_method, research_notes, location_name, confirmed_at, chemical_name"
+        )
+        .eq("chemical_name", chemicalName)
+        .order("confirmed_at", { ascending: false })
+        .limit(5)
+
+      if (confirmedError) throw confirmedError
+
+      if (confirmedRates && confirmedRates.length > 0) {
+        setPrepGuideRows(
+          confirmedRates.map((item: any) => ({
+            id: item.id,
+            chemical_name: chemicalName,
+            preparation_rate: item.preparation_rate,
+            rate_unit: item.rate_unit,
+            concentration_percentage: item.concentration_percentage,
+            dilution_ratio: item.dilution_ratio,
+            application_method: item.application_method,
+            research_notes: item.research_notes,
+            location_name: item.location_name,
+            confirmed_at: item.confirmed_at,
+          })) as PreparationGuideRow[]
+        )
+        return
+      }
+
+      // Fallback to recent confirmed rates from preparation_rates
+      const { data: fallbackRates, error: fallbackError } = await supabase
+        .from("preparation_rates")
+        .select(
+          "id, preparation_rate, rate_unit, concentration_percentage, dilution_ratio, application_method, research_notes, location_name, confirmed_at, created_at"
+        )
+        .eq("chemical_id", chemicalId)
+        .eq("status", "confirmed")
+        .order("confirmed_at", { ascending: false })
+        .limit(5)
+
+      if (fallbackError) throw fallbackError
+
+      if (fallbackRates && fallbackRates.length > 0) {
+        setPrepGuideRows(
+          fallbackRates.map((item: any) => ({
+            id: item.id,
+            chemical_name: chemicalName,
+            preparation_rate: item.preparation_rate,
+            rate_unit: item.rate_unit,
+            concentration_percentage: item.concentration_percentage,
+            dilution_ratio: item.dilution_ratio,
+            application_method: item.application_method,
+            research_notes: item.research_notes,
+            location_name: item.location_name,
+            confirmed_at: item.confirmed_at || item.created_at,
+          })) as PreparationGuideRow[]
+        )
+        return
+      }
+
+      // Fallback to research staff preparation notes if no confirmed rates exist
       const { data: prepInfoData, error: prepError } = await supabase
         .from("chemical_preparation_info")
         .select("id, preparation_instructions, storage_instructions, safety_notes, evidence_image_url, created_at")
@@ -832,22 +893,20 @@ export function IssuanceConfirmation() {
 
       if (prepError) throw prepError
 
-      // Transform the data to match PreparationGuideRow interface
-      const transformedData = (prepInfoData || []).map((item: any) => ({
-        id: item.id,
-        chemical_name: chemicalName,
-        preparation_rate: null,
-        rate_unit: null,
-        concentration_percentage: null,
-        dilution_ratio: null,
-        application_method: null,
-        research_notes: `Instructions: ${item.preparation_instructions || ''}. Safety: ${item.safety_notes || ''}. Storage: ${item.storage_instructions || ''}`.trim(),
-        location_name: null,
-        confirmed_at: item.created_at,
-      }))
-
-      console.log("[v0] Loaded preparation info:", transformedData.length, "entries")
-      setPrepGuideRows(transformedData as PreparationGuideRow[])
+      setPrepGuideRows(
+        (prepInfoData || []).map((item: any) => ({
+          id: item.id,
+          chemical_name: chemicalName,
+          preparation_rate: null,
+          rate_unit: null,
+          concentration_percentage: null,
+          dilution_ratio: null,
+          application_method: null,
+          research_notes: `Instructions: ${item.preparation_instructions || ''}. Safety: ${item.safety_notes || ''}. Storage: ${item.storage_instructions || ''}`.trim(),
+          location_name: null,
+          confirmed_at: item.created_at,
+        })) as PreparationGuideRow[]
+      )
     } catch (error: any) {
       console.error("[v0] Failed to load preparation guide:", error)
       toast.error("Failed to load preparation guide", {
@@ -936,6 +995,17 @@ export function IssuanceConfirmation() {
               <div className="mt-2 p-2 bg-red-50 rounded text-sm">
                 <span className="font-medium text-red-700">Rejection Reason:</span>{" "}
                 <span className="text-red-600">{issuance.rejection_reason}</span>
+              </div>
+            )}
+            {onUseChemical && type === "received" && issuance.confirmation_status === "confirmed" && (
+              <div className="mt-4">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onUseChemical(issuance.issuance_id)}
+                >
+                  Use Chemical
+                </Button>
               </div>
             )}
           </div>

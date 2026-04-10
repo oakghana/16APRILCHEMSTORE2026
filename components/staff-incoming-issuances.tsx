@@ -25,7 +25,8 @@ export function StaffIncomingIssuances() {
           return
         }
 
-        const response = await fetch(`/api/issuance/incoming?userId=${user.id}&status=${activeTab}`)
+        const statusParam = activeTab === 'confirmed' ? 'received' : activeTab
+        const response = await fetch(`/api/issuance/incoming?userId=${user.id}&status=${statusParam}`)
         if (!response.ok) throw new Error('Failed to fetch')
 
         const data = await response.json()
@@ -47,7 +48,7 @@ export function StaffIncomingIssuances() {
   }
 
   const pendingCount = issuances?.staff_issuances?.filter((i: any) => i.status === 'pending').length || 0
-  const confirmedCount = issuances?.staff_issuances?.filter((i: any) => i.status === 'confirmed').length || 0
+  const confirmedCount = issuances?.staff_issuances?.filter((i: any) => i.status === 'received').length || 0
 
   return (
     <div className="w-full space-y-4">
@@ -136,7 +137,7 @@ export function StaffIncomingIssuances() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {issuances?.staff_issuances?.filter((i: any) => i.status === 'confirmed').map((issuance: any) => (
+                      {issuances?.staff_issuances?.filter((i: any) => i.status === 'received').map((issuance: any) => (
                         <TableRow key={issuance.id}>
                           <TableCell className="font-medium">{issuance.siv_number}</TableCell>
                           <TableCell>{issuance.chemical}</TableCell>

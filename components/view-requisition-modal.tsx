@@ -88,10 +88,10 @@ export function ViewRequisitionModal({
                   {requisition.requisition_items?.map((item: any, idx: number) => (
                     <tr key={item.id} className="border-t">
                       <td className="px-3 py-2">{idx + 1}</td>
-                      <td className="px-3 py-2">{item.chemicals?.name || 'Unknown'}</td>
-                      <td className="px-3 py-2">{item.quantity_figures || item.quantity_requested}</td>
+                      <td className="px-3 py-2">{item.chemical?.name || item.chemicals?.name || item.chemical_name || 'Unknown'}</td>
+                      <td className="px-3 py-2">{item.quantity_figures || item.quantity || item.quantity_required || item.quantity_requested}</td>
                       <td className="px-3 py-2 text-xs text-muted-foreground">
-                        {item.unit_type || item.chemicals?.measurement_unit}
+                        {item.unit_type || item.chemical?.measurement_unit || item.chemicals?.measurement_unit}
                       </td>
                     </tr>
                   ))}

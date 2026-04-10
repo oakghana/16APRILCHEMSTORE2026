@@ -124,6 +124,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const [activeTab, setActiveTab] = useState<string>("")
   const [preselectedRequisitionId, setPreselectedRequisitionId] = useState<number | undefined>(undefined)
   const [prePopulateIssuanceRequisition, setPrePopulateIssuanceRequisition] = useState<any>(null)
+  const [selectedUsageIssuanceId, setSelectedUsageIssuanceId] = useState<number | undefined>(undefined)
   const [selectedMetric, setSelectedMetric] = useState<string | null>(null)
   const [metricsDialogOpen, setMetricsDialogOpen] = useState(false)
   const [metricDetailsLoading, setMetricDetailsLoading] = useState(false)
@@ -410,7 +411,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isAnyStaffRole) {
-      return withNotificationsByDefault(["stock", "usage", "confirmations", "requisitions"])
+      return withNotificationsByDefault(["usage", "confirmations", "requisitions"])
     }
 
     return withNotificationsByDefault(["requisitions"])
@@ -439,6 +440,12 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       setActiveTab(visibleTabs[0] || "issuance")
     }
   }, [activeTab, visibleTabs])
+
+  useEffect(() => {
+    if (activeTab !== "usage") {
+      setSelectedUsageIssuanceId(undefined)
+    }
+  }, [activeTab])
 
   const mobilePrimaryTabs = useMemo(() => {
     const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "procurement", "analytics", "my-staff", "batch-inspection", "admin"]
@@ -709,7 +716,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Usage Tab */}
         <TabsContent value="usage" className="space-y-4">
           {isAnyStaffRole ? (
-            <ChemicalUsageTracker />
+            <ChemicalUsageTracker issuanceId={selectedUsageIssuanceId} />
           ) : canMonitorStaffUsage ? (
             <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
           ) : (
@@ -734,7 +741,10 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           {roleName?.includes("Inspection") ? (
             <InspectionTeamConfirmation />
           ) : (
-            <IssuanceConfirmation />
+            <IssuanceConfirmation onUseChemical={(issuanceId: number) => {
+              setSelectedUsageIssuanceId(issuanceId)
+              setActiveTab("usage")
+            }} />
           )}
         </TabsContent>
 
