@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer } from 'lucide-react';
 import { recordReceiptInTally } from '@/lib/tally-card-helper';
+import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers';
 
 interface Location {
   id: number;
@@ -128,24 +129,22 @@ export function StoreReceiptVoucherFormComponent() {
 
   const generateFormNumber = async () => {
     try {
-      const today = new Date().toISOString().split('T')[0].replace(/-/g, '');
-      
       const { data } = await supabase
         .from('store_receipt_vouchers')
         .select('voucher_number')
-        .ilike('voucher_number', `AV${today}%`)
+        .ilike('voucher_number', 'QCC-SRV-%')
         .order('created_at', { ascending: false })
         .limit(1);
 
-      const nextSeq = data?.length ? parseInt(data[0].voucher_number.slice(-4)) + 1 : 1;
-      const seqStr = nextSeq.toString().padStart(4, '0');
-      const num = `AV-${today}-${seqStr}`;
+      const latestVoucher = data?.[0]?.voucher_number || '';
+      const parsed = parseInt((latestVoucher.match(/QCC-SRV-(\d+)$/)?.[1] || '0'), 10);
+      const nextSeq = Number.isFinite(parsed) ? parsed + 1 : 1;
+      const num = formatDocumentNumber('SRV', nextSeq);
       setFormNumber(num);
       setFormData((prev) => ({ ...prev, voucher_number: num }));
     } catch (error) {
       console.error('Error generating form number:', error);
-      // Generate a fallback number
-      const fallbackNum = `AV-${Date.now()}`;
+      const fallbackNum = `QCC-SRV-${String(Date.now()).slice(-5)}`;
       setFormNumber(fallbackNum);
       setFormData((prev) => ({ ...prev, voucher_number: fallbackNum }));
     }
@@ -251,15 +250,19 @@ export function StoreReceiptVoucherFormComponent() {
       const user = stored ? JSON.parse(stored) : null;
       if (!user) throw new Error('User not found');
 
+      const transactionDate = new Date().toISOString().split('T')[0];
+      const storekeeperName = String(user.full_name || user.name || '').trim();
+      const provisionalVoucher = formatTemporaryDocumentNumber('SRV');
+
       const totalCedis = calculateTotal();
 
       const { data: insertedForm, error: formError } = await supabase
         .from('store_receipt_vouchers')
         .insert({
-          voucher_number: formData.voucher_number,
-          voucher_date: formData.voucher_date,
+          voucher_number: provisionalVoucher,
+          voucher_date: transactionDate,
           from_source: formData.from_source,
-          storekeeper_signature: formData.storekeeper_signature || null,
+          storekeeper_signature: storekeeperName || null,
           storekeeper_id: user.id,
           location_id: formData.receiving_location_id,
           status: formData.status,
@@ -279,6 +282,16 @@ export function StoreReceiptVoucherFormComponent() {
       }
 
       const voucherId = insertedForm[0].id;
+      const finalVoucherNumber = formatDocumentNumber('SRV', voucherId);
+
+      const { error: voucherNoUpdateError } = await supabase
+        .from('store_receipt_vouchers')
+        .update({ voucher_number: finalVoucherNumber })
+        .eq('id', voucherId);
+
+      if (voucherNoUpdateError) {
+        throw new Error(`Failed to finalize voucher number: ${voucherNoUpdateError.message}`);
+      }
 
       // Insert only valid items
       if (validItems.length > 0) {
@@ -386,7 +399,7 @@ export function StoreReceiptVoucherFormComponent() {
             chemical.id,
             formData.receiving_location_id!,
             item.quantity,
-            formData.voucher_number,
+            finalVoucherNumber,
             user.id,
             `Receipt from ${formData.from_source} - ${item.description}`
           );
@@ -408,9 +421,9 @@ export function StoreReceiptVoucherFormComponent() {
           recipient_id: user.id,
           notification_type_id: 'receipt_saved',
           title: 'Receipt Voucher Saved',
-          message: `Store Receipt Voucher ${formData.voucher_number} has been saved successfully${stockUpdatedCount > 0 ? ` and stock updated for ${stockUpdatedCount} item(s)` : ''}.`,
+          message: `Store Receipt Voucher ${finalVoucherNumber} has been saved successfully${stockUpdatedCount > 0 ? ` and stock updated for ${stockUpdatedCount} item(s)` : ''}.`,
           severity: 'INFO',
-          data: { voucher_id: voucherId, voucher_number: formData.voucher_number },
+          data: { voucher_id: voucherId, voucher_number: finalVoucherNumber },
         });
       } catch (notifError) {
         console.warn('Could not send notification:', notifError);
@@ -418,7 +431,7 @@ export function StoreReceiptVoucherFormComponent() {
       }
 
       // Show success message with stock update status
-      let successMessage = `Store Receipt Voucher ${formData.voucher_number} saved successfully.`;
+      let successMessage = `Store Receipt Voucher ${finalVoucherNumber} saved successfully.`;
       if (stockUpdateErrors.length > 0) {
         successMessage += ` Warning: Could not update stock for ${stockUpdateErrors.length} item(s).`;
       }

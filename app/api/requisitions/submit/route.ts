@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import {
+  formatDocumentNumber,
+  formatTemporaryDocumentNumber,
+  runWithConcurrentSaveGuard,
+} from '@/lib/document-identifiers'
+
+const inFlightRequisitionSaves = new Map<string, Promise<Response>>()
 
 // Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
@@ -19,50 +26,67 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // 1. Count existing requisitions for numbering
-    const { count } = await supabaseAdmin
-      .from('chemical_requisitions')
-      .select('id', { count: 'exact', head: true })
+    const saveKey = `${userId}:${header?.location_id || 'none'}:${JSON.stringify(items)}`
 
-    const requisitionNumber = `QC-REQ-${String((count || 0) + 1).padStart(5, '0')}`
+    return await runWithConcurrentSaveGuard(inFlightRequisitionSaves, saveKey, async () => {
+      // 1. Resolve requester details once so requester identity is always server-driven.
+      const { data: requester } = await supabaseAdmin
+        .from('qcc_users')
+        .select('id, full_name, name')
+        .eq('id', userId)
+        .maybeSingle()
 
-    // 2. Insert requisition header
-    const { data: requisition, error: reqError } = await supabaseAdmin
-      .from('chemical_requisitions')
-      .insert({
-        ...header,
-        requisition_number: requisitionNumber,
-        requested_by: userId,
-        status: 'pending', // Use 'pending' which matches the constraint check
-        requested_at: new Date().toISOString(),
-      })
-      .select()
-      .single()
+      const requesterName = String(requester?.full_name || requester?.name || '').trim()
+      const temporaryReqNo = formatTemporaryDocumentNumber('REQ')
 
-    if (reqError) throw reqError
-
-    // 3. Insert items
-    for (let i = 0; i < items.length; i++) {
-      const { error: itemError } = await supabaseAdmin
-        .from('requisition_items')
+      // 2. Insert requisition header
+      const { data: requisition, error: reqError } = await supabaseAdmin
+        .from('chemical_requisitions')
         .insert({
-          requisition_id: requisition.id,
-          item_number: i + 1,
-          chemical_id: parseInt(items[i].chemical_id),
-          quantity_figures: parseFloat(items[i].quantity),
-          works_order_no: items[i].works_order_no || null,
-          stock_on_hand: items[i].stock_on_hand ?? 0,
+          ...header,
+          requisition_number: temporaryReqNo,
+          officer_name: header?.officer_name || requesterName || null,
+          requested_by: userId,
+          status: 'pending',
+          requested_at: new Date().toISOString(),
         })
-      if (itemError) throw itemError
-    }
+        .select()
+        .single()
 
-    // 4. Route approvals via approval_queue — pass userId so we can look up submitter's role
-    await routeApprovals(supabaseAdmin, requisition.id, header.location_id, userId)
+      if (reqError) throw reqError
 
-    return NextResponse.json({ 
-      success: true, 
-      requisition_number: requisitionNumber,
-      requisition_id: requisition.id
+      const requisitionNumber = formatDocumentNumber('REQ', requisition.id)
+
+      const { error: reqNumberUpdateError } = await supabaseAdmin
+        .from('chemical_requisitions')
+        .update({ requisition_number: requisitionNumber })
+        .eq('id', requisition.id)
+
+      if (reqNumberUpdateError) throw reqNumberUpdateError
+
+      // 3. Insert items
+      for (let i = 0; i < items.length; i++) {
+        const { error: itemError } = await supabaseAdmin
+          .from('requisition_items')
+          .insert({
+            requisition_id: requisition.id,
+            item_number: i + 1,
+            chemical_id: parseInt(items[i].chemical_id),
+            quantity_figures: parseFloat(items[i].quantity),
+            works_order_no: items[i].works_order_no || null,
+            stock_on_hand: items[i].stock_on_hand ?? 0,
+          })
+        if (itemError) throw itemError
+      }
+
+      // 4. Route approvals via approval_queue — pass userId so we can look up submitter's role
+      await routeApprovals(supabaseAdmin, requisition.id, header.location_id, userId)
+
+      return NextResponse.json({
+        success: true,
+        requisition_number: requisitionNumber,
+        requisition_id: requisition.id,
+      })
     })
   } catch (error: any) {
     console.error('[requisitions/submit] Error:', error)

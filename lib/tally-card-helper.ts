@@ -83,15 +83,17 @@ export async function getOrCreateTallyCard(
       .single()
     
     if (insertError) {
-      console.error('[TallyCard] Error creating new card:', insertError)
-      return { card_id: null, error: insertError.message }
+      const errorMsg = insertError?.message || JSON.stringify(insertError) || 'Unknown error creating tally card'
+      console.error('[TallyCard] Error creating new card:', errorMsg)
+      return { card_id: null, error: errorMsg }
     }
     
     console.log('[TallyCard] Created new tally card:', newCard.id, 'for chemical:', chemical_id, 'at location:', location_id)
     return { card_id: newCard.id }
   } catch (err: any) {
-    console.error('[TallyCard] Unexpected error:', err)
-    return { card_id: null, error: err.message }
+    const errorMsg = err?.message || JSON.stringify(err) || 'Unexpected error'
+    console.error('[TallyCard] Unexpected error:', errorMsg)
+    return { card_id: null, error: errorMsg }
   }
 }
 

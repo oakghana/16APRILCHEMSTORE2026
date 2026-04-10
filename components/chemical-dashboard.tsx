@@ -40,6 +40,7 @@ const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-t
 const NotificationCenter = dynamic(() => import("@/components/notification-center").then(mod => ({ default: mod.NotificationCenter })), { loading: LoadingFallback, ssr: false })
 const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
 const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { loading: LoadingFallback, ssr: false })
+const ResearchStaffBatchPreparation = dynamic(() => import("@/components/research-staff-batch-preparation").then(mod => ({ default: mod.ResearchStaffBatchPreparation })), { loading: LoadingFallback, ssr: false })
 
 // Issuance and confirmation modules
 const IssuanceConfirmation = dynamic(() => import("@/components/issuance-confirmation").then(mod => ({ default: mod.IssuanceConfirmation })), { loading: LoadingFallback, ssr: false })
@@ -215,16 +216,24 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isHOHeadOfDepartment = user?.user_roles?.name?.toLowerCase().includes("head of department") || user?.user_roles?.name?.toLowerCase().includes("hod")
   const roleName = user?.user_roles?.name || ""
   const isRegionalStoreKeeperRole = roleName === "Regional Store Keeper"
+  const isRegionalManagerRole = roleName === "Regional Manager"
   const isDistrictOfficerRole = roleName === "District Officer"
   const isZonalOfficerRole = roleName === "Zonal Officer" || roleName === "Zonal Head"
   const isAuditInspectorRole = roleName === "Audit Inspector"
+  const isProcurementInspectorRole = roleName === "Procurement Inspector"
+  const isSecurityInspectorRole = roleName === "Security Inspector"
+  const isUserDepartmentInspectorRole = roleName === "User Department Inspector"
+  const isAnyBatchInspectorRole = isAuditInspectorRole || isProcurementInspectorRole || isSecurityInspectorRole || isUserDepartmentInspectorRole
   const isResearchStaffRole = roleName === "Research Staff" || roleName.toLowerCase().includes("research")
   const isHeadOfficeStaffRole = roleName === "Head Office Staff"
   const isRegionalStaffRole = roleName === "Regional Staff"
   const isDistrictStaffRole = roleName === "District Staff"
   const isAnyStaffRole = isHeadOfficeStaffRole || isRegionalStaffRole || isDistrictStaffRole
+  const fixedLocationAnalyticsScope = (isRegionalManagerRole || isDistrictOfficerRole || isZonalOfficerRole)
+    ? user?.location_id
+    : undefined
   const canMonitorStaffUsage = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeperRole || isHeadOfDepartment || isAdmin
-  const isApproverRole = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHeadOfDepartment || isDistrictOfficerRole || isZonalOfficerRole
+  const isApproverRole = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHeadOfDepartment || isRegionalManagerRole || isDistrictOfficerRole || isZonalOfficerRole
   const isStoreKeeperDashboardRole = isHeadOfficeStorekeeper || isRegionalStoreKeeperRole
   const canSendGlobalMessage = useMemo(() => {
     const roles = new Set([
@@ -262,7 +271,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [rolePermissions])
 
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
-  const canAccessBatchInspection = Boolean(isHOCentralKeeper)
+  const canAccessBatchInspection = isAnyBatchInspectorRole || isResearchStaffRole || isAdmin
   const canAccessAdminModules = isAdmin
   const canAccessStockIntelligence = useMemo(() => {
     const approverRoles = new Set([
@@ -327,7 +336,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           : Array.isArray(json)
             ? json
             : []
-        const unread = notifications.filter((n: any) => !n.is_read).length
+        const unread = notifications.filter((n: any) => n?.is_read === false).length
         setUnreadNotificationCount(unread)
       } catch {
         setUnreadNotificationCount(0)
@@ -372,12 +381,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "analytics"])
     }
 
+    if (isRegionalManagerRole) {
+      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff"])
+    }
+
     if (isHeadOfficeStorekeeper) {
       return withNotificationsByDefault(["issuance", "transfers", "requisitions", "keeper-requests", "procurement", "expiration", "batch-inspection", "analytics"])
     }
 
     if (isRegionalStoreKeeperRole) {
-      return withNotificationsByDefault(["issuance", "confirmations", "transfers", "requisitions", "analytics"])
+      return ["issuance", "confirmations", "transfers", "requisitions", "analytics"]
     }
 
     if (isDistrictOfficerRole) {
@@ -388,7 +401,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
       return ["notifications", "confirmations", "stock", "transfers", "approvals", "requisitions"]
     }
 
-    if (isAuditInspectorRole) {
+    if (isAnyBatchInspectorRole) {
       return withNotificationsByDefault(["batch-inspection", "requisitions"])
     }
 
@@ -406,11 +419,16 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     isHeadOfficeExecutive,
     isHeadOfficeAccountHead,
     isHeadOfDepartment,
+    isRegionalManagerRole,
     isHeadOfficeStorekeeper,
     isRegionalStoreKeeperRole,
     isDistrictOfficerRole,
     isZonalOfficerRole,
     isAuditInspectorRole,
+    isProcurementInspectorRole,
+    isSecurityInspectorRole,
+    isUserDepartmentInspectorRole,
+    isAnyBatchInspectorRole,
     isResearchStaffRole,
     isAnyStaffRole,
     isHOCentralKeeperRole,
@@ -693,7 +711,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           {isAnyStaffRole ? (
             <ChemicalUsageTracker />
           ) : canMonitorStaffUsage ? (
-            <ModernStaffUsageDashboard />
+            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
           ) : (
             <div className="text-center p-8 text-gray-500">
               You don&apos;t have access to this section
@@ -726,7 +744,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
             <CentralKeeperTransferPage />
           ) : isRegionalStoreKeeperRole ? (
             <RegionalStockTransfer />
-          ) : isHeadOfficeExecutive || isHeadOfficeAccountHead || isDistrictOfficerRole || isZonalOfficerRole ? (
+          ) : isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalManagerRole || isDistrictOfficerRole || isZonalOfficerRole ? (
             <InterTransferWorkflow />
           ) : (
             <div className="text-center p-8 text-gray-500">
@@ -761,7 +779,13 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Batch Inspection Tab */}
         {canAccessBatchInspection && (
           <TabsContent value="batch-inspection" className="space-y-4">
-            {isResearchStaffRole ? <ResearchStaffBatchView /> : isAuditInspectorRole ? <InspectionTeamConfirmation /> : <BatchInspectionRequest />}
+            {isResearchStaffRole ? (
+              <ResearchStaffBatchPreparation />
+            ) : isAnyBatchInspectorRole ? (
+              <InspectionTeamConfirmation />
+            ) : (
+              <BatchInspectionRequest />
+            )}
           </TabsContent>
         )}
 
@@ -794,7 +818,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
 
         {/* Analytics Tab */}
         <TabsContent value="analytics" className="space-y-4">
-          {isHeadOfDepartment ? <ModernStaffUsageDashboard /> : <AnalyticsDashboard />}
+          {isHeadOfDepartment ? (
+            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
+          ) : (
+            <AnalyticsDashboard fixedLocationId={fixedLocationAnalyticsScope} />
+          )}
         </TabsContent>
 
         {/* My Staff Tab */}
@@ -802,7 +830,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           <div className="rounded-lg border p-4 bg-card">
             <h3 className="text-lg font-semibold mb-3">My Staff</h3>
             <div className="grid grid-cols-1 gap-4">
-              <ModernStaffUsageDashboard />
+              <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
               <UserManagement staffMode />
             </div>
           </div>

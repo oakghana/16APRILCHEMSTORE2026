@@ -11,7 +11,7 @@ function getSupabaseAdmin() {
 export async function POST(req: Request) {
   const supabaseAdmin = getSupabaseAdmin()
   try {
-    const { userId, regionId } = await req.json()
+    const { userId } = await req.json()
 
     if (!userId) {
       return NextResponse.json({ error: 'User ID required' }, { status: 400 })
@@ -19,15 +19,15 @@ export async function POST(req: Request) {
 
     console.log('[v0] Fetching restock requests for RM userId:', userId)
 
-    // Fetch restock requests where the user is the regional_manager_id and status is pending
-    let query = supabaseAdmin
+    // Fetch restock requests where the user is the regional_manager_id and status is pending.
+    // Keep selects relationship-safe and resolve region names in a second query.
+    const query = supabaseAdmin
       .from('stock_restock_requests')
       .select(`
         *,
         requesting_officer:requesting_officer_id(full_name),
         requesting_location:requesting_location_id(name, type, region_id),
-        chemical:chemical_id(name, measurement_unit),
-        region:requesting_location!inner(qcc_regions(name))
+        chemical:chemical_id(name, measurement_unit)
       `)
       .eq('regional_manager_id', userId)
       .eq('regional_status', 'pending')
@@ -42,6 +42,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
+    const regionIds = Array.from(
+      new Set(
+        (restockRequests || [])
+          .map((row: any) => Number(row?.requesting_location?.region_id || 0))
+          .filter((id: number) => id > 0)
+      )
+    )
+
+    let regionNameById = new Map<number, string>()
+    if (regionIds.length > 0) {
+      const { data: regions, error: regionError } = await supabaseAdmin
+        .from('qcc_regions')
+        .select('id, name')
+        .in('id', regionIds)
+
+      if (regionError) {
+        console.error('[v0] Error fetching region names for restock requests:', regionError)
+      } else {
+        regionNameById = new Map((regions || []).map((region: any) => [Number(region.id), String(region.name || 'Unknown')]))
+      }
+    }
+
     // Transform the data to match frontend expectations
     const transformed = (restockRequests || []).map((r: any) => ({
       ...r,
@@ -52,7 +74,7 @@ export async function POST(req: Request) {
       requester_role: 'District Officer', // We know restock requests come from district
       location_name: r.requesting_location?.name || 'Unknown',
       location_type: r.requesting_location?.type || '',
-      region_name: r.requesting_location?.qcc_regions?.name || 'Unknown',
+      region_name: regionNameById.get(Number(r.requesting_location?.region_id || 0)) || 'Unknown',
       requester_location_id: r.requesting_location_id,
       chemical_name: r.chemical?.name || 'Unknown',
       status: r.regional_status || 'pending',

@@ -24,6 +24,7 @@ import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloa
 import { getChemicalRates, formatCurrencyNumber } from "@/lib/chemical-rate-lookup"
 import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
 import { recordIssuanceInTally, recordReceiptInTally } from "@/lib/tally-card-helper"
+import { formatDocumentNumber, formatTemporaryDocumentNumber } from "@/lib/document-identifiers"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -466,6 +467,16 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     }
   }, [userLocationId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Auto-fill receipt identity fields for new receipts.
+  useEffect(() => {
+    if (!showReceiptDialog || editingReceiptId) return
+    const today = new Date().toISOString().split('T')[0]
+    setReceiptDate(today)
+    setReceiptStorekeeperSig((user?.full_name || (user as any)?.name || '').trim())
+    setReceiptVoucherNo('Auto-generated')
+    setReceiptBatchNumber('Auto-generated')
+  }, [showReceiptDialog, editingReceiptId, user?.full_name, user])
+
   // ── Load records filtered by location ──
   const loadRecords = useCallback(async () => {
     const supabase = createClient()
@@ -633,6 +644,25 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     loadReferenceData()
     loadRecords()
   }, [loadReferenceData, loadRecords])
+
+  useEffect(() => {
+    if (!showIssueDialog || isPrePopulated) return
+    if (!sivNumber) setSivNumber(formatTemporaryDocumentNumber('SIV'))
+    if (!requisitionNo) setRequisitionNo(formatTemporaryDocumentNumber('REQ'))
+  }, [showIssueDialog, isPrePopulated, sivNumber, requisitionNo])
+
+  useEffect(() => {
+    if (!showIssueDialog) return
+
+    const issuerName = String(user?.full_name || (user as any)?.name || '').trim()
+    if (issuerName && !storekeeperSig) {
+      setStorekeeperSig(issuerName)
+    }
+
+    if (!dateReceived) {
+      setDateReceived(issueDate || new Date().toISOString().split('T')[0])
+    }
+  }, [showIssueDialog, user, user?.full_name, storekeeperSig, dateReceived, issueDate])
 
   // Group records by batch/requisition number whenever data changes
   useEffect(() => {
@@ -870,8 +900,8 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   }
 
 const resetIssueForm = () => {
-setSivNumber(""); setDepartment(""); setIssueTo(""); setRequisitionNo("")
-setStorekeeperSig(""); setSupervisingSig(""); setReceivedBy(""); setDateReceived("")
+setSivNumber(formatTemporaryDocumentNumber('SIV')); setDepartment(""); setIssueTo(""); setRequisitionNo(formatTemporaryDocumentNumber('REQ'))
+setStorekeeperSig(String(user?.full_name || (user as any)?.name || "").trim()); setSupervisingSig(""); setReceivedBy(""); setDateReceived(new Date().toISOString().split("T")[0])
 setStation(""); setFromLocationId(null); setToLocationId(null)
 setIsPrePopulated(false) // Unlock fields when form is reset
 setVoucherRows([emptyRow()])
@@ -902,11 +932,6 @@ setVoucherRows([emptyRow()])
       toast.error("Select a supplier")
       return 
     }
-    if (!receiptBatchNumber) { 
-      toast.error("Enter batch number")
-      return 
-    }
-
     setSubmitting(true)
     const supabase = createClient()
 
@@ -916,15 +941,22 @@ setVoucherRows([emptyRow()])
         throw new Error("User session not available. Please refresh and try again.")
       }
 
+      const storekeeperName = String(user.full_name || (user as any).name || receiptStorekeeperSig || 'System User').trim()
+      const transactionDate = new Date().toISOString().split('T')[0]
+
       if (editingReceiptId) {
         // ── UPDATE existing receipt - now support multiple items ──
         console.log('[v0] Updating receipt', editingReceiptId, 'with', activeRows.length, 'items')
+        const stableBatchNumber = (receiptBatchNumber || '').trim()
+        if (!stableBatchNumber || stableBatchNumber === 'Auto-generated') {
+          throw new Error('Existing receipt is missing batch number; cannot update safely.')
+        }
         
         // First, delete old receipt entries for this receipt
         const { error: deleteError } = await supabase
           .from("chemical_receipts")
           .delete()
-          .eq("batch_number", receiptBatchNumber)
+          .eq("batch_number", stableBatchNumber)
           .eq("receipt_date", receiptDate)
         
         if (deleteError) {
@@ -939,10 +971,10 @@ setVoucherRows([emptyRow()])
           supplier_id: receiptSupplierId,
           number_of_units: r.quantity,
           unit_price: r.rate,
-          batch_number: receiptBatchNumber,
+          batch_number: stableBatchNumber,
           expiry_date: receiptExpiryDate || null,
-          receipt_date: receiptDate,
-          notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
+          receipt_date: transactionDate,
+          notes: `Voucher: ${receiptVoucherNo}. Batch: ${stableBatchNumber}. Storekeeper: ${storekeeperName}.`,
           is_deactivated: false,
           received_by: user.id,
         }))
@@ -963,26 +995,53 @@ setVoucherRows([emptyRow()])
         setEditingReceiptId(null)
       } else {
         // ── INSERT new receipts ──
+        const provisionalVoucher = formatTemporaryDocumentNumber('SRV')
+        const provisionalBatch = formatTemporaryDocumentNumber('BAT')
+
         const inserts = activeRows.map((r) => ({
           chemical_id: r.chemical_id,
           location_id: receiptLocationId,
           supplier_id: receiptSupplierId,
           number_of_units: r.quantity,
           unit_price: r.rate,
-          batch_number: receiptBatchNumber,
+          batch_number: provisionalBatch,
           expiry_date: receiptExpiryDate || null,
-          receipt_date: receiptDate,
-          notes: `Voucher: ${receiptVoucherNo}. Batch: ${receiptBatchNumber}. Storekeeper: ${receiptStorekeeperSig}.`,
+          receipt_date: transactionDate,
+          notes: `Voucher: ${provisionalVoucher}. Batch: ${provisionalBatch}. Storekeeper: ${storekeeperName}.`,
           is_deactivated: false,
           received_by: user.id,
         }))
 
-        const { error } = await supabase.from("chemical_receipts").insert(inserts)
+        const { data: insertedRows, error } = await supabase
+          .from("chemical_receipts")
+          .insert(inserts)
+          .select('id')
+
         if (error) {
           console.error('[v0] Supabase insert error:', error)
           console.error('[v0] Error code:', error.code)
           console.error('[v0] Tried to insert:', inserts)
           throw error
+        }
+
+        if (!insertedRows || insertedRows.length === 0) {
+          throw new Error('Failed to create receipt rows')
+        }
+
+        const receiptSequence = Math.min(...insertedRows.map((row: any) => Number(row.id)).filter((id: number) => Number.isFinite(id)))
+        const finalVoucherNumber = formatDocumentNumber('SRV', receiptSequence)
+        const finalBatchNumber = formatDocumentNumber('BAT', receiptSequence)
+
+        const { error: updateNumbersError } = await supabase
+          .from('chemical_receipts')
+          .update({
+            batch_number: finalBatchNumber,
+            notes: `Voucher: ${finalVoucherNumber}. Batch: ${finalBatchNumber}. Storekeeper: ${storekeeperName}.`,
+          })
+          .in('id', insertedRows.map((row: any) => row.id))
+
+        if (updateNumbersError) {
+          throw updateNumbersError
         }
 
         // Also create transaction records for audit trail
@@ -992,7 +1051,7 @@ setVoucherRows([emptyRow()])
           user_id: user.id,
           type: "receipt",
           quantity: r.quantity,
-          remarks: `Received from ${receiptSupplierId} - Batch: ${receiptBatchNumber}`,
+          remarks: `Received from ${receiptSupplierId} - Batch: ${finalBatchNumber}`,
         }))
 
         const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
@@ -1006,9 +1065,9 @@ setVoucherRows([emptyRow()])
             row.chemical_id!,
             receiptLocationId!,
             row.quantity,
-            receiptVoucherNo || receiptBatchNumber || `REC-${Date.now()}`,
+            finalVoucherNumber,
             user.id,
-            `Received from supplier - ${row.chemical_name || 'chemical'} - Batch: ${receiptBatchNumber}`
+            `Received from supplier - ${row.chemical_name || 'chemical'} - Batch: ${finalBatchNumber}`
           )
           
           if (tallyResult.success) {
@@ -1018,7 +1077,7 @@ setVoucherRows([emptyRow()])
           }
         }
         
-        toast.success("Store Receipt Voucher saved successfully")
+        toast.success(`Store Receipt Voucher saved successfully (${finalVoucherNumber})`)
       }
       setShowReceiptDialog(false)
       resetReceiptForm()
@@ -1094,12 +1153,14 @@ setVoucherRows([emptyRow()])
 
     // Load issuance data into form for editing
     setEditingIssuanceId(issuance.id)
-    setSivNumber(issuance.requisition_number || "")
+    setSivNumber(issuance.waybill_number || "")
     setDepartment(issuance.purpose || "")
     setIssueTo(String(issuance.issued_to || ""))
     setToLocationId(issuance.to_location_id ?? null)
     setFromLocationId(issuance.from_location_id ?? null)
     setIssueDate(issuance.issuance_date || new Date().toISOString().split("T")[0])
+    setDateReceived(issuance.issuance_date || new Date().toISOString().split("T")[0])
+    setStorekeeperSig(String(user?.full_name || (user as any)?.name || "").trim())
     setRequisitionNo(issuance.requisition_number || "")
 
     // Load voucher rows
@@ -1843,6 +1904,7 @@ setVoucherRows([emptyRow()])
           }`}
         >
           <DialogHeader>
+            <DialogTitle className="sr-only">Store Issue Voucher Dialog</DialogTitle>
             <div className="flex items-center justify-between border-b pb-3">
               <div className="text-center flex-1">
                 <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -1866,11 +1928,25 @@ setVoucherRows([emptyRow()])
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">QCC SL No. (SIV Number)</Label>
-                <Input placeholder="e.g. 0011001" value={sivNumber} onChange={(e) => setSivNumber(e.target.value)} className="mt-1" />
+                <Input
+                  placeholder="Auto-generated on save"
+                  value={sivNumber}
+                  className="mt-1 bg-muted cursor-not-allowed"
+                  readOnly
+                  disabled
+                />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Issue Date</Label>
-                <Input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="mt-1" />
+                <Input
+                  type="date"
+                  value={issueDate}
+                  onChange={(e) => {
+                    setIssueDate(e.target.value)
+                    setDateReceived(e.target.value)
+                  }}
+                  className="mt-1"
+                />
               </div>
             </div>
 
@@ -1918,7 +1994,13 @@ setVoucherRows([emptyRow()])
               </div>
               <div>
 <Label className="text-xs font-semibold uppercase tracking-wide">Requisition No. *</Label>
-<Input placeholder="Requisition number" value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} className={`mt-1 ${isPrePopulated ? 'bg-muted cursor-not-allowed' : ''}`} readOnly={isPrePopulated} />
+<Input
+  placeholder="Auto-generated on save"
+  value={requisitionNo}
+  className="mt-1 bg-muted cursor-not-allowed"
+  readOnly
+  disabled
+/>
               </div>
             </div>
 
@@ -2134,6 +2216,7 @@ setVoucherRows([emptyRow()])
           }`}
         >
           <DialogHeader>
+            <DialogTitle className="sr-only">Store Receipt Voucher Dialog</DialogTitle>
             <div className="flex items-center justify-between border-b pb-3">
               <div className="text-center flex-1">
                 <p className="font-bold text-base uppercase">Quality Control Company Ltd (COCOBOD)</p>
@@ -2157,20 +2240,41 @@ setVoucherRows([emptyRow()])
             {/* Row 1: Voucher No + Date */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Voucher No. (AV Number)</Label>
-                <Input placeholder="e.g. AV0009901" value={receiptVoucherNo} onChange={(e) => setReceiptVoucherNo(e.target.value)} className="mt-1" />
+                <Label className="text-xs font-semibold uppercase tracking-wide">Voucher No. (SRV Number)</Label>
+                <Input
+                  placeholder="Auto-generated on save"
+                  value={receiptVoucherNo}
+                  onChange={(e) => setReceiptVoucherNo(e.target.value)}
+                  className="mt-1"
+                  readOnly={!editingReceiptId}
+                  disabled={!editingReceiptId}
+                />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Receipt Date</Label>
-                <Input type="date" value={receiptDate} onChange={(e) => setReceiptDate(e.target.value)} className="mt-1" />
+                <Input
+                  type="date"
+                  value={receiptDate}
+                  onChange={(e) => setReceiptDate(e.target.value)}
+                  className="mt-1"
+                  readOnly={!editingReceiptId}
+                  disabled={!editingReceiptId}
+                />
               </div>
             </div>
 
             {/* Row 1B: Batch Number + Expiry Date */}
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Batch Number *</Label>
-                <Input placeholder="e.g. BATCH-001" value={receiptBatchNumber} onChange={(e) => setReceiptBatchNumber(e.target.value)} className="mt-1" required />
+                <Label className="text-xs font-semibold uppercase tracking-wide">Batch Number</Label>
+                <Input
+                  placeholder="Auto-generated on save"
+                  value={receiptBatchNumber}
+                  onChange={(e) => setReceiptBatchNumber(e.target.value)}
+                  className="mt-1"
+                  readOnly={!editingReceiptId}
+                  disabled={!editingReceiptId}
+                />
               </div>
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Expiry Date</Label>
@@ -2299,7 +2403,10 @@ setVoucherRows([emptyRow()])
               <div>
                 <Label className="text-xs font-semibold uppercase tracking-wide">Signature of Storekeeper</Label>
                 <Input placeholder="Name &amp; signature" value={receiptStorekeeperSig}
-                  onChange={(e) => setReceiptStorekeeperSig(e.target.value)} className="mt-1" />
+                  onChange={(e) => setReceiptStorekeeperSig(e.target.value)} className="mt-1"
+                  readOnly={!editingReceiptId}
+                  disabled={!editingReceiptId}
+                />
               </div>
               <div className="flex items-end">
                 <p className="text-sm text-muted-foreground">
@@ -2325,6 +2432,7 @@ setVoucherRows([emptyRow()])
       <Dialog open={showReturnDialog} onOpenChange={setShowReturnDialog}>
         <DialogContent className="max-w-6xl w-full max-h-[95vh] overflow-y-auto">
           <DialogHeader>
+            <DialogTitle className="sr-only">Material Return Book Dialog</DialogTitle>
             <div className="text-center border-b pb-3">
               <p className="font-bold text-base uppercase">Quality Control Division (Ghana Cocoa Board)</p>
               <p className="font-semibold text-sm uppercase">Material Return Book</p>

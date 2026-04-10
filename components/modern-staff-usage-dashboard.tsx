@@ -104,7 +104,7 @@ function normalizeString(value: string | null | undefined) {
   return (value || '').trim() || 'Unassigned'
 }
 
-export function ModernStaffUsageDashboard() {
+export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId?: number | null } = {}) {
   const { toast } = useToast()
   const supabase = createClient()
 
@@ -114,6 +114,7 @@ export function ModernStaffUsageDashboard() {
   const [selectedPeriod, setSelectedPeriod] = useState<PeriodKey>('7d')
   const [selectedDepartment, setSelectedDepartment] = useState('all')
   const [selectedLocation, setSelectedLocation] = useState('all')
+  const hasFixedLocationScope = fixedLocationId != null
 
   const [departments, setDepartments] = useState<string[]>([])
   const [locations, setLocations] = useState<Array<{ id: number; name: string }>>([])
@@ -123,6 +124,12 @@ export function ModernStaffUsageDashboard() {
     const found = locations.find((loc) => String(loc.id) === selectedLocation)
     return found?.name || 'Selected Location'
   }, [selectedLocation, locations])
+
+  useEffect(() => {
+    if (fixedLocationId != null) {
+      setSelectedLocation(String(fixedLocationId))
+    }
+  }, [fixedLocationId])
 
   useEffect(() => {
     const loadFilters = async () => {
@@ -139,15 +146,19 @@ export function ModernStaffUsageDashboard() {
           .filter((dept) => Boolean(dept))
           .sort((a, b) => a.localeCompare(b))
 
+        const scopedLocations = fixedLocationId != null
+          ? (locationRows || []).filter((loc: any) => Number(loc.id) === Number(fixedLocationId))
+          : (locationRows || [])
+
         setDepartments(deptList)
-        setLocations(locationRows || [])
+        setLocations(scopedLocations)
       } catch (error) {
         console.error('Error loading analytics filters:', error)
       }
     }
 
     void loadFilters()
-  }, [supabase])
+  }, [supabase, fixedLocationId])
 
   useEffect(() => {
     const loadMetrics = async () => {
@@ -485,12 +496,12 @@ export function ModernStaffUsageDashboard() {
           </SelectContent>
         </Select>
 
-        <Select value={selectedLocation} onValueChange={setSelectedLocation}>
+        <Select value={selectedLocation} onValueChange={setSelectedLocation} disabled={hasFixedLocationScope}>
           <SelectTrigger className="w-56">
             <SelectValue placeholder="All Locations" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Locations</SelectItem>
+            {!hasFixedLocationScope && <SelectItem value="all">All Locations</SelectItem>}
             {locations.map((loc) => (
               <SelectItem key={loc.id} value={String(loc.id)}>
                 {loc.name}

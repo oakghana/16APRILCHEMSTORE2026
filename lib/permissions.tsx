@@ -122,7 +122,16 @@ export class PermissionChecker {
       case "audit-logs":
         return ["Admin", "Security Officer"].includes(this.user.user_roles.name)
       case "batch-inspection":
-        return ["Head Office Central Stores Keeper", "Security Officer"].includes(this.user.user_roles.name)
+        return [
+          "Head Office Central Stores Keeper",
+          "Security Officer",
+          "Audit Inspector",
+          "Procurement Inspector",
+          "Security Inspector",
+          "User Department Inspector",
+          "Research Staff",
+          "Admin"
+        ].includes(this.user.user_roles.name)
       case "preparation-rates":
         return ["Head Office Central Stores Keeper", "Head Office Executive", "Admin"].includes(this.user.user_roles.name)
       case "requisitions":

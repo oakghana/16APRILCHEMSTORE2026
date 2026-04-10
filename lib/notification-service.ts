@@ -435,7 +435,7 @@ export class NotificationService {
   // Subscribe to real-time notifications
   subscribeToNotifications(callback: (notification: Notification) => void): () => void {
     const channel = this.supabase
-      .channel("notifications")
+      .channel("notifications-and-auth-notifications")
       .on(
         "postgres_changes",
         {
@@ -445,6 +445,20 @@ export class NotificationService {
         },
         (payload) => {
           callback(payload.new as Notification)
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "authorization_notifications",
+        },
+        (payload: any) => {
+          const row = payload.new
+          const userId = this.getCurrentQccUserId()
+          if (!userId || Number(row?.user_id) !== userId) return
+          callback(this.mapAuthNotificationToNotification(row))
         },
       )
       .subscribe()

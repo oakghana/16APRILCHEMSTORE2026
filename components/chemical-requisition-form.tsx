@@ -420,6 +420,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setIsEditItemsLoading(true)
     setEditModalOpen(true) // Open modal before fetching items
     
+    // Ensure chemicals are loaded for the dropdown
+    if (chemicals.length === 0) {
+      await fetchChemicalsWithStock(user?.location_id || null)
+    }
+    
     // Fetch existing items for this requisition
     try {
       const { data: existingItems, error } = await supabase
@@ -428,7 +433,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           id,
           chemical_id,
           quantity_figures,
-          quantity_required,
+          quantity_words,
           description,
           works_order_no,
           chemical:chemical_id(id, name, measurement_unit)
@@ -436,14 +441,15 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         .eq('requisition_id', req.id)
       
       if (error) {
-        console.error('Error fetching items:', error)
-        toast.error('Failed to load requisition items: ' + error.message)
+        const errorMsg = error?.message || JSON.stringify(error) || 'Unknown error fetching items'
+        console.error('Error fetching items:', errorMsg)
+        toast.error('Failed to load requisition items: ' + errorMsg)
         return
       }
       
       const mappedItems = (existingItems || []).map((it: any) => ({
-        chemical_id: String(it.chemical_id),
-        quantity: String(it.quantity_figures ?? it.quantity_required ?? 0),
+        chemical_id: String(it.chemical_id ?? it.chemical?.id ?? ''),
+        quantity: String(it.quantity_figures ?? it.quantity_required_figures ?? it.quantity_required ?? 0),
         unit_type: '',
         works_order_no: it.works_order_no || '',
         chemical_name: it.chemical?.name || `Chemical ${it.chemical_id}`,
@@ -567,7 +573,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           chemical_id,
           quantity_figures,
           description,
-          chemicals(id, name, measurement_unit)
+          chemical:chemical_id(id, name, measurement_unit)
         `)
         .eq('requisition_id', req.id)
 
@@ -580,9 +586,9 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         ? items.map((item: any, idx: number) => `
             <tr>
               <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${idx + 1}</td>
-              <td style="padding: 10px; border: 1px solid #ddd;">${item.chemicals?.name || item.description || 'Unknown Chemical'}</td>
-              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.quantity_figures || 0}</td>
-              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.chemicals?.measurement_unit || 'Units'}</td>
+              <td style="padding: 10px; border: 1px solid #ddd;">${item.chemical?.name || item.chemicals?.name || item.description || 'Unknown Chemical'}</td>
+              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.quantity_figures || item.quantity_required || item.quantity_required_figures || 0}</td>
+              <td style="padding: 10px; border: 1px solid #ddd; text-align: center;">${item.chemical?.measurement_unit || item.chemicals?.measurement_unit || 'Units'}</td>
             </tr>
           `).join('')
         : `<tr><td colspan="4" style="padding: 10px; border: 1px solid #ddd; text-align: center; color: #666;">No items found</td></tr>`
@@ -1288,7 +1294,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                 </div>
               )}
               {editItems.map((item, idx) => {
-                const selectedChem = chemicals.find(c => String(c.id) === item.chemical_id)
+                const selectedChem = chemicals.find(c => String(c.id) === String(item.chemical_id))
                 const selectedChemicalLabel = selectedChem
                   ? `${selectedChem.name} (Stock: ${selectedChem.stock} ${selectedChem.measurement_unit})`
                   : item.chemical_name
@@ -1299,7 +1305,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     <div className="flex-1 space-y-1">
                       <Label className="text-xs text-muted-foreground">Chemical</Label>
                       <Select
-                        value={item.chemical_id}
+                        value={String(item.chemical_id)}
                         onValueChange={(v) => {
                           const updated = [...editItems]
                           updated[idx].chemical_id = v
@@ -1313,11 +1319,17 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                           {!selectedChem && item.chemical_id && selectedChemicalLabel && (
                             <SelectItem value={item.chemical_id}>{selectedChemicalLabel}</SelectItem>
                           )}
-                          {chemicals.map(c => (
-                            <SelectItem key={c.id} value={String(c.id)}>
-                              {c.name} (Stock: {c.stock} {c.measurement_unit})
-                            </SelectItem>
-                          ))}
+                          {chemicals.length > 0 ? (
+                            chemicals.map(c => (
+                              <SelectItem key={c.id} value={String(c.id)}>
+                                {c.name} (Stock: {c.stock} {c.measurement_unit})
+                              </SelectItem>
+                            ))
+                          ) : (
+                            <div className="px-2 py-1.5 text-xs text-muted-foreground text-center pointer-events-none">
+                              No chemicals available - Please wait for chemicals to load
+                            </div>
+                          )}
                         </SelectContent>
                       </Select>
                     </div>

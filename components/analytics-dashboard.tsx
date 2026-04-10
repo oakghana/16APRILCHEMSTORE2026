@@ -212,7 +212,7 @@ const tooltipStyle = {
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
-export function AnalyticsDashboard() {
+export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: number | null } = {}) {
   const ALL_LOCATIONS = 'all_locations'
   const ALL_CHEMICALS = 'all_chemicals'
   const [analytics, setAnalytics] = useState<Analytics | null>(null)
@@ -230,6 +230,7 @@ export function AnalyticsDashboard() {
   const [reportSortDirection, setReportSortDirection] = useState<'asc' | 'desc'>('desc')
   const [currentUser, setCurrentUser] = useState<any>(null)
   const printRef = useRef<HTMLDivElement>(null)
+  const hasFixedLocationScope = fixedLocationId != null
 
   // Load current user from localStorage
   useEffect(() => {
@@ -240,6 +241,12 @@ export function AnalyticsDashboard() {
       if (user) setCurrentUser(JSON.parse(user))
     } catch { /* ignore */ }
   }, [])
+
+  useEffect(() => {
+    if (fixedLocationId != null) {
+      setLocationFilter(String(fixedLocationId))
+    }
+  }, [fixedLocationId])
 
   const fetchAnalytics = useCallback(async () => {
     setLoading(true)
@@ -773,13 +780,13 @@ export function AnalyticsDashboard() {
           />
         </div>
 
-        <Select value={locationFilter} onValueChange={setLocationFilter}>
+        <Select value={locationFilter} onValueChange={setLocationFilter} disabled={hasFixedLocationScope}>
           <SelectTrigger className="h-9 w-[170px] text-sm">
             <MapPin className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
             <SelectValue placeholder="All Locations" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL_LOCATIONS}>All Locations</SelectItem>
+            {!hasFixedLocationScope && <SelectItem value={ALL_LOCATIONS}>All Locations</SelectItem>}
             {(analytics.allLocations || []).map((loc: any) => (
               <SelectItem key={loc.id} value={String(loc.id)}>{loc.name}</SelectItem>
             ))}

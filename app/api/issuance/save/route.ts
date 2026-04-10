@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers'
 
 function getAdmin() {
   return createClient(
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
     }
 
     const timestamp = new Date().toISOString()
-    const issueDate_formatted = issueDate || timestamp.split('T')[0]
+    const issueDate_formatted = timestamp.split('T')[0]
 
     // ===== STEP 1: DETERMINE SOURCE STORE =====
     // For Head Office issuances, the source is always Head Office-Nsawam Stores
@@ -74,6 +75,20 @@ export async function POST(req: Request) {
     // ===== STEP 2: DETERMINE DESTINATION (receiver) =====
     // If issuing to a staff member, we track their stock separately
     // Otherwise, track at location level
+    let resolvedIssuedToName = issuedToName || ''
+    let resolvedIssuedToTitle = issuedToTitle || ''
+
+    if (issuedToUserId && (!resolvedIssuedToName || !resolvedIssuedToTitle)) {
+      const { data: issueToUser } = await supabase
+        .from('qcc_users')
+        .select('full_name, name, user_roles(name)')
+        .eq('id', issuedToUserId)
+        .maybeSingle()
+
+      resolvedIssuedToName = resolvedIssuedToName || issueToUser?.full_name || issueToUser?.name || ''
+      resolvedIssuedToTitle = resolvedIssuedToTitle || issueToUser?.user_roles?.name || ''
+    }
+
     const chemicalIds = items.map(it => it.chemical_id).filter(Boolean)
     const totalGhc = items.reduce((s: number, it: any) => s + (it.issued_qty * it.rate_ghc), 0)
 
@@ -91,30 +106,22 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!voucherNum) {
-      const prefix = 'IV'
-      const { data: latest } = await supabase
-        .from('store_issue_vouchers_new')
-        .select('voucher_number')
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      const lastNum = latest?.voucher_number ? parseInt(latest.voucher_number.split('-').pop() || '0', 10) : 0
-      voucherNum = `${prefix}-${lastNum + 1}`
+    const isAutoVoucherNumber = !voucherNum
+    if (isAutoVoucherNumber) {
+      voucherNum = formatTemporaryDocumentNumber('SIV')
     }
 
-    // ===== STEP 4-8: PARALLEL OPERATIONS =====
+    // ===== STEP 4: INSERT VOUCHER FIRST (for deterministic QCC-SIV numbering) =====
     const timestamp_iso = timestamp
 
-    // 4. Insert voucher
-    const insertVoucher = supabase
+    const { data: voucher, error: vErr } = await supabase
       .from('store_issue_vouchers_new')
       .insert({
         voucher_number: voucherNum,
         requisition_id: requisitionId || null,
         department: department || '',
-        issue_to: issuedToName || '',
-        receiver_title: issuedToTitle || '',
+        issue_to: resolvedIssuedToName,
+        receiver_title: resolvedIssuedToTitle,
         station: `${issuingLocationName || ''} (From: ${sourceStoreName})`,
         issued_by: issuedByUserId || null,
         issued_at: timestamp_iso,
@@ -126,8 +133,38 @@ export async function POST(req: Request) {
       .select()
       .single()
 
+    if (vErr || !voucher) {
+      if ((vErr as any)?.code === '23505' && requisitionId) {
+        const { data: existingAfterConflict } = await supabase
+          .from('store_issue_vouchers_new')
+          .select('voucher_number')
+          .eq('requisition_id', requisitionId)
+          .maybeSingle()
+
+        if (existingAfterConflict?.voucher_number) {
+          return NextResponse.json({ voucher_number: existingAfterConflict.voucher_number, already_issued: true })
+        }
+      }
+      console.error('[v0] Insert voucher error:', { vErr })
+      return NextResponse.json({ error: vErr?.message || 'Failed to create voucher' }, { status: 500 })
+    }
+
+    if (isAutoVoucherNumber) {
+      const generatedVoucherNum = formatDocumentNumber('SIV', voucher.id)
+      const { error: updateVoucherNumErr } = await supabase
+        .from('store_issue_vouchers_new')
+        .update({ voucher_number: generatedVoucherNum })
+        .eq('id', voucher.id)
+
+      if (updateVoucherNumErr) {
+        console.error('[v0] Voucher number update error:', updateVoucherNumErr)
+        return NextResponse.json({ error: updateVoucherNumErr.message }, { status: 500 })
+      }
+      voucherNum = generatedVoucherNum
+    }
+
     // 5. Insert issuance_record
-    const insertIssuanceRecord = supabase
+    const { data: issuanceRec, error: irErr } = await supabase
       .from('issuance_records')
       .insert({
         requisition_id: requisitionId || null,
@@ -141,12 +178,22 @@ export async function POST(req: Request) {
       .select('id')
       .single()
 
+    if (irErr || !issuanceRec) {
+      console.error('[v0] Insert issuance record error:', { irErr })
+      return NextResponse.json({ error: irErr?.message || 'Failed to create issuance record' }, { status: 500 })
+    }
+
     // 6. Get all source stocks for deduction
-    const getSourceStocks = supabase
+    const { data: sourceStocks, error: ssErr } = await supabase
       .from('chemical_stock')
       .select('id, chemical_id, current_stock, reserved_stock')
       .eq('location_id', sourceStoreId)
       .in('chemical_id', chemicalIds)
+
+    if (ssErr) {
+      console.error('[v0] Source stock query error:', { ssErr })
+      return NextResponse.json({ error: ssErr.message }, { status: 500 })
+    }
 
     // 7. If issuing to staff, prepare staff_issuances data
     const staffIssuanceRows = items.map((it: any) => ({
@@ -180,22 +227,12 @@ export async function POST(req: Request) {
           .in('chemical_id', chemicalIds)
       : null
 
-    // Run all queries in parallel
-    const [voucherRes, issuanceRes, sourceStocksRes, destStocksRes] = await Promise.all([
-      insertVoucher,
-      insertIssuanceRecord,
-      getSourceStocks,
-      prepareDestinationStocks || Promise.resolve({ data: [], error: null })
-    ])
+    const { error: dsErr } = prepareDestinationStocks
+      ? await prepareDestinationStocks
+      : { error: null }
 
-    const { data: voucher, error: vErr } = voucherRes
-    const { data: issuanceRec, error: irErr } = issuanceRes
-    const { data: sourceStocks, error: ssErr } = sourceStocksRes
-    const { data: destStocks, error: dsErr } = destStocksRes
-
-    if (vErr || irErr || ssErr) {
-      console.error('[v0] Insert error:', { vErr, irErr, ssErr })
-      return NextResponse.json({ error: vErr?.message || irErr?.message || ssErr?.message }, { status: 500 })
+    if (dsErr) {
+      console.error('[v0] Destination stock query error:', { dsErr })
     }
 
     // ===== STEP 9: BATCH UPDATE STOCKS =====

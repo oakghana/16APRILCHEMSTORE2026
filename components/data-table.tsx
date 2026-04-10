@@ -224,7 +224,7 @@ export function DataTable<T extends Record<string, any>>({
         {/* Mobile Card View */}
         <div className="md:hidden space-y-2 p-3 md:p-4">
           {paginatedData.map((row, idx) => (
-            <button
+            <div
               key={idx}
               onClick={() => onRowClick?.(row, idx)}
               className={cn(
@@ -242,7 +242,7 @@ export function DataTable<T extends Record<string, any>>({
                   </div>
                 ))}
               </div>
-            </button>
+            </div>
           ))}
         </div>
 

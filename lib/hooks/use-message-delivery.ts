@@ -23,13 +23,14 @@ export function useMessageDelivery(user: any) {
       const received: any[] = data.received_broadcasts || []
 
       // Only toast for messages that are UNREAD in the database AND not yet toasted this session
-      const newUnread = received.filter(
-        (msg: any) => !msg.is_read && !toastedThisSession.current.has(msg.id)
-      )
+      const newUnread = received.filter((msg: any) => {
+        const messageKey = String(msg.id || '')
+        return msg?.is_read === false && Boolean(messageKey) && !toastedThisSession.current.has(messageKey)
+      })
 
       if (newUnread.length > 0) {
         // Mark these as toasted so they don't repeat within the same login session
-        newUnread.forEach((msg: any) => toastedThisSession.current.add(msg.id))
+        newUnread.forEach((msg: any) => toastedThisSession.current.add(String(msg.id)))
 
         // Show modern, meaningful toasts
         const urgent = newUnread.filter((msg: any) => msg.priority === "urgent")
@@ -50,15 +51,20 @@ export function useMessageDelivery(user: any) {
         // Automatically mark all toasted messages as read in the database
         // This prevents them from showing toasts again on next login
         try {
-          const messageIds = newUnread.map((msg: any) => msg.broadcast_message_id)
-          await fetch('/api/broadcasts/mark-read', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-              message_ids: messageIds,
-              user_id: user.id,
-            }),
-          })
+          const messageIds = newUnread
+            .map((msg: any) => Number(msg.broadcast_message_id))
+            .filter((id: number) => Number.isFinite(id) && id > 0)
+
+          if (messageIds.length > 0) {
+            await fetch('/api/broadcasts/mark-read', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                message_ids: messageIds,
+                user_id: user.id,
+              }),
+            })
+          }
         } catch (err) {
           console.error('[v0] Failed to mark messages as read:', err)
         }

@@ -126,13 +126,8 @@ export function HODApprovals({ user, department }: HODApprovalsProps) {
     {
       key: 'requisition_number' as const,
       label: 'Requisition #',
-      render: (value: string, row: Requisition) => (
-        <button
-          onClick={() => setSelectedReq(row)}
-          className="text-primary hover:underline font-medium"
-        >
-          {value}
-        </button>
+      render: (value: string) => (
+        <span className="font-mono font-semibold text-primary">{value}</span>
       ),
     },
     {

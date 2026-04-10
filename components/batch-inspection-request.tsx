@@ -56,6 +56,11 @@ export function BatchInspectionRequest() {
     }
   }, [user])
 
+  useEffect(() => {
+    // Initial load on component mount
+    fetchInspections()
+  }, [])
+
   const fetchUser = () => {
     try {
       const stored = localStorage.getItem('qcc_user')

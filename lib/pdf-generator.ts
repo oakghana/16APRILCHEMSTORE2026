@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf'
 import { formatDateToDDMMYYYY, formatCurrency } from '@/lib/date-formatter'
 import { numberToWords } from '@/lib/number-to-words'
+import { resolveDocumentNumbers } from '@/lib/document-identifiers'
 
 /**
  * PDF generation utilities for all document types in CHEMSTORE
@@ -101,11 +102,19 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   pdf.line(PAGE_WIDTH/2 - 35, y + 1, PAGE_WIDTH/2 + 35, y + 1)
   y += 10
   
+  const { srvNumber, batchNumber } = resolveDocumentNumbers(data)
+
   // Voucher number aligned right
   pdf.setFontSize(10)
   pdf.setFont('times', 'normal')
-  pdf.text(`AV ${data.voucher_number || data.receipt_number || '0000001'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  pdf.text(`AV ${srvNumber || '0000001'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 6
+
+  if (batchNumber) {
+    pdf.setFontSize(9)
+    pdf.text(`Batch No: ${batchNumber}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+    y += 5
+  }
   
   // Instruction text
   pdf.setFontSize(9)
@@ -491,6 +500,8 @@ export function generateWaybillPDF(data: any) {
  * Matches: WhatsApp Image 2026-03-27 at 12.23.20.jpeg
  */
 export function generateStoreIssueVoucherPDF(data: any) {
+    const { requisitionNumber, sivNumber } = resolveDocumentNumbers(data)
+
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -512,7 +523,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   
   // Serial number on right - Use SIV/REQ NO. instead of hardcoded fallback
   pdf.setFont('times', 'bold')
-  const sivNo = data.voucher_number || data.serial_number || data.requisition_number || 'SIV-PENDING'
+  const sivNo = sivNumber || requisitionNumber || 'SIV-PENDING'
   pdf.text(`QCC SL No. (SIV ${sivNo})`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 12
   
@@ -544,7 +555,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   drawDottedLine(pdf, MARGIN + 25, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('the following articles:', PAGE_WIDTH / 2 - 8, y)
   // Enhanced fallbacks for requisition_number
-  const reqNo = data.requisition_number || data.requisitionNumber || data.req_number || data.requisition_no || ''
+  const reqNo = requisitionNumber
   if (reqNo) {
     pdf.text(reqNo.toString().substring(0, 30), MARGIN + 27, y - 1)
   }
@@ -736,6 +747,8 @@ export function generateStoreIssueVoucherPDF(data: any) {
  * Matches: WhatsApp Image 2026-03-27 at 12.23.21.jpeg
  */
 export function generateStoreRequisitionPDF(data: any) {
+    const { requisitionNumber } = resolveDocumentNumbers(data)
+
   const pdf = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -755,7 +768,7 @@ export function generateStoreRequisitionPDF(data: any) {
   pdf.setFont('times', 'bold')
   pdf.text('ORIGINAL', PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 5
-  pdf.text(`QC No ${data.requisition_number || data.qc_number || '0146581'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
+  pdf.text(`QC No ${requisitionNumber || data.qc_number || '0146581'}`, PAGE_WIDTH - MARGIN, y, { align: 'right' })
   y += 5
   
   // Stores Requisition No
