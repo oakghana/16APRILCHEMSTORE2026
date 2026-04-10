@@ -806,18 +806,50 @@ export function IssuanceConfirmation() {
 
     try {
       const supabase = createClient()
-      const { data, error } = await supabase
-        .from("preparation_rates_executive_report")
-        .select("id, chemical_name, preparation_rate, rate_unit, concentration_percentage, dilution_ratio, application_method, research_notes, location_name, confirmed_at")
-        .eq("chemical_name", chemicalName)
-        .eq("storekeeper_confirmation", true)
-        .order("confirmed_at", { ascending: false })
+      
+      // First, get the chemical ID from the chemical name
+      const { data: chemicalData, error: chemError } = await supabase
+        .from("chemicals")
+        .select("id")
+        .eq("name", chemicalName)
+        .single()
+
+      if (chemError || !chemicalData) {
+        console.log("[v0] Chemical not found for name:", chemicalName)
+        setPrepGuideRows([])
+        return
+      }
+
+      const chemicalId = chemicalData.id
+
+      // Fetch from chemical_preparation_info (research staff entries)
+      const { data: prepInfoData, error: prepError } = await supabase
+        .from("chemical_preparation_info")
+        .select("id, preparation_instructions, storage_instructions, safety_notes, evidence_image_url, created_at")
+        .eq("chemical_id", chemicalId)
+        .order("created_at", { ascending: false })
         .limit(5)
 
-      if (error) throw error
-      setPrepGuideRows((data || []) as PreparationGuideRow[])
+      if (prepError) throw prepError
+
+      // Transform the data to match PreparationGuideRow interface
+      const transformedData = (prepInfoData || []).map((item: any) => ({
+        id: item.id,
+        chemical_name: chemicalName,
+        preparation_rate: null,
+        rate_unit: null,
+        concentration_percentage: null,
+        dilution_ratio: null,
+        application_method: null,
+        research_notes: `Instructions: ${item.preparation_instructions || ''}. Safety: ${item.safety_notes || ''}. Storage: ${item.storage_instructions || ''}`.trim(),
+        location_name: null,
+        confirmed_at: item.created_at,
+      }))
+
+      console.log("[v0] Loaded preparation info:", transformedData.length, "entries")
+      setPrepGuideRows(transformedData as PreparationGuideRow[])
     } catch (error: any) {
-      console.error("Failed to load preparation guide:", error)
+      console.error("[v0] Failed to load preparation guide:", error)
       toast.error("Failed to load preparation guide", {
         description: error?.message || "Please try again",
       })
