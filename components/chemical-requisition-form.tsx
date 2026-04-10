@@ -160,7 +160,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       const json = await res.json()
       // API returns { data: [...], count: N }
       const rows = Array.isArray(json) ? json : (json.data || [])
-      setRequisitions(rows.filter((req: any) => req.requested_by === userId))
+      setRequisitions(rows.filter((req: any) => String(req.requested_by) === String(userId)))
     } catch (err) {
       console.error('[v0] fetchMyRequisitions error:', err)
     }
@@ -418,15 +418,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     setEditNotes(req.notes || '')
     setEditItems([]) // Reset items first so loading state is visible
     setIsEditItemsLoading(true)
-    setEditModalOpen(true) // Open modal before fetching items
     
-    // Ensure chemicals are loaded for the dropdown
-    if (chemicals.length === 0) {
-      await fetchChemicalsWithStock(user?.location_id || null)
-    }
-    
-    // Fetch existing items for this requisition
     try {
+      // Ensure chemicals are loaded for the dropdown
+      if (chemicals.length === 0) {
+        await fetchChemicalsWithStock(user?.location_id || null)
+      }
+      
+      // Fetch existing items for this requisition
       const { data: existingItems, error } = await supabase
         .from('requisition_items')
         .select(`
@@ -444,6 +443,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         const errorMsg = error?.message || JSON.stringify(error) || 'Unknown error fetching items'
         console.error('Error fetching items:', errorMsg)
         toast.error('Failed to load requisition items: ' + errorMsg)
+        setIsEditItemsLoading(false)
         return
       }
       
@@ -461,11 +461,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       } else {
         setEditItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
       }
+      
+      // Only open modal AFTER items are loaded
+      setIsEditItemsLoading(false)
+      setEditModalOpen(true)
     } catch (err) {
-      console.error('Error fetching edit items:', err)
-      toast.error('Failed to load requisition items')
+      console.error('Error in openEditModal:', err)
+      toast.error('Failed to load requisition for editing')
       setEditItems([{ chemical_id: '', quantity: '', works_order_no: '' }])
-    } finally {
       setIsEditItemsLoading(false)
     }
   }
@@ -477,7 +480,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       toast.error('Add at least one chemical item with a valid quantity')
       return
     }
-    if (isEditItemsLoading) {
+    if (isEditItemsLoading || !editItems || editItems.length === 0) {
       toast.error('Please wait for requisition items to finish loading')
       return
     }
@@ -1090,13 +1093,13 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
                     const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
-                    const isRequester = req.requested_by === user?.id
+                    const isRequester = String(req.requested_by) === String(user?.id)
                     const isIssuingStoreKeeper =
-                      (req.regional_store_keeper_id && req.regional_store_keeper_id === user?.id) ||
-                      (req.district_store_keeper_id && req.district_store_keeper_id === user?.id)
+                      (req.regional_store_keeper_id && String(req.regional_store_keeper_id) === String(user?.id)) ||
+                      (req.district_store_keeper_id && String(req.district_store_keeper_id) === String(user?.id))
                     const canConfirmReceipt = isIssued && !isConfirmed && isRequester && !isIssuingStoreKeeper
                     const canIssue = isApproved && !isIssued && !isConfirmed
-                    const canEdit = req.status === 'pending' && isRequester
+                    const canEdit = String(req.status).toLowerCase() === 'pending' && isRequester
 
                     const shouldRenderIssueButton = [
                       'Head Office Central Stores Keeper',
@@ -1256,7 +1259,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       />
 
       {/* ── Edit Requisition Modal ─────────────────────────────────── */}
-      <Dialog open={editModalOpen} onOpenChange={(o) => { if (!o) { setEditModalOpen(false); setEditingReq(null) } }}>
+      <Dialog open={editModalOpen && !isEditItemsLoading} onOpenChange={(o) => { if (!o) { setEditModalOpen(false); setEditingReq(null); setIsEditItemsLoading(false) } }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">

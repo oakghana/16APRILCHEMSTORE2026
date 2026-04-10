@@ -22,15 +22,40 @@ export function useMessageDelivery(user: any) {
 
       const received: any[] = data.received_broadcasts || []
 
-      // Only toast for messages that are UNREAD in the database AND not yet toasted this session
+      const isUnread = (msg: any) =>
+        msg?.is_read === false || msg?.is_read === 0 || String(msg?.is_read).toLowerCase() === 'false'
+
+      const hasValidContent = (msg: any) => {
+        const title = String(msg?.title || '').trim()
+        const content = String(msg?.content || '').trim()
+        const hasTitle = title.length > 0 && title.toLowerCase() !== 'null' && title.toLowerCase() !== 'undefined'
+        const hasDescription = content.length > 0 && content.toLowerCase() !== 'null' && content.toLowerCase() !== 'undefined'
+        return hasTitle || hasDescription
+      }
+
+      const isValidMessage = (msg: any) => {
+        // Must have a valid ID
+        const id = msg?.broadcast_message_id || msg?.id
+        if (!id) return false
+        // Must have valid content (not placeholder/empty)
+        if (!hasValidContent(msg)) return false
+        // Message type should be reasonable
+        if (msg?.message_type && ['system_placeholder', 'test', 'dummy'].includes(msg.message_type)) return false
+        return true
+      }
+
+      // Only toast for messages that are unread, have real content, are valid, and have not yet been shown this session
       const newUnread = received.filter((msg: any) => {
-        const messageKey = String(msg.id || '')
-        return msg?.is_read === false && Boolean(messageKey) && !toastedThisSession.current.has(messageKey)
+        const messageKey = String(msg.broadcast_message_id || msg.id || '')
+        return isUnread(msg) && isValidMessage(msg) && Boolean(messageKey) && !toastedThisSession.current.has(messageKey)
       })
 
       if (newUnread.length > 0) {
         // Mark these as toasted so they don't repeat within the same login session
-        newUnread.forEach((msg: any) => toastedThisSession.current.add(String(msg.id)))
+        newUnread.forEach((msg: any) => {
+          const messageKey = String(msg.broadcast_message_id || msg.id || '')
+          if (messageKey) toastedThisSession.current.add(messageKey)
+        })
 
         // Show modern, meaningful toasts
         const urgent = newUnread.filter((msg: any) => msg.priority === "urgent")
@@ -38,22 +63,26 @@ export function useMessageDelivery(user: any) {
 
         // Show urgent messages individually with sleek toast
         urgent.forEach((msg: any) => {
-          messageToasts.urgent(msg.title, msg.content?.substring(0, 80) || 'Check your messages')
+          const title = String(msg.title || 'Notification').trim()
+          const desc = String(msg.content || '').substring(0, 80).trim() || 'Check your messages'
+          messageToasts.urgent(title, desc)
         })
 
-        // Show summary for normal messages
-        if (normal.length > 0) {
-          messageToasts.bulkNotification(normal.length + urgent.length)
-        } else if (urgent.length === 1) {
-          // Already shown urgent individually, no need for summary
+        // Show summary for normal messages (only if there are messages to display)
+        const totalCount = urgent.length + normal.length
+        if (totalCount > 0 && normal.length > 0) {
+          messageToasts.bulkNotification(totalCount)
         }
 
         // Automatically mark all toasted messages as read in the database
         // This prevents them from showing toasts again on next login
         try {
           const messageIds = newUnread
-            .map((msg: any) => Number(msg.broadcast_message_id))
-            .filter((id: number) => Number.isFinite(id) && id > 0)
+            .map((msg: any) => {
+              const id = msg.broadcast_message_id || msg.id
+              return typeof id === 'number' ? id : (typeof id === 'string' ? parseInt(id, 10) : null)
+            })
+            .filter((id: any): id is number => Number.isFinite(id) && id > 0)
 
           if (messageIds.length > 0) {
             await fetch('/api/broadcasts/mark-read', {
@@ -63,10 +92,10 @@ export function useMessageDelivery(user: any) {
                 message_ids: messageIds,
                 user_id: user.id,
               }),
-            })
+            }).catch(err => console.error('[v0] Failed to mark messages as read:', err))
           }
         } catch (err) {
-          console.error('[v0] Failed to mark messages as read:', err)
+          console.error('[v0] Error processing message IDs:', err)
         }
       }
     } catch {
