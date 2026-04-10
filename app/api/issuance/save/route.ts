@@ -215,7 +215,7 @@ export async function POST(req: Request) {
         additionalNotes,
         it.batch_number ? `Batch: ${it.batch_number}` : batchNumber ? `Batch: ${batchNumber}` : null,
       ].filter(Boolean).join(' | ') || '',
-      status: 'issued',
+      status: 'pending',
     }))
 
     // 8. If issuing to location, get or create stock record for that location

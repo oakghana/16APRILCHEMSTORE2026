@@ -88,6 +88,12 @@ export function ResearchStaffBatchView() {
   const [confirmRemarks, setConfirmRemarks] = useState('')
   const [confirming, setConfirming] = useState(false)
 
+  // Preparation guide display state
+  const [guideDialogOpen, setGuideDialogOpen] = useState(false)
+  const [guideLoading, setGuideLoading] = useState(false)
+  const [guideBatch, setGuideBatch] = useState<any>(null)
+  const [guideData, setGuideData] = useState<any>(null)
+
   useEffect(() => {
     const stored = localStorage.getItem('qcc_user')
     if (stored) {
@@ -373,6 +379,38 @@ export function ResearchStaffBatchView() {
       toast.error(err?.message || 'Failed to submit confirmation')
     } finally {
       setConfirming(false)
+    }
+  }
+
+  const openPreparationGuide = async (batch: any) => {
+    setGuideBatch(batch)
+    setGuideDialogOpen(true)
+    setGuideLoading(true)
+
+    try {
+      const chemicalName = batch.chemicals?.name || `Chemical #${batch.chemical_id}`
+      
+      // Fetch preparation info from chemical_preparation_info table
+      const { data: prepInfoData, error: prepError } = await supabase
+        .from("chemical_preparation_info")
+        .select("id, preparation_instructions, storage_instructions, safety_notes, evidence_image_url, created_at")
+        .eq("chemical_id", batch.chemical_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (prepError) throw prepError
+
+      console.log("[v0] Loaded preparation info for batch:", batch.batch_number, prepInfoData)
+      setGuideData(prepInfoData)
+    } catch (error: any) {
+      console.error("[v0] Failed to load preparation guide:", error)
+      toast.error("Failed to load preparation guide", {
+        description: error?.message || "Please try again",
+      })
+      setGuideData(null)
+    } finally {
+      setGuideLoading(false)
     }
   }
 
