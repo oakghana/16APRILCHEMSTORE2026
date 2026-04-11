@@ -213,34 +213,127 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       const supabase = createClient()
-      
-      // Get ALL active chemicals from the database
-      const { data: chemicalsData, error: chemicalsError } = await supabase
-        .from("chemicals")
-        .select("id, name, measurement_unit")
-        .eq("active", true)
-        .order("name", { ascending: true })
+      const userRole = user.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
 
-      if (chemicalsError) {
-        console.error("[v0] Error loading chemicals:", chemicalsError)
+      // Check if user is a Staff role (like DANIEL - Head Office Staff)
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
+
+      if (isStaffRole) {
+        // For staff users: Query staff_issuances table (received/in_use status only)
+        const { data: staffIssuances, error: staffError } = await supabase
+          .from("staff_issuances")
+          .select(`
+            id,
+            chemical_id,
+            quantity_issued,
+            quantity_remaining,
+            measurement_unit,
+            issue_date,
+            requisition_number,
+            siv_number,
+            issued_by_user_id,
+            status
+          `)
+          .eq("issued_to_staff_id", user.id)
+          .eq("is_deactivated", false)
+          .in("status", ["received", "in_use"])
+          .order("issue_date", { ascending: false })
+
+        if (staffError) {
+          console.error("[v0] Error loading staff issuances:", staffError)
+          return
+        }
+
+        // Fetch chemical and user details
+        const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+        const userIds = [...new Set((staffIssuances || []).map(si => si.issued_by_user_id).filter(Boolean))]
+
+        const [chemicalsRes, usersRes] = await Promise.all([
+          chemicalIds.length > 0 
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+            : { data: [] },
+          userIds.length > 0
+            ? supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+            : { data: [] },
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+
+        const enrichedIssuances = (staffIssuances || [])
+          .map(issuance => {
+            const remaining = issuance.quantity_remaining || issuance.quantity_issued || 0
+            return {
+              id: issuance.id,
+              chemical_id: issuance.chemical_id,
+              chemicals: chemicalsMap.get(issuance.chemical_id),
+              quantity_assigned: issuance.quantity_issued,
+              totalUsed: (issuance.quantity_issued || 0) - remaining,
+              remainingQty: remaining,
+              number_of_units: issuance.quantity_issued,
+              issuance_date: issuance.issue_date,
+              assigned_date: issuance.issue_date,
+              requisition_number: issuance.requisition_number || issuance.siv_number || "",
+              issued_by_user: usersMap.get(issuance.issued_by_user_id),
+              confirmed: true,
+              status: issuance.status,
+              measurement_unit: issuance.measurement_unit,
+            }
+          })
+          .filter(issuance => issuance.remainingQty > 0)
+
+        setAvailableIssuances(enrichedIssuances)
         return
       }
 
-      // Map chemicals to issuance format for compatibility with the dropdown
-      const chemicalOptions = (chemicalsData || []).map((chem, index) => ({
-        id: chem.id,
-        chemical_id: chem.id,
-        chemicals: chem,
-        number_of_units: 0,
-        issuance_date: new Date().toISOString().split("T")[0],
-        assignee: { full_name: "System" },
+      // For non-staff users (storekeepers, officers): Query chemical_issuances
+      const { data: chemicalIssuances, error: chemicalError } = await supabase
+        .from("chemical_issuances")
+        .select("id, chemical_id, number_of_units, issuance_date, issued_by, confirmed, requisition_number")
+        .eq("confirmed", true)
+        .order("issuance_date", { ascending: false })
+
+      if (chemicalError) {
+        console.error("[v0] Error loading chemical issuances:", chemicalError)
+        return
+      }
+
+      // Fetch chemical and user details
+      const chemicalIds = [...new Set((chemicalIssuances || []).map(ci => ci.chemical_id).filter(Boolean))]
+      const userIds = [...new Set((chemicalIssuances || []).map(ci => ci.issued_by).filter(Boolean))]
+
+      const [chemicalsRes, usersRes] = await Promise.all([
+        chemicalIds.length > 0
+          ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+          : { data: [] },
+        userIds.length > 0
+          ? supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+          : { data: [] },
+      ])
+
+      const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+      const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+
+      const enrichedIssuances = (chemicalIssuances || []).map(issuance => ({
+        id: issuance.id,
+        chemical_id: issuance.chemical_id,
+        chemicals: chemicalsMap.get(issuance.chemical_id),
+        quantity_assigned: issuance.number_of_units,
+        number_of_units: issuance.number_of_units,
+        issuance_date: issuance.issuance_date,
+        assigned_date: issuance.issuance_date,
+        requisition_number: issuance.requisition_number || "",
+        issued_by_user: usersMap.get(issuance.issued_by),
+        confirmed: issuance.confirmed,
         totalUsed: 0,
-        requisition_number: `CHEM-${chem.id}`,
+        remainingQty: issuance.number_of_units,
       }))
 
-      setAvailableIssuances(chemicalOptions)
+      setAvailableIssuances(enrichedIssuances)
     } catch (error) {
-      console.error("[v0] Error loading chemicals:", error)
+      console.error("[v0] Error loading available issuances:", error)
+      setAvailableIssuances([])
     }
   }
 
