@@ -24,6 +24,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { NotificationDropdown } from "@/components/notification-dropdown"
 import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
 import { AdminBatchApprovalTab } from "@/components/admin-batch-approval-tab"
+import StaffChemicalUsageAnalytics from "@/components/staff-chemical-usage-analytics"
 
 // Lazy loaded modules using dynamic imports with loading fallback
 const LoadingFallback = () => <ModuleLoadingFallback />
@@ -379,11 +380,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isHeadOfDepartment) {
-      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "analytics"])
+      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "staff-analytics", "analytics"])
     }
 
     if (isRegionalManagerRole) {
-      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff"])
+      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff", "staff-analytics"])
     }
 
     if (isHeadOfficeStorekeeper) {
@@ -395,7 +396,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isDistrictOfficerRole) {
-      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions"]
+      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "staff-analytics"]
     }
 
     if (isZonalOfficerRole) {
@@ -458,6 +459,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     usage: "Usage",
     stock: "Stock",
     analytics: "Analytics",
+    "staff-analytics": "Staff Analytics",
     transfers: "Transfers",
     approvals: "Approvals",
     "approval-workflow": "Approval Workflow",
@@ -846,6 +848,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           </div>
         </TabsContent>
 
+        {/* Staff Chemical Usage Analytics Tab - For HOD, RM, DO */}
+        <TabsContent value="staff-analytics" className="space-y-4">
+          <StaffChemicalUsageAnalytics />
+        </TabsContent>
+
         {/* Admin Tab */}
         {canAccessAdminModules && (
           <TabsContent value="admin" className="space-y-4">
@@ -1043,6 +1050,8 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                               ? "Buy"
                           : tab === "analytics"
                             ? "Analytics"
+                            : tab === "staff-analytics"
+                              ? "Staff"
                             : tab === "my-staff"
                               ? "Staff"
                           : "Admin"
@@ -1067,6 +1076,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
                 {tab === "keeper-requests" && <ClipboardCheck className="h-4 w-4" />}
                 {tab === "procurement" && <Truck className="h-4 w-4" />}
                 {tab === "analytics" && <BarChart3 className="h-4 w-4" />}
+                {tab === "staff-analytics" && <BarChart3 className="h-4 w-4" />}
                 {tab === "my-staff" && <Users className="h-4 w-4" />}
                 {tab === "admin" && <Shield className="h-4 w-4" />}
                 <span>{label}</span>
