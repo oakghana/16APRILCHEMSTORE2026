@@ -1021,7 +1021,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
               <div className="grid gap-2">
                 <Label htmlFor="issuance">Chemical Issuance</Label>
                 <Select
-                  value={usageForm.issuance_id.toString()}
+                  value={(usageForm.issuance_id || 0).toString()}
                   onValueChange={(value) => {
                     const selectedId = Number.parseInt(value)
                     const matched = availableIssuances.find((issuance) => issuance.id === selectedId) || null
@@ -1040,7 +1040,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                     ) : (
                       availableIssuances.map((issuance) => (
                         <SelectItem key={issuance.id} value={issuance.id.toString()}>
-                          {issuance.chemicals?.name || "Unknown Chemical"} | Qty: {issuance.number_of_units ?? issuance.quantity_assigned ?? "N/A"} {issuance.measurement_unit || ""} | Assigned by: {issuance.issued_by_user?.full_name || issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
+                          {issuance.chemicals?.name || "Unknown Chemical"} | Qty Assigned: {issuance.number_of_units ?? issuance.quantity_assigned ?? "N/A"} {issuance.measurement_unit || ""} | Qty Remaining: {issuance.remainingQty ?? "N/A"} {issuance.measurement_unit || ""} | Assigned by: {issuance.issued_by_user?.full_name || issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
                         </SelectItem>
                       ))
                     )}
