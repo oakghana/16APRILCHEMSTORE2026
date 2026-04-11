@@ -139,70 +139,177 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     try {
       setLoading(true)
       const supabase = createClient()
+      const userRole = user?.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      let usageQuery = supabase
-        .from("chemical_usage")
-        .select("*")
-        .eq("staff_id", user.id)
-        .order("usage_date", { ascending: false })
+      if (isStaffRole) {
+        // For staff users: Load from staff_usage_records
+        const { data: usageData, error: usageError } = await supabase
+          .from("staff_usage_records")
+          .select(`
+            id,
+            staff_issuance_id,
+            usage_date,
+            volume_amount,
+            area_size,
+            quantity_used,
+            area_dropdown,
+            remarks,
+            approval_status,
+            volume_unit,
+            area_unit,
+            created_at
+          `)
+          .eq("recorded_by_user_id", user.id)
+          .order("usage_date", { ascending: false })
 
-      if (issuanceId) {
-        usageQuery = usageQuery.eq("issuance_id", issuanceId)
-      }
+        if (usageError) {
+          console.error("[v0] Error loading staff usage records:", usageError)
+          toast.error("Failed to load usage records.")
+          setUsages([])
+          return
+        }
 
-      const { data: usageData, error: usageError } = await usageQuery
+        // Fetch related staff_issuances, chemicals, and users
+        const staffIssuanceIds = [...new Set((usageData || []).map(u => u.staff_issuance_id).filter(Boolean))]
+        
+        let staffIssuancesMap = new Map()
+        let chemicalsMap = new Map()
+        let usersMap = new Map()
 
-      if (usageError) {
-        console.error("[v0] Error loading chemical usage:", usageError)
-        toast.error("Failed to load usage records.")
-        return
-      }
+        if (staffIssuanceIds.length > 0) {
+          const { data: staffIssuances } = await supabase
+            .from("staff_issuances")
+            .select("id, chemical_id, quantity_issued, quantity_remaining, measurement_unit, issued_by_user_id")
+            .in("id", staffIssuanceIds)
 
-      // Get related data separately
-      const [issuancesData, chemicalsData, usersData] = await Promise.all([
-        supabase.from("chemical_issuances").select("id, chemical_id, number_of_units"),
-        supabase.from("chemicals").select("id, name, measurement_unit"),
-        supabase.from("qcc_users").select("id, full_name"),
-      ])
+          staffIssuancesMap = new Map((staffIssuances || []).map(si => [si.id, si]))
 
-      // Create lookup maps
-      const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
-      const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
-      const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+          // Get chemicals
+          const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+          const userIds = [...new Set((staffIssuances || []).map(si => si.issued_by_user_id).filter(Boolean))]
 
-      const usageTotalsByIssuance: Record<number, number> = {}
-      for (const row of usageData || []) {
-        const key = Number(row.issuance_id)
-        usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
-      }
+          if (chemicalIds.length > 0) {
+            const { data: chemicals } = await supabase
+              .from("chemicals")
+              .select("id, name, measurement_unit")
+              .in("id", chemicalIds)
+            chemicalsMap = new Map((chemicals || []).map(c => [c.id, c]))
+          }
 
-      // Enrich usage data
-      const enrichedUsages =
-        usageData?.map((usage) => {
-          const issuance = issuancesMap.get(usage.issuance_id)
-          const chemical = chemicalsMap.get(issuance?.chemical_id)
-          const staff = usersMap.get(usage.staff_id)
-          const parsedNotes = parseUsageNotes(usage.notes)
-          const assignedQty = Number((issuance as any)?.number_of_units || 0)
-          const totalUsed = usageTotalsByIssuance[Number(usage.issuance_id)] || 0
+          if (userIds.length > 0) {
+            const { data: users } = await supabase
+              .from("qcc_users")
+              .select("id, full_name")
+              .in("id", userIds)
+            usersMap = new Map((users || []).map(u => [u.id, u]))
+          }
+        }
+
+        // Calculate total used per staff_issuance
+        const usageTotalsByIssuance: Record<number, number> = {}
+        for (const row of usageData || []) {
+          const key = Number(row.staff_issuance_id)
+          usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
+        }
+
+        // Enrich usage data
+        const enrichedUsages = (usageData || []).map((usage) => {
+          const staffIssuance = staffIssuancesMap.get(usage.staff_issuance_id)
+          const chemical = chemicalsMap.get(staffIssuance?.chemical_id)
+          const assignedUser = usersMap.get(staffIssuance?.issued_by_user_id)
+          const assignedQty = Number(staffIssuance?.quantity_issued || 0)
+          const totalUsed = usageTotalsByIssuance[Number(usage.staff_issuance_id)] || 0
 
           return {
-            ...usage,
+            id: usage.id,
             chemical_name: chemical?.name || "Unknown",
-            measurement_unit: chemical?.measurement_unit || "units",
-            staff_name: staff?.full_name || "Unknown",
-            usage_location: parsedNotes.usage_location,
-            site_dimensions: parsedNotes.site_dimensions,
-            free_text_notes: parsedNotes.free_text_notes,
+            measurement_unit: chemical?.measurement_unit || usage.volume_unit || "units",
+            usage_date: usage.usage_date,
+            quantity_used: usage.quantity_used,
+            volume_used: usage.volume_amount,
+            area_treated: usage.area_size,
+            usage_location: usage.area_dropdown || "Not specified",
+            site_dimensions: "",
+            free_text_notes: usage.remarks || "",
             assigned_quantity: assignedQty,
             remaining_quantity: Math.max(0, assignedQty - totalUsed),
+            assigned_by: assignedUser?.full_name || "Unknown",
+            approval_status: usage.approval_status,
+            created_at: usage.created_at,
           }
-        }) || []
+        })
 
-      setUsages(enrichedUsages)
+        setUsages(enrichedUsages)
+      } else {
+        // For non-staff users: Load from chemical_usage
+        let usageQuery = supabase
+          .from("chemical_usage")
+          .select("*")
+          .eq("staff_id", user.id)
+          .order("usage_date", { ascending: false })
+
+        if (issuanceId) {
+          usageQuery = usageQuery.eq("issuance_id", issuanceId)
+        }
+
+        const { data: usageData, error: usageError } = await usageQuery
+
+        if (usageError) {
+          console.error("[v0] Error loading chemical usage:", usageError)
+          toast.error("Failed to load usage records.")
+          setUsages([])
+          return
+        }
+
+        // Get related data separately
+        const [issuancesData, chemicalsData, usersData] = await Promise.all([
+          supabase.from("chemical_issuances").select("id, chemical_id, number_of_units"),
+          supabase.from("chemicals").select("id, name, measurement_unit"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
+
+        // Create lookup maps
+        const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+        const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
+        const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+
+        const usageTotalsByIssuance: Record<number, number> = {}
+        for (const row of usageData || []) {
+          const key = Number(row.issuance_id)
+          usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
+        }
+
+        // Enrich usage data
+        const enrichedUsages =
+          usageData?.map((usage) => {
+            const issuance = issuancesMap.get(usage.issuance_id)
+            const chemical = chemicalsMap.get(issuance?.chemical_id)
+            const staff = usersMap.get(usage.staff_id)
+            const parsedNotes = parseUsageNotes(usage.notes)
+            const assignedQty = Number((issuance as any)?.number_of_units || 0)
+            const totalUsed = usageTotalsByIssuance[Number(usage.issuance_id)] || 0
+
+            return {
+              ...usage,
+              chemical_name: chemical?.name || "Unknown",
+              measurement_unit: chemical?.measurement_unit || "units",
+              staff_name: staff?.full_name || "Unknown",
+              usage_location: parsedNotes.usage_location,
+              site_dimensions: parsedNotes.site_dimensions,
+              free_text_notes: parsedNotes.free_text_notes,
+              assigned_quantity: assignedQty,
+              remaining_quantity: Math.max(0, assignedQty - totalUsed),
+            }
+          }) || []
+
+        setUsages(enrichedUsages)
+      }
     } catch (error) {
-      console.error("[v0] Error loading chemical usage:", error)
+      console.error("[v0] Error loading usage records:", error)
       toast.error("Failed to load usage records.")
+      setUsages([])
     } finally {
       setLoading(false)
     }
