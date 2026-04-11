@@ -284,8 +284,8 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           !t.chemical?.toLowerCase().includes(q) &&
           !t.fromLocation?.toLowerCase().includes(q) &&
           !t.toStation?.toLowerCase().includes(q) &&
-          !t.sivNumber?.toLowerCase().includes(q) &&
-          !t.issuedTo?.toLowerCase().includes(q)
+          !t.recipientName?.toLowerCase().includes(q) &&
+          !t.sivNumber?.toLowerCase().includes(q)
         ) return false
       }
       if (typeFilter !== 'all' && t.type !== typeFilter) return false
@@ -1018,7 +1018,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                         <td className="p-3 font-medium max-w-[140px] truncate">{t.chemical || '-'}</td>
                         <td className="p-3 text-right font-mono text-xs">{t.quantity?.toLocaleString() ?? '-'} <span className="text-muted-foreground">{t.unit || ''}</span></td>
                         <td className="p-3 text-xs text-muted-foreground hidden md:table-cell max-w-[120px] truncate">{t.fromLocation || '-'}</td>
-                        <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell max-w-[120px] truncate">{t.toStation || '-'}</td>
+                        <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell max-w-[120px] truncate">{t.recipientName || t.toStation || '-'}</td>
                         <td className="p-3"><StatusBadge status={t.status} /></td>
                         <td className="p-3 text-xs text-muted-foreground hidden xl:table-cell font-mono">{t.sivNumber || '-'}</td>
                       </tr>

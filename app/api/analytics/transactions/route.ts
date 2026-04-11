@@ -155,7 +155,7 @@ export async function GET(req: NextRequest) {
       legacyLocationsQuery,
     ])
 
-    const issuanceActorIds = Array.from(new Set((staffIssuances || []).map((row: any) => Number(row.issued_by_user_id || 0)).filter(Boolean)))
+    const issuanceActorIds = Array.from(new Set((staffIssuances || []).flatMap((row: any) => [Number(row.issued_by_user_id || 0), Number(row.issued_to_staff_id || 0)]).filter(Boolean)))
     const receiptActorIds = Array.from(new Set((receipts || []).map((row: any) => Number(row.received_by || 0)).filter(Boolean)))
     const voucherActorIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.issued_by || 0)).filter(Boolean)))
     const actorIds = Array.from(new Set([...issuanceActorIds, ...receiptActorIds, ...voucherActorIds]))
@@ -291,6 +291,7 @@ export async function GET(req: NextRequest) {
         rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
         issuedBy: actorNameById.get(Number(si.issued_by_user_id || 0)) || 'Unknown User',
+        recipientName: actorNameById.get(Number(si.issued_to_staff_id || 0)) || si.issue_to_station || null,
         fromLocation: fromLocName,
         fromLocationId: si.from_location_id,
         toStation: si.issue_to_station || 'Unknown Destination',

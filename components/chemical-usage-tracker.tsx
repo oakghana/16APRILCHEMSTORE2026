@@ -207,10 +207,11 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     try {
       const supabase = createClient()
 
+      const userIdFilter = `issued_to.eq.${user.id},issued_to_staff_id.eq.${user.id}`
       const { data: issuanceData, error: issuanceError } = await supabase
         .from("chemical_issuances")
-        .select("id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by")
-        .eq("issued_to", user.id)
+        .select("id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by, issued_to, issued_to_staff_id")
+        .or(userIdFilter)
         .order("issuance_date", { ascending: false })
 
       if (issuanceError) {
@@ -261,10 +262,11 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     try {
       const supabase = createClient()
       // Use chemical_issuances for staff allocations
+      const userIdFilter = `issued_to.eq.${user.id},issued_to_staff_id.eq.${user.id}`
       const { data: issuancesRaw, error } = await supabase
         .from("chemical_issuances")
-        .select("*, chemical_id, issued_by, number_of_units, unit_type, issuance_date")
-        .eq("issued_to", user.id)
+        .select("*, chemical_id, issued_by, number_of_units, unit_type, issuance_date, issued_to, issued_to_staff_id")
+        .or(userIdFilter)
       if (error) {
         console.error("[v0] Error loading allocations:", error)
         setAllocations([])
@@ -398,8 +400,13 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
 
     // Find the selected issuance to get assigned quantity
-    const selectedIssuance = availableIssuances.find(i => i.id === usageForm.issuance_id)
-    const assignedQty = Number(selectedIssuance?.number_of_units ?? 0)
+    const selectedIssuance = availableIssuances.find(i => i.id === usageForm.issuance_id) || selectedAssignment
+    if (!selectedIssuance) {
+      toast.error("Selected issuance not found. Please choose a valid chemical issuance.")
+      return
+    }
+
+    const assignedQty = Number(selectedIssuance?.number_of_units ?? selectedIssuance?.quantity_assigned ?? 0)
     const alreadyUsed = Number(selectedIssuance?.totalUsed ?? 0)
     const qtyUsedNow = Number.parseFloat(usageForm.quantity_used)
     const availableQty = Math.max(0, assignedQty - alreadyUsed)
@@ -656,7 +663,12 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                 <Label htmlFor="issuance">Chemical Issuance</Label>
                 <Select
                   value={usageForm.issuance_id.toString()}
-                  onValueChange={(value) => setUsageForm({ ...usageForm, issuance_id: Number.parseInt(value) })}
+                  onValueChange={(value) => {
+                    const selectedId = Number.parseInt(value)
+                    const matched = availableIssuances.find((issuance) => issuance.id === selectedId) || null
+                    setUsageForm({ ...usageForm, issuance_id: selectedId })
+                    setSelectedAssignment(matched)
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue placeholder="Select issuance" />

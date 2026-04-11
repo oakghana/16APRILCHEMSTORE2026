@@ -7,7 +7,7 @@ export interface GroupedReceiptRecord {
   chemical_name: string          // first chemical (kept for compatibility)
   chemical_names: string[]       // ALL chemicals in this batch
   total_quantity: number
-  unit_price: number
+  supplier_name: string
   total_value: number
   receipt_date: string
   expiry_date: string
@@ -84,7 +84,7 @@ export async function groupReceiptsByBatch(
         chemical_name: thisChemName,
         chemical_names: [],
         total_quantity: 0,
-        unit_price: receipt.unit_price || 0,
+        supplier_name: receipt.suppliers?.name || receipt.supplier_name || 'Unknown Supplier',
         total_value: 0,
         receipt_date: receipt.receipt_date,
         expiry_date: receipt.expiry_date,

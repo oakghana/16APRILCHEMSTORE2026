@@ -272,7 +272,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   }, [rolePermissions])
 
   const canSeeExpirationTab = isAdmin || isHeadOfficeExecutive || isHOCentralKeeper
-  const canAccessBatchInspection = isAnyBatchInspectorRole || isResearchStaffRole || isAdmin
+  const canAccessBatchInspection = isAnyBatchInspectorRole || isResearchStaffRole || isAdmin || isHeadOfficeStorekeeper
   const canAccessAdminModules = isAdmin
   const canAccessStockIntelligence = useMemo(() => {
     const approverRoles = new Set([

@@ -1619,7 +1619,7 @@ setVoucherRows([emptyRow()])
                       <TableHead className="whitespace-nowrap">Batch / Voucher No.</TableHead>
                       <TableHead className="whitespace-nowrap">Chemical</TableHead>
                       <TableHead className="whitespace-nowrap">Qty</TableHead>
-                      <TableHead className="whitespace-nowrap hidden sm:table-cell">Unit Price (GH¢)</TableHead>
+                      <TableHead className="whitespace-nowrap hidden sm:table-cell">Supplier</TableHead>
                       <TableHead className="whitespace-nowrap hidden sm:table-cell">Total (GH¢)</TableHead>
                       <TableHead className="whitespace-nowrap hidden md:table-cell">Receipt Date</TableHead>
                       <TableHead className="whitespace-nowrap">Expiry</TableHead>
@@ -1652,7 +1652,7 @@ setVoucherRows([emptyRow()])
                             )}
                           </TableCell>
                           <TableCell className="whitespace-nowrap">{group.total_quantity}</TableCell>
-                          <TableCell className="hidden sm:table-cell">{formatCurrency(group.unit_price)}</TableCell>
+                          <TableCell className="hidden sm:table-cell">{group.supplier_name || 'Unknown Supplier'}</TableCell>
                           <TableCell className="hidden sm:table-cell">{formatCurrency(total)}</TableCell>
                           <TableCell className="hidden md:table-cell whitespace-nowrap">{group.receipt_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">{group.expiry_date || "—"}</TableCell>

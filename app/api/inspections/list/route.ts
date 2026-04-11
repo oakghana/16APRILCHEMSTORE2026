@@ -43,7 +43,6 @@ export async function GET() {
           remarks
         )
       `)
-      .neq('status', 'completed')
       .order('created_at', { ascending: false })
       .limit(100)
 
