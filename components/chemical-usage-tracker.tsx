@@ -602,28 +602,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       toast.error("Failed to record chemical usage.")
     }
   }
-      }
-      setSelectedAssignment(null)
-
-      setAddDialog(false)
-      setUsageForm({
-        issuance_id: issuanceId || 0,
-        usage_date: new Date().toISOString().split("T")[0],
-        volume_used: "",
-        quantity_used: "",
-        area_treated: "",
-        usage_location: "",
-        site_dimensions: "",
-        notes: "",
-      })
-      loadUsages()
-      loadAllocations()
-      onUsageRecorded?.()
-    } catch (error) {
-      console.error("[v0] Error recording usage:", error)
-      toast.error("Failed to record chemical usage.")
-    }
-  }
 
   return (
     <>
