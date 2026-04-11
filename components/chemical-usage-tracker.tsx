@@ -138,6 +138,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     if (!Number.isFinite(value)) return 0
     return Math.round(value * Math.pow(10, decimals)) / Math.pow(10, decimals)
   }
+
+  const loadUsages = async () => {
     if (!user) return
 
     try {
