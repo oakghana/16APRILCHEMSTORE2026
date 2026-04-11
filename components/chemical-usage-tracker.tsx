@@ -215,23 +215,18 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       const supabase = createClient()
       const selectColumns = "id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by, issued_to, issued_to_staff_id"
 
-      const [issuedToResult, issuedToStaffResult] = await Promise.all([
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to", user.id).order("issuance_date", { ascending: false }),
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to_staff_id", user.id).order("issuance_date", { ascending: false }),
-      ])
+      // Fetch ALL chemical issuances (no filtering by user - let user select what they're using)
+      const { data: allIssuances, error: issuancesError } = await supabase
+        .from("chemical_issuances")
+        .select(selectColumns)
+        .order("issuance_date", { ascending: false })
 
-      if (issuedToResult.error || issuedToStaffResult.error) {
-        console.error("[v0] Error loading issuances:", issuedToResult.error || issuedToStaffResult.error)
+      if (issuancesError) {
+        console.error("[v0] Error loading issuances:", issuancesError)
         return
       }
 
-      const issuanceData = [
-        ...(issuedToResult.data || []),
-        ...(issuedToStaffResult.data || []),
-      ].reduce((acc: any[], item) => {
-        if (!acc.some((existing) => existing.id === item.id)) acc.push(item)
-        return acc
-      }, [])
+      const issuanceData = allIssuances || []
 
       const { data: chemicalsData } = await supabase.from("chemicals").select("id, name, measurement_unit")
       const { data: usersData } = await supabase.from("qcc_users").select("id, full_name")
