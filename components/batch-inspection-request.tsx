@@ -93,29 +93,21 @@ export function BatchInspectionRequest() {
       const { data: receipts, error: receiptsError } = await receiptQuery
       if (receiptsError) throw receiptsError
 
-      // Step 1: Get all inspection requests with status in (pending, scheduled, completed, rejected)
-      const { data: inspectionRequests } = await supabase
+      // Exclude any receipt batch already in active inspection workflows
+      const { data: inWorkflow } = await supabase
         .from('inspection_requests')
-        .select('id')
+        .select('status, inspection_batches(batch_number)')
         .in('status', ['pending', 'scheduled', 'completed', 'rejected'])
         .limit(500)
 
-      // Step 2: Get all batch numbers from inspection_batches that are linked to those requests
       const usedBatchNumbers = new Set<string>()
-      if (inspectionRequests && inspectionRequests.length > 0) {
-        const inspectionIds = inspectionRequests.map(r => r.id)
-        const { data: inspectionBatches } = await supabase
-          .from('inspection_batches')
-          .select('batch_number')
-          .in('inspection_id', inspectionIds)
-
-        for (const batch of inspectionBatches || []) {
-          const batchNo = String(batch.batch_number || '').trim()
+      for (const req of inWorkflow || []) {
+        for (const batch of (req as any).inspection_batches || []) {
+          const batchNo = String((batch as any).batch_number || '').trim()
           if (batchNo) usedBatchNumbers.add(batchNo)
         }
       }
 
-      // Step 3: Filter receipts to exclude those in usedBatchNumbers
       const eligible = (receipts || [])
         .filter((row: any) => Number(row.number_of_units || 0) > 0)
         .filter((row: any) => {
