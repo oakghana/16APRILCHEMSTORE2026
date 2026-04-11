@@ -432,6 +432,9 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       return
     }
 
+    // Initialize supabase client at the beginning
+    const supabase = createClient()
+
     // Find the selected issuance to get assigned quantity
     let selectedIssuance =
       availableIssuances.find((i) => i.id === usageForm.issuance_id) ||
@@ -492,7 +495,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
 
     try {
-      const supabase = createClient()
       const { error } = await supabase.from("chemical_usage").insert([
         {
           issuance_id: usageForm.issuance_id,
