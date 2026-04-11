@@ -482,7 +482,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           `)
           .eq("issued_to_staff_id", user.id)
           .eq("is_deactivated", false)
-          .eq("status", "received")
+          .in("status", ["received", "in_use", "confirmed"])
           .order("created_at", { ascending: false })
           .limit(50)
 

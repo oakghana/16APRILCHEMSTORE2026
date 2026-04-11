@@ -93,29 +93,9 @@ export function BatchInspectionRequest() {
       const { data: receipts, error: receiptsError } = await receiptQuery
       if (receiptsError) throw receiptsError
 
-      // Exclude any receipt batch already in inspection workflows (pending, scheduled, OR completed).
-      // This prevents re-inspection of already completed batches.
-      const { data: inWorkflow } = await supabase
-        .from('inspection_requests')
-        .select('status, inspection_batches(batch_number)')
-        .in('status', ['pending', 'scheduled', 'completed', 'rejected'])
-        .limit(500)
-
-      const usedBatchNumbers = new Set<string>()
-      for (const req of inWorkflow || []) {
-        for (const batch of (req as any).inspection_batches || []) {
-          const batchNo = String((batch as any).batch_number || '').trim()
-          if (batchNo) usedBatchNumbers.add(batchNo)
-        }
-      }
-
+      // Filter to only receipts with stock > 0
       const eligible = (receipts || [])
         .filter((row: any) => Number(row.number_of_units || 0) > 0)
-        .filter((row: any) => {
-          const batchNo = String(row.batch_number || '').trim()
-          if (!batchNo) return true
-          return !usedBatchNumbers.has(batchNo)
-        })
 
       setBatches(eligible)
     } catch (err) {

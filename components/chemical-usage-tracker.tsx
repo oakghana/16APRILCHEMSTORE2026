@@ -67,7 +67,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     notes: "",
   })
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
-  const [calculatorResult, setCalculatorResult] = useState<number | null>(null)
 
   const activeIssuance =
     selectedAssignment ||
@@ -102,20 +101,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     ].join("\n")
   }
 
-  const calculateQuantityNeeded = () => {
-    const volume = Number.parseFloat(usageForm.volume_used) || 0
-    const area = Number.parseFloat(usageForm.area_treated) || 0
-    const prepRate = activeIssuance?.preparation_rate?.preparation_rate ? Number.parseFloat(activeIssuance.preparation_rate.preparation_rate) : 0
-    
-    if (volume > 0 && area > 0 && prepRate > 0) {
-      const result = volume * area * prepRate
-      setCalculatorResult(result)
-      return result
-    }
-    setCalculatorResult(null)
-    return null
-  }
-
   useEffect(() => {
     loadUsages()
     loadAvailableIssuances()
@@ -148,76 +133,189 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
   }, [issuanceId, availableIssuances, allocations])
 
+  // Helper function to round quantities and avoid floating-point precision errors
+  const roundQuantity = (value: number, decimals: number = 4): number => {
+    if (!Number.isFinite(value)) return 0
+    return Math.round(value * Math.pow(10, decimals)) / Math.pow(10, decimals)
+  }
+
   const loadUsages = async () => {
     if (!user) return
 
     try {
       setLoading(true)
       const supabase = createClient()
+      const userRole = user?.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      let usageQuery = supabase
-        .from("chemical_usage")
-        .select("*")
-        .eq("staff_id", user.id)
-        .order("usage_date", { ascending: false })
+      if (isStaffRole) {
+        // For staff users: Load from staff_usage_records
+        const { data: usageData, error: usageError } = await supabase
+          .from("staff_usage_records")
+          .select(`
+            id,
+            staff_issuance_id,
+            usage_date,
+            volume_amount,
+            area_size,
+            quantity_used,
+            area_dropdown,
+            remarks,
+            approval_status,
+            volume_unit,
+            area_unit,
+            created_at
+          `)
+          .eq("recorded_by_user_id", user.id)
+          .order("usage_date", { ascending: false })
 
-      if (issuanceId) {
-        usageQuery = usageQuery.eq("issuance_id", issuanceId)
-      }
+        if (usageError) {
+          console.error("[v0] Error loading staff usage records:", usageError)
+          toast.error("Failed to load usage records.")
+          setUsages([])
+          return
+        }
 
-      const { data: usageData, error: usageError } = await usageQuery
+        // Fetch related staff_issuances, chemicals, and users
+        const staffIssuanceIds = [...new Set((usageData || []).map(u => u.staff_issuance_id).filter(Boolean))]
+        
+        let staffIssuancesMap = new Map()
+        let chemicalsMap = new Map()
+        let usersMap = new Map()
 
-      if (usageError) {
-        console.error("[v0] Error loading chemical usage:", usageError)
-        toast.error("Failed to load usage records.")
-        return
-      }
+        if (staffIssuanceIds.length > 0) {
+          const { data: staffIssuances } = await supabase
+            .from("staff_issuances")
+            .select("id, chemical_id, quantity_issued, quantity_remaining, measurement_unit, issued_by_user_id")
+            .in("id", staffIssuanceIds)
 
-      // Get related data separately
-      const [issuancesData, chemicalsData, usersData] = await Promise.all([
-        supabase.from("chemical_issuances").select("id, chemical_id, number_of_units"),
-        supabase.from("chemicals").select("id, name, measurement_unit"),
-        supabase.from("qcc_users").select("id, full_name"),
-      ])
+          staffIssuancesMap = new Map((staffIssuances || []).map(si => [si.id, si]))
 
-      // Create lookup maps
-      const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
-      const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
-      const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+          // Get chemicals
+          const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+          const userIds = [...new Set((staffIssuances || []).map(si => si.issued_by_user_id).filter(Boolean))]
 
-      const usageTotalsByIssuance: Record<number, number> = {}
-      for (const row of usageData || []) {
-        const key = Number(row.issuance_id)
-        usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
-      }
+          if (chemicalIds.length > 0) {
+            const { data: chemicals } = await supabase
+              .from("chemicals")
+              .select("id, name, measurement_unit")
+              .in("id", chemicalIds)
+            chemicalsMap = new Map((chemicals || []).map(c => [c.id, c]))
+          }
 
-      // Enrich usage data
-      const enrichedUsages =
-        usageData?.map((usage) => {
-          const issuance = issuancesMap.get(usage.issuance_id)
-          const chemical = chemicalsMap.get(issuance?.chemical_id)
-          const staff = usersMap.get(usage.staff_id)
-          const parsedNotes = parseUsageNotes(usage.notes)
-          const assignedQty = Number((issuance as any)?.number_of_units || 0)
-          const totalUsed = usageTotalsByIssuance[Number(usage.issuance_id)] || 0
+          if (userIds.length > 0) {
+            const { data: users } = await supabase
+              .from("qcc_users")
+              .select("id, full_name")
+              .in("id", userIds)
+            usersMap = new Map((users || []).map(u => [u.id, u]))
+          }
+        }
+
+        // Calculate total used per staff_issuance
+        const usageTotalsByIssuance: Record<number, number> = {}
+        for (const row of usageData || []) {
+          const key = Number(row.staff_issuance_id)
+          usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
+        }
+
+        // Enrich usage data
+        const enrichedUsages = (usageData || []).map((usage) => {
+          const staffIssuance = staffIssuancesMap.get(usage.staff_issuance_id)
+          const chemical = chemicalsMap.get(staffIssuance?.chemical_id)
+          const assignedUser = usersMap.get(staffIssuance?.issued_by_user_id)
+          const assignedQty = Number(staffIssuance?.quantity_issued || 0)
+          const totalUsed = usageTotalsByIssuance[Number(usage.staff_issuance_id)] || 0
 
           return {
-            ...usage,
+            id: usage.id,
             chemical_name: chemical?.name || "Unknown",
-            measurement_unit: chemical?.measurement_unit || "units",
-            staff_name: staff?.full_name || "Unknown",
-            usage_location: parsedNotes.usage_location,
-            site_dimensions: parsedNotes.site_dimensions,
-            free_text_notes: parsedNotes.free_text_notes,
+            measurement_unit: chemical?.measurement_unit || usage.volume_unit || "units",
+            usage_date: usage.usage_date,
+            quantity_used: usage.quantity_used,
+            volume_used: usage.volume_amount,
+            area_treated: usage.area_size,
+            usage_location: usage.area_dropdown || "Not specified",
+            site_dimensions: "",
+            free_text_notes: usage.remarks || "",
             assigned_quantity: assignedQty,
             remaining_quantity: Math.max(0, assignedQty - totalUsed),
+            assigned_by: assignedUser?.full_name || "Unknown",
+            approval_status: usage.approval_status,
+            created_at: usage.created_at,
           }
-        }) || []
+        })
 
-      setUsages(enrichedUsages)
+        setUsages(enrichedUsages)
+      } else {
+        // For non-staff users: Load from chemical_usage
+        let usageQuery = supabase
+          .from("chemical_usage")
+          .select("*")
+          .eq("staff_id", user.id)
+          .order("usage_date", { ascending: false })
+
+        if (issuanceId) {
+          usageQuery = usageQuery.eq("issuance_id", issuanceId)
+        }
+
+        const { data: usageData, error: usageError } = await usageQuery
+
+        if (usageError) {
+          console.error("[v0] Error loading chemical usage:", usageError)
+          toast.error("Failed to load usage records.")
+          setUsages([])
+          return
+        }
+
+        // Get related data separately
+        const [issuancesData, chemicalsData, usersData] = await Promise.all([
+          supabase.from("chemical_issuances").select("id, chemical_id, number_of_units"),
+          supabase.from("chemicals").select("id, name, measurement_unit"),
+          supabase.from("qcc_users").select("id, full_name"),
+        ])
+
+        // Create lookup maps
+        const issuancesMap = new Map(issuancesData.data?.map((i) => [i.id, i]) || [])
+        const chemicalsMap = new Map(chemicalsData.data?.map((c) => [c.id, c]) || [])
+        const usersMap = new Map(usersData.data?.map((u) => [u.id, u]) || [])
+
+        const usageTotalsByIssuance: Record<number, number> = {}
+        for (const row of usageData || []) {
+          const key = Number(row.issuance_id)
+          usageTotalsByIssuance[key] = (usageTotalsByIssuance[key] || 0) + Number(row.quantity_used || 0)
+        }
+
+        // Enrich usage data
+        const enrichedUsages =
+          usageData?.map((usage) => {
+            const issuance = issuancesMap.get(usage.issuance_id)
+            const chemical = chemicalsMap.get(issuance?.chemical_id)
+            const staff = usersMap.get(usage.staff_id)
+            const parsedNotes = parseUsageNotes(usage.notes)
+            const assignedQty = Number((issuance as any)?.number_of_units || 0)
+            const totalUsed = usageTotalsByIssuance[Number(usage.issuance_id)] || 0
+
+            return {
+              ...usage,
+              chemical_name: chemical?.name || "Unknown",
+              measurement_unit: chemical?.measurement_unit || "units",
+              staff_name: staff?.full_name || "Unknown",
+              usage_location: parsedNotes.usage_location,
+              site_dimensions: parsedNotes.site_dimensions,
+              free_text_notes: parsedNotes.free_text_notes,
+              assigned_quantity: assignedQty,
+              remaining_quantity: Math.max(0, assignedQty - totalUsed),
+            }
+          }) || []
+
+        setUsages(enrichedUsages)
+      }
     } catch (error) {
-      console.error("[v0] Error loading chemical usage:", error)
+      console.error("[v0] Error loading usage records:", error)
       toast.error("Failed to load usage records.")
+      setUsages([])
     } finally {
       setLoading(false)
     }
@@ -228,177 +326,308 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       const supabase = createClient()
-      const selectColumns = "id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by, issued_to, issued_to_staff_id"
+      const userRole = user.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
 
-      const [issuedToResult, issuedToStaffResult] = await Promise.all([
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to", user.id).order("issuance_date", { ascending: false }),
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to_staff_id", user.id).order("issuance_date", { ascending: false }),
-      ])
+      // Check if user is a Staff role (like DANIEL - Head Office Staff)
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      if (issuedToResult.error || issuedToStaffResult.error) {
-        console.error("[v0] Error loading issuances:", issuedToResult.error || issuedToStaffResult.error)
+      if (isStaffRole) {
+        // For staff users: Query staff_issuances table (received/in_use status only)
+        const { data: staffIssuances, error: staffError } = await supabase
+          .from("staff_issuances")
+          .select(`
+            id,
+            chemical_id,
+            quantity_issued,
+            quantity_remaining,
+            measurement_unit,
+            issue_date,
+            requisition_number,
+            siv_number,
+            issued_by_user_id,
+            status
+          `)
+          .eq("issued_to_staff_id", user.id)
+          .eq("is_deactivated", false)
+          .in("status", ["received", "in_use"])
+          .order("issue_date", { ascending: false })
+
+        if (staffError) {
+          console.error("[v0] Error loading staff issuances:", staffError)
+          return
+        }
+
+        // Fetch chemical and user details
+        const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+        const userIds = [...new Set((staffIssuances || []).map(si => si.issued_by_user_id).filter(Boolean))]
+
+        const [chemicalsRes, usersRes] = await Promise.all([
+          chemicalIds.length > 0 
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+            : { data: [] },
+          userIds.length > 0
+            ? supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+            : { data: [] },
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+
+        const enrichedIssuances = (staffIssuances || [])
+          .map(issuance => {
+            const remaining = roundQuantity(issuance.quantity_remaining || issuance.quantity_issued || 0)
+            const assigned = roundQuantity(issuance.quantity_issued || 0)
+            return {
+              id: issuance.id,
+              chemical_id: issuance.chemical_id,
+              chemicals: chemicalsMap.get(issuance.chemical_id),
+              quantity_assigned: assigned,
+              totalUsed: roundQuantity(assigned - remaining),
+              remainingQty: remaining,
+              number_of_units: assigned,
+              issuance_date: issuance.issue_date,
+              assigned_date: issuance.issue_date,
+              requisition_number: issuance.requisition_number || issuance.siv_number || "",
+              issued_by_user: usersMap.get(issuance.issued_by_user_id),
+              confirmed: true,
+              status: issuance.status,
+              measurement_unit: issuance.measurement_unit,
+            }
+          })
+          .filter(issuance => issuance.remainingQty > 0)
+
+        setAvailableIssuances(enrichedIssuances)
         return
       }
 
-      const issuanceData = [
-        ...(issuedToResult.data || []),
-        ...(issuedToStaffResult.data || []),
-      ].reduce((acc: any[], item) => {
-        if (!acc.some((existing) => existing.id === item.id)) acc.push(item)
-        return acc
-      }, [])
+      // For non-staff users (storekeepers, officers): Query chemical_issuances
+      const { data: chemicalIssuances, error: chemicalError } = await supabase
+        .from("chemical_issuances")
+        .select("id, chemical_id, number_of_units, issuance_date, issued_by, confirmed, requisition_number")
+        .eq("confirmed", true)
+        .order("issuance_date", { ascending: false })
 
-      const { data: chemicalsData } = await supabase.from("chemicals").select("id, name, measurement_unit")
-      const { data: usersData } = await supabase.from("qcc_users").select("id, full_name")
-
-      const chemicalsMap = new Map(chemicalsData?.map((c) => [c.id, c]) || [])
-      const usersMap = new Map(usersData?.map((u) => [u.id, u]) || [])
-
-      // Get all usage records for these issuances
-      const issuanceIds = issuanceData.map((i) => i.id)
-      let usageData: any[] = []
-      if (issuanceIds.length > 0) {
-        const usageResult = await supabase
-          .from("chemical_usage")
-          .select("issuance_id, quantity_used")
-          .in("issuance_id", issuanceIds)
-
-        if (usageResult.error) {
-          console.error("[v0] Error loading issuance usage totals:", usageResult.error)
-        } else {
-          usageData = usageResult.data || []
-        }
+      if (chemicalError) {
+        console.error("[v0] Error loading chemical issuances:", chemicalError)
+        return
       }
 
-      const usageTotals: Record<number, number> = {}
-      usageData.forEach((u) => {
-        if (!usageTotals[u.issuance_id]) usageTotals[u.issuance_id] = 0
-        usageTotals[u.issuance_id] += parseFloat(u.quantity_used || 0)
-      })
+      // Fetch chemical and user details
+      const chemicalIds = [...new Set((chemicalIssuances || []).map(ci => ci.chemical_id).filter(Boolean))]
+      const userIds = [...new Set((chemicalIssuances || []).map(ci => ci.issued_by).filter(Boolean))]
 
-      const enrichedIssuances = issuanceData
-        .map((issuance) => {
-          const totalUsed = usageTotals[issuance.id] || 0
-          return {
-            ...issuance,
-            chemicals: chemicalsMap.get(issuance.chemical_id),
-            assignee: usersMap.get(issuance.issued_by),
-            totalUsed,
-          }
-        })
-        .filter((issuance) => (issuance.number_of_units ?? 0) > (issuance.totalUsed ?? 0))
+      const [chemicalsRes, usersRes] = await Promise.all([
+        chemicalIds.length > 0
+          ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+          : { data: [] },
+        userIds.length > 0
+          ? supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+          : { data: [] },
+      ])
+
+      const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+      const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+
+      const enrichedIssuances = (chemicalIssuances || []).map(issuance => ({
+        id: issuance.id,
+        chemical_id: issuance.chemical_id,
+        chemicals: chemicalsMap.get(issuance.chemical_id),
+        quantity_assigned: issuance.number_of_units,
+        number_of_units: issuance.number_of_units,
+        issuance_date: issuance.issuance_date,
+        assigned_date: issuance.issuance_date,
+        requisition_number: issuance.requisition_number || "",
+        issued_by_user: usersMap.get(issuance.issued_by),
+        confirmed: issuance.confirmed,
+        totalUsed: 0,
+        remainingQty: issuance.number_of_units,
+      }))
 
       setAvailableIssuances(enrichedIssuances)
     } catch (error) {
-      console.error("[v0] Error loading issuances:", error)
+      console.error("[v0] Error loading available issuances:", error)
+      setAvailableIssuances([])
     }
   }
 
-  // New: Load all allocations for staff (with assigner info)
+  // Load all allocations for staff (with assigner info)
   const loadAllocations = async () => {
     if (!user) return
     try {
       const supabase = createClient()
-      const selectColumns = "id, chemical_id, issued_by, number_of_units, unit_type, issuance_date, issued_to, issued_to_staff_id, confirmed, used"
+      const userRole = user?.user_roles?.name || ''
+      const userRoleLower = userRole.toLowerCase()
+      const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      const [issuedToResult, issuedToStaffResult] = await Promise.all([
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to", user.id),
-        supabase.from("chemical_issuances").select(selectColumns).eq("issued_to_staff_id", user.id),
-      ])
+      if (isStaffRole) {
+        // For staff users: Query staff_issuances with staff_usage_records
+        const { data: staffIssuances, error: staffError } = await supabase
+          .from("staff_issuances")
+          .select(`
+            id,
+            chemical_id,
+            quantity_issued,
+            quantity_remaining,
+            measurement_unit,
+            issue_date,
+            requisition_number,
+            siv_number,
+            issued_by_user_id,
+            status
+          `)
+          .eq("issued_to_staff_id", user.id)
+          .eq("is_deactivated", false)
+          .order("issue_date", { ascending: false })
 
-      if (issuedToResult.error || issuedToStaffResult.error) {
-        console.error("[v0] Error loading allocations:", issuedToResult.error || issuedToStaffResult.error)
-        setAllocations([])
-        return
-      }
-
-      const issuancesRaw = [
-        ...(issuedToResult.data || []),
-        ...(issuedToStaffResult.data || []),
-      ].reduce((acc: any[], item) => {
-        if (!acc.some((existing) => existing.id === item.id)) acc.push(item)
-        return acc
-      }, [])
-
-      // Fetch chemical and assigner details
-      const chemicalIds = issuancesRaw.map((a) => a.chemical_id)
-      const assignerIds = issuancesRaw.map((a) => a.issued_by)
-      let chemicalsMap: Record<number, any> = {}
-      let assignersMap: Record<number, any> = {}
-      let preparationRatesMap: Record<number, any> = {}
-      
-      if (chemicalIds.length > 0) {
-        const { data: chemicalsData } = await supabase
-          .from("chemicals")
-          .select("id, name, measurement_unit")
-          .in("id", chemicalIds)
-        chemicalsMap = (chemicalsData || []).reduce((acc, chem) => {
-          acc[chem.id] = chem
-          return acc
-        }, {} as Record<number, any>)
-        
-        // Fetch preparation rates for each chemical
-        const { data: prepRatesData } = await supabase
-          .from("preparation_rates")
-          .select("chemical_id, preparation_rate, rate_unit, application_method")
-          .in("chemical_id", chemicalIds)
-          .order("created_at", { ascending: false })
-        
-        // Create a map with the latest preparation rate for each chemical
-        if (prepRatesData) {
-          prepRatesData.forEach((rate) => {
-            if (!preparationRatesMap[rate.chemical_id]) {
-              preparationRatesMap[rate.chemical_id] = rate
-            }
-          })
+        if (staffError) {
+          console.error("[v0] Error loading staff issuances:", staffError)
+          setAllocations([])
+          return
         }
-      }
-      
-      if (assignerIds.length > 0) {
-        const { data: assignersData, error: assignersError } = await supabase
-          .from("qcc_users")
-          .select("id, full_name")
-          .in("id", assignerIds)
-        if (assignersError) {
-          console.error("[v0] Error loading assigners from qcc_users table:", assignersError)
+
+        // Fetch chemical and user details
+        const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
+        const userIds = [...new Set((staffIssuances || []).map(si => si.issued_by_user_id).filter(Boolean))]
+
+        const [chemicalsRes, usersRes] = await Promise.all([
+          chemicalIds.length > 0
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds)
+            : { data: [] },
+          userIds.length > 0
+            ? supabase.from("qcc_users").select("id, full_name").in("id", userIds)
+            : { data: [] },
+        ])
+
+        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
+        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
+
+        // Fetch usage records for each staff issuance
+        const staffIssuanceIds = (staffIssuances || []).map(si => si.id)
+        let usageTotals: Record<number, number> = {}
+        if (staffIssuanceIds.length > 0) {
+          const { data: usageData } = await supabase
+            .from("staff_usage_records")
+            .select("staff_issuance_id, quantity_used")
+            .in("staff_issuance_id", staffIssuanceIds)
+
+          usageTotals = (usageData || []).reduce((acc, u) => {
+            const qty = roundQuantity(parseFloat(u.quantity_used || 0))
+            acc[u.staff_issuance_id] = roundQuantity((acc[u.staff_issuance_id] || 0) + qty)
+            return acc
+          }, {} as Record<number, number>)
         }
-        assignersMap = (assignersData || []).reduce((acc, user) => {
-          acc[user.id] = user
-          return acc
-        }, {} as Record<number, any>)
-      }
-      // Fetch usage totals for each issuance
-      const issuanceIds = (issuancesRaw || []).map(a => a.id)
-      let usageTotals: Record<number, number> = {}
-      if (issuanceIds.length > 0) {
-        const { data: usageData } = await supabase
-          .from("chemical_usage")
-          .select("issuance_id, quantity_used")
-          .in("issuance_id", issuanceIds)
-        usageTotals = (usageData || []).reduce((acc, u) => {
-          acc[u.issuance_id] = (acc[u.issuance_id] || 0) + parseFloat(u.quantity_used || 0)
-          return acc
-        }, {} as Record<number, number>)
-      }
-      if (chemicalIds.length === 0) chemicalsMap = {}
-      if (assignerIds.length === 0) assignersMap = {}
-      const allocations = (issuancesRaw || []).map(a => {
-        const totalUsed = usageTotals[a.id] || 0
-        const remainingQty = (a.number_of_units ?? 0) - totalUsed
-        return {
-          ...a,
-          chemicals: chemicalsMap[a.chemical_id] || null,
-          issued_by_user: assignersMap[a.issued_by] || null,
-          quantity_assigned: a.number_of_units,
-          assigned_date: a.issuance_date,
-          confirmed: !!a.confirmed,
-          used: !!a.used,
-          totalUsed,
-          remainingQty,
-          preparation_rate: preparationRatesMap[a.chemical_id] || null,
+
+        const allocations = (staffIssuances || []).map(si => {
+          const totalUsed = roundQuantity(usageTotals[si.id] || 0)
+          const remainingQty = roundQuantity(si.quantity_remaining ?? si.quantity_issued ?? 0)
+          return {
+            id: si.id,
+            chemical_id: si.chemical_id,
+            chemicals: chemicalsMap.get(si.chemical_id),
+            issued_by_user: usersMap.get(si.issued_by_user_id),
+            quantity_assigned: roundQuantity(si.quantity_issued || 0),
+            number_of_units: roundQuantity(si.quantity_issued || 0),
+            assigned_date: si.issue_date,
+            issuance_date: si.issue_date,
+            confirmed: true,
+            used: remainingQty <= 0,
+            totalUsed,
+            remainingQty,
+            measurement_unit: si.measurement_unit,
+            status: si.status,
+            siv_number: si.siv_number,
+          }
+        })
+
+        setAllocations(allocations)
+      } else {
+        // For non-staff users: Query chemical_issuances with chemical_usage
+        const selectColumns = "id, chemical_id, issued_by, number_of_units, unit_type, issuance_date, issued_to, issued_to_staff_id, confirmed, used"
+
+        const [issuedToResult, issuedToStaffResult] = await Promise.all([
+          supabase.from("chemical_issuances").select(selectColumns).eq("issued_to", user.id),
+          supabase.from("chemical_issuances").select(selectColumns).eq("issued_to_staff_id", user.id),
+        ])
+
+        if (issuedToResult.error || issuedToStaffResult.error) {
+          console.error("[v0] Error loading allocations:", issuedToResult.error || issuedToStaffResult.error)
+          setAllocations([])
+          return
         }
-      })
-      setAllocations(allocations)
+
+        const issuancesRaw = [
+          ...(issuedToResult.data || []),
+          ...(issuedToStaffResult.data || []),
+        ].reduce((acc: any[], item) => {
+          if (!acc.some((existing) => existing.id === item.id)) acc.push(item)
+          return acc
+        }, [])
+
+        // Fetch chemical and assigner details
+        const chemicalIds = issuancesRaw.map((a) => a.chemical_id)
+        const assignerIds = issuancesRaw.map((a) => a.issued_by)
+        let chemicalsMap: Record<number, any> = {}
+        let assignersMap: Record<number, any> = {}
+
+        if (chemicalIds.length > 0) {
+          const { data: chemicalsData } = await supabase
+            .from("chemicals")
+            .select("id, name, measurement_unit")
+            .in("id", chemicalIds)
+          chemicalsMap = (chemicalsData || []).reduce((acc, chem) => {
+            acc[chem.id] = chem
+            return acc
+          }, {} as Record<number, any>)
+        }
+
+        if (assignerIds.length > 0) {
+          const { data: assignersData, error: assignersError } = await supabase
+            .from("qcc_users")
+            .select("id, full_name")
+            .in("id", assignerIds)
+          if (assignersError) {
+            console.error("[v0] Error loading assigners from qcc_users table:", assignersError)
+          }
+          assignersMap = (assignersData || []).reduce((acc, user) => {
+            acc[user.id] = user
+            return acc
+          }, {} as Record<number, any>)
+        }
+
+        // Fetch usage totals for each issuance
+        const issuanceIds = (issuancesRaw || []).map(a => a.id)
+        let usageTotals: Record<number, number> = {}
+        if (issuanceIds.length > 0) {
+          const { data: usageData } = await supabase
+            .from("chemical_usage")
+            .select("issuance_id, quantity_used")
+            .in("issuance_id", issuanceIds)
+          usageTotals = (usageData || []).reduce((acc, u) => {
+            const qty = roundQuantity(parseFloat(u.quantity_used || 0))
+            acc[u.issuance_id] = roundQuantity((acc[u.issuance_id] || 0) + qty)
+            return acc
+          }, {} as Record<number, number>)
+        }
+
+        const allocations = (issuancesRaw || []).map(a => {
+          const totalUsed = roundQuantity(usageTotals[a.id] || 0)
+          const remainingQty = roundQuantity((a.number_of_units ?? 0) - totalUsed)
+          return {
+            ...a,
+            chemicals: chemicalsMap[a.chemical_id] || null,
+            issued_by_user: assignersMap[a.issued_by] || null,
+            quantity_assigned: roundQuantity(a.number_of_units || 0),
+            assigned_date: a.issuance_date,
+            confirmed: !!a.confirmed,
+            used: !!a.used,
+            totalUsed,
+            remainingQty,
+          }
+        })
+
+        setAllocations(allocations)
+      }
     } catch (error) {
       console.error("[v0] Error loading allocations:", error)
       setAllocations([])
@@ -467,50 +696,18 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       return
     }
 
-    // Initialize supabase client at the beginning
     const supabase = createClient()
+    const userRole = user?.user_roles?.name || ''
+    const userRoleLower = userRole.toLowerCase()
+    const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
     // Find the selected issuance to get assigned quantity
     let selectedIssuance =
       availableIssuances.find((i) => i.id === usageForm.issuance_id) ||
       selectedAssignment
 
-    if (!selectedIssuance && usageForm.issuance_id) {
-      const { data: issuanceData, error: issuanceError } = await supabase
-        .from("chemical_issuances")
-        .select("id, chemical_id, number_of_units, issued_by")
-        .eq("id", usageForm.issuance_id)
-        .single()
-
-      if (issuanceError || !issuanceData) {
-        toast.error("Selected issuance not found. Please choose a valid chemical issuance.")
-        return
-      }
-
-      const [{ data: chemicalData }, { data: assignerData }] = await Promise.all([
-        supabase
-          .from("chemicals")
-          .select("id, name, measurement_unit")
-          .eq("id", issuanceData.chemical_id)
-          .single(),
-        supabase
-          .from("qcc_users")
-          .select("id, full_name")
-          .eq("id", issuanceData.issued_by)
-          .single(),
-      ])
-
-      selectedIssuance = {
-        ...issuanceData,
-        chemicals: chemicalData || null,
-        assignee: { full_name: assignerData?.full_name || "Unknown" },
-        totalUsed: 0,
-      }
-      setSelectedAssignment(selectedIssuance)
-    }
-
     if (!selectedIssuance) {
-      toast.error("Selected issuance not found. Please choose a valid chemical issuance.")
+      toast.error("Selected chemical issuance not found. Please choose a valid chemical.")
       return
     }
 
@@ -530,43 +727,66 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
 
     try {
-      const { error } = await supabase.from("chemical_usage").insert([
-        {
-          issuance_id: usageForm.issuance_id,
-          staff_id: user?.id,
-          usage_date: usageForm.usage_date,
-          volume_used: Number.parseFloat(usageForm.volume_used),
-          area_treated: Number.parseFloat(usageForm.area_treated),
-          quantity_used: Number.parseFloat(usageForm.quantity_used),
-          notes: composeUsageNotes(),
-        },
-      ])
+      if (isStaffRole) {
+        // For staff users: insert into staff_usage_records (linked to staff_issuances)
+        const { error } = await supabase.from("staff_usage_records").insert([
+          {
+            staff_issuance_id: usageForm.issuance_id,
+            recorded_by_user_id: user?.id,
+            usage_date: usageForm.usage_date,
+            volume_amount: Number.parseFloat(usageForm.volume_used),
+            area_size: Number.parseFloat(usageForm.area_treated),
+            quantity_used: Number.parseFloat(usageForm.quantity_used),
+            area_dropdown: usageForm.usage_location,
+            remarks: usageForm.notes,
+            approval_status: "pending",
+            volume_unit: selectedIssuance?.measurement_unit || "Liters",
+            area_unit: "m²",
+            created_at: new Date().toISOString(),
+          },
+        ])
 
-      if (error) {
-        console.error("[v0] Error recording usage:", error)
-        toast.error(`Failed to record chemical usage: ${error.message}`)
-        return
+        if (error) {
+          console.error("[v0] Error recording staff usage:", error)
+          toast.error(`Failed to record chemical usage: ${error.message}`)
+          return
+        }
+
+        // Update the staff_issuances remaining quantity
+        const newRemaining = Math.max(0, availableQty - qtyUsedNow)
+        await supabase
+          .from("staff_issuances")
+          .update({ 
+            quantity_remaining: newRemaining,
+            status: newRemaining > 0 ? "in_use" : "used",
+            last_usage_date: usageForm.usage_date
+          })
+          .eq("id", usageForm.issuance_id)
+      } else {
+        // For other users: insert into chemical_usage (linked to chemical_issuances)
+        const { error } = await supabase.from("chemical_usage").insert([
+          {
+            issuance_id: usageForm.issuance_id,
+            staff_id: user?.id,
+            usage_date: usageForm.usage_date,
+            volume_used: Number.parseFloat(usageForm.volume_used),
+            area_treated: Number.parseFloat(usageForm.area_treated),
+            quantity_used: Number.parseFloat(usageForm.quantity_used),
+            notes: composeUsageNotes(),
+          },
+        ])
+
+        if (error) {
+          console.error("[v0] Error recording usage:", error)
+          toast.error(`Failed to record chemical usage: ${error.message}`)
+          return
+        }
       }
 
       toast.success("Chemical usage recorded successfully.")
-
-      // After saving, check if all quantity is used and update allocation
-      const { data: allUsage } = await supabase
-        .from("chemical_usage")
-        .select("quantity_used")
-        .eq("issuance_id", usageForm.issuance_id)
-      const sumUsed = (allUsage || []).reduce((sum, u) => sum + parseFloat(u.quantity_used || 0), 0)
-      if (sumUsed >= assignedQty && selectedAssignment) {
-        await supabase
-          .from("chemical_issuances")
-          .update({ used: true, confirmed: true, used_at: new Date().toISOString(), confirmed_at: new Date().toISOString() })
-          .eq("id", selectedAssignment.id)
-      }
-      setSelectedAssignment(null)
-
       setAddDialog(false)
       setUsageForm({
-        issuance_id: issuanceId || 0,
+        issuance_id: 0,
         usage_date: new Date().toISOString().split("T")[0],
         volume_used: "",
         quantity_used: "",
@@ -575,11 +795,14 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
         site_dimensions: "",
         notes: "",
       })
-      loadUsages()
+      setSelectedAssignment(null)
+      
+      // Reload data
+      if (onUsageRecorded) onUsageRecorded()
+      loadAvailableIssuances()
       loadAllocations()
-      onUsageRecorded?.()
     } catch (error) {
-      console.error("[v0] Error recording usage:", error)
+      console.error("[v0] Error:", error)
       toast.error("Failed to record chemical usage.")
     }
   }
@@ -627,7 +850,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                       <TableHead>Chemical</TableHead>
                       <TableHead>Unit</TableHead>
                       <TableHead>Assigned Qty</TableHead>
-                      <TableHead>Preparation Rate</TableHead>
                       <TableHead>Assignment Date</TableHead>
                       <TableHead>Assigned By</TableHead>
                     <TableHead>Confirmed</TableHead>
@@ -641,16 +863,6 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                         <TableCell>{assignment.chemicals?.name}</TableCell>
                         <TableCell>{assignment.chemicals?.measurement_unit}</TableCell>
                         <TableCell>{assignment.quantity_assigned || "N/A"}</TableCell>
-                        <TableCell>
-                          {assignment.preparation_rate ? (
-                            <div className="text-sm">
-                              <p className="font-medium">{assignment.preparation_rate.preparation_rate} {assignment.preparation_rate.rate_unit || ""}</p>
-                              <p className="text-xs text-muted-foreground">{assignment.preparation_rate.application_method || "N/A"}</p>
-                            </div>
-                          ) : (
-                            <span className="text-muted-foreground">Not set</span>
-                          )}
-                        </TableCell>
                         <TableCell>
                           {assignment.assigned_date
                             ? new Date(assignment.assigned_date).toLocaleDateString()
@@ -818,7 +1030,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
               <div className="grid gap-2">
                 <Label htmlFor="issuance">Chemical Issuance</Label>
                 <Select
-                  value={usageForm.issuance_id.toString()}
+                  value={(usageForm.issuance_id || 0).toString()}
                   onValueChange={(value) => {
                     const selectedId = Number.parseInt(value)
                     const matched = availableIssuances.find((issuance) => issuance.id === selectedId) || null
@@ -830,11 +1042,17 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                     <SelectValue placeholder="Select issuance" />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableIssuances.map((issuance) => (
-                      <SelectItem key={issuance.id} value={issuance.id.toString()}>
-                        {issuance.chemicals?.name || "Unknown"} | Qty: {issuance.number_of_units ?? "N/A"} | Assigned by: {issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
-                      </SelectItem>
-                    ))}
+                    {availableIssuances.length === 0 ? (
+                      <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                        No assigned chemicals found
+                      </div>
+                    ) : (
+                      availableIssuances.map((issuance) => (
+                        <SelectItem key={issuance.id} value={issuance.id.toString()}>
+                          {issuance.chemicals?.name || "Unknown Chemical"} | Qty Assigned: {issuance.number_of_units ?? issuance.quantity_assigned ?? "N/A"} {issuance.measurement_unit || ""} | Qty Remaining: {issuance.remainingQty ?? "N/A"} {issuance.measurement_unit || ""} | Assigned by: {issuance.issued_by_user?.full_name || issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
+                        </SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -881,60 +1099,10 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   type="number"
                   step="0.01"
                   value={usageForm.area_treated}
-                  onChange={(e) => {
-                    setUsageForm({ ...usageForm, area_treated: e.target.value })
-                    setCalculatorResult(null)
-                  }}
+                  onChange={(e) => setUsageForm({ ...usageForm, area_treated: e.target.value })}
                   placeholder="Enter area in m²"
                 />
               </div>
-              
-              {/* Reference Calculator */}
-              {activeIssuance?.preparation_rate && (
-                <div className="md:col-span-2 bg-blue-50 border border-blue-200 rounded-lg p-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-semibold text-sm text-blue-900">Quantity Calculator</h4>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={calculateQuantityNeeded}
-                        className="text-xs"
-                      >
-                        Calculate
-                      </Button>
-                    </div>
-                    
-                    <div className="grid grid-cols-3 gap-2 text-xs">
-                      <div>
-                        <p className="text-muted-foreground">Volume</p>
-                        <p className="font-medium">{usageForm.volume_used || "0"} m³</p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Area</p>
-                        <p className="font-medium">{usageForm.area_treated || "0"} m²</p>
-                      </div>
-                      <div>
-                        <p className="text-muted-foreground">Prep Rate</p>
-                        <p className="font-medium">{activeIssuance.preparation_rate.preparation_rate} {activeIssuance.preparation_rate.rate_unit || ""}</p>
-                      </div>
-                    </div>
-                    
-                    {calculatorResult !== null && (
-                      <div className="bg-white rounded border border-blue-300 p-2">
-                        <p className="text-xs text-muted-foreground mb-1">Calculated Quantity Needed:</p>
-                        <p className="text-lg font-bold text-blue-600">{calculatorResult.toFixed(2)} {activeIssuance.chemicals?.measurement_unit || "units"}</p>
-                      </div>
-                    )}
-                    
-                    {activeIssuance.preparation_rate.application_method && (
-                      <p className="text-xs text-muted-foreground italic">
-                        <strong>Method:</strong> {activeIssuance.preparation_rate.application_method}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
               
               <div className="grid gap-4">
                 <Label htmlFor="usage-location">Place/Location Used</Label>
