@@ -14,6 +14,51 @@
 				"--no-fund"
 			],
 			"isBackground": false
+		},
+		{
+			"label": "build-next-app",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"build"
+			],
+			"isBackground": false,
+			"problemMatcher": [
+				"$tsc"
+			]
+		},
+		{
+			"label": "run-next-dev",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev",
+				"--",
+				"--hostname",
+				"127.0.0.1",
+				"--port",
+				"3002"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "run-next-dev-3003",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"dev",
+				"--",
+				"--hostname",
+				"127.0.0.1",
+				"--port",
+				"3003"
+			],
+			"isBackground": true,
+			"problemMatcher": []
 		}
 	]
 }

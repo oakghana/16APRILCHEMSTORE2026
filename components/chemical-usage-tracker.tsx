@@ -99,11 +99,32 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
   useEffect(() => {
     loadUsages()
-    if (!issuanceId) {
-      loadAvailableIssuances()
-      loadAllocations()
-    }
+    loadAvailableIssuances()
+    loadAllocations()
   }, [user, issuanceId])
+
+  useEffect(() => {
+    if (!issuanceId) return
+
+    setUsageForm((prev) => ({
+      ...prev,
+      issuance_id: issuanceId,
+    }))
+    setAddDialog(true)
+  }, [issuanceId])
+
+  useEffect(() => {
+    if (!issuanceId || availableIssuances.length === 0) return
+
+    const match = availableIssuances.find((issuance) => issuance.id === issuanceId)
+    if (match) {
+      setSelectedAssignment(match)
+      setUsageForm((prev) => ({
+        ...prev,
+        issuance_id: issuanceId,
+      }))
+    }
+  }, [issuanceId, availableIssuances])
 
   const loadUsages = async () => {
     if (!user) return

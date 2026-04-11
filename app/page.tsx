@@ -1,27 +1,44 @@
 "use client"
 
-import { useEffect, useState, Suspense } from "react"
+import { useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth"
 import { useMessageDelivery } from "@/lib/hooks/use-message-delivery"
-import { lazyComponent, LazyLoadBoundary } from "@/lib/lazy-load"
+import { LazyLoadBoundary } from "@/lib/lazy-load"
 import { Loader2, AlertTriangle } from 'lucide-react'
 import Image from "next/image"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 
 // Lazy-load heavy components for better initial page load
-const ChemicalDashboard = lazyComponent(
-  () => import("@/components/chemical-dashboard").then(m => ({ default: m.ChemicalDashboard })),
-  { displayName: 'ChemicalDashboard' }
+const ChemicalDashboard = dynamic(
+  () => import("@/components/chemical-dashboard").then((m) => ({ default: m.ChemicalDashboard })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+          <p className="text-sm text-gray-600">Loading dashboard...</p>
+        </div>
+      </div>
+    ),
+  }
 )
-const UserOnboardingWorkflow = lazyComponent(
-  () => import("@/components/user-onboarding-workflow").then(m => ({ default: m.UserOnboardingWorkflow })),
-  { displayName: 'UserOnboardingWorkflow' }
+const UserOnboardingWorkflow = dynamic(
+  () => import("@/components/user-onboarding-workflow").then((m) => ({ default: m.UserOnboardingWorkflow })),
+  {
+    ssr: false,
+    loading: () => null,
+  }
 )
-const WorkflowGuideDialog = lazyComponent(
-  () => import("@/components/workflow-guide-dialog").then(m => ({ default: m.WorkflowGuideDialog })),
-  { displayName: 'WorkflowGuideDialog' }
+const WorkflowGuideDialog = dynamic(
+  () => import("@/components/workflow-guide-dialog").then((m) => ({ default: m.WorkflowGuideDialog })),
+  {
+    ssr: false,
+    loading: () => null,
+  }
 )
 
 export default function HomePage() {
