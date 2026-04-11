@@ -213,64 +213,34 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       const supabase = createClient()
-      const selectColumns = "id, requisition_number, issuance_date, chemical_id, confirmed, number_of_units, issued_by, issued_to, issued_to_staff_id"
+      
+      // Get ALL active chemicals from the database
+      const { data: chemicalsData, error: chemicalsError } = await supabase
+        .from("chemicals")
+        .select("id, name, measurement_unit")
+        .eq("active", true)
+        .order("name", { ascending: true })
 
-      // Fetch ALL chemical issuances (no filtering by user - let user select what they're using)
-      const { data: allIssuances, error: issuancesError } = await supabase
-        .from("chemical_issuances")
-        .select(selectColumns)
-        .order("issuance_date", { ascending: false })
-
-      if (issuancesError) {
-        console.error("[v0] Error loading issuances:", issuancesError)
+      if (chemicalsError) {
+        console.error("[v0] Error loading chemicals:", chemicalsError)
         return
       }
 
-      const issuanceData = allIssuances || []
+      // Map chemicals to issuance format for compatibility with the dropdown
+      const chemicalOptions = (chemicalsData || []).map((chem, index) => ({
+        id: chem.id,
+        chemical_id: chem.id,
+        chemicals: chem,
+        number_of_units: 0,
+        issuance_date: new Date().toISOString().split("T")[0],
+        assignee: { full_name: "System" },
+        totalUsed: 0,
+        requisition_number: `CHEM-${chem.id}`,
+      }))
 
-      const { data: chemicalsData } = await supabase.from("chemicals").select("id, name, measurement_unit")
-      const { data: usersData } = await supabase.from("qcc_users").select("id, full_name")
-
-      const chemicalsMap = new Map(chemicalsData?.map((c) => [c.id, c]) || [])
-      const usersMap = new Map(usersData?.map((u) => [u.id, u]) || [])
-
-      // Get all usage records for these issuances
-      const issuanceIds = issuanceData.map((i) => i.id)
-      let usageData: any[] = []
-      if (issuanceIds.length > 0) {
-        const usageResult = await supabase
-          .from("chemical_usage")
-          .select("issuance_id, quantity_used")
-          .in("issuance_id", issuanceIds)
-
-        if (usageResult.error) {
-          console.error("[v0] Error loading issuance usage totals:", usageResult.error)
-        } else {
-          usageData = usageResult.data || []
-        }
-      }
-
-      const usageTotals: Record<number, number> = {}
-      usageData.forEach((u) => {
-        if (!usageTotals[u.issuance_id]) usageTotals[u.issuance_id] = 0
-        usageTotals[u.issuance_id] += parseFloat(u.quantity_used || 0)
-      })
-
-      const enrichedIssuances = issuanceData
-        .map((issuance) => {
-          const totalUsed = usageTotals[issuance.id] || 0
-          return {
-            ...issuance,
-            chemicals: chemicalsMap.get(issuance.chemical_id),
-            assignee: usersMap.get(issuance.issued_by),
-            totalUsed,
-          }
-        })
-        .filter((issuance) => (issuance.number_of_units ?? 0) > (issuance.totalUsed ?? 0))
-
-      setAvailableIssuances(enrichedIssuances)
+      setAvailableIssuances(chemicalOptions)
     } catch (error) {
-      console.error("[v0] Error loading issuances:", error)
+      console.error("[v0] Error loading chemicals:", error)
     }
   }
 
