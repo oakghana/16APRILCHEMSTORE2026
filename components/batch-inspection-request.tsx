@@ -93,11 +93,12 @@ export function BatchInspectionRequest() {
       const { data: receipts, error: receiptsError } = await receiptQuery
       if (receiptsError) throw receiptsError
 
-      // Exclude any receipt batch already in active/completed inspection workflows.
+      // Exclude any receipt batch already in inspection workflows (pending, scheduled, OR completed).
+      // This prevents re-inspection of already completed batches.
       const { data: inWorkflow } = await supabase
         .from('inspection_requests')
         .select('status, inspection_batches(batch_number)')
-        .in('status', ['pending', 'scheduled', 'completed'])
+        .in('status', ['pending', 'scheduled', 'completed', 'rejected'])
         .limit(500)
 
       const usedBatchNumbers = new Set<string>()
@@ -650,7 +651,15 @@ export function BatchInspectionRequest() {
                 Loading receipted batches...
               </div>
             ) : batches.length === 0 ? (
-              <p className="text-muted-foreground">No uninspected receipt batches available</p>
+              <div className="p-4 rounded-lg border border-blue-200 bg-blue-50">
+                <p className="text-sm text-blue-900">
+                  <strong>No uninspected batches available</strong>
+                </p>
+                <p className="text-xs text-blue-700 mt-1">
+                  All receipt batches have either been inspected or are currently in an inspection workflow. 
+                  Once inspection is completed for a batch, its chemicals are marked as inspected and will no longer appear here for re-inspection.
+                </p>
+              </div>
             ) : (
               batches.map((batch) => (
                 <div
