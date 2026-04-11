@@ -492,50 +492,18 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       return
     }
 
-    // Initialize supabase client at the beginning
     const supabase = createClient()
+    const userRole = user?.user_roles?.name || ''
+    const userRoleLower = userRole.toLowerCase()
+    const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
     // Find the selected issuance to get assigned quantity
     let selectedIssuance =
       availableIssuances.find((i) => i.id === usageForm.issuance_id) ||
       selectedAssignment
 
-    if (!selectedIssuance && usageForm.issuance_id) {
-      const { data: issuanceData, error: issuanceError } = await supabase
-        .from("chemical_issuances")
-        .select("id, chemical_id, number_of_units, issued_by")
-        .eq("id", usageForm.issuance_id)
-        .single()
-
-      if (issuanceError || !issuanceData) {
-        toast.error("Selected issuance not found. Please choose a valid chemical issuance.")
-        return
-      }
-
-      const [{ data: chemicalData }, { data: assignerData }] = await Promise.all([
-        supabase
-          .from("chemicals")
-          .select("id, name, measurement_unit")
-          .eq("id", issuanceData.chemical_id)
-          .single(),
-        supabase
-          .from("qcc_users")
-          .select("id, full_name")
-          .eq("id", issuanceData.issued_by)
-          .single(),
-      ])
-
-      selectedIssuance = {
-        ...issuanceData,
-        chemicals: chemicalData || null,
-        assignee: { full_name: assignerData?.full_name || "Unknown" },
-        totalUsed: 0,
-      }
-      setSelectedAssignment(selectedIssuance)
-    }
-
     if (!selectedIssuance) {
-      toast.error("Selected issuance not found. Please choose a valid chemical issuance.")
+      toast.error("Selected chemical issuance not found. Please choose a valid chemical.")
       return
     }
 
@@ -555,37 +523,85 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     }
 
     try {
-      const { error } = await supabase.from("chemical_usage").insert([
-        {
-          issuance_id: usageForm.issuance_id,
-          staff_id: user?.id,
-          usage_date: usageForm.usage_date,
-          volume_used: Number.parseFloat(usageForm.volume_used),
-          area_treated: Number.parseFloat(usageForm.area_treated),
-          quantity_used: Number.parseFloat(usageForm.quantity_used),
-          notes: composeUsageNotes(),
-        },
-      ])
+      if (isStaffRole) {
+        // For staff users: insert into staff_usage_records (linked to staff_issuances)
+        const { error } = await supabase.from("staff_usage_records").insert([
+          {
+            staff_issuance_id: usageForm.issuance_id,
+            recorded_by_user_id: user?.id,
+            usage_date: usageForm.usage_date,
+            volume_amount: Number.parseFloat(usageForm.volume_used),
+            area_size: Number.parseFloat(usageForm.area_treated),
+            quantity_used: Number.parseFloat(usageForm.quantity_used),
+            area_dropdown: usageForm.usage_location,
+            remarks: usageForm.notes,
+            approval_status: "pending",
+            volume_unit: selectedIssuance?.measurement_unit || "Liters",
+            area_unit: "m²",
+            created_at: new Date().toISOString(),
+          },
+        ])
 
-      if (error) {
-        console.error("[v0] Error recording usage:", error)
-        toast.error(`Failed to record chemical usage: ${error.message}`)
-        return
+        if (error) {
+          console.error("[v0] Error recording staff usage:", error)
+          toast.error(`Failed to record chemical usage: ${error.message}`)
+          return
+        }
+
+        // Update the staff_issuances remaining quantity
+        const newRemaining = Math.max(0, availableQty - qtyUsedNow)
+        await supabase
+          .from("staff_issuances")
+          .update({ 
+            quantity_remaining: newRemaining,
+            status: newRemaining > 0 ? "in_use" : "used",
+            last_usage_date: usageForm.usage_date
+          })
+          .eq("id", usageForm.issuance_id)
+      } else {
+        // For other users: insert into chemical_usage (linked to chemical_issuances)
+        const { error } = await supabase.from("chemical_usage").insert([
+          {
+            issuance_id: usageForm.issuance_id,
+            staff_id: user?.id,
+            usage_date: usageForm.usage_date,
+            volume_used: Number.parseFloat(usageForm.volume_used),
+            area_treated: Number.parseFloat(usageForm.area_treated),
+            quantity_used: Number.parseFloat(usageForm.quantity_used),
+            notes: composeUsageNotes(),
+          },
+        ])
+
+        if (error) {
+          console.error("[v0] Error recording usage:", error)
+          toast.error(`Failed to record chemical usage: ${error.message}`)
+          return
+        }
       }
 
       toast.success("Chemical usage recorded successfully.")
-
-      // After saving, check if all quantity is used and update allocation
-      const { data: allUsage } = await supabase
-        .from("chemical_usage")
-        .select("quantity_used")
-        .eq("issuance_id", usageForm.issuance_id)
-      const sumUsed = (allUsage || []).reduce((sum, u) => sum + parseFloat(u.quantity_used || 0), 0)
-      if (sumUsed >= assignedQty && selectedAssignment) {
-        await supabase
-          .from("chemical_issuances")
-          .update({ used: true, confirmed: true, used_at: new Date().toISOString(), confirmed_at: new Date().toISOString() })
-          .eq("id", selectedAssignment.id)
+      setAddDialog(false)
+      setUsageForm({
+        issuance_id: 0,
+        usage_date: new Date().toISOString().split("T")[0],
+        volume_used: "",
+        quantity_used: "",
+        area_treated: "",
+        usage_location: "",
+        site_dimensions: "",
+        notes: "",
+      })
+      setSelectedAssignment(null)
+      
+      // Reload data
+      if (onUsageRecorded) onUsageRecorded()
+      loadAvailableIssuances()
+      loadAllocations()
+    } catch (error) {
+      console.error("[v0] Error:", error)
+      toast.error("Failed to record chemical usage.")
+    }
+  }
       }
       setSelectedAssignment(null)
 
@@ -844,11 +860,17 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                     <SelectValue placeholder="Select issuance" />
                   </SelectTrigger>
                   <SelectContent>
-                    {availableIssuances.map((issuance) => (
-                      <SelectItem key={issuance.id} value={issuance.id.toString()}>
-                        {issuance.chemicals?.name || "Unknown"} | Qty: {issuance.number_of_units ?? "N/A"} | Assigned by: {issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
-                      </SelectItem>
-                    ))}
+                    {availableIssuances.length === 0 ? (
+                      <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                        No assigned chemicals found
+                      </div>
+                    ) : (
+                      availableIssuances.map((issuance) => (
+                        <SelectItem key={issuance.id} value={issuance.id.toString()}>
+                          {issuance.chemicals?.name || "Unknown Chemical"} | Qty: {issuance.number_of_units ?? issuance.quantity_assigned ?? "N/A"} {issuance.measurement_unit || ""} | Assigned by: {issuance.issued_by_user?.full_name || issuance.assignee?.full_name || "Unknown"} | Date: {issuance.issuance_date ? new Date(issuance.issuance_date).toLocaleDateString() : "N/A"}
+                        </SelectItem>
+                      ))
+                    )}
                   </SelectContent>
                 </Select>
               </div>
