@@ -67,6 +67,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     notes: "",
   })
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
+  const [calculatorResult, setCalculatorResult] = useState<number | null>(null)
 
   const activeIssuance =
     selectedAssignment ||
@@ -99,6 +100,20 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       `Dimensions:: ${usageForm.site_dimensions || "-"}`,
       `Notes:: ${usageForm.notes || "-"}`,
     ].join("\n")
+  }
+
+  const calculateQuantityNeeded = () => {
+    const volume = Number.parseFloat(usageForm.volume_used) || 0
+    const area = Number.parseFloat(usageForm.area_treated) || 0
+    const prepRate = activeIssuance?.preparation_rate?.preparation_rate ? Number.parseFloat(activeIssuance.preparation_rate.preparation_rate) : 0
+    
+    if (volume > 0 && area > 0 && prepRate > 0) {
+      const result = volume * area * prepRate
+      setCalculatorResult(result)
+      return result
+    }
+    setCalculatorResult(null)
+    return null
   }
 
   useEffect(() => {
@@ -310,6 +325,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       const assignerIds = issuancesRaw.map((a) => a.issued_by)
       let chemicalsMap: Record<number, any> = {}
       let assignersMap: Record<number, any> = {}
+      let preparationRatesMap: Record<number, any> = {}
+      
       if (chemicalIds.length > 0) {
         const { data: chemicalsData } = await supabase
           .from("chemicals")
@@ -319,7 +336,24 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           acc[chem.id] = chem
           return acc
         }, {} as Record<number, any>)
+        
+        // Fetch preparation rates for each chemical
+        const { data: prepRatesData } = await supabase
+          .from("preparation_rates")
+          .select("chemical_id, preparation_rate, rate_unit, application_method")
+          .in("chemical_id", chemicalIds)
+          .order("created_at", { ascending: false })
+        
+        // Create a map with the latest preparation rate for each chemical
+        if (prepRatesData) {
+          prepRatesData.forEach((rate) => {
+            if (!preparationRatesMap[rate.chemical_id]) {
+              preparationRatesMap[rate.chemical_id] = rate
+            }
+          })
+        }
       }
+      
       if (assignerIds.length > 0) {
         const { data: assignersData, error: assignersError } = await supabase
           .from("qcc_users")
@@ -361,6 +395,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           used: !!a.used,
           totalUsed,
           remainingQty,
+          preparation_rate: preparationRatesMap[a.chemical_id] || null,
         }
       })
       setAllocations(allocations)
@@ -592,6 +627,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                       <TableHead>Chemical</TableHead>
                       <TableHead>Unit</TableHead>
                       <TableHead>Assigned Qty</TableHead>
+                      <TableHead>Preparation Rate</TableHead>
                       <TableHead>Assignment Date</TableHead>
                       <TableHead>Assigned By</TableHead>
                     <TableHead>Confirmed</TableHead>
@@ -605,6 +641,16 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                         <TableCell>{assignment.chemicals?.name}</TableCell>
                         <TableCell>{assignment.chemicals?.measurement_unit}</TableCell>
                         <TableCell>{assignment.quantity_assigned || "N/A"}</TableCell>
+                        <TableCell>
+                          {assignment.preparation_rate ? (
+                            <div className="text-sm">
+                              <p className="font-medium">{assignment.preparation_rate.preparation_rate} {assignment.preparation_rate.rate_unit || ""}</p>
+                              <p className="text-xs text-muted-foreground">{assignment.preparation_rate.application_method || "N/A"}</p>
+                            </div>
+                          ) : (
+                            <span className="text-muted-foreground">Not set</span>
+                          )}
+                        </TableCell>
                         <TableCell>
                           {assignment.assigned_date
                             ? new Date(assignment.assigned_date).toLocaleDateString()
@@ -810,7 +856,10 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   type="number"
                   step="0.01"
                   value={usageForm.volume_used}
-                  onChange={(e) => setUsageForm({ ...usageForm, volume_used: e.target.value })}
+                  onChange={(e) => {
+                    setUsageForm({ ...usageForm, volume_used: e.target.value })
+                    setCalculatorResult(null)
+                  }}
                   placeholder="Enter volume treated"
                 />
               </div>
@@ -832,10 +881,61 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   type="number"
                   step="0.01"
                   value={usageForm.area_treated}
-                  onChange={(e) => setUsageForm({ ...usageForm, area_treated: e.target.value })}
+                  onChange={(e) => {
+                    setUsageForm({ ...usageForm, area_treated: e.target.value })
+                    setCalculatorResult(null)
+                  }}
                   placeholder="Enter area in m²"
                 />
               </div>
+              
+              {/* Reference Calculator */}
+              {activeIssuance?.preparation_rate && (
+                <div className="md:col-span-2 bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-semibold text-sm text-blue-900">Quantity Calculator</h4>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={calculateQuantityNeeded}
+                        className="text-xs"
+                      >
+                        Calculate
+                      </Button>
+                    </div>
+                    
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <p className="text-muted-foreground">Volume</p>
+                        <p className="font-medium">{usageForm.volume_used || "0"} m³</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">Area</p>
+                        <p className="font-medium">{usageForm.area_treated || "0"} m²</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">Prep Rate</p>
+                        <p className="font-medium">{activeIssuance.preparation_rate.preparation_rate} {activeIssuance.preparation_rate.rate_unit || ""}</p>
+                      </div>
+                    </div>
+                    
+                    {calculatorResult !== null && (
+                      <div className="bg-white rounded border border-blue-300 p-2">
+                        <p className="text-xs text-muted-foreground mb-1">Calculated Quantity Needed:</p>
+                        <p className="text-lg font-bold text-blue-600">{calculatorResult.toFixed(2)} {activeIssuance.chemicals?.measurement_unit || "units"}</p>
+                      </div>
+                    )}
+                    
+                    {activeIssuance.preparation_rate.application_method && (
+                      <p className="text-xs text-muted-foreground italic">
+                        <strong>Method:</strong> {activeIssuance.preparation_rate.application_method}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+              
               <div className="grid gap-4">
                 <Label htmlFor="usage-location">Place/Location Used</Label>
                 <Input
