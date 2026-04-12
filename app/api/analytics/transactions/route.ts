@@ -8,6 +8,20 @@ const supabase = createClient(
 
 export async function GET(req: NextRequest) {
   try {
+    const extractBatch = (...values: Array<string | null | undefined>): string | null => {
+      for (const value of values) {
+        const text = String(value || '').trim()
+        if (!text) continue
+
+        const labeled = text.match(/batch\s*:\s*([a-z0-9\-_/]+)/i)
+        if (labeled?.[1]) return labeled[1].trim().toUpperCase()
+
+        const direct = text.match(/\b([A-Z]{2,5}-BAT-[0-9]{3,})\b/i)
+        if (direct?.[1]) return direct[1].trim().toUpperCase()
+      }
+      return null
+    }
+
     const { searchParams } = new URL(req.url)
     const days = parseInt(searchParams.get('days') || '30')
     const location = searchParams.get('location')
@@ -109,7 +123,7 @@ export async function GET(req: NextRequest) {
         id, issuance_date, waybill_number, requisition_number,
         chemical_id, number_of_units, unit_type, unit_price, total_cost,
         from_location_id, to_location_id, issued_by, issued_to,
-        confirmed, authorization_status, purpose,
+        confirmed, authorization_status, purpose, notes,
         chemicals(id, name, measurement_unit)
       `)
       .gte('issuance_date', startDateStr)
@@ -349,10 +363,15 @@ export async function GET(req: NextRequest) {
     for (const ci of (legacyIssuances || [])) {
       const fromLocName = locNameMap.get(ci.from_location_id) || `Location #${ci.from_location_id}`
       const toLocName = locNameMap.get(ci.to_location_id) || `Location #${ci.to_location_id}`
+      const receiptMeta =
+        latestReceiptMetaByIssuanceKey.get(`${Number(ci.chemical_id || 0)}:${Number(ci.from_location_id || 0)}`) ||
+        latestReceiptMetaByChemical.get(Number(ci.chemical_id || 0)) ||
+        null
       const recipientName = actorNameById.get(Number(ci.issued_to || 0)) || toLocName
       const unitRate = Number(ci.unit_price || 0)
       const qty = Number(ci.number_of_units || 0)
       const amount = Number(ci.total_cost || qty * unitRate)
+      const batchNumber = extractBatch((ci as any).notes, (ci as any).waybill_number, receiptMeta?.batch_number)
 
       transactions.push({
         id: `legacy-issuance-${ci.id}`,
@@ -364,6 +383,7 @@ export async function GET(req: NextRequest) {
         unit: ci.unit_type || (ci.chemicals as any)?.measurement_unit || 'units',
         rate: unitRate,
         amount,
+        batch_number: batchNumber,
         sivNumber: ci.waybill_number || ci.requisition_number,
         issuedBy: actorNameById.get(Number(ci.issued_by || 0)) || 'Unknown User',
         recipientName,
@@ -461,6 +481,11 @@ export async function GET(req: NextRequest) {
             const qtyIssued = Number(item.qty_issued || 0)
             const chemicalName = (item.chemicals as any)?.name || 'Unknown Chemical'
             const measurementUnit = item.unit || (item.chemicals as any)?.measurement_unit || 'units'
+            const fallbackReceiptMeta =
+              latestReceiptMetaByIssuanceKey.get(`${Number(item.chemical_id || 0)}:${Number(v.location_id || 0)}`) ||
+              latestReceiptMetaByChemical.get(Number(item.chemical_id || 0)) ||
+              null
+            const batchNumber = extractBatch((item as any).notes, (v as any).voucher_number, fallbackReceiptMeta?.batch_number)
 
             transactions.push({
               id: `voucher-item-${v.id}-${item.id}`,
@@ -472,6 +497,7 @@ export async function GET(req: NextRequest) {
               unit: measurementUnit,
               rate: unitRate,
               amount,
+              batch_number: batchNumber,
               sivNumber: v.voucher_number,
               issuedBy: issuedByName,
               recipientName: fallbackRecipientName,
@@ -494,6 +520,7 @@ export async function GET(req: NextRequest) {
             unit: 'units',
             rate: 0,
             amount: Number(v.total_amount_ghc || 0),
+            batch_number: extractBatch((v as any).voucher_number),
             sivNumber: v.voucher_number,
             issuedBy: issuedByName,
             recipientName: fallbackRecipientName,

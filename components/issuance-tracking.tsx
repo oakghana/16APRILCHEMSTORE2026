@@ -1763,8 +1763,11 @@ setVoucherRows([emptyRow()])
                         <TableCell className="max-w-[200px]">
                           <div className="space-y-1">
                             {group.items.map((item: any, idx: number) => (
-                              <div key={idx} className="text-xs">
-                                {item.chemical} ({item.qty} {item.unit}) • Batch: {item.batchNumber || '-'}
+                              <div key={idx} className="text-xs leading-tight">
+                                <span>{item.chemical} ({item.qty} {item.unit})</span>
+                                <span className="ml-1.5 inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground tracking-wide uppercase">
+                                  {item.batchNumber || '-'}
+                                </span>
                               </div>
                             ))}
                           </div>
