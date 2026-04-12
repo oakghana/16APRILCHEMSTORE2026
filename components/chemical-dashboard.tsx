@@ -842,7 +842,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           <div className="rounded-lg border p-4 bg-card">
             <h3 className="text-lg font-semibold mb-3">My Staff</h3>
             <div className="grid grid-cols-1 gap-4">
-              <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
               <UserManagement staffMode />
             </div>
           </div>
