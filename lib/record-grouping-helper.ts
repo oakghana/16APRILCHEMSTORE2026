@@ -71,6 +71,61 @@ export async function getChemicalUnitPriceFromReceipts(
 export async function groupReceiptsByBatch(
   receipts: any[]
 ): Promise<GroupedReceiptRecord[]> {
+  const normalizeInspectionStatus = (status?: string | null): string => {
+    const s = String(status || '').trim().toLowerCase()
+    if (!s) return ''
+    if (s === 'approved' || s === 'completed') return 'completed'
+    if (s === 'rejected') return 'rejected'
+    return 'pending'
+  }
+
+  const supabase = createClient()
+
+  // Build a batch->inspection-status map so receipt list reflects inspection team actions.
+  const batchNumbers = Array.from(
+    new Set(receipts.map((r) => r.batch_number).filter((b) => typeof b === 'string' && b.trim().length > 0))
+  )
+
+  const inspectionStatusByBatch = new Map<string, string>()
+  if (batchNumbers.length > 0) {
+    const { data: inspectionBatches } = await supabase
+      .from('inspection_batches')
+      .select('batch_number, inspection_id')
+      .in('batch_number', batchNumbers)
+
+    const inspectionIds = Array.from(
+      new Set((inspectionBatches || []).map((r: any) => r.inspection_id).filter(Boolean))
+    )
+
+    const requestStatusById = new Map<string, string>()
+    if (inspectionIds.length > 0) {
+      const { data: inspectionRequests } = await supabase
+        .from('inspection_requests')
+        .select('id, status')
+        .in('id', inspectionIds)
+
+      for (const req of inspectionRequests || []) {
+        requestStatusById.set(String((req as any).id), normalizeInspectionStatus((req as any).status))
+      }
+    }
+
+    for (const row of inspectionBatches || []) {
+      const batch = String((row as any).batch_number || '').trim()
+      if (!batch) continue
+      const status = requestStatusById.get(String((row as any).inspection_id)) || ''
+      if (!status) continue
+
+      const existing = inspectionStatusByBatch.get(batch)
+      // Status precedence: rejected > completed > pending
+      if (existing === 'rejected') continue
+      if (status === 'rejected') {
+        inspectionStatusByBatch.set(batch, 'rejected')
+      } else if (status === 'completed' || (status === 'pending' && !existing)) {
+        inspectionStatusByBatch.set(batch, status)
+      }
+    }
+  }
+
   const grouped = new Map<string, GroupedReceiptRecord>()
 
   for (const receipt of receipts) {
@@ -88,7 +143,7 @@ export async function groupReceiptsByBatch(
         total_value: 0,
         receipt_date: receipt.receipt_date,
         expiry_date: receipt.expiry_date,
-        inspection_status: receipt.inspection_status || 'Not Inspected',
+        inspection_status: normalizeInspectionStatus(receipt.inspection_status),
         items: [],
       })
     }
@@ -102,6 +157,15 @@ export async function groupReceiptsByBatch(
     if (!group.chemical_names.includes(thisChemName)) {
       group.chemical_names.push(thisChemName)
     }
+
+    // Prefer workflow-driven status from inspection_requests when available.
+    const batchStatus = inspectionStatusByBatch.get(receipt.batch_number)
+    if (batchStatus) {
+      group.inspection_status = batchStatus
+    } else if (!group.inspection_status) {
+      group.inspection_status = normalizeInspectionStatus(receipt.inspection_status)
+    }
+
     group.items.push(receipt)
   }
 

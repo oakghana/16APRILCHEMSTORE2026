@@ -90,6 +90,7 @@ interface ReceiptRecord {
   expiry_date: string
   receipt_date: string
   notes: string
+  inspection_status?: string | null
   created_at: string
   chemicals?: { name: string; measurement_unit: string }
   suppliers?: { id: number; name: string }
@@ -543,7 +544,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, inspection_status, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
         .order("created_at", { ascending: false })
         .limit(100)
 
@@ -1747,6 +1748,7 @@ setVoucherRows([emptyRow()])
                   <TableBody>
                     {groupedReceipts.map((group: any) => {
                       const total = group.total_value || 0
+                      const normalizedInspectionStatus = String(group.inspection_status || '').toLowerCase()
                       return (
                         <TableRow key={`${group.batch_number}-grouped`}>
                           <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap">
@@ -1774,25 +1776,25 @@ setVoucherRows([emptyRow()])
                           <TableCell className="hidden md:table-cell whitespace-nowrap">{group.receipt_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">{group.expiry_date || "—"}</TableCell>
                           <TableCell className="whitespace-nowrap">
-                            {group.inspection_status === 'pending' && (
+                            {normalizedInspectionStatus === 'pending' && (
                               <Badge className="bg-yellow-100 text-yellow-800 border border-yellow-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-yellow-600 mr-1"></span>
                                 Pending
                               </Badge>
                             )}
-                            {group.inspection_status === 'approved' && (
+                            {(normalizedInspectionStatus === 'approved' || normalizedInspectionStatus === 'completed') && (
                               <Badge className="bg-green-100 text-green-800 border border-green-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-green-600 mr-1"></span>
-                                Approved
+                                Completed
                               </Badge>
                             )}
-                            {group.inspection_status === 'rejected' && (
+                            {normalizedInspectionStatus === 'rejected' && (
                               <Badge className="bg-red-100 text-red-800 border border-red-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-red-600 mr-1"></span>
                                 Rejected
                               </Badge>
                             )}
-                            {!group.inspection_status && (
+                            {!normalizedInspectionStatus && (
                               <Badge className="bg-gray-100 text-gray-800 border border-gray-300">
                                 <span className="inline-block w-2 h-2 rounded-full bg-gray-600 mr-1"></span>
                                 Not Inspected
