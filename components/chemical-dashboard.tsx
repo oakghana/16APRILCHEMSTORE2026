@@ -720,7 +720,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           {isAnyStaffRole ? (
             <ChemicalUsageTracker issuanceId={selectedUsageIssuanceId} />
           ) : canMonitorStaffUsage ? (
-            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
+            <StaffChemicalUsageAnalytics />
           ) : (
             <div className="text-center p-8 text-gray-500">
               You don&apos;t have access to this section

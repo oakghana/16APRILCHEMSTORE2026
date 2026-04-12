@@ -7,7 +7,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
 import { Badge } from '@/components/ui/badge'
-import { AlertCircle, TrendingUp, Users, Zap } from 'lucide-react'
+import { AlertCircle, TrendingUp, Users, Zap, Filter } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 interface StaffUsageSummary {
   staff_id: number
@@ -47,10 +49,45 @@ export default function StaffChemicalUsageAnalytics() {
   const [selectedStaff, setSelectedStaff] = useState<StaffUsageSummary | null>(null)
   const [chartData, setChartData] = useState<ChartData[]>([])
   const [efficiencyData, setEfficiencyData] = useState<ChartData[]>([])
+  const [allStaffList, setAllStaffList] = useState<{ id: number; full_name: string }[]>([])
+  const [allLocations, setAllLocations] = useState<{ id: number; name: string }[]>([])
+  const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('all')
+  const [selectedLocationFilter, setSelectedLocationFilter] = useState<string>('all')
+  const [filteredSummaries, setFilteredSummaries] = useState<StaffUsageSummary[]>([])
 
   useEffect(() => {
     loadStaffUsageAnalytics()
   }, [user])
+
+  useEffect(() => {
+    // Apply filters
+    let filtered = [...staffSummaries]
+
+    if (selectedStaffFilter !== 'all') {
+      filtered = filtered.filter(s => s.staff_id.toString() === selectedStaffFilter)
+    }
+
+    setFilteredSummaries(filtered)
+    if (filtered.length > 0 && !filtered.find(s => s.staff_id === selectedStaff?.staff_id)) {
+      setSelectedStaff(filtered[0])
+    } else if (filtered.length === 0) {
+      setSelectedStaff(null)
+    }
+
+    // Update charts
+    const efficiency = filtered.map(s => ({
+      name: s.staff_name.substring(0, 10),
+      value: s.efficiency_percentage,
+      efficiency: s.efficiency_percentage,
+    }))
+    setEfficiencyData(efficiency)
+
+    const usage = filtered.map(s => ({
+      name: s.staff_name.substring(0, 10),
+      value: s.total_chemicals_used,
+    }))
+    setChartData(usage)
+  }, [staffSummaries, selectedStaffFilter, selectedLocationFilter])
 
   const loadStaffUsageAnalytics = async () => {
     if (!user) return
@@ -89,6 +126,9 @@ export default function StaffChemicalUsageAnalytics() {
         .select('id, full_name, email')
         .in('id', staffIds)
 
+      // Store all staff for filter dropdown
+      setAllStaffList(staffList || [])
+
       // Get usage records
       const issuanceIds = (allIssuances || []).map(i => i.id)
       const { data: allUsageRecords } = await supabase
@@ -102,6 +142,14 @@ export default function StaffChemicalUsageAnalytics() {
         .from('chemicals')
         .select('id, name, measurement_unit')
         .in('id', chemicalIds)
+
+      // Get locations for filter
+      const { data: locations } = await supabase
+        .from('qcc_locations')
+        .select('id, name')
+        .order('name')
+
+      setAllLocations(locations || [])
 
       const chemicalsMap = new Map(chemicals?.map(c => [c.id, c]) || [])
       const staffMap = new Map(staffList?.map(s => [s.id, s]) || [])
@@ -238,13 +286,67 @@ export default function StaffChemicalUsageAnalytics() {
   }
 
   const colors = ['#059669', '#10b981', '#34d399', '#6ee7b7', '#a7f3d0']
-  const avgEfficiency = Math.round(staffSummaries.reduce((sum, s) => sum + s.efficiency_percentage, 0) / staffSummaries.length)
-  const totalAreaTreated = Math.round(staffSummaries.reduce((sum, s) => sum + s.area_treated_total, 0))
-  const totalUsed = staffSummaries.reduce((sum, s) => sum + s.total_chemicals_used, 0)
+  const avgEfficiency = filteredSummaries.length > 0 
+    ? Math.round(filteredSummaries.reduce((sum, s) => sum + s.efficiency_percentage, 0) / filteredSummaries.length)
+    : 0
+  const totalAreaTreated = Math.round(filteredSummaries.reduce((sum, s) => sum + s.area_treated_total, 0))
+  const totalUsed = filteredSummaries.reduce((sum, s) => sum + s.total_chemicals_used, 0)
 
   return (
     <div className="space-y-6">
-      {/* Summary Cards */}
+      {/* Filter Controls */}
+      <div className="flex flex-col gap-4 p-4 border rounded-lg bg-card">
+        <div className="flex items-center gap-2 mb-2">
+          <Filter className="h-5 w-5 text-muted-foreground" />
+          <h3 className="font-semibold">Filters</h3>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium mb-2">Staff Member</label>
+            <Select value={selectedStaffFilter} onValueChange={setSelectedStaffFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select staff" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Staff</SelectItem>
+                {allStaffList.map(staff => (
+                  <SelectItem key={staff.id} value={staff.id.toString()}>
+                    {staff.full_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-2">Location</label>
+            <Select value={selectedLocationFilter} onValueChange={setSelectedLocationFilter}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select location" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Locations</SelectItem>
+                {allLocations.map(location => (
+                  <SelectItem key={location.id} value={location.id.toString()}>
+                    {location.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        {(selectedStaffFilter !== 'all' || selectedLocationFilter !== 'all') && (
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => {
+              setSelectedStaffFilter('all')
+              setSelectedLocationFilter('all')
+            }}
+          >
+            Clear Filters
+          </Button>
+        )}
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card>
           <CardHeader className="pb-3">
@@ -254,7 +356,7 @@ export default function StaffChemicalUsageAnalytics() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{staffSummaries.length}</div>
+            <div className="text-2xl font-bold">{filteredSummaries.length}</div>
             <p className="text-xs text-gray-500 mt-1">With usage records</p>
           </CardContent>
         </Card>
@@ -367,7 +469,7 @@ export default function StaffChemicalUsageAnalytics() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {staffSummaries.map(summary => (
+                {filteredSummaries.map(summary => (
                   <TableRow
                     key={summary.staff_id}
                     className="cursor-pointer hover:bg-gray-50"
