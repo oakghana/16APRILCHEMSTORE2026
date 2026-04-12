@@ -572,7 +572,12 @@ export function BatchInspectionRequest() {
                         <div className="px-4 pb-3 border-t pt-3 space-y-2">
                           <p className="text-xs font-semibold text-muted-foreground">Preparation Rates:</p>
                           <div className="space-y-2">
-                            {inspection.preparation_rates.map((rate: any, idx: number) => (
+                            {inspection.preparation_rates.map((rate: any, idx: number) => {
+                              const linkedRateStatus = inspection.status === 'completed'
+                                ? 'completed'
+                                : (rate.status || 'pending')
+
+                              return (
                               <div
                                 key={rate.id || idx}
                                 className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 space-y-1.5 text-xs"
@@ -585,12 +590,14 @@ export function BatchInspectionRequest() {
                                     variant="outline"
                                     className={cn(
                                       'text-xs',
-                                      rate.status === 'completed'
+                                      linkedRateStatus === 'completed'
                                         ? 'bg-green-50 text-green-700 border-green-200'
+                                        : linkedRateStatus === 'rejected'
+                                          ? 'bg-red-50 text-red-700 border-red-200'
                                         : 'bg-yellow-50 text-yellow-700 border-yellow-200'
                                     )}
                                   >
-                                    {rate.status || 'Pending'}
+                                    {linkedRateStatus.charAt(0).toUpperCase() + linkedRateStatus.slice(1)}
                                   </Badge>
                                 </div>
                                 <div className="grid grid-cols-2 gap-2">
@@ -646,7 +653,8 @@ export function BatchInspectionRequest() {
                                   </div>
                                 )}
                               </div>
-                            ))}
+                              )
+                            })}
                           </div>
                         </div>
                       )}

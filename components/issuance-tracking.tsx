@@ -544,7 +544,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, inspection_status, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
         .order("created_at", { ascending: false })
         .limit(100)
 

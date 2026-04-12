@@ -87,6 +87,7 @@ export async function groupReceiptsByBatch(
   )
 
   const inspectionStatusByBatch = new Map<string, string>()
+  const chemicalStatusById = new Map<number, string>()
   if (batchNumbers.length > 0) {
     const { data: inspectionBatches } = await supabase
       .from('inspection_batches')
@@ -122,6 +123,27 @@ export async function groupReceiptsByBatch(
         inspectionStatusByBatch.set(batch, 'rejected')
       } else if (status === 'completed' || (status === 'pending' && !existing)) {
         inspectionStatusByBatch.set(batch, status)
+      }
+    }
+  }
+
+  // Fallback status source for modules/users that can read chemical approval status
+  // even when inspection_batches / inspection_requests are restricted by RLS.
+  const chemicalIds = Array.from(
+    new Set(receipts.map((r) => Number(r.chemical_id)).filter((id) => Number.isFinite(id) && id > 0))
+  )
+  if (chemicalIds.length > 0) {
+    const { data: chemicalStatuses } = await supabase
+      .from('chemical_issuance_approval_status')
+      .select('chemical_id, head_office_inspection_status, can_be_issued')
+      .in('chemical_id', chemicalIds)
+
+    for (const row of chemicalStatuses || []) {
+      const status = normalizeInspectionStatus(
+        (row as any).head_office_inspection_status || ((row as any).can_be_issued ? 'completed' : 'pending')
+      )
+      if (status) {
+        chemicalStatusById.set(Number((row as any).chemical_id), status)
       }
     }
   }
@@ -163,7 +185,12 @@ export async function groupReceiptsByBatch(
     if (batchStatus) {
       group.inspection_status = batchStatus
     } else if (!group.inspection_status) {
-      group.inspection_status = normalizeInspectionStatus(receipt.inspection_status)
+      const chemicalStatus = chemicalStatusById.get(Number(receipt.chemical_id))
+      if (chemicalStatus) {
+        group.inspection_status = chemicalStatus
+      } else {
+        group.inspection_status = normalizeInspectionStatus(receipt.inspection_status)
+      }
     }
 
     group.items.push(receipt)

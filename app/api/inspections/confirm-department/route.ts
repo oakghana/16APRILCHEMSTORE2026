@@ -161,16 +161,27 @@ export async function POST(req: NextRequest) {
         )
         .eq('inspection_id', inspectionId)
 
+      // Keep research preparation-rate workflow aligned with inspection outcome.
+      await supabaseAdmin
+        .from('preparation_rates')
+        .update({ status: outcome === 'completed' ? 'completed' : 'rejected', updated_at: now })
+        .eq('inspection_id', inspectionId)
+
       const batchNumbers = (batchesInInspection || [])
         .map((b: any) => String(b.batch_number || '').trim())
         .filter((b: string) => b.length > 0)
 
       // Keep receipt-level inspection status in sync for receipt/issuance/analytics modules.
       if (batchNumbers.length > 0) {
-        await supabaseAdmin
+        const { error: receiptStatusError } = await supabaseAdmin
           .from('chemical_receipts')
           .update({ inspection_status: outcome === 'completed' ? 'approved' : 'rejected' })
           .in('batch_number', batchNumbers)
+
+        // Some environments do not yet have chemical_receipts.inspection_status.
+        if (receiptStatusError && (receiptStatusError as any).code !== '42703') {
+          throw receiptStatusError
+        }
       }
 
       // Sync chemical-level issuance gate used by issuance modules.
