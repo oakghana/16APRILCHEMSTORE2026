@@ -170,9 +170,10 @@ export async function GET(request: NextRequest) {
       if (locationFilter.length > 0) {
         if (tableName === 'chemical_issuances') {
           query = query.in('to_location_id', locationFilter)
-        } else {
+        } else if (tableName === 'chemical_receipts') {
           query = query.in('location_id', locationFilter)
         }
+        // Note: chemical_usage doesn't have location_id, filtering is done via issuance relationship
       }
 
       // Apply chemical filter

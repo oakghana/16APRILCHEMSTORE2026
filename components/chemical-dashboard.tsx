@@ -831,7 +831,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Analytics Tab */}
         <TabsContent value="analytics" className="space-y-4">
           {isHeadOfDepartment ? (
-            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
+            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} currentUser={user} />
           ) : (
             <AnalyticsDashboard fixedLocationId={fixedLocationAnalyticsScope} />
           )}
