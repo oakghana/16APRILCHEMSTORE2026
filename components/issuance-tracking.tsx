@@ -260,6 +260,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [showReturnDialog, setShowReturnDialog] = useState(false)
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
   const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
+  const [editingIssuanceIds, setEditingIssuanceIds] = useState<number[]>([])
   const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null)
   const [editingReceiptRowIds, setEditingReceiptRowIds] = useState<number[]>([])
 
@@ -886,17 +887,62 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
     try {
       if (editingIssuanceId) {
-        if (activeRows.length !== 1) {
-          throw new Error("Editing an issuance supports one chemical row only. Remove extra rows and try again.")
+        const targetIds = editingIssuanceIds.length > 0
+          ? editingIssuanceIds
+          : [editingIssuanceId]
+
+        const baseRecord = issuances.find((r) => r.id === targetIds[0])
+        const notesText = finalWaybillData
+          ? `Vehicle: ${finalWaybillData.vehicleNumber}. Driver: ${finalWaybillData.driverName}. Transported by: ${finalWaybillData.transportedBy}. Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`
+          : `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`
+
+        // 1) Update existing rows up to the number of active form rows.
+        const updateCount = Math.min(targetIds.length, activeRows.length)
+        for (let i = 0; i < updateCount; i += 1) {
+          const row = activeRows[i]
+          const id = targetIds[i]
+          const { error: updateError } = await supabase
+            .from("chemical_issuances")
+            .update({
+              chemical_id: row.chemical_id,
+              from_location_id: fromLocationId,
+              to_location_id: toLocationId,
+              issued_to: Number(issueTo) || null,
+              requisition_number: requisitionNo,
+              waybill_number: finalWaybillData?.qcSerialNo || sivNumber,
+              number_of_units: row.quantity,
+              unit_type: row.unit_type,
+              unit_price: row.rate,
+              total_cost: row.rate * row.quantity,
+              issuance_date: issueDate,
+              purpose: department,
+              notes: notesText,
+              is_deactivated: false,
+            })
+            .eq("id", id)
+
+          if (updateError) throw updateError
         }
 
-        const row = activeRows[0]
-        const { error: updateError } = await supabase
-          .from("chemical_issuances")
-          .update({
+        // 2) Soft-deactivate extra old rows if form now has fewer rows.
+        const idsToDeactivate = targetIds.slice(updateCount)
+        if (idsToDeactivate.length > 0) {
+          const { error: deactivateError } = await supabase
+            .from("chemical_issuances")
+            .update({ is_deactivated: true })
+            .in("id", idsToDeactivate)
+
+          if (deactivateError) throw deactivateError
+        }
+
+        // 3) Insert extra new rows if form now has more rows.
+        const rowsToInsert = activeRows.slice(updateCount)
+        if (rowsToInsert.length > 0) {
+          const inserts = rowsToInsert.map((row) => ({
             chemical_id: row.chemical_id,
             from_location_id: fromLocationId,
             to_location_id: toLocationId,
+            issued_by: baseRecord?.issued_by || user?.id,
             issued_to: Number(issueTo) || null,
             requisition_number: requisitionNo,
             waybill_number: finalWaybillData?.qcSerialNo || sivNumber,
@@ -906,16 +952,20 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
             total_cost: row.rate * row.quantity,
             issuance_date: issueDate,
             purpose: department,
-            notes: finalWaybillData
-              ? `Vehicle: ${finalWaybillData.vehicleNumber}. Driver: ${finalWaybillData.driverName}. Transported by: ${finalWaybillData.transportedBy}. Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`
-              : `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`,
-          })
-          .eq("id", editingIssuanceId)
+            notes: notesText,
+            is_deactivated: false,
+          }))
 
-        if (updateError) throw updateError
+          const { error: insertError } = await supabase
+            .from("chemical_issuances")
+            .insert(inserts)
+
+          if (insertError) throw insertError
+        }
 
         toast.success("Store Issue Voucher updated successfully")
         setEditingIssuanceId(null)
+        setEditingIssuanceIds([])
         setShowIssueDialog(false)
         resetIssueForm()
         await loadRecords()
@@ -982,6 +1032,7 @@ setSivNumber(formatTemporaryDocumentNumber('SIV')); setDepartment(""); setIssueT
 setStorekeeperSig(String(user?.full_name || (user as any)?.name || "").trim()); setSupervisingSig(""); setReceivedBy(""); setDateReceived(new Date().toISOString().split("T")[0])
 setStation(""); setFromLocationId(null); setToLocationId(null)
 setEditingIssuanceId(null)
+setEditingIssuanceIds([])
 setIsPrePopulated(false) // Unlock fields when form is reset
 setVoucherRows([emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
@@ -1283,6 +1334,55 @@ setVoucherRows([emptyRow()])
       },
     ])
 
+    setShowIssueDialog(true)
+  }
+
+  // ── Edit an Issuance Group (all chemicals for one SIV / requisition) ──
+  const editIssuanceGroup = (groupKey: string) => {
+    const groupRows = issuances.filter((r) => (r.waybill_number || r.requisition_number || `#${r.id}`) === groupKey)
+    if (groupRows.length === 0) {
+      toast.error("Could not load issuance rows for editing")
+      return
+    }
+
+    const anchor = groupRows[0]
+
+    if (readOnly) {
+      toast.error("You have view-only access and cannot edit issuances")
+      return
+    }
+    if (user?.id !== anchor.issued_by && !isHOUser()) {
+      toast.error("You can only edit your own issuances")
+      return
+    }
+    if (groupRows.some((r) => r.confirmed)) {
+      toast.error("Cannot edit confirmed issuances — inspection is already complete")
+      return
+    }
+
+    setEditingIssuanceId(anchor.id)
+    setEditingIssuanceIds(groupRows.map((r) => r.id))
+    setSivNumber(anchor.waybill_number || "")
+    setDepartment(anchor.purpose || "")
+    setIssueTo(String(anchor.issued_to || ""))
+    setToLocationId(anchor.to_location_id ?? null)
+    setFromLocationId(anchor.from_location_id ?? null)
+    setIssueDate(anchor.issuance_date || new Date().toISOString().split("T")[0])
+    setDateReceived(anchor.issuance_date || new Date().toISOString().split("T")[0])
+    setStorekeeperSig(String(user?.full_name || (user as any)?.name || "").trim())
+    setRequisitionNo(anchor.requisition_number || "")
+
+    const rows = groupRows.map((row) => ({
+      chemical_id: row.chemical_id,
+      quantity: row.number_of_units,
+      unit_type: row.unit_type,
+      rate: row.unit_price || 0,
+      ledger_folio: "",
+      amount_cedis: Math.floor((row.unit_price || 0) * (row.number_of_units || 0)),
+      amount_pesewas: Math.round((((row.unit_price || 0) * (row.number_of_units || 0)) % 1) * 100),
+    }))
+
+    setVoucherRows(rows.length > 0 ? rows : [emptyRow()])
     setShowIssueDialog(true)
   }
 
@@ -1684,7 +1784,7 @@ setVoucherRows([emptyRow()])
                             <Button 
                               variant="ghost" 
                               size="sm" 
-                              onClick={() => editIssuance(issuances.find(r => r.id === group.id)!)} 
+                              onClick={() => editIssuanceGroup(key)} 
                               title="Edit issuance"
                             >
                               <Pencil className="h-4 w-4" />
