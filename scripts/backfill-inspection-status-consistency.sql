@@ -10,29 +10,72 @@
 BEGIN;
 
 -- 1) Sync inspection_batches from inspection_requests
-WITH req AS (
-  SELECT id, LOWER(COALESCE(status, 'pending')) AS req_status
-  FROM inspection_requests
-)
-UPDATE inspection_batches ib
-SET
-  inspection_status = CASE
-    WHEN req.req_status = 'completed' THEN 'completed'
-    WHEN req.req_status = 'rejected' THEN 'rejected'
-    ELSE COALESCE(ib.inspection_status, 'pending')
-  END,
-  is_locked = CASE
-    WHEN req.req_status = 'completed' THEN false
-    WHEN req.req_status = 'rejected' THEN true
-    ELSE COALESCE(ib.is_locked, true)
-  END,
-  unlocked_at = CASE
-    WHEN req.req_status = 'completed' THEN COALESCE(ib.unlocked_at, NOW())
-    ELSE ib.unlocked_at
-  END
-FROM req
-WHERE ib.inspection_id = req.id
-  AND req.req_status IN ('completed', 'rejected');
+-- Some environments may not have all columns (inspection_status/is_locked/unlocked_at),
+-- so build the UPDATE dynamically based on available columns.
+DO $$
+DECLARE
+  has_inspection_status BOOLEAN;
+  has_is_locked BOOLEAN;
+  has_unlocked_at BOOLEAN;
+  set_clause TEXT := '';
+BEGIN
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'inspection_batches' AND column_name = 'inspection_status'
+  ) INTO has_inspection_status;
+
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'inspection_batches' AND column_name = 'is_locked'
+  ) INTO has_is_locked;
+
+  SELECT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'inspection_batches' AND column_name = 'unlocked_at'
+  ) INTO has_unlocked_at;
+
+  IF has_inspection_status THEN
+    set_clause := set_clause ||
+      'inspection_status = CASE '
+      || 'WHEN req.req_status = ''completed'' THEN ''completed'' '
+      || 'WHEN req.req_status = ''rejected'' THEN ''rejected'' '
+      || 'ELSE COALESCE(ib.inspection_status, ''pending'') END';
+  END IF;
+
+  IF has_is_locked THEN
+    IF set_clause <> '' THEN set_clause := set_clause || ', '; END IF;
+    set_clause := set_clause ||
+      'is_locked = CASE '
+      || 'WHEN req.req_status = ''completed'' THEN false '
+      || 'WHEN req.req_status = ''rejected'' THEN true '
+      || 'ELSE COALESCE(ib.is_locked, true) END';
+  END IF;
+
+  IF has_unlocked_at THEN
+    IF set_clause <> '' THEN set_clause := set_clause || ', '; END IF;
+    set_clause := set_clause ||
+      'unlocked_at = CASE '
+      || 'WHEN req.req_status = ''completed'' THEN COALESCE(ib.unlocked_at, NOW()) '
+      || 'ELSE ib.unlocked_at END';
+  END IF;
+
+  IF set_clause = '' THEN
+    RAISE NOTICE 'Skipping inspection_batches sync: no compatible columns found.';
+    RETURN;
+  END IF;
+
+  EXECUTE format($sql$
+    WITH req AS (
+      SELECT id, LOWER(COALESCE(status, 'pending')) AS req_status
+      FROM inspection_requests
+    )
+    UPDATE inspection_batches ib
+    SET %s
+    FROM req
+    WHERE ib.inspection_id = req.id
+      AND req.req_status IN ('completed', 'rejected')
+  $sql$, set_clause);
+END $$;
 
 -- 2) Sync preparation_rates.status from inspection_requests
 WITH req AS (
