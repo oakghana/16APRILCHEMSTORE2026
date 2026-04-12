@@ -235,7 +235,6 @@ export function ResearchStaffBatchView() {
         concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
         application_method: rateForm.application_method || null,
         research_notes: rateForm.research_notes || null,
-        recorded_by: user.id,
         status: 'submitted',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),

@@ -23,7 +23,6 @@ export async function POST(request: NextRequest) {
       application_method,
       research_notes,
       status,
-      recorded_by,
     } = body
 
     // Validate required fields
@@ -62,7 +61,6 @@ export async function POST(request: NextRequest) {
           application_method: application_method || null,
           research_notes: research_notes || null,
           status: status || 'pending',
-          recorded_by: recorded_by || null,
           updated_at: new Date().toISOString(),
         })
         .eq('id', existingRateId)
@@ -85,7 +83,6 @@ export async function POST(request: NextRequest) {
           application_method: application_method || null,
           research_notes: research_notes || null,
           status: status || 'pending',
-          recorded_by: recorded_by || null,
           created_at: new Date().toISOString(),
         })
         .select()
