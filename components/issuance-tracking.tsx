@@ -680,25 +680,10 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         if (!userLocationId) {
           scopedIssuances = []
         } else {
-          const userLocationName = String(
-            locations.find((loc) => Number(loc.id) === Number(userLocationId))?.name || ''
-          ).trim().toLowerCase()
-
           scopedIssuances = allIssuances.filter((row: any) => {
             const fromLocationId = Number(row?.from_location_id || 0)
             const toLocationId = Number(row?.to_location_id || 0)
-            const fromLocationName = String(row?.from_qcc_locations?.name || '').trim().toLowerCase()
-            const toLocationName = String(row?.to_qcc_locations?.name || '').trim().toLowerCase()
-
-            if (fromLocationId === Number(userLocationId) || toLocationId === Number(userLocationId)) {
-              return true
-            }
-
-            if (userLocationName) {
-              return fromLocationName.includes(userLocationName) || toLocationName.includes(userLocationName)
-            }
-
-            return false
+            return fromLocationId === Number(userLocationId) || toLocationId === Number(userLocationId)
           })
         }
       }
@@ -710,7 +695,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     } finally {
       setLoading(false)
     }
-  }, [locations, userLocationId, userRole])
+  }, [userLocationId, userRole])
 
   useEffect(() => {
     loadReferenceData()
