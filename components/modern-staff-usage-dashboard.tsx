@@ -104,7 +104,7 @@ function normalizeString(value: string | null | undefined) {
   return (value || '').trim() || 'Unassigned'
 }
 
-export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId?: number | null } = {}) {
+export function ModernStaffUsageDashboard({ fixedLocationId, currentUser }: { fixedLocationId?: number | null; currentUser?: any } = {}) {
   const { toast } = useToast()
   const supabase = createClient()
 
@@ -115,6 +115,14 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
   const [selectedDepartment, setSelectedDepartment] = useState('all')
   const [selectedLocation, setSelectedLocation] = useState('all')
   const hasFixedLocationScope = fixedLocationId != null
+
+  // Determine user's role and location
+  const userRole = currentUser?.user_roles?.name?.toLowerCase() || ''
+  const userLocation = currentUser?.location_id
+  const isExecutiveOrAccounting = ['executive', 'acct', 'accounting'].some(role => userRole.includes(role))
+  
+  // If user is not EXE or ACCT and is not HOD, they can only see their own location
+  const canSeeAllLocations = isExecutiveOrAccounting || userRole.includes('hod')
 
   const [departments, setDepartments] = useState<string[]>([])
   const [locations, setLocations] = useState<Array<{ id: number; name: string }>>([])
@@ -128,8 +136,11 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
   useEffect(() => {
     if (fixedLocationId != null) {
       setSelectedLocation(String(fixedLocationId))
+    } else if (!canSeeAllLocations && userLocation) {
+      // If not EXE/ACCT and not HOD, restrict to their own location
+      setSelectedLocation(String(userLocation))
     }
-  }, [fixedLocationId])
+  }, [fixedLocationId, canSeeAllLocations, userLocation])
 
   useEffect(() => {
     const loadFilters = async () => {
@@ -146,9 +157,15 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
           .filter((dept) => Boolean(dept))
           .sort((a, b) => a.localeCompare(b))
 
-        const scopedLocations = fixedLocationId != null
-          ? (locationRows || []).filter((loc: any) => Number(loc.id) === Number(fixedLocationId))
-          : (locationRows || [])
+        // Scope locations based on user role
+        let scopedLocations = (locationRows || [])
+        
+        if (fixedLocationId != null) {
+          scopedLocations = scopedLocations.filter((loc: any) => Number(loc.id) === Number(fixedLocationId))
+        } else if (!canSeeAllLocations && userLocation) {
+          // Only show user's own location if not EXE/ACCT
+          scopedLocations = scopedLocations.filter((loc: any) => Number(loc.id) === Number(userLocation))
+        }
 
         setDepartments(deptList)
         setLocations(scopedLocations)
@@ -158,7 +175,7 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
     }
 
     void loadFilters()
-  }, [supabase, fixedLocationId])
+  }, [supabase, fixedLocationId, canSeeAllLocations, userLocation])
 
   useEffect(() => {
     const loadMetrics = async () => {
@@ -234,13 +251,28 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
         const chemicalMap = new Map<number, string>(((chemicals || []) as any[]).map((c: any) => [Number(c.id), String(c.name || 'Unknown Chemical')]))
         const locationMap = new Map<number, string>(((locationRows || []) as any[]).map((loc: any) => [Number(loc.id), String(loc.name || 'Unknown Location')]))
 
+        // Helper to check if current user can see this staff member
+        const canViewStaff = (staffUserId: number) => {
+          // EXE and ACCT can see all staff
+          if (isExecutiveOrAccounting) return true
+          
+          const staffUser = userMap.get(staffUserId)
+          // If not EXE/ACCT, only show staff from same location
+          if (!canSeeAllLocations && staffUser?.location_id) {
+            return staffUser.location_id === userLocation
+          }
+          return true
+        }
+
         const matchDepartment = (userId: number) => {
+          if (!canViewStaff(userId)) return false
           if (selectedDepartment === 'all') return true
           const user = userMap.get(userId)
           return normalizeString(user?.department) === selectedDepartment
         }
 
         const matchLocation = (userId: number, issuanceId?: number | null) => {
+          if (!canViewStaff(userId)) return false
           if (selectedLocation === 'all') return true
           const wanted = Number(selectedLocation)
           const user = userMap.get(userId)

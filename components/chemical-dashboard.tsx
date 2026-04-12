@@ -380,11 +380,11 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isHeadOfDepartment) {
-      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "staff-analytics", "analytics"])
+      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "staff-analytics"])
     }
 
     if (isRegionalManagerRole) {
-      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff", "staff-analytics"])
+      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff"])
     }
 
     if (isHeadOfficeStorekeeper) {
@@ -396,7 +396,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isDistrictOfficerRole) {
-      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "staff-analytics"]
+      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions"]
     }
 
     if (isZonalOfficerRole) {
@@ -831,7 +831,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
         {/* Analytics Tab */}
         <TabsContent value="analytics" className="space-y-4">
           {isHeadOfDepartment ? (
-            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
+            <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} currentUser={user} />
           ) : (
             <AnalyticsDashboard fixedLocationId={fixedLocationAnalyticsScope} />
           )}
@@ -842,7 +842,6 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           <div className="rounded-lg border p-4 bg-card">
             <h3 className="text-lg font-semibold mb-3">My Staff</h3>
             <div className="grid grid-cols-1 gap-4">
-              <ModernStaffUsageDashboard fixedLocationId={fixedLocationAnalyticsScope} />
               <UserManagement staffMode />
             </div>
           </div>
