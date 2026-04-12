@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { getInspectionDepartmentForRole, isInspectorRole } from '@/lib/role-utils'
 
 // Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
@@ -45,8 +46,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Verify user has an inspector role
-    const userRole = (user as any).user_roles?.name || ''
-    const isInspector = userRole.includes('Inspector') || userRole.includes('Audit') || userRole.includes('Security') || userRole.includes('Procurement')
+    const userRole = String((user as any).user_roles?.name || '')
+    const isInspector = isInspectorRole(userRole)
     
     if (!isInspector) {
       console.log('[v0] User does not have inspector role:', userRole)
@@ -57,19 +58,26 @@ export async function POST(req: NextRequest) {
 
     // Normalize department names
     const departmentMap: { [key: string]: string } = {
-      'Audit Inspector': 'Audit',
-      'Audit': 'Audit',
-      'Procurement Inspector': 'Procurement',
-      'Procurement': 'Procurement',
-      'Security Inspector': 'Security',
-      'Security': 'Security',
-      'Security Manager': 'Security',
-      'Security Role': 'Security',
-      'User Department Inspector': 'User Department',
-      'User Department': 'User Department',
+      'audit inspector': 'Audit',
+      'audit': 'Audit',
+      'procurement inspector': 'Procurement',
+      'procurement': 'Procurement',
+      'security inspector': 'Security',
+      'security': 'Security',
+      'security manager': 'Security',
+      'security role': 'Security',
+      'user department inspector': 'User Department',
+      'user department': 'User Department',
     }
 
-    const normalizedDepartment = departmentMap[department] || department
+    const normalizedDepartment = departmentMap[String(department).trim().toLowerCase()] || String(department).trim()
+    const allowedDepartment = getInspectionDepartmentForRole(userRole)
+
+    if (!allowedDepartment || normalizedDepartment !== allowedDepartment) {
+      console.log('[v0] Inspector attempted mismatched department confirmation:', { userRole, normalizedDepartment, allowedDepartment })
+      return NextResponse.json({ error: `Role ${userRole} cannot confirm ${normalizedDepartment}` }, { status: 403 })
+    }
+
     console.log('[v0] Normalized department:', normalizedDepartment)
 
     // Check if this department already has a confirmation or rejection

@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
         .maybeSingle()
 
       const requesterName = String(requester?.full_name || requester?.name || '').trim()
+      const normalizedPurpose = header?.purpose === 'stock_replenish' ? 'immediate_use' : (header?.purpose || 'immediate_use')
       const temporaryReqNo = formatTemporaryDocumentNumber('REQ')
 
       // 2. Insert requisition header
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
         .from('chemical_requisitions')
         .insert({
           ...header,
+          purpose: normalizedPurpose,
           requisition_number: temporaryReqNo,
           officer_name: header?.officer_name || requesterName || null,
           requested_by: userId,

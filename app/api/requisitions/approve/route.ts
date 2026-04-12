@@ -1,7 +1,17 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import {
+  isAdminRole,
+  isCentralKeeperRole,
+  isDistrictOfficerRole,
+  isHeadOfficeAccountHeadRole,
+  isHeadOfficeExecutiveRole,
+  isHeadOfficeHodRole,
+  isRegionalManagerRole,
+  isRegionalStoreKeeperRole,
+  isZonalRole,
+} from '@/lib/role-utils'
 
-// Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -9,25 +19,19 @@ function getSupabaseAdmin() {
   )
 }
 
-/**
- * Requisition Approval API
- * 
- * Correct workflow per spec:
- * 
- * 1. HEAD OFFICE WORKFLOW:
- *    Requester → HOD → HO Executive → HO Account Head → Central Store Keeper (issues)
- *    Statuses: pending → hod_approved → ho_approved → account_approved → issued
- * 
- * 2. REGIONAL WORKFLOW:
- *    Requester → Regional Manager → Regional Store Keeper (issues)
- *    Statuses: pending → regional_approved → issued
- * 
- * 3. DISTRICT/ZONAL WORKFLOW:
- *    Requester → District Officer/Zonal Head (approves AND issues)
- *    Statuses: pending → issued (District Officer handles both approval and issuance)
- */
+function toNumber(value: unknown): number | null {
+  const parsed = Number(value || 0)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+function isHeadOfficeLocation(requisition: any): boolean {
+  const locationType = String(requisition?.qcc_locations?.type || '').toLowerCase()
+  return locationType.includes('head office') || toNumber(requisition?.location_id) === 1
+}
+
 export async function POST(request: Request) {
   const supabaseAdmin = getSupabaseAdmin()
+
   try {
     const { requisitionId, approve, userId, roleName, remarks } = await request.json()
 
@@ -35,127 +39,168 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    const now = new Date().toISOString()
-
-    // Build role-specific update data
-    let updateData: Record<string, any> = {}
-    let nextStatus = approve ? 'pending' : 'rejected'
-
-    // Based on actual database schema and new workflow
-    switch (roleName) {
-      case 'District Officer':
-        // District Officer approves AND issues at district level
-        // Per spec: District Officer handles all storekeeping functions
-        // When District Officer approves, it's FINAL - mark as issued
-        console.log('[v0] District Officer approving - setting status to issued (final)')
-        updateData = {
-          district_officer_id: userId,
-          district_officer_approved_at: now,
-          district_officer_remarks: remarks || null,
-          status: approve ? 'issued' : 'rejected',
-        }
-        break
-
-      case 'Zonal Officer':
-      case 'Zonal Head':
-        // Zonal Head approves AND issues at zonal/district level
-        // Per spec: "District Officer/Zonal Head" handles approval AND issuance
-        // When Zonal Officer/Head approves, it's FINAL - mark as issued
-        console.log('[v0] Zonal Officer/Head approving - setting status to issued (final)')
-        updateData = {
-          zonal_officer_id: userId,
-          zonal_officer_approved_at: now,
-          zonal_officer_remarks: remarks || null,
-          zonal_officer_approval: approve ? 'approved' : 'rejected',
-          status: approve ? 'issued' : 'rejected',
-        }
-        break
-
-      case 'Regional Manager':
-        // Regional Manager approves at regional level
-        // Next step: HO Executive
-        console.log('[v0] Regional Manager approving - setting status to regional_approved')
-        updateData = {
-          regional_manager_id: userId,
-          regional_manager_approved_at: now,
-          regional_manager_remarks: remarks || null,
-          status: approve ? 'regional_approved' : 'rejected',
-        }
-        break
-
-      case 'Regional Store Keeper':
-        // RSK is the FINAL step for regional workflow — marks as issued
-        // RSK issues the chemicals, which closes the requisition
-        updateData = {
-          regional_store_keeper_id: userId,
-          regional_store_keeper_approved_at: now,
-          regional_store_keeper_remarks: remarks || null,
-          regional_store_keeper_approval: approve ? 'approved' : 'rejected',
-          status: approve ? 'issued' : 'rejected',
-        }
-        break
-
-      case 'Head Office Head of Department':
-        // HOD approves at department level (HO workflow)
-        // Next step: HO Executive (and Account Head also needs to approve)
-        // Set status to 'hod_approved' so HO Executive can see it
-        updateData = {
-          hod_id: userId,
-          hod_approved_at: now,
-          hod_remarks: remarks || null,
-          hod_approval: 'approved',
-          status: approve ? 'hod_approved' : 'rejected',
-        }
-        break
-
-      case 'Head Office Executive':
-        // HO Executive approves - update status to ho_approved so Account Head can see it
-        updateData = {
-          executive_id: userId,
-          executive_approved_at: now,
-          executive_remarks: remarks || null,
-          executive_approval: 'approved',
-          status: approve ? 'ho_approved' : 'rejected',
-        }
-        break
-
-      case 'Head Office Account Head':
-        // Account Head is the final financial approver for HO requisitions
-        // When Account Head approves, mark as account_approved for HO Central SK
-        updateData = {
-          account_head_id: userId,
-          account_head_approved_at: now,
-          account_head_remarks: remarks || null,
-          account_head_approval: 'approved',
-          status: approve ? 'account_approved' : 'rejected',
-        }
-        break
-
-      case 'Head Office Central Stores Keeper':
-        // HO Central SK issues the chemicals - FINAL step for ALL workflows
-        // This completes the requisition
-        updateData = {
-          status: approve ? 'issued' : 'rejected',
-        }
-        break
-
-      case 'Staff':
-        // Staff/Storekeeper issues chemicals at their location
-        // When staff issues, mark as issued
-        updateData = {
-          status: approve ? 'issued' : 'rejected',
-        }
-        break
-
-      default:
-        // Admin or unknown role - direct approval
-        updateData = { status: approve ? 'approved' : 'rejected' }
+    const approverId = toNumber(userId)
+    if (!approverId) {
+      return NextResponse.json({ error: 'Invalid approver user ID' }, { status: 400 })
     }
 
-    // Update the requisition using service role (bypasses RLS)
-    console.log('[v0] Updating requisition', requisitionId, 'with role:', roleName, 'updateData:', updateData)
-    
-    const { data: requisition, error: updateError } = await supabaseAdmin
+    const now = new Date().toISOString()
+
+    const { data: approver, error: approverError } = await supabaseAdmin
+      .from('qcc_users')
+      .select('id, full_name, department, location_id, region_id, zone_id, status, is_deactivated, user_roles(name), qcc_locations(region_id, zone_id, type)')
+      .eq('id', approverId)
+      .maybeSingle()
+
+    if (approverError || !approver) {
+      return NextResponse.json({ error: 'Approver not found' }, { status: 404 })
+    }
+
+    const approverInactive = approver.is_deactivated === true || approver.status === 'inactive' || approver.status === 'deactivated'
+    if (approverInactive) {
+      return NextResponse.json({ error: 'Approver account is deactivated' }, { status: 403 })
+    }
+
+    const verifiedRoleName = String((approver.user_roles as any)?.name || roleName || '')
+    const approverRegionId = toNumber((approver as any).region_id || (approver as any).qcc_locations?.region_id)
+    const approverZoneId = toNumber((approver as any).zone_id || (approver as any).qcc_locations?.zone_id)
+    const approverLocationId = toNumber(approver.location_id)
+
+    const { data: requisition, error: requisitionError } = await supabaseAdmin
+      .from('chemical_requisitions')
+      .select('id, requisition_number, department, officer_name, requested_by, status, location_id, target_store_id, qcc_locations!chemical_requisitions_location_id_fkey(id, name, type, region_id, zone_id)')
+      .eq('id', requisitionId)
+      .maybeSingle()
+
+    if (requisitionError || !requisition) {
+      return NextResponse.json({ error: 'Requisition not found' }, { status: 404 })
+    }
+
+    if (toNumber(requisition.requested_by) === approverId) {
+      return NextResponse.json({ error: 'You cannot approve your own requisition' }, { status: 403 })
+    }
+
+    const requisitionRegionId = toNumber((requisition as any).qcc_locations?.region_id)
+    const requisitionZoneId = toNumber((requisition as any).qcc_locations?.zone_id)
+    const requisitionLocationId = toNumber(requisition.location_id)
+    const sameDepartment =
+      !approver.department ||
+      !requisition.department ||
+      String(approver.department).trim().toLowerCase() === String(requisition.department).trim().toLowerCase()
+
+    const canApprove = (() => {
+      if (isAdminRole(verifiedRoleName)) return true
+
+      if (isDistrictOfficerRole(verifiedRoleName)) {
+        return requisition.status === 'pending' && approverLocationId === requisitionLocationId
+      }
+
+      if (isZonalRole(verifiedRoleName)) {
+        if (requisition.status !== 'pending') return false
+        if (approverZoneId && requisitionZoneId) return approverZoneId === requisitionZoneId
+        return approverLocationId === requisitionLocationId
+      }
+
+      if (isRegionalManagerRole(verifiedRoleName)) {
+        return requisition.status === 'pending' && !!approverRegionId && approverRegionId === requisitionRegionId
+      }
+
+      if (isRegionalStoreKeeperRole(verifiedRoleName)) {
+        return requisition.status === 'regional_approved' && approverLocationId === requisitionLocationId
+      }
+
+      if (isHeadOfficeHodRole(verifiedRoleName)) {
+        return requisition.status === 'pending' && isHeadOfficeLocation(requisition) && sameDepartment
+      }
+
+      if (isHeadOfficeExecutiveRole(verifiedRoleName)) {
+        return requisition.status === 'hod_approved' && isHeadOfficeLocation(requisition)
+      }
+
+      if (isHeadOfficeAccountHeadRole(verifiedRoleName)) {
+        return requisition.status === 'ho_approved' && isHeadOfficeLocation(requisition)
+      }
+
+      if (isCentralKeeperRole(verifiedRoleName)) {
+        return requisition.status === 'account_approved' && isHeadOfficeLocation(requisition)
+      }
+
+      return false
+    })()
+
+    if (!canApprove) {
+      return NextResponse.json({ error: 'You are not authorized to approve this requisition' }, { status: 403 })
+    }
+
+    let updateData: Record<string, any>
+
+    if (isDistrictOfficerRole(verifiedRoleName)) {
+      updateData = {
+        district_officer_id: approverId,
+        district_officer_approved_at: now,
+        district_officer_remarks: remarks || null,
+        status: approve ? 'issued' : 'rejected',
+      }
+    } else if (isZonalRole(verifiedRoleName)) {
+      updateData = {
+        zonal_officer_id: approverId,
+        zonal_officer_approved_at: now,
+        zonal_officer_remarks: remarks || null,
+        zonal_officer_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'issued' : 'rejected',
+      }
+    } else if (isRegionalManagerRole(verifiedRoleName)) {
+      updateData = {
+        regional_manager_id: approverId,
+        regional_manager_approved_at: now,
+        regional_manager_remarks: remarks || null,
+        status: approve ? 'regional_approved' : 'rejected',
+      }
+    } else if (isRegionalStoreKeeperRole(verifiedRoleName)) {
+      updateData = {
+        regional_store_keeper_id: approverId,
+        regional_store_keeper_approved_at: now,
+        regional_store_keeper_remarks: remarks || null,
+        regional_store_keeper_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'issued' : 'rejected',
+      }
+    } else if (isHeadOfficeHodRole(verifiedRoleName)) {
+      updateData = {
+        hod_id: approverId,
+        hod_approved_at: now,
+        hod_remarks: remarks || null,
+        hod_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'hod_approved' : 'rejected',
+      }
+    } else if (isHeadOfficeExecutiveRole(verifiedRoleName)) {
+      updateData = {
+        executive_id: approverId,
+        executive_approved_at: now,
+        executive_remarks: remarks || null,
+        executive_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'ho_approved' : 'rejected',
+      }
+    } else if (isHeadOfficeAccountHeadRole(verifiedRoleName)) {
+      updateData = {
+        account_head_id: approverId,
+        account_head_approved_at: now,
+        account_head_remarks: remarks || null,
+        account_head_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'account_approved' : 'rejected',
+      }
+    } else if (isCentralKeeperRole(verifiedRoleName)) {
+      updateData = {
+        status: approve ? 'issued' : 'rejected',
+      }
+    } else {
+      updateData = {
+        status: approve ? 'approved' : 'rejected',
+      }
+    }
+
+    console.log('[v0] Updating requisition', requisitionId, 'with role:', verifiedRoleName, 'updateData:', updateData)
+
+    const { data: updatedRequisition, error: updateError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update(updateData)
       .eq('id', requisitionId)
@@ -166,33 +211,22 @@ export async function POST(request: Request) {
       console.error('[v0] Update error:', updateError)
       return NextResponse.json({ error: updateError.message }, { status: 500 })
     }
-    
-    console.log('[v0] Updated requisition status:', requisition?.status, 'for role:', roleName)
 
-    // Reserve stock when requisition reaches account_approved or issued status
-    // This is the final approval stage before issuance
-    let shouldReserveStock = false
-    if (approve && (updateData.status === 'account_approved' || updateData.status === 'issued')) {
-      shouldReserveStock = true
-    }
+    const shouldReserveStock = approve && (updateData.status === 'account_approved' || updateData.status === 'issued')
 
-    // Reserve stock when requisition is fully approved (before issuance)
-    // This ensures approvers see true available stock for decision-making
-    if (approve && shouldReserveStock) {
+    if (shouldReserveStock) {
       try {
-        // Get requisition items to reserve
         const { data: items } = await supabaseAdmin
           .from('requisition_items')
           .select('chemical_id, quantity_figures')
           .eq('requisition_id', requisitionId)
 
         if (items && items.length > 0) {
-          const locationId = requisition.location_id || requisition.target_store_id
+          const locationId = updatedRequisition.location_id || updatedRequisition.target_store_id
 
           for (const item of items) {
             if (!item.chemical_id || !item.quantity_figures) continue
 
-            // Get current stock and add to reserved_stock
             const { data: stockRow } = await supabaseAdmin
               .from('chemical_stock')
               .select('id, reserved_stock')
@@ -200,49 +234,44 @@ export async function POST(request: Request) {
               .eq('location_id', locationId)
               .maybeSingle()
 
-            if (stockRow) {
-              const newReserved = (stockRow.reserved_stock || 0) + item.quantity_figures
-              await supabaseAdmin
-                .from('chemical_stock')
-                .update({
-                  reserved_stock: newReserved,
-                  last_updated: now
-                })
-                .eq('id', stockRow.id)
-              
-              console.log(`[v0] Reserved ${item.quantity_figures} of chemical ${item.chemical_id} at location ${locationId}`)
-            }
+            if (!stockRow) continue
+
+            const newReserved = (stockRow.reserved_stock || 0) + item.quantity_figures
+            await supabaseAdmin
+              .from('chemical_stock')
+              .update({
+                reserved_stock: newReserved,
+                last_updated: now,
+              })
+              .eq('id', stockRow.id)
           }
         }
       } catch (reserveErr) {
         console.error('[v0] Error reserving stock:', reserveErr)
-        // Don't fail the approval if reserve fails - just log it
       }
     }
 
-    // Insert in-app notification for the requester — non-blocking, never throw
-    if (requisition?.requested_by) {
+    if (updatedRequisition?.requested_by) {
       const statusText = updateData.status || 'processed'
       const notifTitle = approve
-        ? `Requisition ${requisition.requisition_number} - ${roleName} Approved`
-        : `Requisition ${requisition.requisition_number} Rejected`
-      
+        ? `Requisition ${updatedRequisition.requisition_number} - ${verifiedRoleName} Approved`
+        : `Requisition ${updatedRequisition.requisition_number} Rejected`
+
       let notifDesc = ''
       if (approve) {
         if (statusText === 'issued') {
-          notifDesc = `Your ${requisition.department} requisition has been issued by ${roleName}. Collection is ready.`
+          notifDesc = `Your ${updatedRequisition.department} requisition has been issued by ${verifiedRoleName}. Collection is ready.`
         } else {
-          notifDesc = `Your ${requisition.department} requisition has been approved by ${roleName}. Awaiting next approval stage.`
+          notifDesc = `Your ${updatedRequisition.department} requisition has been approved by ${verifiedRoleName}. Awaiting next approval stage.`
         }
       } else {
-        notifDesc = `Your requisition was rejected by ${roleName}. ${remarks ? `Reason: ${remarks}` : ''}`
+        notifDesc = `Your requisition was rejected by ${verifiedRoleName}. ${remarks ? `Reason: ${remarks}` : ''}`
       }
 
-      // Fire-and-forget notification — never let this fail the approval
       supabaseAdmin
         .from('authorization_notifications')
         .insert({
-          user_id: requisition.requested_by,
+          user_id: updatedRequisition.requested_by,
           title: notifTitle,
           description: notifDesc,
           type: approve ? 'approval' : 'rejection',
@@ -253,11 +282,32 @@ export async function POST(request: Request) {
         .then(() => null)
         .catch(() => null)
 
-      // Also notify the next approver in the chain — fire-and-forget
       if (approve && statusText !== 'issued' && statusText !== 'rejected') {
-        notifyNextApprover(supabaseAdmin, requisitionId, statusText, requisition).catch(() => null)
+        notifyNextApprover(supabaseAdmin, requisitionId, statusText, {
+          ...updatedRequisition,
+          department: requisition.department,
+          officer_name: requisition.officer_name,
+          location_id: requisition.location_id,
+        }).catch(() => null)
       }
     }
+
+    supabaseAdmin
+      .from('audit_logs')
+      .insert({
+        action: approve ? 'REQUISITION_APPROVED' : 'REQUISITION_REJECTED',
+        table_name: 'chemical_requisitions',
+        record_id: requisitionId,
+        user_id: approverId,
+        description: `${verifiedRoleName} ${approve ? 'approved' : 'rejected'} requisition ${updatedRequisition?.requisition_number || requisitionId}`,
+        new_values: {
+          status: updateData.status,
+          role: verifiedRoleName,
+          remarks: remarks || null,
+        },
+        created_at: now,
+      })
+      .catch(() => null)
 
     return NextResponse.json({ success: true })
   } catch (err: any) {
@@ -265,41 +315,47 @@ export async function POST(request: Request) {
   }
 }
 
-/**
- * Notify the next approver in the workflow chain
- */
 async function notifyNextApprover(
-  supabase: any, 
-  requisitionId: number, 
+  supabase: any,
+  requisitionId: number,
   currentStatus: string,
   requisition: any
 ) {
-  // Map status to next approver role based on correct workflow:
-  // - HO: HOD → HO Executive → Account Head → Central SK
-  // - Regional: Regional Manager → Regional Store Keeper
-  // - District: District Officer (issues directly, no next step)
   const statusToNextRole: Record<string, string> = {
-    'hod_approved': 'Head Office Executive',
-    'ho_approved': 'Head Office Account Head',
-    'account_approved': 'Head Office Central Stores Keeper',
-    'regional_approved': 'Regional Store Keeper',
+    hod_approved: 'Head Office Executive',
+    ho_approved: 'Head Office Account Head',
+    account_approved: 'Head Office Central Stores Keeper',
+    regional_approved: 'Regional Store Keeper',
   }
 
   const nextRole = statusToNextRole[currentStatus]
   if (!nextRole) return
 
-  // Find users with the next approver role
   const { data: approvers } = await supabase
     .from('qcc_users')
-    .select('id, user_roles!inner(name)')
+    .select('id, location_id, department, status, is_deactivated, user_roles!inner(name)')
     .eq('user_roles.name', nextRole)
-    .eq('active', true)
+    .eq('status', 'active')
+    .eq('is_deactivated', false)
     .limit(10)
 
   if (!approvers?.length) return
 
-  // Create notifications for all potential approvers
-  const notifications = approvers.map((approver: any) => ({
+  const scopedApprovers = approvers.filter((approver: any) => {
+    if (nextRole === 'Regional Store Keeper') {
+      return toNumber(approver.location_id) === toNumber(requisition.location_id)
+    }
+
+    if (nextRole === 'Head Office Head of Department' && requisition.department) {
+      return String(approver.department || '').trim().toLowerCase() === String(requisition.department || '').trim().toLowerCase()
+    }
+
+    return true
+  })
+
+  if (!scopedApprovers.length) return
+
+  const notifications = scopedApprovers.map((approver: any) => ({
     user_id: approver.id,
     title: `Requisition ${requisition.requisition_number} Awaiting Your Approval`,
     description: `A ${requisition.department} requisition from ${requisition.officer_name || 'a staff member'} requires your approval.`,
@@ -309,8 +365,5 @@ async function notifyNextApprover(
     read: false,
   }))
 
-  await supabase
-    .from('authorization_notifications')
-    .insert(notifications)
-    .catch(() => null)
+  await supabase.from('authorization_notifications').insert(notifications).catch(() => null)
 }

@@ -633,7 +633,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
       const description = item.article || item.description || item.chemical_name || ''
       const rate = Number(item.rate_ghc ?? item.rate ?? item.unit_price ?? item.preparation_rate ?? 0)
       const currentStock = Number(item.current_stock ?? item.stock_on_hand ?? 0)
-      const stockAfterIssue = Math.max(0, currentStock - quantity)
+      const stockAfterIssue = Number(item.stock_after_issuance ?? Math.max(0, currentStock - quantity))
       
       pdf.text(quantity.toString(), colStarts[0] + 2, y + 5)
       pdf.text(unit.substring(0, 8), colStarts[1] + 2, y + 5)

@@ -300,6 +300,109 @@ export async function GET(req: NextRequest) {
       })
     }
 
+    // Fallback: include voucher-driven issuances that may not have staff_issuances rows.
+    const issuanceSivSet = new Set(
+      (staffIssuances || [])
+        .map((si: any) => String(si.siv_number || '').trim())
+        .filter(Boolean)
+    )
+
+    const voucherOnlyRows = (vouchers || []).filter((v: any) => {
+      const voucherNumber = String(v.voucher_number || '').trim()
+      return voucherNumber && !issuanceSivSet.has(voucherNumber)
+    })
+
+    if (voucherOnlyRows.length > 0) {
+      const voucherIds = voucherOnlyRows.map((v: any) => Number(v.id)).filter(Boolean)
+      let voucherItems: any[] = []
+
+      if (voucherIds.length > 0) {
+        // Support schemas using siv_id first.
+        const { data: itemsBySiv, error: bySivError } = await supabase
+          .from('store_issue_voucher_items')
+          .select('id, siv_id, voucher_id, chemical_id, qty_issued, unit, rate_ghc, amt_ghc, amt_gp, chemicals:chemical_id(id, name, measurement_unit)')
+          .in('siv_id', voucherIds)
+
+        if (!bySivError && itemsBySiv) {
+          voucherItems = itemsBySiv
+        } else {
+          // Fallback for schemas using voucher_id instead of siv_id.
+          const { data: itemsByVoucher } = await supabase
+            .from('store_issue_voucher_items')
+            .select('id, siv_id, voucher_id, chemical_id, qty_issued, unit, rate_ghc, amt_ghc, amt_gp, chemicals:chemical_id(id, name, measurement_unit)')
+            .in('voucher_id', voucherIds)
+
+          voucherItems = itemsByVoucher || []
+        }
+      }
+
+      const itemsByVoucherId = new Map<number, any[]>()
+      for (const item of voucherItems) {
+        const parentId = Number((item as any).siv_id ?? (item as any).voucher_id)
+        if (!parentId) continue
+        if (!itemsByVoucherId.has(parentId)) itemsByVoucherId.set(parentId, [])
+        itemsByVoucherId.get(parentId)!.push(item)
+      }
+
+      for (const v of voucherOnlyRows) {
+        const fromLocName = locNameMap.get(v.location_id) || v.station || `Location #${v.location_id}`
+        const issuedByName = (v.issuer as any)?.full_name || actorNameById.get(Number(v.issued_by || 0)) || 'Unknown User'
+        const vItems = itemsByVoucherId.get(Number(v.id)) || []
+
+        if (vItems.length > 0) {
+          for (const item of vItems) {
+            const amountWhole = Number(item.amt_ghc || 0)
+            const amountFraction = Number(item.amt_gp || 0) / 100
+            const amount = Number((amountWhole + amountFraction).toFixed(2))
+            const unitRate = Number(item.rate_ghc || 0)
+            const qtyIssued = Number(item.qty_issued || 0)
+            const chemicalName = (item.chemicals as any)?.name || 'Unknown Chemical'
+            const measurementUnit = item.unit || (item.chemicals as any)?.measurement_unit || 'units'
+
+            transactions.push({
+              id: `voucher-item-${v.id}-${item.id}`,
+              type: 'ISSUANCE',
+              date: v.issued_at,
+              chemical: chemicalName,
+              chemicalId: item.chemical_id,
+              quantity: qtyIssued,
+              unit: measurementUnit,
+              rate: unitRate,
+              amount,
+              sivNumber: v.voucher_number,
+              issuedBy: issuedByName,
+              recipientName: v.issue_to || null,
+              fromLocation: fromLocName,
+              fromLocationId: v.location_id,
+              toStation: v.issue_to || v.station || 'Unknown Destination',
+              status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
+              description: `Issued ${qtyIssued} ${measurementUnit} of ${chemicalName} from ${fromLocName} to ${v.issue_to || 'destination'} (voucher ${v.voucher_number})`,
+            })
+          }
+        } else {
+          transactions.push({
+            id: `voucher-${v.id}`,
+            type: 'ISSUANCE',
+            date: v.issued_at,
+            chemical: 'Voucher issuance',
+            chemicalId: null,
+            quantity: 0,
+            unit: 'units',
+            rate: 0,
+            amount: Number(v.total_amount_ghc || 0),
+            sivNumber: v.voucher_number,
+            issuedBy: issuedByName,
+            recipientName: v.issue_to || null,
+            fromLocation: fromLocName,
+            fromLocationId: v.location_id,
+            toStation: v.issue_to || v.station || 'Unknown Destination',
+            status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
+            description: `Issued via voucher ${v.voucher_number} from ${fromLocName} to ${v.issue_to || 'destination'}`,
+          })
+        }
+      }
+    }
+
     transactions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
 

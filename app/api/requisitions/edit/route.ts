@@ -19,6 +19,7 @@ export async function PUT(req: NextRequest) {
   try {
     const body = await req.json()
     const { requisition_id, items, purpose, notes, edited_by_id } = body
+    const normalizedPurpose = purpose === 'stock_replenish' ? 'immediate_use' : (purpose || 'immediate_use')
 
     if (!requisition_id || !items || !edited_by_id) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
@@ -70,7 +71,7 @@ export async function PUT(req: NextRequest) {
     const { error: headerError } = await supabaseAdmin
       .from('chemical_requisitions')
       .update({
-        purpose: purpose || 'immediate_use',
+        purpose: normalizedPurpose,
         notes: notes || '',
         updated_at: new Date().toISOString(),
       })
@@ -125,8 +126,8 @@ export async function PUT(req: NextRequest) {
         action: 'UPDATE',
         record_id: requisition_id,
         user_id: edited_by_id,
-        description: `Requisition edited before approval: ${items.length} items, purpose: ${purpose || 'immediate_use'}`,
-        new_values: { items, purpose, notes },
+        description: `Requisition edited before approval: ${items.length} items, purpose: ${normalizedPurpose}`,
+        new_values: { items, purpose: normalizedPurpose, notes },
         created_at: new Date().toISOString(),
       })
       .catch(err => console.error('[v0] Audit log error:', err))

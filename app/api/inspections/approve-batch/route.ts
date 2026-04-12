@@ -50,20 +50,12 @@ export async function POST(req: NextRequest) {
 
     const now = new Date().toISOString()
 
-    // Approve the batch - update inspection_status to 'Completed'
-    const { error: approveError } = await supabase
-      .from('chemical_batch_inspections')
-      .update({
-        inspection_status: 'Completed'
-      })
-      .eq('id', batch_id)
+    const { data: previousApprovalStatus } = await supabase
+      .from('chemical_issuance_approval_status')
+      .select('id, research_approval_status, can_be_issued')
+      .eq('batch_number', batch.batch_number)
+      .maybeSingle()
 
-    if (approveError) {
-      console.error('[v0] Error approving batch:', approveError)
-      throw approveError
-    }
-
-    // Update chemical_issuance_approval_status to mark chemical as approved for use
     const { error: statusError } = await supabase
       .from('chemical_issuance_approval_status')
       .upsert({
@@ -77,7 +69,34 @@ export async function POST(req: NextRequest) {
 
     if (statusError) {
       console.error('[v0] Error updating issuance status:', statusError)
-      // Don't fail if this errors - approval still succeeded
+      return NextResponse.json({ error: 'Failed to update issuance approval status' }, { status: 500 })
+    }
+
+    // Approve the batch - update inspection_status to 'Completed'
+    const { error: approveError } = await supabase
+      .from('chemical_batch_inspections')
+      .update({
+        inspection_status: 'Completed'
+      })
+      .eq('id', batch_id)
+
+    if (approveError) {
+      console.error('[v0] Error approving batch:', approveError)
+      if (previousApprovalStatus?.id) {
+        await supabase
+          .from('chemical_issuance_approval_status')
+          .update({
+            research_approval_status: previousApprovalStatus.research_approval_status,
+            can_be_issued: previousApprovalStatus.can_be_issued
+          })
+          .eq('id', previousApprovalStatus.id)
+      } else {
+        await supabase
+          .from('chemical_issuance_approval_status')
+          .delete()
+          .eq('batch_number', batch.batch_number)
+      }
+      throw approveError
     }
 
     // Update legacy chemical_batch_inspections table if exists

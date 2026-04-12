@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createClient } from '@/lib/supabase/client'
+import { getChemicalRateDetails } from '@/lib/chemical-rate-lookup'
 import { toast } from 'sonner'
 import { Download, Loader2, Maximize2, Minimize2, Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
@@ -189,6 +190,29 @@ export function StoreIssueVoucherModal({
     }
   }
 
+  const lookupChemicalDetails = async (chemicalId: number) => {
+    try {
+      const rateDetails = await getChemicalRateDetails(chemicalId)
+      if (rateDetails) {
+        return {
+          rate: Number(rateDetails.rate || 0),
+          batchNo: rateDetails.batch_number || '',
+          expiry: rateDetails.expiry_date || '',
+          supplier: rateDetails.supplier_name || '',
+        }
+      }
+    } catch (err) {
+      console.warn('[v0] lookupChemicalDetails error:', err)
+    }
+
+    return {
+      rate: 0,
+      batchNo: '',
+      expiry: '',
+      supplier: '',
+    }
+  }
+
   // ─── Check if already issued ──────────────────────────────────────────────
   useEffect(() => {
     if (!open || !requisition?.id) return
@@ -304,8 +328,17 @@ export function StoreIssueVoucherModal({
               batchNo = receipt.batch_number || confirmedBatchNumber || ''
               expiry = receipt.expiry_date || ''
               supplier = (receipt.suppliers as any)?.name || ''
-            } else {
-              // No receipt found - use confirmed batch number from inspection
+            }
+
+            if (!rate) {
+              const fallback = await lookupChemicalDetails(chemId)
+              rate = rate || fallback.rate
+              batchNo = batchNo || fallback.batchNo || confirmedBatchNumber
+              expiry = expiry || fallback.expiry
+              supplier = supplier || fallback.supplier
+            }
+
+            if (!batchNo) {
               batchNo = confirmedBatchNumber
             }
 
@@ -438,6 +471,14 @@ export function StoreIssueVoucherModal({
         batchNo = receipt.batch_number || batchNo || ''
         expiry = receipt.expiry_date || ''
         supplier = (receipt.suppliers as any)?.name || ''
+      }
+
+      if (!rate) {
+        const fallback = await lookupChemicalDetails(chemical.id)
+        rate = rate || fallback.rate
+        batchNo = batchNo || fallback.batchNo || ''
+        expiry = expiry || fallback.expiry
+        supplier = supplier || fallback.supplier
       }
 
       const { data: stockRow } = await supabase
@@ -621,6 +662,12 @@ export function StoreIssueVoucherModal({
     }
     
     try {
+      const resolvedDepartment =
+        (department || '').trim() ||
+        (selectedStaff?.department || '').trim() ||
+        (requisition?.department || '').trim() ||
+        'N/A'
+
       // Use PUT if updating existing, POST if creating new
       const isUpdate = alreadyIssued && sivNumber
       const method = isUpdate ? 'PUT' : 'POST'
@@ -632,7 +679,7 @@ export function StoreIssueVoucherModal({
         body: JSON.stringify({
           voucherNumber: sivNumber || '',
           issueDate,
-          department,
+          department: resolvedDepartment,
           issuedToUserId: Number(selectedStaffId),
           issuedToName: selectedStaff?.full_name || '',
           issuedToTitle: selectedStaff?.role_name || '',
@@ -682,7 +729,7 @@ export function StoreIssueVoucherModal({
         const pdfData = {
           voucherNumber: voucherNum,
           issueDate,
-          department,
+          department: resolvedDepartment,
           issueTo: selectedStaff?.full_name || '',
           receiverTitle: selectedStaff?.role_name || '',
           station: issuingLocation,
@@ -698,6 +745,11 @@ export function StoreIssueVoucherModal({
             rate: it.rate_ghc,
             amt_ghc: it.amt_ghc,
             amt_gp: it.amt_gp,
+            current_stock: it.current_stock,
+            stock_after_issuance: Math.max(0, (it.current_stock || 0) - it.qty_issued),
+            batch_number: it.batch_number,
+            expiry_date: it.expiry_date,
+            supplier_name: it.supplier_name,
           })),
           totalGhc,
           totalGp,

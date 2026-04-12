@@ -19,9 +19,7 @@ export async function GET(req: NextRequest) {
     const locationId = searchParams.get('locationId')
     const locationIdNumber = locationId ? parseInt(locationId, 10) : null
 
-    let query = supabaseAdmin
-      .from('chemical_requisitions')
-      .select(`
+    const baseSelect = `
         id,
         requisition_number,
         status,
@@ -54,23 +52,79 @@ export async function GET(req: NextRequest) {
             safety_notes
           )
         )
-      `, { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .limit(scope === 'nationwide' || scope === 'location' || roleHOTracker ? 500 : 50)
+      `
 
-    // Scope-based visibility:
-    // - nationwide: all requisitions (for HO central/nsawam keepers)
-    // - location: requisitions for one location (regional keeper)
-    // - default: own requisitions only
-    if (scope === 'location' && locationIdNumber) {
-      query = query.eq('location_id', locationIdNumber)
-    } else if (scope === 'nationwide') {
-      // No filter
-    } else if (!roleHOTracker && userId) {
-      query = query.eq('requested_by', parseInt(userId, 10))
+    const fallbackSelect = `
+        id,
+        requisition_number,
+        status,
+        created_at,
+        updated_at,
+        department,
+        officer_name,
+        location_id,
+        requested_by,
+        target_store_id,
+        purpose,
+        notes,
+        regional_store_keeper_id,
+        district_store_keeper_id,
+        qcc_locations!chemical_requisitions_location_id_fkey(name, type),
+        qcc_users!chemical_requisitions_requested_by_fkey(full_name, email),
+        requisition_items (
+          id,
+          chemical_id,
+          quantity_figures,
+          stock_on_hand,
+          unit_rate,
+          amount_ghc,
+          amount_gp,
+          batch_number,
+          chemical:chemical_id (
+            id,
+            name,
+            measurement_unit
+          )
+        )
+      `
+
+    const limitCount = scope === 'nationwide' || scope === 'location' || roleHOTracker ? 500 : 50
+
+    const applyScope = (query: any) => {
+      let scoped = query.order('created_at', { ascending: false }).limit(limitCount)
+
+      if (scope === 'location' && locationIdNumber) {
+        scoped = scoped.eq('location_id', locationIdNumber)
+      } else if (scope === 'nationwide') {
+        // No filter
+      } else if (!roleHOTracker && userId) {
+        scoped = scoped.eq('requested_by', parseInt(userId, 10))
+      }
+
+      return scoped
     }
 
-    const { data, error, count } = await query
+    let query = applyScope(
+      supabaseAdmin
+        .from('chemical_requisitions')
+        .select(baseSelect, { count: 'exact' })
+    )
+
+    let { data, error, count } = await query
+
+    if (error) {
+      // Fallback for environments where some joined columns don't exist yet.
+      const fallbackQuery = applyScope(
+        supabaseAdmin
+          .from('chemical_requisitions')
+          .select(fallbackSelect, { count: 'exact' })
+      )
+      const fallbackResult = await fallbackQuery
+      data = fallbackResult.data
+      error = fallbackResult.error
+      count = fallbackResult.count
+    }
+
     if (error) throw error
 
     // Add cache headers for better performance

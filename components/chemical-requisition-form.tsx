@@ -87,6 +87,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     { chemical_id: '', quantity: '', works_order_no: '' },
   ])
 
+  const normalizePurpose = (purpose: string) => {
+    // Older DB constraints only allow immediate_use/another_store.
+    return purpose === 'stock_replenish' ? 'immediate_use' : purpose
+  }
+
   // ── Load user from localStorage (custom auth) ──────────────────────────
   const loadUser = useCallback(async () => {
     const stored = localStorage.getItem('qcc_user')
@@ -162,13 +167,22 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         hoTracker: 'false',
       })
       const res = await fetch(`/api/requisitions/list?${params}`)
-      if (!res.ok) throw new Error('Failed to fetch requisitions')
-      const json = await res.json()
+      const raw = await res.text()
+      let json: any = { data: [] }
+      try {
+        json = raw ? JSON.parse(raw) : { data: [] }
+      } catch {
+        json = { data: [], error: raw || 'Invalid response from requisitions API' }
+      }
+      if (!res.ok) {
+        throw new Error(json?.error || 'Failed to fetch requisitions')
+      }
       // API returns { data: [...], count: N }
       const rows = Array.isArray(json) ? json : (json.data || [])
       setRequisitions(rows.filter((req: any) => String(req.requested_by) === String(userId)))
     } catch (err) {
       console.error('[v0] fetchMyRequisitions error:', err)
+      setRequisitions([])
     }
   }, [])
 
@@ -505,7 +519,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
             works_order_no: item.works_order_no || null,
             stock_on_hand: chemicals.find(c => c.id === parseInt(item.chemical_id))?.stock ?? 0,
           })),
-          purpose: editPurpose,
+          purpose: normalizePurpose(editPurpose),
           notes: editNotes,
           edited_by_id: user.id,
         }),
@@ -843,7 +857,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           header: {
             location_id: locationId,
             department: formData.department,
-            purpose: formData.purpose,
+            purpose: normalizePurpose(formData.purpose),
             target_store_id: formData.purpose === 'another_store' ? Number(formData.target_store_id) || null : null,
             officer_name: formData.officer_name,
             officer_rank: formData.officer_rank,
@@ -1132,7 +1146,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
-                    const isConfirmed = req.status === 'confirmed' || req.status === 'completed'
+                    const isConfirmed = req.status === 'confirmed' || req.status === 'completed' || req.status === 'received'
                     const isRequester = String(req.requested_by) === String(user?.id)
                     const isIssuingStoreKeeper =
                       (req.regional_store_keeper_id && String(req.regional_store_keeper_id) === String(user?.id)) ||

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import { isCentralKeeperRole } from '@/lib/role-utils'
+import { isAdminRole, isCentralKeeperRole, isDistrictOfficerRole, isRegionalStoreKeeperRole, isZonalRole } from '@/lib/role-utils'
 
 function getAdmin() {
   return createClient(
@@ -52,31 +52,40 @@ export async function POST(req: Request) {
       })
     }
 
-    // 2. Role-based access control: only authorised roles can confirm
-    // Regional issuances (from HO-Nsawam to Region) → only Regional Store Keeper
-    // Regional to District/Zone → only District Officer or Zonal Officer
-    if (confirmedByRole) {
-      const allowedRoles = [
-        'Regional Store Keeper',
-        'Regional Storekeeper',
-        'District Store Keeper',
-        'District Storekeeper',
-        'District Officer',
-        'Zonal Officer',
-        'Zonal Head',
-        'Head Office Central Stores Keeper',
-        'Head Office Storekeeper',
-        'Admin',
-      ]
-      const isAllowed = isCentralKeeperRole(confirmedByRole) || allowedRoles.some(r =>
-        confirmedByRole.toLowerCase().includes(r.toLowerCase())
-      )
-      if (!isAllowed) {
-        return NextResponse.json(
-          { error: 'You do not have permission to confirm this issuance' },
-          { status: 403 }
-        )
+    // 2. Role-based access control: resolve the confirmer from the database when possible.
+    let effectiveRoleName = String(confirmedByRole || '')
+
+    if (confirmedBy) {
+      const { data: confirmer, error: confirmerErr } = await supabase
+        .from('qcc_users')
+        .select('id, status, is_deactivated, user_roles(name)')
+        .eq('id', confirmedBy)
+        .maybeSingle()
+
+      if (confirmerErr || !confirmer) {
+        return NextResponse.json({ error: 'Confirming user not found' }, { status: 404 })
       }
+
+      const isInactive = confirmer.is_deactivated === true || confirmer.status === 'inactive' || confirmer.status === 'deactivated'
+      if (isInactive) {
+        return NextResponse.json({ error: 'Confirming account is deactivated' }, { status: 403 })
+      }
+
+      effectiveRoleName = String((confirmer.user_roles as any)?.name || effectiveRoleName)
+    }
+
+    const isAllowed =
+      isAdminRole(effectiveRoleName) ||
+      isCentralKeeperRole(effectiveRoleName) ||
+      isRegionalStoreKeeperRole(effectiveRoleName) ||
+      isDistrictOfficerRole(effectiveRoleName) ||
+      isZonalRole(effectiveRoleName)
+
+    if (!isAllowed) {
+      return NextResponse.json(
+        { error: 'You do not have permission to confirm this issuance' },
+        { status: 403 }
+      )
     }
 
     // 3. Mark as confirmed ONLY - NO stock changes
@@ -102,7 +111,7 @@ export async function POST(req: Request) {
       receiver_id: confirmedBy || null,
       delivery_location_id: receivingLocationId || issuance.to_location_id || null,
       confirmed_at: timestamp,
-      notes: `Confirmed by user ${confirmedBy} (role: ${confirmedByRole || 'unknown'})`,
+      notes: `Confirmed by user ${confirmedBy} (role: ${effectiveRoleName || 'unknown'})`,
     } as any)
 
     // 5. Notify issuer (non-blocking)

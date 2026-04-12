@@ -16,6 +16,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Admin user ID is required' }, { status: 400 })
     }
 
+    // Verify the caller is actually an Admin — never trust client-supplied role
+    const { data: callerProfile, error: callerErr } = await supabaseAdmin
+      .from('qcc_users')
+      .select('id, is_deactivated, status, user_roles(name)')
+      .eq('id', adminUserId)
+      .single()
+
+    if (callerErr || !callerProfile) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    const isDeactivated = callerProfile.is_deactivated === true || callerProfile.status === 'inactive'
+    if (isDeactivated) {
+      return NextResponse.json({ error: 'Account is deactivated' }, { status: 403 })
+    }
+
+    const callerRole = (callerProfile.user_roles as any)?.name || ''
+    if (callerRole !== 'Admin') {
+      return NextResponse.json({ error: 'Admin role required for auto-approval' }, { status: 403 })
+    }
+
     const now = new Date().toISOString()
     const results = {
       inspectionRequestsUpdated: 0,

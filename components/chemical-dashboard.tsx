@@ -25,6 +25,7 @@ import { NotificationDropdown } from "@/components/notification-dropdown"
 import { UserOnboardingWorkflow } from "@/components/user-onboarding-workflow"
 import { AdminBatchApprovalTab } from "@/components/admin-batch-approval-tab"
 import StaffChemicalUsageAnalytics from "@/components/staff-chemical-usage-analytics"
+import { ChemicalUsageTracker } from "@/components/chemical-usage-tracker"
 
 // Lazy loaded modules using dynamic imports with loading fallback
 const LoadingFallback = () => <ModuleLoadingFallback />
@@ -37,7 +38,6 @@ const AnalyticsDashboard = dynamic(() => import("@/components/analytics-dashboar
 const AdminModulesDashboard = dynamic(() => import("@/components/admin-modules-dashboard").then(mod => ({ default: mod.AdminModulesDashboard })), { loading: LoadingFallback, ssr: false })
 const ModernStaffUsageDashboard = dynamic(() => import("./modern-staff-usage-dashboard").then(mod => ({ default: mod.ModernStaffUsageDashboard })), { loading: LoadingFallback, ssr: false })
 const StaffStockDashboard = dynamic(() => import("@/components/staff-stock-dashboard").then(mod => ({ default: mod.StaffStockDashboard })), { loading: LoadingFallback, ssr: false })
-const ChemicalUsageTracker = dynamic(() => import("@/components/chemical-usage-tracker").then(mod => ({ default: mod.ChemicalUsageTracker })), { loading: LoadingFallback, ssr: false })
 const NotificationCenter = dynamic(() => import("@/components/notification-center").then(mod => ({ default: mod.NotificationCenter })), { loading: LoadingFallback, ssr: false })
 const UserManagement = dynamic(() => import("@/components/user-management").then(mod => ({ default: mod.UserManagement })), { loading: LoadingFallback, ssr: false })
 const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { loading: LoadingFallback, ssr: false })

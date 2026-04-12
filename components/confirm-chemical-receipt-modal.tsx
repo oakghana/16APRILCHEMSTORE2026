@@ -41,6 +41,11 @@ export function ConfirmChemicalReceiptModal({
 
   const handleConfirmReceipt = async () => {
     try {
+      if (!requisition?.id) {
+        toast.error('Invalid requisition selected')
+        return
+      }
+
       if (!allConfirmed) {
         toast.error('Please confirm receipt of all chemicals')
         return
@@ -56,31 +61,164 @@ export function ConfirmChemicalReceiptModal({
       // Get current user from localStorage (custom auth)
       const stored = localStorage.getItem('qcc_user')
       const currentUser = stored ? JSON.parse(stored) : null
+      const nowIso = new Date().toISOString()
 
-      // Update requisition status to 'confirmed'
-      const { error: updateError } = await supabase
-        .from('chemical_requisitions')
-        .update({
-          status: 'confirmed',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', requisition.id)
-
-      if (updateError) {
-        console.error('Error updating requisition status:', updateError)
-        toast.error('Failed to update requisition status')
+      // Idempotency guard: if requisition/voucher already confirmed, close gracefully.
+      if (['confirmed', 'completed', 'received'].includes(String(requisition?.status || '').toLowerCase())) {
+        toast.info('Receipt has already been confirmed for this requisition')
+        onOpenChange(false)
+        onConfirmationComplete?.()
         return
       }
 
-      // Update associated store issue voucher to 'confirmed' if exists
-      await supabase
+      const { data: existingVoucher } = await supabase
+        .from('store_issue_vouchers_new')
+        .select('id, received_at')
+        .eq('requisition_id', requisition.id)
+        .not('received_at', 'is', null)
+        .limit(1)
+        .maybeSingle()
+
+      if (existingVoucher?.id) {
+        toast.info('Receipt has already been confirmed for this requisition')
+        onOpenChange(false)
+        onConfirmationComplete?.()
+        return
+      }
+
+      // 1) Confirm all issuance records tied to this requisition (idempotent API)
+      const { data: issuances, error: issuanceQueryError } = await supabase
+        .from('chemical_issuances')
+        .select('id, confirmed, to_location_id')
+        .eq('requisition_id', requisition.id)
+
+      if (issuanceQueryError) {
+        // Some environments may not expose chemical_issuances to anon clients.
+        // Continue with requisition/voucher confirmation path.
+        console.warn('Issuance lookup unavailable for confirmation flow')
+      }
+
+      const unconfirmedIssuances = (issuances || []).filter((iss: any) => !iss.confirmed)
+      const confirmationErrors: string[] = []
+
+      for (const issuance of unconfirmedIssuances) {
+        try {
+          const confirmRes = await fetch('/api/issuance/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              issuanceId: issuance.id,
+              receivingLocationId: issuance.to_location_id || requisition.location_id || null,
+              confirmedBy: currentUser?.id || null,
+              confirmedByRole: currentUser?.user_roles?.name || currentUser?.role_name || '',
+            }),
+          })
+
+          const confirmJson = await confirmRes.json().catch(() => ({}))
+          if (!confirmRes.ok) {
+            confirmationErrors.push(confirmJson?.error || `Failed to confirm issuance ${issuance.id}`)
+          }
+        } catch (err: any) {
+          confirmationErrors.push(err?.message || `Failed to confirm issuance ${issuance.id}`)
+        }
+      }
+
+      if (confirmationErrors.length > 0) {
+        console.error('Issuance confirmation errors:', confirmationErrors)
+        toast.error(confirmationErrors[0] || 'Failed to confirm receipt')
+        return
+      }
+
+      // 2) Mark requisition as complete with status fallback for mixed DB constraints
+      let requisitionStatusUpdated = false
+      const statusCandidates = ['completed', 'received']
+
+      for (const status of statusCandidates) {
+        const { error: statusError } = await supabase
+          .from('chemical_requisitions')
+          .update({
+            status,
+            updated_at: nowIso,
+          })
+          .eq('id', requisition.id)
+
+        if (!statusError) {
+          requisitionStatusUpdated = true
+          break
+        }
+      }
+
+      if (!requisitionStatusUpdated) {
+        console.warn('Could not update requisition status to completed/received; continuing with voucher confirmation')
+      }
+
+      // For transfer-to-another-store requisitions, move stock into destination at receipt confirmation.
+      // Immediate-use requisitions should not increase destination stock.
+      if (requisition?.purpose === 'another_store' && Array.isArray(items) && items.length > 0) {
+        const { data: voucherRows } = await supabase
+          .from('store_issue_vouchers_new')
+          .select('id, location_id, received_at')
+          .eq('requisition_id', requisition.id)
+
+        const pendingReceiptVoucher = (voucherRows || []).find((v: any) => !v.received_at)
+
+        if (pendingReceiptVoucher?.location_id) {
+          const destinationLocationId = Number(pendingReceiptVoucher.location_id)
+          for (const item of items) {
+            const chemicalId = Number(item.chemical_id || item.chemical?.id || item.chemicals?.id)
+            const quantity = Number(item.quantity_issued ?? item.quantity_figures ?? item.quantity ?? 0)
+            if (!chemicalId || quantity <= 0) continue
+
+            const { data: existingStock, error: stockFetchError } = await supabase
+              .from('chemical_stock')
+              .select('id, current_stock')
+              .eq('chemical_id', chemicalId)
+              .eq('location_id', destinationLocationId)
+              .maybeSingle()
+
+            if (stockFetchError) {
+              console.error('Error fetching destination stock row:', stockFetchError)
+              continue
+            }
+
+            if (existingStock?.id) {
+              await supabase
+                .from('chemical_stock')
+                .update({
+                  current_stock: Number(existingStock.current_stock || 0) + quantity,
+                  last_updated: nowIso,
+                })
+                .eq('id', existingStock.id)
+            } else {
+              await supabase
+                .from('chemical_stock')
+                .insert({
+                  chemical_id: chemicalId,
+                  location_id: destinationLocationId,
+                  current_stock: quantity,
+                  reserved_stock: 0,
+                  minimum_stock: 0,
+                  maximum_stock: 0,
+                  unit_price: 0,
+                  last_updated: nowIso,
+                } as any)
+            }
+          }
+        }
+      }
+
+      // 3) Update associated store issue voucher receiver fields
+      const { error: voucherUpdateError } = await supabase
         .from('store_issue_vouchers_new')
         .update({
-          received_at: new Date().toISOString(),
+          received_at: nowIso,
           received_by: currentUser?.id,
         })
         .eq('requisition_id', requisition.id)
-        .catch(() => null) // Non-blocking
+
+      if (voucherUpdateError) {
+        console.warn('Voucher receipt fields update warning:', voucherUpdateError)
+      }
 
       // Create a notification for the storekeeper who issued the chemicals
       // Get the storekeeper from the store_issue_vouchers_new table
@@ -88,10 +226,10 @@ export function ConfirmChemicalReceiptModal({
         .from('store_issue_vouchers_new')
         .select('issued_by')
         .eq('requisition_id', requisition.id)
-        .single()
+        .maybeSingle()
       
       if (voucherData?.issued_by) {
-        await supabase
+        const { error: notificationError } = await supabase
           .from('authorization_notifications')
           .insert({
             user_id: voucherData.issued_by,
@@ -101,7 +239,10 @@ export function ConfirmChemicalReceiptModal({
             related_request_id: requisition.id,
             read: false,
           })
-          .catch(() => null)
+
+        if (notificationError) {
+          console.warn('Receipt notification warning:', notificationError)
+        }
       }
 
       toast.success('Chemical receipt confirmed successfully')

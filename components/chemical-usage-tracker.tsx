@@ -9,10 +9,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { MapPin, Calendar, Star, Plus, Edit } from "lucide-react"
+import { MapPin, Calendar, Star, Plus, Edit, Calculator } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { usePermissions } from "@/lib/permissions"
 import { toast } from "sonner"
+import { ChemicalQuantityCalculator } from "@/components/chemical-quantity-calculator"
 import {
   Dialog,
   DialogContent,
@@ -67,6 +68,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     notes: "",
   })
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
+  const [calculatorDialogOpen, setCalculatorDialogOpen] = useState(false)
 
   const activeIssuance =
     selectedAssignment ||
@@ -1074,15 +1076,24 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                   type="number"
                   step="0.01"
                   value={usageForm.volume_used}
-                  onChange={(e) => {
-                    setUsageForm({ ...usageForm, volume_used: e.target.value })
-                    setCalculatorResult(null)
-                  }}
+                  onChange={(e) => setUsageForm({ ...usageForm, volume_used: e.target.value })}
                   placeholder="Enter volume treated"
                 />
               </div>
               <div className="grid gap-4">
-                <Label htmlFor="quantity-used">Quantity Used</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="quantity-used">Quantity Used</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1"
+                    onClick={() => setCalculatorDialogOpen(true)}
+                  >
+                    <Calculator className="h-3.5 w-3.5" />
+                    Open Calculator
+                  </Button>
+                </div>
                 <Input
                   id="quantity-used"
                   type="number"
@@ -1142,6 +1153,30 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
               {editingUsage ? "Save Changes" : "Record Usage"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={calculatorDialogOpen} onOpenChange={setCalculatorDialogOpen}>
+        <DialogContent className="sm:max-w-[780px] max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Calculator className="h-4 w-4" />
+              Chemical Quantity Calculator
+            </DialogTitle>
+            <DialogDescription>
+              Use this calculator to estimate chemical quantity, then apply the result to Quantity Used.
+            </DialogDescription>
+          </DialogHeader>
+
+          <ChemicalQuantityCalculator
+            showIntegration
+            onQuantityCalculated={(quantity, unit) => {
+              const rounded = Math.ceil(quantity * 100) / 100
+              setUsageForm((prev) => ({ ...prev, quantity_used: String(rounded) }))
+              setCalculatorDialogOpen(false)
+              toast.success(`Quantity set to ${rounded} ${unit}`)
+            }}
+          />
         </DialogContent>
       </Dialog>
     </>

@@ -96,12 +96,24 @@ export function ChemicalQuantityCalculator({
         body: JSON.stringify(payload),
       });
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Calculation failed');
+      const raw = await response.text();
+      let parsed: any = null;
+      try {
+        parsed = raw ? JSON.parse(raw) : null;
+      } catch {
+        parsed = null;
       }
 
-      const data: CalculationResult = await response.json();
+      if (!response.ok) {
+        const message = parsed?.error || parsed?.details || raw || 'Calculation failed';
+        throw new Error(message);
+      }
+
+      if (!parsed) {
+        throw new Error('Calculation service returned an invalid response');
+      }
+
+      const data: CalculationResult = parsed;
       setResult(data);
 
       // Callback to parent component

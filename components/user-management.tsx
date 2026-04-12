@@ -57,10 +57,7 @@ interface Location {
   id: number
   name: string
   type: string
-  zone_id?: number
-  zones?: {
-    name: string
-  }
+    region_id?: number
 }
 
 interface UserManagementProps {
@@ -210,8 +207,16 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
           if (scopedCurrentUser.location_id) {
             query = query.eq("location_id", scopedCurrentUser.location_id)
           }
-        } else if (roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department")) {
-          // Zonal Officer/Head and HOD see users in their zone or department location
+        } else if (roleName.includes("hod") || roleName.includes("head of department")) {
+          // HOD sees only users within the same department and same location
+          if (scopedCurrentUser.location_id) {
+            query = query.eq("location_id", scopedCurrentUser.location_id)
+          }
+          if (scopedCurrentUser.department) {
+            query = query.eq("department", scopedCurrentUser.department)
+          }
+        } else if (roleName.includes("zonal")) {
+          // Zonal Officer sees users in their zone
           if (scopedCurrentUser.zone_id) {
             query = query.eq("zone_id", scopedCurrentUser.zone_id)
           } else if (scopedCurrentUser.location_id) {
@@ -284,7 +289,7 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
       const supabase = createClient()
       const { data, error } = await supabase
         .from("qcc_locations")
-        .select("id, name, type, zone_id, zones(name)")
+        .select("id, name, type, region_id, zone_id, zones(name)")
         .eq("active", true)
         .order("name", { ascending: true })
 
@@ -361,35 +366,102 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
     try {
       const supabase = createClient()
       const roleName = currentUser.user_roles?.name?.toLowerCase() || ""
+      const isHodRole = roleName.includes("hod") || roleName.includes("head of department")
+      const isRegionalManagerRole = roleName.includes("regional manager")
+      const isDistrictOfficerRole = roleName.includes("district officer")
+      const isZonalRole = roleName.includes("zonal")
+
+      let effectiveRegionId = Number(currentUser.region_id || currentUser.qcc_locations?.region_id || 0) || null
+      if (isRegionalManagerRole && !effectiveRegionId && currentUser.location_id) {
+        const { data: locationRow } = await supabase
+          .from("qcc_locations")
+          .select("region_id")
+          .eq("id", currentUser.location_id)
+          .maybeSingle()
+
+        effectiveRegionId = Number(locationRow?.region_id || 0) || null
+      }
+
+      // Fail closed: RM without a mapped region must not see all users.
+      if (isRegionalManagerRole && !effectiveRegionId) {
+        console.warn("[v0] Regional Manager has no region mapping; returning empty My Staff list")
+        setMyStaff([])
+        return
+      }
+
+      let scopedLocationIds: number[] = []
+
+      if (isRegionalManagerRole && effectiveRegionId) {
+        const { data: regionLocs, error: regionLocsError } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("region_id", effectiveRegionId)
+
+        if (regionLocsError) throw regionLocsError
+        scopedLocationIds = (regionLocs || []).map((l: any) => Number(l.id)).filter(Boolean)
+      } else if (isDistrictOfficerRole) {
+        if (currentUser.location_id) {
+          scopedLocationIds.push(Number(currentUser.location_id))
+        }
+
+        // Include child locations under the district location where configured.
+        if (currentUser.location_id) {
+          const { data: districtChildren, error: districtChildrenError } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("parent_location_id", currentUser.location_id)
+
+          if (districtChildrenError) throw districtChildrenError
+          scopedLocationIds.push(...(districtChildren || []).map((l: any) => Number(l.id)).filter(Boolean))
+        }
+
+        // Some districts are grouped by zone instead of parent_location_id.
+        if (currentUser.zone_id) {
+          const { data: zoneLocs, error: zoneLocsError } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("zone_id", currentUser.zone_id)
+
+          if (zoneLocsError) throw zoneLocsError
+          scopedLocationIds.push(...(zoneLocs || []).map((l: any) => Number(l.id)).filter(Boolean))
+        }
+      } else if (isZonalRole && currentUser.zone_id) {
+        const { data: zoneLocs, error: zoneLocsError } = await supabase
+          .from("qcc_locations")
+          .select("id")
+          .eq("zone_id", currentUser.zone_id)
+
+        if (zoneLocsError) throw zoneLocsError
+        scopedLocationIds = (zoneLocs || []).map((l: any) => Number(l.id)).filter(Boolean)
+      } else if (isHodRole) {
+        // HOD sees only users at the same location.
+        if (currentUser.location_id) {
+          scopedLocationIds = [Number(currentUser.location_id)]
+        }
+      }
+
+      scopedLocationIds = Array.from(new Set(scopedLocationIds))
       
       let query = supabase
         .from("qcc_users")
         .select("*, user_roles(*), qcc_locations(*)")
         .eq("is_deactivated", false)
         .neq("id", currentUser.id)
-      
-      // Filter based on supervisor role
-      if (roleName.includes("hod") || roleName.includes("head of department")) {
-        // HOD sees users in their department
-        query = query.eq("department", currentUser.department)
-      } else if (roleName.includes("regional manager")) {
-        // Regional Manager sees users in their region
-        if (!currentUser.region_id) {
-          throw new Error("Regional Manager must have a region_id configured")
-        }
-        query = query.eq("region_id", currentUser.region_id)
-      } else if (roleName.includes("district officer")) {
-        // District Officer sees users at their location
-        if (!currentUser.location_id) {
-          throw new Error("District Officer must have a location_id configured")
-        }
-        query = query.eq("location_id", currentUser.location_id)
-      } else if (roleName.includes("zonal")) {
-        // Zonal Officer/Head sees users in their zone
-        if (!currentUser.zone_id) {
-          throw new Error("Zonal Officer must have a zone_id configured")
-        }
+
+      if (scopedLocationIds.length > 0) {
+        query = query.in("location_id", scopedLocationIds)
+      } else if (isRegionalManagerRole && effectiveRegionId) {
+        // Fallback for legacy data where location rows are incomplete.
+        query = query.eq("region_id", effectiveRegionId)
+      } else if (isZonalRole && currentUser.zone_id) {
         query = query.eq("zone_id", currentUser.zone_id)
+      } else if (isDistrictOfficerRole && currentUser.location_id) {
+        query = query.eq("location_id", currentUser.location_id)
+      }
+
+      // Department-level supervision requirement only for HOD.
+      if (isHodRole && currentUser.department) {
+        query = query.ilike("department", currentUser.department)
       }
       
       const { data, error } = await query.order("full_name")
@@ -669,7 +741,10 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
           query = query.eq("region_id", scopedCurrentUser.region_id)
         } else if (roleName.includes("district officer") && scopedCurrentUser.location_id) {
           query = query.eq("location_id", scopedCurrentUser.location_id)
-        } else if ((roleName.includes("zonal") || roleName.includes("hod") || roleName.includes("head of department"))) {
+        } else if (roleName.includes("hod") || roleName.includes("head of department")) {
+          if (scopedCurrentUser.location_id) query = query.eq("location_id", scopedCurrentUser.location_id)
+          if (scopedCurrentUser.department) query = query.eq("department", scopedCurrentUser.department)
+        } else if (roleName.includes("zonal")) {
           if (scopedCurrentUser.zone_id) query = query.eq("zone_id", scopedCurrentUser.zone_id)
           else if (scopedCurrentUser.location_id) query = query.eq("location_id", scopedCurrentUser.location_id)
         }
@@ -1455,6 +1530,16 @@ export function UserManagement({ staffMode = false }: UserManagementProps) {
                 <div>
                   <strong>Location:</strong>
                   <div className="text-muted-foreground">{viewingUser.qcc_locations?.name}</div>
+                </div>
+                <div>
+                  <strong>Region:</strong>
+                  <div className="text-muted-foreground">
+                    {viewingUser.region_id
+                      ? `Region ${viewingUser.region_id}`
+                      : viewingUser.qcc_locations?.region_id
+                      ? `Region ${viewingUser.qcc_locations.region_id}`
+                      : "N/A"}
+                  </div>
                 </div>
                 <div>
                   <strong>Status:</strong>
