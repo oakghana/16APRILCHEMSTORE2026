@@ -98,6 +98,7 @@ WHERE pr.inspection_id = req.id
 -- Build INSERT/UPDATE lists dynamically for environments where some columns may be absent.
 DO $$
 DECLARE
+  rel_kind CHAR;
   has_chemical_name BOOLEAN;
   has_head_office_status BOOLEAN;
   has_research_status BOOLEAN;
@@ -108,6 +109,20 @@ DECLARE
   update_set TEXT := '';
   conflict_clause TEXT;
 BEGIN
+  SELECT c.relkind
+  INTO rel_kind
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relname = 'chemical_issuance_approval_status'
+  LIMIT 1;
+
+  -- If this relation is a view/materialized view, skip write operations.
+  IF rel_kind IN ('v', 'm') THEN
+    RAISE NOTICE 'Skipping chemical_issuance_approval_status upsert: relation is a view.';
+    RETURN;
+  END IF;
+
   SELECT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'chemical_issuance_approval_status' AND column_name = 'chemical_name'
