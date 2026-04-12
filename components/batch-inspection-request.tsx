@@ -108,40 +108,28 @@ export function BatchInspectionRequest() {
       const blockedBatchNumbers = new Set<string>()
 
       if (candidateBatchNumbers.length > 0) {
-        const { data: inspectionBatchRows, error: inspectionBatchError } = await supabase
-          .from('inspection_batches')
-          .select('batch_number, inspection_id')
-          .in('batch_number', candidateBatchNumbers)
+        // New logic: exclude batches already in completed inspection_requests
+        const { data: completedRequests, error: completedError } = await supabase
+          .from('inspection_requests')
+          .select('receipt_batch_numbers')
+          .eq('status', 'completed')
+          .not('receipt_batch_numbers', 'is', null)
 
-        if (inspectionBatchError) throw inspectionBatchError
-
-        const inspectionIds = Array.from(new Set((inspectionBatchRows || [])
-          .map((row: any) => row.inspection_id)
-          .filter(Boolean)))
-
-        const activeInspectionIds = new Set<any>()
-        if (inspectionIds.length > 0) {
-          const { data: inspectionRequests, error: requestError } = await supabase
-            .from('inspection_requests')
-            .select('id, status')
-            .in('id', inspectionIds)
-
-          if (requestError) throw requestError
-
-          ;(inspectionRequests || []).forEach((request: any) => {
-            const status = normalizeStatus(request?.status)
-            if (status === 'pending' || status === 'scheduled' || status === 'completed') {
-              activeInspectionIds.add(request.id)
+        if (completedError) {
+          console.warn('[v0] Completed inspection lookup error:', completedError.message)
+        } else {
+          (completedRequests || []).forEach((request: any) => {
+            if (Array.isArray(request.receipt_batch_numbers)) {
+              request.receipt_batch_numbers.forEach((batch: string) => {
+                if (batch && candidateBatchNumbers.includes(batch)) {
+                  blockedBatchNumbers.add(batch.trim())
+                }
+              })
             }
           })
         }
 
-        ;(inspectionBatchRows || []).forEach((row: any) => {
-          if (activeInspectionIds.has(row.inspection_id) && row.batch_number) {
-            blockedBatchNumbers.add(String(row.batch_number).trim())
-          }
-        })
-
+        // Legacy check for completed batches
         const { data: legacyInspections, error: legacyError } = await supabase
           .from('chemical_batch_inspections')
           .select('batch_number, inspection_status')
@@ -153,7 +141,7 @@ export function BatchInspectionRequest() {
 
         ;(legacyInspections || []).forEach((row: any) => {
           const status = normalizeStatus(row?.inspection_status)
-          if ((status === 'pending' || status === 'scheduled' || status === 'completed') && row.batch_number) {
+          if (status === 'completed' && row.batch_number) {
             blockedBatchNumbers.add(String(row.batch_number).trim())
           }
         })
