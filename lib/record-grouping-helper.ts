@@ -87,6 +87,7 @@ export async function groupReceiptsByBatch(
   )
 
   const inspectionStatusByBatch = new Map<string, string>()
+  const inspectionStatusByChemical = new Map<number, string>()
   const chemicalStatusById = new Map<number, string>()
   if (batchNumbers.length > 0) {
     const { data: inspectionBatches } = await supabase
@@ -112,9 +113,21 @@ export async function groupReceiptsByBatch(
 
     for (const row of inspectionBatches || []) {
       const batch = String((row as any).batch_number || '').trim()
+      const chemicalId = Number((row as any).chemical_id)
       if (!batch) continue
       const status = requestStatusById.get(String((row as any).inspection_id)) || ''
       if (!status) continue
+
+      if (Number.isFinite(chemicalId) && chemicalId > 0) {
+        const existingByChemical = inspectionStatusByChemical.get(chemicalId)
+        if (existingByChemical !== 'rejected') {
+          if (status === 'rejected') {
+            inspectionStatusByChemical.set(chemicalId, 'rejected')
+          } else if (status === 'completed' || (status === 'pending' && !existingByChemical)) {
+            inspectionStatusByChemical.set(chemicalId, status)
+          }
+        }
+      }
 
       const existing = inspectionStatusByBatch.get(batch)
       // Status precedence: rejected > completed > pending
@@ -185,6 +198,13 @@ export async function groupReceiptsByBatch(
     if (batchStatus) {
       group.inspection_status = batchStatus
     } else if (!group.inspection_status) {
+      const chemicalInspectionStatus = inspectionStatusByChemical.get(Number(receipt.chemical_id))
+      if (chemicalInspectionStatus) {
+        group.inspection_status = chemicalInspectionStatus
+        group.items.push(receipt)
+        continue
+      }
+
       const chemicalStatus = chemicalStatusById.get(Number(receipt.chemical_id))
       if (chemicalStatus) {
         group.inspection_status = chemicalStatus
