@@ -380,7 +380,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isHeadOfDepartment) {
-      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "staff-analytics", "analytics"])
+      return withNotificationsByDefault(["approvals", "requisitions", "my-staff", "staff-analytics"])
     }
 
     if (isRegionalManagerRole) {

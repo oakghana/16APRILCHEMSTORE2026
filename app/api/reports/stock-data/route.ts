@@ -131,11 +131,12 @@ export async function GET(request: NextRequest) {
         selectFields = `
           id,
           receipt_date,
-          quantity,
+          number_of_units,
+          unit_type,
           location_id,
           chemical_id,
           supplier_id,
-          reference_number,
+          batch_number,
           chemicals(name, measurement_unit),
           qcc_locations(name),
           suppliers(name)
@@ -144,34 +145,34 @@ export async function GET(request: NextRequest) {
         selectFields = `
           id,
           issuance_date,
-          quantity,
-          location_id,
+          number_of_units,
+          unit_type,
+          to_location_id,
           chemical_id,
           issued_to,
-          reference_number,
-          chemicals(name, measurement_unit),
-          qcc_locations(name)
+          batch_number,
+          chemicals(name, measurement_unit)
         `
       } else if (tableName === 'chemical_usage') {
         selectFields = `
           id,
           usage_date,
           quantity_used,
-          location_id,
-          chemical_id,
+          issuance_id,
           staff_id,
-          notes,
-          chemicals(name, measurement_unit),
-          qcc_locations(name),
-          qcc_users(full_name)
+          notes
         `
       }
 
       let query = supabase.from(tableName).select(selectFields)
 
-      // Apply location filter
+      // Apply location filter (use appropriate location column based on table)
       if (locationFilter.length > 0) {
-        query = query.in('location_id', locationFilter)
+        if (tableName === 'chemical_issuances') {
+          query = query.in('to_location_id', locationFilter)
+        } else {
+          query = query.in('location_id', locationFilter)
+        }
       }
 
       // Apply chemical filter
@@ -209,10 +210,12 @@ export async function GET(request: NextRequest) {
             : tableName === 'chemical_issuances' ? 'ISSUANCE'
               : 'USAGE',
           chemical: txn.chemicals?.name || 'Unknown',
-          location: txn.qcc_locations?.name || 'Unknown',
-          unit: txn.chemicals?.measurement_unit || '',
-          quantity: tableName === 'chemical_usage' ? txn.quantity_used : txn.quantity || 0,
-          reference: txn.reference_number || '',
+          location: tableName === 'chemical_issuances' ? 'N/A' : txn.qcc_locations?.name || 'Unknown',
+          unit: txn.chemicals?.measurement_unit || txn.unit_type || '',
+          quantity: tableName === 'chemical_usage' ? txn.quantity_used 
+            : tableName === 'chemical_receipts' ? txn.number_of_units
+              : txn.number_of_units || 0,
+          reference: txn.batch_number || '',
           notes: txn.notes || txn.issued_to || txn.suppliers?.name || '',
         }
         return baseData
