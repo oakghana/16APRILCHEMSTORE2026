@@ -205,29 +205,19 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
           { data: usages, error: usagesError },
           { data: issuances, error: issuancesError },
           { data: locationRows, error: locationsError },
-          { data: staffIssuanceRecords, error: staffIssuancesError },
-          { data: staffUsageRecords, error: staffUsagesError },
         ] = await Promise.all([
           supabase
             .from('chemical_assignments')
             .select('id, user_id, chemical_id, assigned_date, used, created_at')
             .eq('active', true),
           supabase.from('chemicals').select('id, name'),
-          supabase.from('qcc_users').select('id, department, location_id, full_name, region_id, zone_id, department_id'),
+          supabase.from('qcc_users').select('id, department, location_id, full_name'),
           supabase
             .from('chemical_usage')
             .select('id, staff_id, issuance_id, quantity_used, usage_date')
             .order('usage_date', { ascending: false }),
           supabase.from('chemical_issuances').select('id, chemical_id, number_of_units, from_location_id, to_location_id'),
           supabase.from('qcc_locations').select('id, name'),
-          supabase
-            .from('staff_issuances')
-            .select('id, chemical_id, issued_to_staff_id, quantity_issued, quantity_remaining, issue_date, is_deactivated')
-            .eq('is_deactivated', false),
-          supabase
-            .from('staff_usage_records')
-            .select('id, staff_issuance_id, quantity_used, usage_date')
-            .order('usage_date', { ascending: false }),
         ])
 
         const staffIssuances = staffIssuancesRes.data || []
@@ -238,8 +228,6 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
         if (usagesError) throw usagesError
         if (issuancesError) throw issuancesError
         if (locationsError) throw locationsError
-        if (staffIssuancesError) throw staffIssuancesError
-        if (staffUsagesError) throw staffUsagesError
 
         const userMap = new Map<number, any>(((users || []) as any[]).map((u: any) => [Number(u.id), u]))
         const issuanceMap = new Map<number, any>(((issuances || []) as any[]).map((i: any) => [Number(i.id), i]))
@@ -282,20 +270,6 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
           return matchDate(u.usage_date)
         })
 
-        // Build staff issuance map
-        const staffIssuanceMap = new Map<number, any>(((staffIssuanceRecords || []) as any[]).map((i: any) => [Number(i.id), i]))
-
-        // Process staff usage records
-        const filteredStaffUsages = (staffUsageRecords || []).filter((u: any) => {
-          if (!matchDate(u.usage_date)) return false
-          const issuance = staffIssuanceMap.get(u.staff_issuance_id)
-          if (!issuance) return false
-          const staffUser = userMap.get(issuance.issued_to_staff_id)
-          if (!matchDepartment(issuance.issued_to_staff_id)) return false
-          if (!matchLocation(issuance.issued_to_staff_id)) return false
-          return true
-        })
-
         const usedAllocations = filteredAssignments.filter((a: any) => Boolean(a.used)).length
         const totalAllocations = filteredAssignments.length
         const utilizationRate = totalAllocations > 0 ? Math.round((usedAllocations / totalAllocations) * 100) : 0
@@ -334,44 +308,10 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
           chemicalQuantityMap.set(chemicalName, (chemicalQuantityMap.get(chemicalName) || 0) + quantity)
         })
 
-        // Process staff usage records
-        filteredStaffUsages.forEach((usage: any) => {
-          const quantity = Number(usage.quantity_used || 0)
-          const usageDate = new Date(usage.usage_date)
-          const dayKey = formatDayLabel(usageDate)
-
-          const issuance = staffIssuanceMap.get(usage.staff_issuance_id)
-          if (issuance) {
-            uniqueUsers.add(issuance.issued_to_staff_id)
-            dailyMap.set(dayKey, (dailyMap.get(dayKey) || 0) + quantity)
-            totalQuantityUsed += quantity
-
-            const user = userMap.get(issuance.issued_to_staff_id)
-            const locationId = user?.location_id
-            const locationName = locationMap.get(locationId) || 'Unknown Location'
-
-            const locationAgg = locationQuantityMap.get(locationName) || { quantity: 0, records: 0 }
-            locationAgg.quantity += quantity
-            locationAgg.records += 1
-            locationQuantityMap.set(locationName, locationAgg)
-
-            const chemicalName = chemicalMap.get(issuance.chemical_id) || 'Unknown Chemical'
-            chemicalQuantityMap.set(chemicalName, (chemicalQuantityMap.get(chemicalName) || 0) + quantity)
-          }
-        })
-
         let totalQuantityAssigned = 0
         issuanceIdsUsed.forEach((id) => {
           const issuance = issuanceMap.get(id)
           totalQuantityAssigned += Number(issuance?.number_of_units || 0)
-        })
-
-        // Add staff issuances that have usage
-        filteredStaffUsages.forEach((usage: any) => {
-          const issuance = staffIssuanceMap.get(usage.staff_issuance_id)
-          if (issuance) {
-            totalQuantityAssigned += Number(issuance.quantity_issued || 0)
-          }
         })
 
         const windowDays = PERIOD_DAYS[selectedPeriod]
