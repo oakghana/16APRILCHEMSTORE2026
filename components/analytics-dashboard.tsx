@@ -495,6 +495,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
             current: parseFloat(current.toFixed(1)),
             supplierName: chemical.supplier_name || '-',
             expiryDate: chemical.expiry_date || null,
+            latestBatchNumber: chemical.latest_batch_number || '-',
             unit: chemical.measurement_unit || '',
           }
         })
@@ -529,6 +530,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
     stock: [
       { key: 'location', label: 'Location' },
       { key: 'chemical', label: 'Chemical' },
+      { key: 'batchNumber', label: 'Batch' },
       { key: 'supplierName', label: 'Supplier' },
       { key: 'expiryDate', label: 'Expiry Date' },
       { key: 'currentStock', label: 'Current', align: 'right' },
@@ -557,6 +559,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
     receipt: [
       { key: 'date', label: 'Date' },
       { key: 'chemical', label: 'Chemical' },
+      { key: 'batchNumber', label: 'Batch' },
       { key: 'supplier', label: 'Supplier' },
       { key: 'toStation', label: 'To Location' },
       { key: 'quantity', label: 'Quantity', align: 'right' },
@@ -603,6 +606,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           return {
             location: loc.location_name || '-',
             chemical: chemical.chemical_name || '-',
+            batchNumber: chemical.latest_batch_number || '-',
             supplierName: chemical.supplier_name || '-',
             expiryDate: chemical.expiry_date ? fmtDate(chemical.expiry_date) : '-',
             currentStock: current,
@@ -643,6 +647,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
         .map((t: any) => ({
           date: fmtDate(t.date),
           chemical: t.chemical || '-',
+          batchNumber: t.batch_number || t.batchNumber || '-',
           supplier: t.fromLocation || '-',
           toStation: t.toStation || '-',
           quantity: t.quantity || 0,
@@ -1176,6 +1181,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Date</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Type</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Qty</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">From</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden lg:table-cell">To</th>
@@ -1200,6 +1206,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                           </Badge>
                         </td>
                         <td className="p-3 font-medium max-w-[140px] truncate">{t.chemical || '-'}</td>
+                        <td className="p-3 text-xs font-mono text-muted-foreground">{t.batch_number || t.batchNumber || '-'}</td>
                         <td className="p-3 text-right font-mono text-xs">{t.quantity?.toLocaleString() ?? '-'} <span className="text-muted-foreground">{t.unit || ''}</span></td>
                         <td className="p-3 text-xs text-muted-foreground hidden md:table-cell max-w-[120px] truncate">{t.fromLocation || '-'}</td>
                         <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell max-w-[120px] truncate">{t.recipientName || t.toStation || '-'}</td>
@@ -1209,7 +1216,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                     ))}
                     {filteredTransactions.length === 0 && (
                       <tr>
-                        <td colSpan={8} className="p-10 text-center text-sm text-muted-foreground">
+                        <td colSpan={9} className="p-10 text-center text-sm text-muted-foreground">
                           No transactions match your filters
                         </td>
                       </tr>
@@ -1475,6 +1482,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                     <tr className="border-b bg-muted/40">
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Location</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Current Stock</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Reserved</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Available</th>
@@ -1484,7 +1492,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   <tbody>
                     {chartData.locationChemicalRows.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="p-10 text-center text-sm text-muted-foreground">
+                        <td colSpan={7} className="p-10 text-center text-sm text-muted-foreground">
                           No stock records found
                         </td>
                       </tr>
@@ -1500,6 +1508,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <tr key={row.id} className="border-b hover:bg-muted/30 transition-colors">
                         <td className="p-3 font-medium text-sm">{row.locationName}</td>
                         <td className="p-3 text-sm">{row.chemicalName}</td>
+                        <td className="p-3 text-xs font-mono text-muted-foreground">{row.latestBatchNumber || '-'}</td>
                         <td className="p-3 text-right font-mono text-sm">{row.current.toLocaleString()} {row.unit}</td>
                         <td className="p-3 text-right font-mono text-sm text-amber-600">{row.reserved.toLocaleString()} {row.unit}</td>
                         <td className="p-3 text-right font-mono text-sm text-emerald-600">

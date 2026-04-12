@@ -94,10 +94,39 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ success: false, error: error.message }, { status: 500 })
       }
 
+      const stockKeys = Array.from(
+        new Set((stocks || []).map((stock: any) => `${stock.location_id}:${stock.chemical_id}`))
+      )
+
+      const latestBatchByKey = new Map<string, string>()
+      if (stockKeys.length > 0) {
+        const locationIds = Array.from(new Set((stocks || []).map((stock: any) => stock.location_id).filter(Boolean)))
+        const chemicalIds = Array.from(new Set((stocks || []).map((stock: any) => stock.chemical_id).filter(Boolean)))
+
+        if (locationIds.length > 0 && chemicalIds.length > 0) {
+          const { data: receiptRows } = await supabase
+            .from('chemical_receipts')
+            .select('location_id, chemical_id, batch_number, receipt_date, created_at')
+            .in('location_id', locationIds)
+            .in('chemical_id', chemicalIds)
+            .not('batch_number', 'is', null)
+            .order('receipt_date', { ascending: false })
+            .order('created_at', { ascending: false })
+
+          for (const row of receiptRows || []) {
+            const key = `${row.location_id}:${row.chemical_id}`
+            if (!latestBatchByKey.has(key)) {
+              latestBatchByKey.set(key, String((row as any).batch_number || '').trim())
+            }
+          }
+        }
+      }
+
       data = (stocks || []).map((stock: any) => ({
         id: stock.id,
         location: stock.qcc_locations?.name || 'Unknown',
         chemical: stock.chemicals?.name || 'Unknown',
+        batchNumber: latestBatchByKey.get(`${stock.location_id}:${stock.chemical_id}`) || '-',
         unit: stock.chemicals?.measurement_unit || '',
         currentStock: stock.current_stock || 0,
         minimumStock: stock.minimum_stock || 0,
@@ -211,6 +240,7 @@ export async function GET(request: NextRequest) {
             : tableName === 'chemical_issuances' ? 'ISSUANCE'
               : 'USAGE',
           chemical: txn.chemicals?.name || 'Unknown',
+          batchNumber: txn.batch_number || '-',
           location: tableName === 'chemical_issuances' ? 'N/A' : txn.qcc_locations?.name || 'Unknown',
           unit: txn.chemicals?.measurement_unit || txn.unit_type || '',
           quantity: tableName === 'chemical_usage' ? txn.quantity_used 

@@ -1748,6 +1748,7 @@ setVoucherRows([emptyRow()])
                           id: r.id,
                           chemical_id: r.chemical_id,
                           chemical: (r.chemicals as any)?.name || `ID:${r.chemical_id}`,
+                          batchNumber: getIssuanceBatchNumber(r),
                           qty: r.number_of_units,
                           unit: r.unit_type,
                           rate: r.unit_price || 0,
@@ -1763,7 +1764,7 @@ setVoucherRows([emptyRow()])
                           <div className="space-y-1">
                             {group.items.map((item: any, idx: number) => (
                               <div key={idx} className="text-xs">
-                                {item.chemical} ({item.qty} {item.unit})
+                                {item.chemical} ({item.qty} {item.unit}) • Batch: {item.batchNumber || '-'}
                               </div>
                             ))}
                           </div>

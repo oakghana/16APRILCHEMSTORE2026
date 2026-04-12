@@ -22,6 +22,7 @@ interface StockReport {
   id: string
   location: string
   chemical: string
+  batchNumber?: string
   unit: string
   currentStock: number
   minimumStock: number
@@ -36,6 +37,7 @@ interface TransactionReport {
   date: string
   type: 'RECEIPT' | 'ISSUANCE' | 'USAGE'
   chemical: string
+  batchNumber?: string
   location: string
   quantity: number
   unit: string
@@ -156,8 +158,8 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
     }
 
     const columns = reportType === 'balance'
-      ? ['location', 'chemical', 'currentStock', 'minimumStock', 'maximumStock', 'reservedStock', 'availableStock', 'unit', 'lastUpdated']
-      : ['date', 'type', 'chemical', 'location', 'quantity', 'unit', 'reference', 'notes']
+      ? ['location', 'chemical', 'batchNumber', 'currentStock', 'minimumStock', 'maximumStock', 'reservedStock', 'availableStock', 'unit', 'lastUpdated']
+      : ['date', 'type', 'chemical', 'batchNumber', 'location', 'quantity', 'unit', 'reference', 'notes']
 
     const fileName = `stock-${reportType}-report-${new Date().toISOString().split('T')[0]}.xlsx`
     exportToExcel(data, columns, fileName)
@@ -396,6 +398,9 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('chemical')}>
                           Chemical {sortKey === 'chemical' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
+                        <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('batchNumber')}>
+                          Batch No. {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
+                        </th>
                         <th className="text-right p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('currentStock')}>
                           Current Stock {sortKey === 'currentStock' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
@@ -417,6 +422,9 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('chemical')}>
                           Chemical {sortKey === 'chemical' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
+                        <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('batchNumber')}>
+                          Batch No. {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
+                        </th>
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('location')}>
                           Location {sortKey === 'location' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
@@ -437,6 +445,7 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                         <>
                           <td className="p-3">{row.location}</td>
                           <td className="p-3">{row.chemical}</td>
+                          <td className="p-3 text-xs font-mono text-muted-foreground">{row.batchNumber || '-'}</td>
                           <td className="p-3 text-right font-semibold">{(row.currentStock || 0).toLocaleString()}</td>
                           <td className="p-3 text-right text-muted-foreground">{(row.minimumStock || 0).toLocaleString()}</td>
                           <td className="p-3 text-right text-muted-foreground">{(row.maximumStock || 0).toLocaleString()}</td>
@@ -458,6 +467,7 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                             </span>
                           </td>
                           <td className="p-3">{row.chemical}</td>
+                          <td className="p-3 text-xs font-mono text-muted-foreground">{row.batchNumber || '-'}</td>
                           <td className="p-3">{row.location}</td>
                           <td className="p-3 text-right font-semibold">{(row.quantity || 0).toLocaleString()}</td>
                           <td className="p-3">{row.unit}</td>
