@@ -1483,6 +1483,22 @@ setVoucherRows([emptyRow()])
     return <Badge variant="outline" className="text-xs">Pending</Badge>
   }
 
+  const getIssuanceBatchNumber = (record: any): string => {
+    const directBatch = String(record?.batch_number || '').trim()
+    if (directBatch) return directBatch.toUpperCase()
+
+    const notes = String(record?.notes || '').trim()
+    if (notes) {
+      const match = notes.match(/batch\s*:\s*([a-z0-9\-_/]+)/i)
+      if (match?.[1]) return String(match[1]).trim().toUpperCase()
+    }
+
+    const ref = String(record?.waybill_number || record?.requisition_number || '').trim()
+    if (ref) return `REF-${ref}`
+
+    return 'N/A'
+  }
+
   // Handle Material Return form submission
   const handleMaterialReturnSubmit = async () => {
     try {
@@ -2810,6 +2826,7 @@ setVoucherRows([emptyRow()])
               <div className="grid grid-cols-2 gap-2">
                 <div><span className="text-muted-foreground">Voucher/Req No:</span><br /><strong>{viewRecord.waybill_number || viewRecord.requisition_number || "—"}</strong></div>
                 <div><span className="text-muted-foreground">Date:</span><br /><strong>{viewRecord.issuance_date}</strong></div>
+                <div><span className="text-muted-foreground">Batch Number:</span><br /><strong>{getIssuanceBatchNumber(viewRecord)}</strong></div>
                 <div><span className="text-muted-foreground">Chemical:</span><br /><strong>{(viewRecord.chemicals as any)?.name}</strong></div>
                 <div><span className="text-muted-foreground">Quantity:</span><br /><strong>{viewRecord.number_of_units} {viewRecord.unit_type}</strong></div>
                 <div><span className="text-muted-foreground">Unit Price:</span><br /><strong>{viewRecord.unit_price != null ? `GH¢ ${viewRecord.unit_price.toFixed(2)}` : "—"}</strong></div>
