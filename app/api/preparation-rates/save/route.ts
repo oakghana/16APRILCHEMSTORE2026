@@ -1,9 +1,16 @@
-import { createClient } from '@/lib/supabase/server'
+import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+
+function getSupabaseAdmin() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+}
 
 export async function POST(request: NextRequest) {
   try {
-    const supabase = await createClient()
+    const supabase = getSupabaseAdmin()
     const body = await request.json()
 
     const {
@@ -27,17 +34,23 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Check if a preparation rate already exists for this inspection/chemical combination
-    const { data: existingRate } = await supabase
+    // Fetch latest existing rate (if any). Use list + limit to avoid maybeSingle errors
+    // when historical duplicates exist.
+    const { data: existingRates, error: existingError } = await supabase
       .from('preparation_rates')
       .select('id')
       .eq('inspection_id', inspection_id)
       .eq('chemical_id', chemical_id)
-      .maybeSingle()
+      .order('id', { ascending: false })
+      .limit(1)
+
+    if (existingError) throw existingError
+
+    const existingRateId = existingRates?.[0]?.id
 
     let result
 
-    if (existingRate) {
+    if (existingRateId) {
       // Update existing rate
       const { data, error } = await supabase
         .from('preparation_rates')
@@ -52,7 +65,7 @@ export async function POST(request: NextRequest) {
           recorded_by: recorded_by || null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', existingRate.id)
+        .eq('id', existingRateId)
         .select()
         .single()
 
@@ -86,14 +99,14 @@ export async function POST(request: NextRequest) {
       {
         success: true,
         data: result,
-        message: existingRate ? 'Preparation rate updated successfully' : 'Preparation rate recorded successfully',
+        message: existingRateId ? 'Preparation rate updated successfully' : 'Preparation rate recorded successfully',
       },
       { status: 200 }
     )
   } catch (error: any) {
     console.error('[Preparation Rates API] Error:', error)
     return NextResponse.json(
-      { error: error.message || 'Failed to save preparation rate' },
+      { error: error?.message || 'Failed to save preparation rate' },
       { status: 500 }
     )
   }

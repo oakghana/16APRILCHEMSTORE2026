@@ -204,6 +204,10 @@ export function ResearchStaffBatchPreparation() {
 
   const handleSubmitRate = async () => {
     if (!selectedInspection || !selectedBatch) return
+    if (!user?.id) {
+      toast.error('User session missing. Please sign in again.')
+      return
+    }
     
     if (!rateForm.preparation_rate) {
       toast.error('Please enter the preparation rate')
@@ -233,8 +237,8 @@ export function ResearchStaffBatchPreparation() {
       })
 
       if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.message || 'Failed to save preparation rate')
+        const error = await response.json().catch(() => ({}))
+        throw new Error(error.error || error.message || `Failed to save preparation rate (${response.status})`)
       }
 
       toast.success('Preparation rate recorded successfully')
