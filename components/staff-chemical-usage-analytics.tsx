@@ -62,28 +62,27 @@ export default function StaffChemicalUsageAnalytics() {
       // Get current user's role
       const userRole = user.user_roles?.name || ''
       const userRoleLower = userRole.toLowerCase()
-      const isExecutive = userRoleLower.includes('hod') || userRoleLower.includes('regional') || userRoleLower.includes('district')
+      console.log('[v0] User role:', userRole)
 
-      if (!isExecutive) {
-        console.log('[v0] User is not an executive (HOD, RM, DO), cannot view analytics')
-        setStaffSummaries([])
-        setLoading(false)
-        return
-      }
-
-      // Get all staff under this executive
-      let staffQuery = supabase.from('qcc_users').select('id, full_name, email, role_id')
+      // Get all staff under this executive based on their role
+      let staffQuery = supabase.from('qcc_users').select('id, full_name, email, department_id, region_id, zone_id')
 
       // Filter based on role to get subordinates
-      if (userRoleLower.includes('hod')) {
+      if (userRoleLower.includes('head') && userRoleLower.includes('department')) {
         // HOD sees all staff in their department
-        staffQuery = staffQuery.eq('department', user.department)
-      } else if (userRoleLower.includes('regional')) {
+        console.log('[v0] HOD filtering - department_id:', user.department_id)
+        staffQuery = staffQuery.eq('department_id', user.department_id)
+      } else if (userRoleLower.includes('regional') || userRoleLower.includes('rm')) {
         // Regional Manager sees all staff in their region
+        console.log('[v0] RM filtering - region_id:', user.region_id)
         staffQuery = staffQuery.eq('region_id', user.region_id)
-      } else if (userRoleLower.includes('district')) {
+      } else if (userRoleLower.includes('district') || userRoleLower.includes('do')) {
         // District Officer sees all staff in their zone
+        console.log('[v0] DO filtering - zone_id:', user.zone_id)
         staffQuery = staffQuery.eq('zone_id', user.zone_id)
+      } else {
+        // Head Office Executive sees all staff
+        console.log('[v0] Executive - fetching all staff')
       }
 
       const { data: staffList, error: staffError } = await staffQuery
@@ -94,6 +93,8 @@ export default function StaffChemicalUsageAnalytics() {
         setLoading(false)
         return
       }
+
+      console.log('[v0] Found staff:', staffList?.length || 0)
 
       // For each staff member, get their chemical usage summary
       const summaries: StaffUsageSummary[] = []
@@ -106,7 +107,12 @@ export default function StaffChemicalUsageAnalytics() {
           .eq('issued_to_staff_id', staff.id)
           .eq('is_deactivated', false)
 
-        if (!issuances || issuances.length === 0) continue
+        if (!issuances || issuances.length === 0) {
+          console.log('[v0] No issuances for staff:', staff.id)
+          continue
+        }
+
+        console.log('[v0] Staff', staff.full_name, 'has', issuances.length, 'issuances')
 
         const issuanceIds = issuances.map(i => i.id)
         const chemicalIds = [...new Set(issuances.map(i => i.chemical_id))]
@@ -116,6 +122,8 @@ export default function StaffChemicalUsageAnalytics() {
           .from('staff_usage_records')
           .select('staff_issuance_id, quantity_used, usage_date, area_size')
           .in('staff_issuance_id', issuanceIds)
+
+        console.log('[v0] Usage records for staff:', usageRecords?.length || 0)
 
         // Get chemical details
         const { data: chemicals } = await supabase
@@ -130,8 +138,10 @@ export default function StaffChemicalUsageAnalytics() {
         for (const usage of usageRecords || []) {
           const key = usage.staff_issuance_id
           const existing = usageByIssuance.get(key) || { qty: 0, area: 0, count: 0, lastDate: null }
-          existing.qty += usage.quantity_used || 0
-          existing.area += usage.area_size || 0
+          const usedQty = typeof usage.quantity_used === 'number' ? usage.quantity_used : parseFloat(usage.quantity_used || '0')
+          const areaSize = typeof usage.area_size === 'number' ? usage.area_size : parseFloat(usage.area_size || '0')
+          existing.qty += usedQty
+          existing.area += areaSize
           existing.count += 1
           existing.lastDate = usage.usage_date > (existing.lastDate || '') ? usage.usage_date : existing.lastDate
           usageByIssuance.set(key, existing)
@@ -140,16 +150,17 @@ export default function StaffChemicalUsageAnalytics() {
         // Build chemical details
         const chemicalDetails: StaffChemicalDetail[] = issuances.map(issuance => {
           const usage = usageByIssuance.get(issuance.id) || { qty: 0, area: 0, count: 0, lastDate: null }
-          const assigned = issuance.quantity_issued || 0
+          const assigned = typeof issuance.quantity_issued === 'number' ? issuance.quantity_issued : parseFloat(issuance.quantity_issued || '0')
           const used = usage.qty
           const efficiency = assigned > 0 ? Math.round((used / assigned) * 100) : 0
+          const remaining = typeof issuance.quantity_remaining === 'number' ? issuance.quantity_remaining : parseFloat(issuance.quantity_remaining || '0')
 
           return {
             chemical_id: issuance.chemical_id,
             chemical_name: chemicalsMap.get(issuance.chemical_id)?.name || 'Unknown',
             quantity_assigned: assigned,
             quantity_used: used,
-            quantity_remaining: issuance.quantity_remaining || Math.max(0, assigned - used),
+            quantity_remaining: remaining > 0 ? remaining : Math.max(0, assigned - used),
             efficiency,
             last_usage_date: usage.lastDate,
             usage_count: usage.count,
@@ -177,11 +188,12 @@ export default function StaffChemicalUsageAnalytics() {
         })
       }
 
+      console.log('[v0] Final summaries:', summaries.length)
       setStaffSummaries(summaries)
 
       // Prepare chart data
       const chart = summaries.map(s => ({
-        name: s.staff_name,
+        name: s.staff_name.substring(0, 12),
         value: s.efficiency_percentage,
         efficiency: s.efficiency_percentage,
       }))
@@ -189,7 +201,7 @@ export default function StaffChemicalUsageAnalytics() {
 
       // Usage distribution chart
       const usage = summaries.map(s => ({
-        name: s.staff_name,
+        name: s.staff_name.substring(0, 12),
         value: s.total_chemicals_used,
       }))
       setChartData(usage)
