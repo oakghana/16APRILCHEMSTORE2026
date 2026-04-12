@@ -1100,8 +1100,158 @@ export function generateRequisitionPDF(data: any) {
 }
 
 /**
+ * Stock Reports PDF Generation
+ */
+export function generateStockReportPDF(options: {
+  reportType: string
+  data: any[]
+  summary?: any
+  dateFrom?: string
+  dateTo?: string
+  location?: string
+  chemical?: string
+}) {
+  const { reportType, data, summary, dateFrom, dateTo } = options
+  
+  const pdf = new jsPDF({
+    orientation: 'landscape',
+    unit: 'mm',
+    format: 'a4'
+  })
+
+  let y = MARGIN
+  const pageWidth = 297 // A4 landscape
+  const contentWidth = pageWidth - (2 * MARGIN)
+
+  // Header
+  pdf.setFontSize(16)
+  pdf.setFont('times', 'bold')
+  pdf.text(`CHEMSTORE - ${reportType === 'balance' ? 'Stock Balance' : reportType === 'receipt' ? 'Receipt' : reportType === 'issuance' ? 'Issuance' : 'Usage'} Report`, pageWidth / 2, y, { align: 'center' })
+  y += 8
+
+  // Date range
+  pdf.setFontSize(10)
+  pdf.setFont('times', 'normal')
+  const dateText = dateFrom || dateTo 
+    ? `Period: ${dateFrom || 'N/A'} to ${dateTo || 'N/A'}`
+    : 'Current Data'
+  pdf.text(dateText, pageWidth / 2, y, { align: 'center' })
+  y += 6
+  pdf.text(`Generated: ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()}`, pageWidth / 2, y, { align: 'center' })
+  y += 10
+
+  // Summary metrics
+  if (summary) {
+    pdf.setFontSize(10)
+    pdf.setFont('times', 'bold')
+    pdf.text('Summary', MARGIN, y)
+    y += 6
+
+    pdf.setFont('times', 'normal')
+    pdf.setFontSize(9)
+    const metrics = [
+      `Total Chemicals: ${summary.totalChemicals}`,
+      `Total Locations: ${summary.totalLocations}`,
+      `Low Stock Items: ${summary.lowStockItems}`,
+      `Recent Transactions: ${summary.recentTransactions}`
+    ]
+    
+    metrics.forEach((metric, idx) => {
+      pdf.text(metric, MARGIN + 5, y)
+      if ((idx + 1) % 2 === 0) y += 5
+      else y += 0
+    })
+    y += 8
+  }
+
+  // Table headers
+  pdf.setFont('times', 'bold')
+  pdf.setFontSize(9)
+  
+  let colWidth: number[]
+  let headers: string[]
+
+  if (reportType === 'balance') {
+    headers = ['Location', 'Chemical', 'Current', 'Min', 'Max', 'Reserved', 'Available', 'Unit', 'Last Updated']
+    colWidth = [30, 35, 20, 15, 15, 18, 18, 15, 30]
+  } else {
+    headers = ['Date', 'Type', 'Chemical', 'Location', 'Quantity', 'Unit', 'Reference', 'Notes']
+    colWidth = [25, 20, 35, 30, 20, 15, 30, 40]
+  }
+
+  let x = MARGIN
+  headers.forEach((header, idx) => {
+    pdf.text(header, x, y, { align: 'center', maxWidth: colWidth[idx] })
+    x += colWidth[idx]
+  })
+  y += 7
+
+  // Draw line
+  pdf.setLineWidth(0.5)
+  pdf.line(MARGIN, y, pageWidth - MARGIN, y)
+  y += 3
+
+  // Table data
+  pdf.setFont('times', 'normal')
+  pdf.setFontSize(8)
+  
+  data.slice(0, 50).forEach((row: any) => {
+    if (y > 270) {
+      pdf.addPage()
+      y = MARGIN
+    }
+
+    x = MARGIN
+    if (reportType === 'balance') {
+      const values = [
+        row.location || '',
+        row.chemical || '',
+        (row.currentStock || 0).toLocaleString(),
+        (row.minimumStock || 0).toLocaleString(),
+        (row.maximumStock || 0).toLocaleString(),
+        (row.reservedStock || 0).toLocaleString(),
+        (row.availableStock || 0).toLocaleString(),
+        row.unit || '',
+        new Date(row.lastUpdated).toLocaleDateString()
+      ]
+      values.forEach((val, idx) => {
+        const align = ['currentStock', 'minimumStock', 'maximumStock', 'reservedStock', 'availableStock'].includes(headers[idx]) ? 'right' : 'left'
+        pdf.text(String(val), x + 2, y, { maxWidth: colWidth[idx] - 4, align })
+        x += colWidth[idx]
+      })
+    } else {
+      const values = [
+        new Date(row.date).toLocaleDateString(),
+        row.type || '',
+        row.chemical || '',
+        row.location || '',
+        (row.quantity || 0).toLocaleString(),
+        row.unit || '',
+        row.reference || '',
+        row.notes || ''
+      ]
+      values.forEach((val, idx) => {
+        const align = idx === 4 ? 'right' : 'left'
+        pdf.text(String(val), x + 2, y, { maxWidth: colWidth[idx] - 4, align })
+        x += colWidth[idx]
+      })
+    }
+    y += 5
+  })
+
+  // Footer
+  pdf.setFontSize(8)
+  pdf.setFont('times', 'normal')
+  pdf.text(`Total Records: ${data.length}`, MARGIN, pageWidth - 10)
+  
+  // Download
+  pdf.save(`stock-${reportType}-report-${new Date().toISOString().split('T')[0]}.pdf`)
+}
+
+/**
  * Download PDF file
  */
 export function downloadPDF(pdf: jsPDF, filename: string) {
   pdf.save(filename)
 }
+

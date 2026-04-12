@@ -30,6 +30,7 @@ import {
   CheckCircle2, Clock, AlertTriangle, BarChart3, PieChartIcon, ArrowUpDown,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { StockReportsTab } from './stock-reports-tab'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Transaction {
@@ -211,7 +212,7 @@ const tooltipStyle = {
   labelStyle: { color: 'hsl(var(--foreground))', fontWeight: 600 },
 }
 
-// ── Main Component ────────────────────────────────────────────────────────────
+// ── Main Component ─────────────────────────────────────────────────��──────────
 export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: number | null } = {}) {
   const ALL_LOCATIONS = 'all_locations'
   const ALL_CHEMICALS = 'all_chemicals'
@@ -222,7 +223,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
   const [chemicalFilter, setChemicalFilter] = useState(ALL_CHEMICALS)
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
-  const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement' | 'reports'>('overview')
+  const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement' | 'reports' | 'stock-reports'>('overview')
   const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity'>('stock')
   const [reportPeriod, setReportPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [reportSearch, setReportSearch] = useState('')
@@ -879,18 +880,18 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       </Card>
 
       {/* ── View Tabs ───────────────────────────────────────────────────────── */}
-      <div className="flex gap-1 p-1 bg-muted/50 rounded-lg w-fit print:hidden">
-        {(['overview', 'allocations', 'movement', 'reports'] as const).map(v => (
+      <div className="flex gap-1 p-1 bg-muted/50 rounded-lg w-fit print:hidden overflow-x-auto">
+        {(['overview', 'allocations', 'movement', 'reports', 'stock-reports'] as const).map(v => (
           <button
             key={v}
             onClick={() => setActiveView(v)}
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors capitalize ${
+            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors capitalize whitespace-nowrap ${
               activeView === v
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            {v === 'overview' ? 'Overview' : v === 'allocations' ? 'SIV Allocations' : v === 'movement' ? 'Stock Movement' : 'Report Center'}
+            {v === 'overview' ? 'Overview' : v === 'allocations' ? 'SIV Allocations' : v === 'movement' ? 'Stock Movement' : v === 'reports' ? 'Report Center' : 'Stock Reports'}
           </button>
         ))}
       </div>
@@ -1440,6 +1441,11 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
             </CardContent>
           </Card>
         </div>
+      )}
+
+      {/* ══ STOCK REPORTS TAB ══════════════════════════════════════════════ */}
+      {activeView === 'stock-reports' && (
+        <StockReportsTab currentUser={currentUser} />
       )}
 
       {/* Print styles */}
