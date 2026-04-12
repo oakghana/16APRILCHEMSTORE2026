@@ -211,7 +211,7 @@ export function ModernStaffUsageDashboard({ fixedLocationId }: { fixedLocationId
             .select('id, user_id, chemical_id, assigned_date, used, created_at')
             .eq('active', true),
           supabase.from('chemicals').select('id, name'),
-          supabase.from('qcc_users').select('id, department, location_id'),
+          supabase.from('qcc_users').select('id, department, location_id, full_name'),
           supabase
             .from('chemical_usage')
             .select('id, staff_id, issuance_id, quantity_used, usage_date')
