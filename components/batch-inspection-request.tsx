@@ -105,28 +105,30 @@ export function BatchInspectionRequest() {
         .map((row: any) => String(row.batch_number || `RECEIPT-${row.id}`).trim())
         .filter(Boolean)
 
+      const toBatchKey = (value: string) => String(value || '').trim().toUpperCase()
+      const candidateBatchKeys = new Set(candidateBatchNumbers.map(toBatchKey))
       const blockedBatchNumbers = new Set<string>()
 
       if (candidateBatchNumbers.length > 0) {
-        // New logic: exclude batches already in completed inspection_requests
-        const { data: completedRequests, error: completedError } = await supabase
-          .from('inspection_requests')
-          .select('receipt_batch_numbers')
-          .eq('status', 'completed')
-          .not('receipt_batch_numbers', 'is', null)
-
-        if (completedError) {
-          console.warn('[v0] Completed inspection lookup error:', completedError.message)
-        } else {
-          (completedRequests || []).forEach((request: any) => {
-            if (Array.isArray(request.receipt_batch_numbers)) {
-              request.receipt_batch_numbers.forEach((batch: string) => {
-                if (batch && candidateBatchNumbers.includes(batch)) {
-                  blockedBatchNumbers.add(batch.trim())
-                }
-              })
-            }
+        // Use server-side status lookup (service-role) so RLS does not hide completed rows.
+        try {
+          const statusRes = await fetch('/api/inspections/batch-status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ batch_numbers: candidateBatchNumbers }),
           })
+
+          if (statusRes.ok) {
+            const statusMap: Record<string, string> = await statusRes.json()
+            Object.entries(statusMap).forEach(([batch, status]) => {
+              if (normalizeStatus(status) === 'completed') {
+                const key = toBatchKey(batch)
+                if (candidateBatchKeys.has(key)) blockedBatchNumbers.add(key)
+              }
+            })
+          }
+        } catch (statusErr) {
+          console.warn('[v0] Batch status API lookup error:', statusErr)
         }
 
         // Legacy check for completed batches
@@ -142,14 +144,14 @@ export function BatchInspectionRequest() {
         ;(legacyInspections || []).forEach((row: any) => {
           const status = normalizeStatus(row?.inspection_status)
           if (status === 'completed' && row.batch_number) {
-            blockedBatchNumbers.add(String(row.batch_number).trim())
+            blockedBatchNumbers.add(toBatchKey(String(row.batch_number)))
           }
         })
       }
 
       const eligible = availableReceipts.filter((row: any) => {
         const batchNumber = String(row.batch_number || `RECEIPT-${row.id}`).trim()
-        return !blockedBatchNumbers.has(batchNumber)
+        return !blockedBatchNumbers.has(toBatchKey(batchNumber))
       })
 
       setBatches(eligible)
