@@ -93,6 +93,93 @@ interface Analytics {
   issuancesByDestination: Record<string, number>
 }
 
+interface SmartRecommendation {
+  priority: 'high' | 'medium' | 'low'
+  title: string
+  reason: string
+  action: string
+}
+
+interface SmartIntelligenceReport {
+  meta: {
+    scope: string
+    period: string
+    from: string
+    to: string
+    generatedAt: string
+    locationCount: number
+    staffCount: number
+  }
+  kpis: {
+    totalUsageQty: number
+    totalUsageValue: number
+    activeStaff: number
+    totalChemicals: number
+    lowStockCount: number
+    reorderDueCount: number
+  }
+  staffPerformance: Array<{
+    userId: number
+    name: string
+    department: string
+    locationName: string
+    issuedActions: number
+    receivedActions: number
+    chemicalsHandled: number
+    quantityUsed: number
+    quantityIssued: number
+    valueUsed: number
+    performanceScore: number
+    lastActivity: string | null
+  }>
+  chemicalUsage: Array<{
+    chemicalId: number
+    chemicalName: string
+    unit: string
+    quantityUsed: number
+    usageEvents: number
+    activeStaff: number
+    avgWeeklyUsage: number
+    previousPeriodUsage: number
+    trendPercent: number
+  }>
+  stockSignals: Array<{
+    chemicalId: number
+    chemicalName: string
+    unit: string
+    locationId: number
+    locationName: string
+    available: number
+    reserved: number
+    minimum: number
+    maximum: number
+    avgWeeklyUsage: number
+    weeksOfCover: number | null
+    recommendedRequestQty: number
+    status: 'critical' | 'warning' | 'healthy'
+  }>
+  recommendations: SmartRecommendation[]
+  weekOverWeek?: {
+    usageQtyDelta: number
+    usageValueDelta: number
+    activeStaffDelta: number
+    reorderDelta: number
+    baselineWeekStart: string | null
+    baselineWeekEnd: string | null
+  }
+  snapshots?: Array<{
+    weekStart: string
+    weekEnd: string
+    kpis: {
+      totalUsageQty?: number
+      totalUsageValue?: number
+      activeStaff?: number
+      reorderDueCount?: number
+    }
+    capturedAt: string | null
+  }>
+}
+
 interface ReportColumn {
   key: string
   label: string
@@ -224,12 +311,15 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
   const [searchQuery, setSearchQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('all')
   const [activeView, setActiveView] = useState<'overview' | 'allocations' | 'movement' | 'reports' | 'stock-reports'>('overview')
-  const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity'>('stock')
+  const [reportType, setReportType] = useState<'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity' | 'staff-intelligence'>('stock')
   const [reportPeriod, setReportPeriod] = useState<'daily' | 'weekly' | 'monthly'>('daily')
   const [reportSearch, setReportSearch] = useState('')
   const [reportSortKey, setReportSortKey] = useState('')
   const [reportSortDirection, setReportSortDirection] = useState<'asc' | 'desc'>('desc')
   const [currentUser, setCurrentUser] = useState<any>(null)
+  const [smartReport, setSmartReport] = useState<SmartIntelligenceReport | null>(null)
+  const [smartReportLoading, setSmartReportLoading] = useState(false)
+  const [requestingKey, setRequestingKey] = useState<string | null>(null)
   const printRef = useRef<HTMLDivElement>(null)
   const hasFixedLocationScope = fixedLocationId != null
 
@@ -271,9 +361,83 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
     }
   }, [days, locationFilter, chemicalFilter, currentUser])
 
+  const fetchSmartReport = useCallback(async () => {
+    if (!currentUser?.id) return
+    setSmartReportLoading(true)
+    try {
+      const params = new URLSearchParams({
+        userId: String(currentUser.id),
+        period: reportPeriod,
+      })
+      const res = await fetch(`/api/reports/staff-intelligence?${params}`)
+      const json = await res.json()
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to load staff intelligence report')
+      }
+      setSmartReport(json.data as SmartIntelligenceReport)
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to load smart report')
+      setSmartReport(null)
+    } finally {
+      setSmartReportLoading(false)
+    }
+  }, [currentUser, reportPeriod])
+
+  const handleGenerateRequestFromSignal = useCallback(async (row: SmartIntelligenceReport['stockSignals'][number]) => {
+    if (!currentUser?.id) {
+      toast.error('User context not available')
+      return
+    }
+
+    const key = `${row.chemicalId}-${row.locationId}`
+    setRequestingKey(key)
+    try {
+      const qty = Math.max(1, Number(row.recommendedRequestQty || 0))
+      const payload = {
+        userId: Number(currentUser.id),
+        header: {
+          location_id: Number(row.locationId),
+          department: currentUser.department || 'Operations',
+          officer_name: currentUser.full_name || currentUser.name || '',
+          purpose: 'stock_replenish',
+          notes: `Auto-generated from Smart Intelligence report (${reportPeriod}).`,
+        },
+        items: [
+          {
+            chemical_id: Number(row.chemicalId),
+            quantity: qty,
+            stock_on_hand: Number(row.available || 0),
+            works_order_no: `AUTO-${new Date().toISOString().slice(0, 10)}`,
+          },
+        ],
+      }
+
+      const res = await fetch('/api/requisitions/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json?.error || 'Failed to create request')
+
+      toast.success(`Request ${json?.requisition_number || ''} created for ${row.chemicalName}`)
+      await fetchSmartReport()
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to generate request')
+    } finally {
+      setRequestingKey(null)
+    }
+  }, [currentUser, fetchSmartReport, reportPeriod])
+
   useEffect(() => {
     if (currentUser !== null) fetchAnalytics()
   }, [fetchAnalytics, currentUser])
+
+  useEffect(() => {
+    if (activeView === 'reports' && reportType === 'staff-intelligence') {
+      fetchSmartReport()
+    }
+  }, [activeView, reportType, fetchSmartReport])
 
   // ── Filtered transactions ────────────────────────────────────────────────
   const filteredTransactions = useMemo(() => {
@@ -844,7 +1008,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
         <StatCard
           label="Current Stock (By Unit)"
           value={currentStockByUnitText}
-          sub={`${summary.uniqueChemicals} chemicals`}
+          sub={`Opening in period: ${openingByUnitText}`}
           icon={Package}
           color="primary"
         />
@@ -1373,8 +1537,11 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
               <div className="flex flex-col md:flex-row gap-2 md:items-center">
                 <Select
                   value={reportType}
-                  onValueChange={(value: 'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity') => {
+                  onValueChange={(value: 'stock' | 'issuance' | 'receipt' | 'usage' | 'allocation' | 'user-activity' | 'staff-intelligence') => {
                     setReportType(value)
+                    if (value === 'staff-intelligence' && reportPeriod === 'daily') {
+                      setReportPeriod('weekly')
+                    }
                     setReportSortKey('')
                     setReportSortDirection('desc')
                   }}
@@ -1389,41 +1556,329 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                     <SelectItem value="usage">Usage Summary Report</SelectItem>
                     <SelectItem value="allocation">Allocation Report</SelectItem>
                     <SelectItem value="user-activity">User Activity Report</SelectItem>
+                    <SelectItem value="staff-intelligence">RM/HOD Smart Intelligence</SelectItem>
                   </SelectContent>
                 </Select>
 
-                {reportType === 'user-activity' && (
+                {(reportType === 'user-activity' || reportType === 'staff-intelligence') && (
                   <Select value={reportPeriod} onValueChange={(value: 'daily' | 'weekly' | 'monthly') => setReportPeriod(value)}>
                     <SelectTrigger className="h-9 w-full md:w-[180px] text-sm">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="daily">Daily Activity</SelectItem>
-                      <SelectItem value="weekly">Weekly Activity</SelectItem>
-                      <SelectItem value="monthly">Monthly Activity</SelectItem>
+                      {reportType === 'staff-intelligence' ? (
+                        <>
+                          <SelectItem value="weekly">Weekly Intelligence</SelectItem>
+                          <SelectItem value="monthly">Monthly Intelligence</SelectItem>
+                        </>
+                      ) : (
+                        <>
+                          <SelectItem value="daily">Daily Activity</SelectItem>
+                          <SelectItem value="weekly">Weekly Activity</SelectItem>
+                          <SelectItem value="monthly">Monthly Activity</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 )}
 
-                <div className="relative w-full md:max-w-sm">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    placeholder="Search report rows..."
-                    value={reportSearch}
-                    onChange={e => setReportSearch(e.target.value)}
-                    className="pl-9 h-9 text-sm"
-                  />
-                </div>
+                {reportType !== 'staff-intelligence' && (
+                  <div className="relative w-full md:max-w-sm">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input
+                      placeholder="Search report rows..."
+                      value={reportSearch}
+                      onChange={e => setReportSearch(e.target.value)}
+                      className="pl-9 h-9 text-sm"
+                    />
+                  </div>
+                )}
 
                 <Badge variant="outline" className="h-9 px-3 flex items-center justify-center">
-                  {filteredAndSortedReportRows.length} row(s)
+                  {reportType === 'staff-intelligence'
+                    ? `${smartReport?.recommendations?.length || 0} recommendation(s)`
+                    : `${filteredAndSortedReportRows.length} row(s)`}
                 </Badge>
 
-                <Button variant="outline" size="sm" className="h-9" onClick={exportReportPDF}>
-                  <Printer className="h-3.5 w-3.5 mr-1.5" /> Smart PDF
-                </Button>
+                {reportType === 'staff-intelligence' ? (
+                  <Button variant="outline" size="sm" className="h-9" onClick={fetchSmartReport} disabled={smartReportLoading}>
+                    <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${smartReportLoading ? 'animate-spin' : ''}`} /> Refresh Intelligence
+                  </Button>
+                ) : (
+                  <Button variant="outline" size="sm" className="h-9" onClick={exportReportPDF}>
+                    <Printer className="h-3.5 w-3.5 mr-1.5" /> Smart PDF
+                  </Button>
+                )}
               </div>
 
+              {reportType === 'staff-intelligence' ? (
+                <div className="space-y-4">
+                  {smartReportLoading ? (
+                    <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
+                      <RefreshCw className="h-4 w-4 animate-spin inline-block mr-2" />
+                      Building smart intelligence report...
+                    </div>
+                  ) : !smartReport ? (
+                    <div className="rounded-md border p-8 text-center text-sm text-muted-foreground">
+                      Intelligence report not available for the selected user scope.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-3">
+                        <StatCard label="Scope" value={smartReport.meta.scope.toUpperCase()} icon={MapPin} color="blue" sub={`${smartReport.meta.locationCount} location(s)`} />
+                        <StatCard label="Active Staff" value={smartReport.kpis.activeStaff} icon={Activity} color="primary" sub={`${smartReport.meta.staffCount} in scope`} />
+                        <StatCard label="Chemicals Used" value={smartReport.kpis.totalChemicals} icon={Layers} color="emerald" sub={`${reportPeriod} analysis`} />
+                        <StatCard label="Usage Quantity" value={smartReport.kpis.totalUsageQty.toLocaleString()} icon={ArrowDownRight} color="amber" sub="Issued to staff" />
+                        <StatCard label="Usage Value" value={fmtCurrency(smartReport.kpis.totalUsageValue)} icon={FileSpreadsheet} color="blue" sub="Estimated spend" />
+                        <StatCard label="Reorder Signals" value={smartReport.kpis.reorderDueCount} icon={AlertTriangle} color={smartReport.kpis.reorderDueCount > 0 ? 'red' : 'emerald'} sub={`${smartReport.kpis.lowStockCount} critical`} />
+                      </div>
+
+                      {smartReport.weekOverWeek && (
+                        <Card className="border">
+                          <CardHeader className="pb-2 pt-4 px-5">
+                            <CardTitle className="text-sm font-semibold">Week-over-Week Change</CardTitle>
+                            <p className="text-xs text-muted-foreground">
+                              Baseline: {smartReport.weekOverWeek.baselineWeekStart || '-'} to {smartReport.weekOverWeek.baselineWeekEnd || '-'}
+                            </p>
+                          </CardHeader>
+                          <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+                            <div className="rounded-md border p-3">
+                              <p className="text-xs text-muted-foreground">Usage Qty Delta</p>
+                              <p className={`font-semibold ${smartReport.weekOverWeek.usageQtyDelta >= 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                {smartReport.weekOverWeek.usageQtyDelta >= 0 ? '+' : ''}{smartReport.weekOverWeek.usageQtyDelta.toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="rounded-md border p-3">
+                              <p className="text-xs text-muted-foreground">Usage Value Delta</p>
+                              <p className={`font-semibold ${smartReport.weekOverWeek.usageValueDelta >= 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                {smartReport.weekOverWeek.usageValueDelta >= 0 ? '+' : ''}{fmtCurrency(smartReport.weekOverWeek.usageValueDelta)}
+                              </p>
+                            </div>
+                            <div className="rounded-md border p-3">
+                              <p className="text-xs text-muted-foreground">Active Staff Delta</p>
+                              <p className={`font-semibold ${smartReport.weekOverWeek.activeStaffDelta >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                {smartReport.weekOverWeek.activeStaffDelta >= 0 ? '+' : ''}{smartReport.weekOverWeek.activeStaffDelta}
+                              </p>
+                            </div>
+                            <div className="rounded-md border p-3">
+                              <p className="text-xs text-muted-foreground">Reorder Signals Delta</p>
+                              <p className={`font-semibold ${smartReport.weekOverWeek.reorderDelta <= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+                                {smartReport.weekOverWeek.reorderDelta >= 0 ? '+' : ''}{smartReport.weekOverWeek.reorderDelta}
+                              </p>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      )}
+
+                      <div className="grid xl:grid-cols-2 gap-4">
+                        <Card className="border">
+                          <CardHeader className="pb-2 pt-4 px-5">
+                            <CardTitle className="text-sm font-semibold">Top Staff Performance</CardTitle>
+                            <p className="text-xs text-muted-foreground">Ranked by actions, chemical breadth, and usage impact</p>
+                          </CardHeader>
+                          <CardContent className="p-0">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-sm">
+                                <thead>
+                                  <tr className="border-b bg-muted/40">
+                                    <th className="p-3 text-left text-xs text-muted-foreground">Staff</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Score</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Actions</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Qty Used</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {smartReport.staffPerformance.slice(0, 8).map((row) => (
+                                    <tr key={row.userId} className="border-b hover:bg-muted/30 transition-colors">
+                                      <td className="p-3">
+                                        <div className="font-medium text-sm">{row.name}</div>
+                                        <div className="text-xs text-muted-foreground">{row.department} • {row.locationName}</div>
+                                      </td>
+                                      <td className="p-3 text-right font-semibold">{row.performanceScore}</td>
+                                      <td className="p-3 text-right font-mono">{row.issuedActions + row.receivedActions}</td>
+                                      <td className="p-3 text-right font-mono">{row.quantityUsed.toLocaleString()}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </CardContent>
+                        </Card>
+
+                        <Card className="border">
+                          <CardHeader className="pb-2 pt-4 px-5">
+                            <CardTitle className="text-sm font-semibold">Chemical Usage Intelligence</CardTitle>
+                            <p className="text-xs text-muted-foreground">Trend and demand pressure by chemical</p>
+                          </CardHeader>
+                          <CardContent className="p-0">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-sm">
+                                <thead>
+                                  <tr className="border-b bg-muted/40">
+                                    <th className="p-3 text-left text-xs text-muted-foreground">Chemical</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Usage</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Trend</th>
+                                    <th className="p-3 text-right text-xs text-muted-foreground">Staff</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {smartReport.chemicalUsage.slice(0, 8).map((row) => (
+                                    <tr key={row.chemicalId} className="border-b hover:bg-muted/30 transition-colors">
+                                      <td className="p-3">
+                                        <div className="font-medium text-sm">{row.chemicalName}</div>
+                                        <div className="text-xs text-muted-foreground">Avg/week: {row.avgWeeklyUsage.toLocaleString()} {row.unit}</div>
+                                      </td>
+                                      <td className="p-3 text-right font-mono">{row.quantityUsed.toLocaleString()} {row.unit}</td>
+                                      <td className={`p-3 text-right font-semibold ${row.trendPercent >= 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                        {row.trendPercent >= 0 ? '+' : ''}{row.trendPercent}%
+                                      </td>
+                                      <td className="p-3 text-right font-mono">{row.activeStaff}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </CardContent>
+                        </Card>
+                      </div>
+
+                      <Card className="border">
+                        <CardHeader className="pb-2 pt-4 px-5">
+                          <CardTitle className="text-sm font-semibold">Reorder and Stock Risk Signals</CardTitle>
+                          <p className="text-xs text-muted-foreground">Priority chemicals to request based on stock cover and usage velocity</p>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="border-b bg-muted/40">
+                                  <th className="p-3 text-left text-xs text-muted-foreground">Chemical / Location</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Available</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Min</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Cover</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Suggested Request</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Action</th>
+                                  <th className="p-3 text-left text-xs text-muted-foreground">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {smartReport.stockSignals.slice(0, 10).map((row, idx) => (
+                                  <tr key={`${row.chemicalId}-${row.locationId}-${idx}`} className="border-b hover:bg-muted/30 transition-colors">
+                                    <td className="p-3">
+                                      <div className="font-medium text-sm">{row.chemicalName}</div>
+                                      <div className="text-xs text-muted-foreground">{row.locationName}</div>
+                                    </td>
+                                    <td className="p-3 text-right font-mono">{row.available.toLocaleString()} {row.unit}</td>
+                                    <td className="p-3 text-right font-mono">{row.minimum.toLocaleString()} {row.unit}</td>
+                                    <td className="p-3 text-right font-mono">{row.weeksOfCover == null ? '-' : `${row.weeksOfCover} wk`}</td>
+                                    <td className="p-3 text-right font-mono">{row.recommendedRequestQty.toLocaleString()} {row.unit}</td>
+                                    <td className="p-3 text-right">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8"
+                                        disabled={row.recommendedRequestQty <= 0 || requestingKey === `${row.chemicalId}-${row.locationId}`}
+                                        onClick={() => handleGenerateRequestFromSignal(row)}
+                                      >
+                                        {requestingKey === `${row.chemicalId}-${row.locationId}` ? 'Generating...' : 'Generate Request'}
+                                      </Button>
+                                    </td>
+                                    <td className="p-3">
+                                      <Badge
+                                        variant="outline"
+                                        className={
+                                          row.status === 'critical'
+                                            ? 'border-red-300 text-red-700 bg-red-50'
+                                            : row.status === 'warning'
+                                              ? 'border-amber-300 text-amber-700 bg-amber-50'
+                                              : 'border-emerald-300 text-emerald-700 bg-emerald-50'
+                                        }
+                                      >
+                                        {row.status}
+                                      </Badge>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="border">
+                        <CardHeader className="pb-2 pt-4 px-5">
+                          <CardTitle className="text-sm font-semibold">Weekly Snapshot History</CardTitle>
+                          <p className="text-xs text-muted-foreground">Auto-captured report snapshots for week-over-week comparison</p>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-sm">
+                              <thead>
+                                <tr className="border-b bg-muted/40">
+                                  <th className="p-3 text-left text-xs text-muted-foreground">Week</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Usage Qty</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Usage Value</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Active Staff</th>
+                                  <th className="p-3 text-right text-xs text-muted-foreground">Reorders</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(smartReport.snapshots || []).length === 0 && (
+                                  <tr>
+                                    <td colSpan={5} className="p-6 text-center text-sm text-muted-foreground">No snapshots available yet.</td>
+                                  </tr>
+                                )}
+                                {(smartReport.snapshots || []).map((snap, index) => (
+                                  <tr key={`${snap.weekStart}-${index}`} className="border-b hover:bg-muted/30 transition-colors">
+                                    <td className="p-3">{snap.weekStart} to {snap.weekEnd}</td>
+                                    <td className="p-3 text-right font-mono">{Number(snap.kpis.totalUsageQty || 0).toLocaleString()}</td>
+                                    <td className="p-3 text-right font-mono">{fmtCurrency(Number(snap.kpis.totalUsageValue || 0))}</td>
+                                    <td className="p-3 text-right font-mono">{Number(snap.kpis.activeStaff || 0)}</td>
+                                    <td className="p-3 text-right font-mono">{Number(snap.kpis.reorderDueCount || 0)}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </CardContent>
+                      </Card>
+
+                      <Card className="border">
+                        <CardHeader className="pb-2 pt-4 px-5">
+                          <CardTitle className="text-sm font-semibold">Smart Recommendations</CardTitle>
+                          <p className="text-xs text-muted-foreground">Actionable guidance for weekly planning and request timing</p>
+                        </CardHeader>
+                        <CardContent className="space-y-2">
+                          {smartReport.recommendations.length === 0 && (
+                            <div className="rounded-md border p-3 text-sm text-muted-foreground">No urgent recommendations for this period.</div>
+                          )}
+                          {smartReport.recommendations.map((item, idx) => (
+                            <div key={`rec-${idx}`} className="rounded-md border p-3 bg-muted/20">
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-medium text-sm">{item.title}</p>
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    item.priority === 'high'
+                                      ? 'border-red-300 text-red-700 bg-red-50'
+                                      : item.priority === 'medium'
+                                        ? 'border-amber-300 text-amber-700 bg-amber-50'
+                                        : 'border-blue-300 text-blue-700 bg-blue-50'
+                                  }
+                                >
+                                  {item.priority}
+                                </Badge>
+                              </div>
+                              <p className="text-xs text-muted-foreground mt-1">{item.reason}</p>
+                              <p className="text-sm mt-1">{item.action}</p>
+                            </div>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    </>
+                  )}
+                </div>
+              ) : (
               <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-sm">
                   <thead>
@@ -1470,6 +1925,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   </tbody>
                 </table>
               </div>
+              )}
             </CardContent>
           </Card>
         </div>

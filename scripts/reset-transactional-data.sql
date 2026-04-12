@@ -112,6 +112,12 @@ begin
   end if;
 end $$;
 
+-- 2b) Explicit chemical requisition cleanup safeguard
+-- Keeps the same delete order used by clear-chemical-requisitions.sql.
+delete from public.store_issue_vouchers_new where requisition_id is not null;
+delete from public.requisition_items;
+delete from public.chemical_requisitions;
+
 -- 3) Reset computed stock balances but keep stock master rows intact
 update chemical_stock
 set

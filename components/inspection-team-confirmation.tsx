@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CheckCircle2, Clock, Loader2, AlertTriangle, Info, X } from 'lucide-react'
+import { CheckCircle2, Clock, Loader2, AlertTriangle, Info, X, Download, FileText } from 'lucide-react'
 
 const BatchConfirmationDialog = dynamic(() => import("@/components/batch-confirmation-dialog").then(mod => ({ default: mod.BatchConfirmationDialog })), { ssr: false })
 const ResearchStaffBatchView = dynamic(() => import("@/components/research-staff-batch-view").then(mod => ({ default: mod.ResearchStaffBatchView })), { ssr: false })
@@ -101,6 +101,68 @@ export function InspectionTeamConfirmation() {
   const confirmed = inspections.filter(i => myConfirmed(i))
   const rejected = inspections.filter(i => myRejected(i))
 
+  const handleExportMyReport = () => {
+    if (!myDept) {
+      return
+    }
+
+    const reviewedInspections = inspections.filter(i => myConfirmed(i) || myRejected(i))
+    if (reviewedInspections.length === 0) {
+      return
+    }
+
+    const csvEscape = (value: unknown) => {
+      const text = String(value ?? '')
+      return `"${text.replace(/"/g, '""')}"`
+    }
+
+    const rows = reviewedInspections.map((inspection) => {
+      const confirmations = inspection.inspection_confirmations || []
+      const myRecord = confirmations.find((c: any) => c.department === myDept)
+      const isRejected = Boolean(myRecord?.rejection_reason)
+      const action = isRejected ? 'Rejected' : 'Confirmed'
+      const actionAt = myRecord?.rejection_submitted_at || myRecord?.confirmed_at || ''
+      const overallStatus = inspection.status || 'pending'
+      const confirmedCount = confirmations.filter((c: any) => c.confirmed_at && !c.rejection_reason).length
+      const rejectedCount = confirmations.filter((c: any) => c.rejection_reason).length
+
+      return [
+        inspection.request_number || '',
+        myDept,
+        action,
+        actionAt ? new Date(actionAt).toLocaleString('en-GB') : '',
+        myRecord?.rejection_reason || '',
+        overallStatus,
+        confirmedCount,
+        rejectedCount,
+        inspection.created_at ? new Date(inspection.created_at).toLocaleDateString('en-GB') : '',
+      ]
+    })
+
+    const headers = [
+      'Inspection Request Number',
+      'Inspector Department',
+      'My Action',
+      'Action Timestamp',
+      'Rejection Reason',
+      'Overall Inspection Status',
+      'Confirmed Departments Count',
+      'Rejected Departments Count',
+      'Inspection Created Date',
+    ]
+
+    const csv = [headers.map(csvEscape).join(','), ...rows.map((r) => r.map(csvEscape).join(','))].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const link = document.createElement('a')
+    const today = new Date().toISOString().split('T')[0]
+    const safeDept = myDept.toLowerCase().replace(/\s+/g, '-')
+
+    link.href = URL.createObjectURL(blob)
+    link.download = `batch-inspection-report-${safeDept}-${today}.csv`
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+
   if (isLoading) {
     return (
       <Card>
@@ -132,6 +194,24 @@ export function InspectionTeamConfirmation() {
         <p className="text-sm text-muted-foreground mt-1">
           You are confirming as: <strong>{myDept}</strong> Inspector
         </p>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-lg border bg-muted/20 p-3">
+        <div className="flex items-start gap-2">
+          <FileText className="h-4 w-4 text-primary mt-0.5" />
+          <p className="text-sm text-muted-foreground">
+            Generate your own batch inspection report with your confirmations and rejections.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          className="gap-2"
+          disabled={confirmed.length + rejected.length === 0}
+          onClick={handleExportMyReport}
+        >
+          <Download className="h-4 w-4" />
+          Generate My Report
+        </Button>
       </div>
 
       <Alert className="border-primary/20 bg-primary/5">
@@ -370,13 +450,16 @@ export function InspectionTeamConfirmation() {
         <BatchConfirmationDialog
           inspection={selectedInspection}
           isOpen={isDialogOpen}
-          onOpenChange={setIsDialogOpen}
-          onConfirmationComplete={() => {
+          onClose={() => {
+            setIsDialogOpen(false)
+            setSelectedInspection(null)
+          }}
+          department={myDept || ''}
+          onConfirmed={() => {
             setIsDialogOpen(false)
             setSelectedInspection(null)
             fetchInspections()
           }}
-          userDepartment={myDept || ''}
         />
       )}
     </div>

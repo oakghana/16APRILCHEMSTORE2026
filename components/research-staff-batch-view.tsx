@@ -228,8 +228,6 @@ export function ResearchStaffBatchView() {
 
       const payload = {
         inspection_id: selectedInspection.id,
-        batch_id: selectedBatch.id,
-        batch_number: selectedBatch.batch_number,
         chemical_id: selectedBatch.chemical_id,
         preparation_rate: parseFloat(rateForm.preparation_rate),
         rate_unit: rateForm.rate_unit,
@@ -237,7 +235,7 @@ export function ResearchStaffBatchView() {
         concentration_percentage: rateForm.concentration_percentage ? parseFloat(rateForm.concentration_percentage) : null,
         application_method: rateForm.application_method || null,
         research_notes: rateForm.research_notes || null,
-        provided_by_user_id: user.id,
+        recorded_by: user.id,
         status: 'submitted',
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
@@ -299,7 +297,7 @@ export function ResearchStaffBatchView() {
   const handleDeleteRate = async () => {
     if (!selectedInspection || !selectedBatch) return
     
-    const rateId = selectedInspection.prep_rates?.find(r => r.batch_id === selectedBatch.id)?.id
+    const rateId = selectedInspection.prep_rates?.find(r => r.chemical_id === selectedBatch.chemical_id)?.id
     if (!rateId) {
       toast.error('Rate not found')
       return
@@ -414,7 +412,7 @@ export function ResearchStaffBatchView() {
     }
   }
 
-  const hasExistingRate = selectedBatch && selectedInspection?.prep_rates?.some(r => r.batch_id === selectedBatch.id)
+  const hasExistingRate = selectedBatch && selectedInspection?.prep_rates?.some(r => r.chemical_id === selectedBatch.chemical_id)
 
   const hasSubmittedRate = (insp: InspectionItem | null | undefined) => {
     if (!insp) return false

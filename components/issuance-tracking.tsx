@@ -82,7 +82,9 @@ interface ReceiptRecord {
   chemical_id: number
   location_id: number
   supplier_id?: number
-  number_of_units: number
+  number_of_units: number | null
+  total_volume?: number | null
+  total_weight?: number | null
   unit_price: number
   batch_number: string
   expiry_date: string
@@ -135,6 +137,43 @@ const emptyRow = (): VoucherRow => ({
   amount_cedis: 0,
   amount_pesewas: 0,
 })
+
+const roundToTwoDecimals = (value: number) => Math.round((Number(value) + Number.EPSILON) * 100) / 100
+
+const getReceiptQuantity = (receipt: Partial<ReceiptRecord> & Record<string, any>) => {
+  const quantity = Number(receipt.number_of_units ?? receipt.total_volume ?? receipt.total_weight ?? 0)
+  return Number.isFinite(quantity) ? quantity : 0
+}
+
+const buildReceiptQuantityColumns = (quantity: number, unitType?: string) => {
+  const normalizedQuantity = roundToTwoDecimals(quantity)
+  const normalizedUnit = String(unitType || '').trim().toLowerCase()
+  const isWeightUnit = normalizedUnit.includes('kg') || normalizedUnit.includes('gram') || normalizedUnit.includes('g')
+  const integerFallbackUnits = Math.max(0, Math.round(normalizedQuantity))
+
+  if (!Number.isFinite(normalizedQuantity) || normalizedQuantity <= 0) {
+    return {
+      number_of_units: 0,
+      total_volume: null,
+      total_weight: null,
+    }
+  }
+
+  if (Number.isInteger(normalizedQuantity)) {
+    return {
+      number_of_units: normalizedQuantity,
+      total_volume: null,
+      total_weight: null,
+    }
+  }
+
+  return {
+    // Keep NOT NULL integer compatibility while preserving exact decimal quantity below.
+    number_of_units: integerFallbackUnits,
+    total_volume: isWeightUnit ? null : normalizedQuantity,
+    total_weight: isWeightUnit ? normalizedQuantity : null,
+  }
+}
 
 interface IssuanceTrackingProps {
   readOnly?: boolean
@@ -221,6 +260,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
   const [viewRecord, setViewRecord] = useState<IssuanceRecord | null>(null)
   const [editingIssuanceId, setEditingIssuanceId] = useState<number | null>(null)
   const [editingReceiptId, setEditingReceiptId] = useState<number | null>(null)
+  const [editingReceiptRowIds, setEditingReceiptRowIds] = useState<number[]>([])
 
   // ── Issuance form state ──
   const [sivNumber, setSivNumber] = useState("")
@@ -503,7 +543,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
 
       let receiptQuery = supabase
         .from("chemical_receipts")
-        .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
+        .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name)")
         .order("created_at", { ascending: false })
         .limit(100)
 
@@ -844,6 +884,43 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
     const totalCost = gt.cedis + gt.pesewas / 100
 
     try {
+      if (editingIssuanceId) {
+        if (activeRows.length !== 1) {
+          throw new Error("Editing an issuance supports one chemical row only. Remove extra rows and try again.")
+        }
+
+        const row = activeRows[0]
+        const { error: updateError } = await supabase
+          .from("chemical_issuances")
+          .update({
+            chemical_id: row.chemical_id,
+            from_location_id: fromLocationId,
+            to_location_id: toLocationId,
+            issued_to: Number(issueTo) || null,
+            requisition_number: requisitionNo,
+            waybill_number: finalWaybillData?.qcSerialNo || sivNumber,
+            number_of_units: row.quantity,
+            unit_type: row.unit_type,
+            unit_price: row.rate,
+            total_cost: row.rate * row.quantity,
+            issuance_date: issueDate,
+            purpose: department,
+            notes: finalWaybillData
+              ? `Vehicle: ${finalWaybillData.vehicleNumber}. Driver: ${finalWaybillData.driverName}. Transported by: ${finalWaybillData.transportedBy}. Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`
+              : `Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`,
+          })
+          .eq("id", editingIssuanceId)
+
+        if (updateError) throw updateError
+
+        toast.success("Store Issue Voucher updated successfully")
+        setEditingIssuanceId(null)
+        setShowIssueDialog(false)
+        resetIssueForm()
+        await loadRecords()
+        return
+      }
+
       // Insert one issuance per row (linked by waybill/requisition)
       const inserts = activeRows.map((r) => ({
         chemical_id: r.chemical_id,
@@ -903,6 +980,7 @@ const resetIssueForm = () => {
 setSivNumber(formatTemporaryDocumentNumber('SIV')); setDepartment(""); setIssueTo(""); setRequisitionNo(formatTemporaryDocumentNumber('REQ'))
 setStorekeeperSig(String(user?.full_name || (user as any)?.name || "").trim()); setSupervisingSig(""); setReceivedBy(""); setDateReceived(new Date().toISOString().split("T")[0])
 setStation(""); setFromLocationId(null); setToLocationId(null)
+setEditingIssuanceId(null)
 setIsPrePopulated(false) // Unlock fields when form is reset
 setVoucherRows([emptyRow()])
     setIssueDate(new Date().toISOString().split("T")[0])
@@ -932,6 +1010,10 @@ setVoucherRows([emptyRow()])
       toast.error("Select a supplier")
       return 
     }
+    if (!receiptExpiryDate) {
+      toast.error("Select expiry date")
+      return
+    }
     setSubmitting(true)
     const supabase = createClient()
 
@@ -942,7 +1024,7 @@ setVoucherRows([emptyRow()])
       }
 
       const storekeeperName = String(user.full_name || (user as any).name || receiptStorekeeperSig || 'System User').trim()
-      const transactionDate = new Date().toISOString().split('T')[0]
+      const transactionDate = receiptDate || new Date().toISOString().split('T')[0]
 
       if (editingReceiptId) {
         // ── UPDATE existing receipt - now support multiple items ──
@@ -951,48 +1033,71 @@ setVoucherRows([emptyRow()])
         if (!stableBatchNumber || stableBatchNumber === 'Auto-generated') {
           throw new Error('Existing receipt is missing batch number; cannot update safely.')
         }
-        
-        // First, delete old receipt entries for this receipt
-        const { error: deleteError } = await supabase
-          .from("chemical_receipts")
-          .delete()
-          .eq("batch_number", stableBatchNumber)
-          .eq("receipt_date", receiptDate)
-        
-        if (deleteError) {
-          console.error('[v0] Error deleting old receipt entries:', deleteError)
-          throw deleteError
+
+        const existingRowIds = editingReceiptRowIds.filter((id) => Number.isFinite(id) && id > 0)
+        if (existingRowIds.length === 0) {
+          throw new Error('Missing existing receipt row IDs; cannot update safely.')
         }
-        
-        // Then insert all updated rows
+
         const updates = activeRows.map((r) => ({
           chemical_id: r.chemical_id,
           location_id: receiptLocationId,
           supplier_id: receiptSupplierId,
-          number_of_units: r.quantity,
+          ...buildReceiptQuantityColumns(r.quantity, r.unit_type),
           unit_price: r.rate,
           batch_number: stableBatchNumber,
-          expiry_date: receiptExpiryDate || null,
+          expiry_date: receiptExpiryDate,
           receipt_date: transactionDate,
           notes: `Voucher: ${receiptVoucherNo}. Batch: ${stableBatchNumber}. Storekeeper: ${storekeeperName}.`,
           is_deactivated: false,
           received_by: user.id,
         }))
-        
+
+        const rowsToUpdate = Math.min(existingRowIds.length, updates.length)
+        for (let i = 0; i < rowsToUpdate; i++) {
+          const { error: updateError } = await supabase
+            .from("chemical_receipts")
+            .update(updates[i])
+            .eq("id", existingRowIds[i])
+
+          if (updateError) {
+            console.error('[v0] Error updating receipt row:', existingRowIds[i], updateError)
+            throw updateError
+          }
+        }
+
+        if (updates.length > existingRowIds.length) {
+          const extraRows = updates.slice(existingRowIds.length)
+          const { error: insertExtrasError } = await supabase.from("chemical_receipts").insert(extraRows)
+          if (insertExtrasError) {
+            console.error('[v0] Error inserting extra receipt rows:', insertExtrasError)
+            throw insertExtrasError
+          }
+        }
+
+        if (existingRowIds.length > updates.length) {
+          const deleteIds = existingRowIds.slice(updates.length)
+          const { error: deleteExtrasError } = await supabase
+            .from("chemical_receipts")
+            .delete()
+            .in("id", deleteIds)
+
+          if (deleteExtrasError) {
+            console.error('[v0] Error deleting removed receipt rows:', deleteExtrasError)
+            throw deleteExtrasError
+          }
+        }
+
         console.log('[v0] Saving receipt updates:', updates.map(u => ({
           chemical_id: u.chemical_id,
-          qty: u.number_of_units,
+          qty: getReceiptQuantity(u as any),
           unit_price: u.unit_price
         })))
-        const { error: insertError } = await supabase.from("chemical_receipts").insert(updates)
-        if (insertError) {
-          console.error('[v0] Error inserting updated receipts:', insertError)
-          throw insertError
-        }
         
         console.log('[v0] Receipt updated successfully with all items')
         toast.success(`Receipt updated successfully with ${activeRows.length} item${activeRows.length !== 1 ? 's' : ''}`)
         setEditingReceiptId(null)
+        setEditingReceiptRowIds([])
       } else {
         // ── INSERT new receipts ──
         const provisionalVoucher = formatTemporaryDocumentNumber('SRV')
@@ -1002,10 +1107,10 @@ setVoucherRows([emptyRow()])
           chemical_id: r.chemical_id,
           location_id: receiptLocationId,
           supplier_id: receiptSupplierId,
-          number_of_units: r.quantity,
+          ...buildReceiptQuantityColumns(r.quantity, r.unit_type),
           unit_price: r.rate,
           batch_number: provisionalBatch,
-          expiry_date: receiptExpiryDate || null,
+          expiry_date: receiptExpiryDate,
           receipt_date: transactionDate,
           notes: `Voucher: ${provisionalVoucher}. Batch: ${provisionalBatch}. Storekeeper: ${storekeeperName}.`,
           is_deactivated: false,
@@ -1098,6 +1203,7 @@ setVoucherRows([emptyRow()])
     setReceiptSupplierId(null)
     setReceiptLocationId(null)
     setReceiptStorekeeperSig("")
+    setEditingReceiptRowIds([])
     setReceiptRows([emptyRow()])
     setReceiptDate(new Date().toISOString().split("T")[0])
   }
@@ -1197,6 +1303,7 @@ setVoucherRows([emptyRow()])
       (l.name?.toLowerCase().includes('head office') && l.name?.toLowerCase().includes('store'))
     )
     setEditingReceiptId(firstReceipt.id)
+    setEditingReceiptRowIds(receiptArray.map((r) => r.id))
     setReceiptVoucherNo(firstReceipt.batch_number || "")
     setReceiptDate(firstReceipt.receipt_date || new Date().toISOString().split("T")[0])
     setReceiptBatchNumber(firstReceipt.batch_number || "")
@@ -1207,7 +1314,7 @@ setVoucherRows([emptyRow()])
     // Create rows for ALL chemicals in this receipt batch
     const allRows = receiptArray.map((receipt: ReceiptRecord) => ({
       chemical_id: receipt.chemical_id,
-      quantity: receipt.number_of_units,
+      quantity: getReceiptQuantity(receipt),
       unit_type: receipt.chemicals?.measurement_unit || "",
       rate: receipt.unit_price || 0,
       ledger_folio: "",
@@ -1492,9 +1599,13 @@ setVoucherRows([emptyRow()])
                         }
                         acc[key].items.push({
                           id: r.id,
+                          chemical_id: r.chemical_id,
                           chemical: (r.chemicals as any)?.name || `ID:${r.chemical_id}`,
                           qty: r.number_of_units,
                           unit: r.unit_type,
+                          rate: r.unit_price || 0,
+                          amount_ghs: r.total_cost || 0,
+                          current_stock: 0,
                         })
                         return acc
                       }, {})
@@ -1543,15 +1654,21 @@ setVoucherRows([emptyRow()])
                                 unit: item.unit,
                                 description: item.chemical,
                                 ledger_folio: '',
-                                rate: rateMap.get(item.chemical_id) || item.rate || 0
+                                chemical_id: item.chemical_id,
+                                rate: rateMap.get(item.chemical_id) || item.rate || 0,
+                                amount: item.amount_ghs || 0,
+                                current_stock: item.current_stock || 0,
                               }))
                               
                               const voucherData = {
                                 voucherNumber: key,
-                                department: issuances.find(r => r.id === group.id)?.department || 'N/A',
+                                department: issuances.find(r => r.id === group.id)?.department || group.toLocation || 'N/A',
                                 officer_rank: issuances.find(r => r.id === group.id)?.officer_rank || 'N/A',
-                                officer_name: issuances.find(r => r.id === group.id)?.officer_name || 'N/A',
+                                officer_name: issuances.find(r => r.id === group.id)?.officer_name || group.toLocation || 'N/A',
+                                issue_to: issuances.find(r => r.id === group.id)?.officer_name || group.toLocation || 'N/A',
                                 date_issued: group.date,
+                                station: group.toLocation || '',
+                                from_source: group.fromLocation || '',
                                 items: groupedItems,
                               }
                               const pdf = generateChemicalIssuanceVoucherPDF(voucherData)
@@ -1693,7 +1810,7 @@ setVoucherRows([emptyRow()])
                                   const supabase = createClient()
                                   const { data: freshRows, error } = await supabase
                                     .from("chemical_receipts")
-                                    .select("id, chemical_id, location_id, supplier_id, number_of_units, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name), qcc_locations:location_id(name)")
+                                    .select("id, chemical_id, location_id, supplier_id, number_of_units, total_volume, total_weight, unit_price, batch_number, expiry_date, receipt_date, notes, created_at, chemicals(name, measurement_unit), suppliers(id, name), qcc_locations:location_id(name)")
                                     .eq("batch_number", group.batch_number)
                                     .order("created_at", { ascending: true })
 
@@ -1706,12 +1823,12 @@ setVoucherRows([emptyRow()])
                                   console.log("[v0] PDF freshRows from DB:", freshRows.map((r: any) => ({
                                     id: r.id,
                                     chemical: r.chemicals?.name,
-                                    qty: r.number_of_units,
+                                    qty: getReceiptQuantity(r),
                                     unit_price: r.unit_price
                                   })))
 
                                   const allItems = freshRows.map((receipt: any) => {
-                                    const qty = Number(receipt.number_of_units) || 0
+                                    const qty = getReceiptQuantity(receipt)
                                     const rate = Number(receipt.unit_price) || 0
                                     const chemName = receipt.chemicals?.name || 'Unknown'
                                     return {
@@ -1895,7 +2012,7 @@ setVoucherRows([emptyRow()])
       {/* ══════════════════════════��═════════════════════════
           STORE ISSUE VOUCHER DIALOG (QCC SL No. / Store Form 4)
           ════════════════��═════════════════════���═���═══════════ */}
-      <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) setIssueDialogExpanded(false) }}>
+      <Dialog open={showIssueDialog} onOpenChange={(v) => { setShowIssueDialog(v); if (!v) { setIssueDialogExpanded(false); resetIssueForm() } }}>
         <DialogContent
           className={`transition-all duration-300 max-h-[95vh] overflow-y-auto ${
             issueDialogExpanded 
@@ -2277,8 +2394,8 @@ setVoucherRows([emptyRow()])
                 />
               </div>
               <div>
-                <Label className="text-xs font-semibold uppercase tracking-wide">Expiry Date</Label>
-                <Input type="date" value={receiptExpiryDate} onChange={(e) => setReceiptExpiryDate(e.target.value)} className="mt-1" />
+                <Label className="text-xs font-semibold uppercase tracking-wide">Expiry Date *</Label>
+                <Input type="date" value={receiptExpiryDate} onChange={(e) => setReceiptExpiryDate(e.target.value)} className="mt-1" required />
               </div>
             </div>
 
@@ -2339,8 +2456,8 @@ setVoucherRows([emptyRow()])
                     {receiptRows.map((row, i) => (
                       <tr key={i} className="border-t">
                         <td className="p-1">
-                          <Input type="number" min="0" value={row.quantity || ""} placeholder="0"
-                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "quantity", Number(e.target.value))}
+                          <Input type="number" min="0" step="0.01" value={row.quantity || ""} placeholder="0"
+                            onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "quantity", Number.parseFloat(e.target.value || "0"))}
                             className="h-8 text-xs text-center" />
                         </td>
                         <td className="p-1">

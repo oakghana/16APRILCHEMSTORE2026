@@ -20,6 +20,7 @@ const INSPECTOR_ROLE_TO_DEPARTMENT: Record<string, string> = {
   "procurement inspector": "Procurement",
   "security inspector": "Security",
   "security manager": "Security",
+  "security role": "Security",
   "user department inspector": "User Department",
 }
 

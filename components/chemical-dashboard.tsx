@@ -224,8 +224,9 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isAuditInspectorRole = roleName === "Audit Inspector"
   const isProcurementInspectorRole = roleName === "Procurement Inspector"
   const isSecurityInspectorRole = roleName === "Security Inspector"
+  const isSecurityRole = roleName === "Security Role"
   const isUserDepartmentInspectorRole = roleName === "User Department Inspector"
-  const isAnyBatchInspectorRole = isAuditInspectorRole || isProcurementInspectorRole || isSecurityInspectorRole || isUserDepartmentInspectorRole
+  const isAnyBatchInspectorRole = isAuditInspectorRole || isProcurementInspectorRole || isSecurityInspectorRole || isSecurityRole || isUserDepartmentInspectorRole
   const isResearchStaffRole = roleName === "Research Staff" || roleName.toLowerCase().includes("research")
   const isHeadOfficeStaffRole = roleName === "Head Office Staff"
   const isRegionalStaffRole = roleName === "Regional Staff"
@@ -429,6 +430,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     isAuditInspectorRole,
     isProcurementInspectorRole,
     isSecurityInspectorRole,
+    isSecurityRole,
     isUserDepartmentInspectorRole,
     isAnyBatchInspectorRole,
     isResearchStaffRole,

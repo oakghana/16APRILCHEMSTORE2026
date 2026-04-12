@@ -43,6 +43,7 @@ CREATE POLICY "Allow authenticated users to read tally cards"
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Allow head office staff to create tally cards" ON tally_cards;
 CREATE POLICY "Allow head office staff to create tally cards"
   ON tally_cards FOR INSERT
   TO authenticated
@@ -50,16 +51,49 @@ CREATE POLICY "Allow head office staff to create tally cards"
     EXISTS (
       SELECT 1 FROM qcc_users qu
       JOIN user_roles ur ON qu.role_id = ur.id
-      WHERE qu.id = (SELECT id FROM qcc_users WHERE email = current_user)
-      AND ur.name = 'Head Office Central Stores Keeper'
+      WHERE qu.id = created_by
+      AND ur.name IN (
+        'Admin',
+        'Head Office Central Stores Keeper',
+        'Regional Store Keeper',
+        'District Store Keeper',
+        'District Officer'
+      )
     )
   );
 
+DROP POLICY IF EXISTS "Allow card creator to update tally cards" ON tally_cards;
 CREATE POLICY "Allow card creator to update tally cards"
   ON tally_cards FOR UPDATE
   TO authenticated
-  USING (created_by = (SELECT id FROM qcc_users WHERE email = current_user))
-  WITH CHECK (created_by = (SELECT id FROM qcc_users WHERE email = current_user));
+  USING (
+    EXISTS (
+      SELECT 1 FROM qcc_users qu
+      JOIN user_roles ur ON qu.role_id = ur.id
+      WHERE qu.id = tally_cards.created_by
+      AND ur.name IN (
+        'Admin',
+        'Head Office Central Stores Keeper',
+        'Regional Store Keeper',
+        'District Store Keeper',
+        'District Officer'
+      )
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM qcc_users qu
+      JOIN user_roles ur ON qu.role_id = ur.id
+      WHERE qu.id = created_by
+      AND ur.name IN (
+        'Admin',
+        'Head Office Central Stores Keeper',
+        'Regional Store Keeper',
+        'District Store Keeper',
+        'District Officer'
+      )
+    )
+  );
 
 -- Add row level security policies for tally_entries
 ALTER TABLE tally_entries ENABLE ROW LEVEL SECURITY;
@@ -69,6 +103,7 @@ CREATE POLICY "Allow authenticated users to read tally entries"
   TO authenticated
   USING (true);
 
+DROP POLICY IF EXISTS "Allow head office staff to create tally entries" ON tally_entries;
 CREATE POLICY "Allow head office staff to create tally entries"
   ON tally_entries FOR INSERT
   TO authenticated
@@ -76,7 +111,13 @@ CREATE POLICY "Allow head office staff to create tally entries"
     EXISTS (
       SELECT 1 FROM qcc_users qu
       JOIN user_roles ur ON qu.role_id = ur.id
-      WHERE qu.id = (SELECT id FROM qcc_users WHERE email = current_user)
-      AND ur.name IN ('Head Office Central Stores Keeper', 'Regional Store Keeper')
+      WHERE qu.id = recorded_by
+      AND ur.name IN (
+        'Admin',
+        'Head Office Central Stores Keeper',
+        'Regional Store Keeper',
+        'District Store Keeper',
+        'District Officer'
+      )
     )
   );

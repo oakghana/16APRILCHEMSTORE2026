@@ -533,7 +533,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   pdf.text('DEPARTMENT', PAGE_WIDTH / 2, y, { align: 'center' })
   drawDottedLine(pdf, PAGE_WIDTH / 2 + 22, y, PAGE_WIDTH - MARGIN, y)
   // Enhanced fallbacks for department
-  const dept = data.department || data.dept || data.department_name || ''
+  const dept = data.department || data.dept || data.department_name || data.location || data.station || ''
   if (dept) {
     pdf.text(dept.toString().substring(0, 40), PAGE_WIDTH / 2 + 24, y - 1)
   }
@@ -544,7 +544,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   drawDottedLine(pdf, MARGIN + 15, y, PAGE_WIDTH / 2 - 10, y)
   pdf.text('in accordance with', PAGE_WIDTH / 2 - 8, y)
   // Enhanced fallbacks for issue_to
-  const issueTo = data.issue_to || data.officer_name || data.issueTo || data.issued_to || ''
+  const issueTo = data.issue_to || data.officer_name || data.issueTo || data.issued_to || data.receiver_name || data.station || ''
   if (issueTo) {
     pdf.text(issueTo.toString().substring(0, 40), MARGIN + 17, y - 1)
   }
@@ -628,9 +628,9 @@ export function generateStoreIssueVoucherPDF(data: any) {
     // Fill in data if item exists
     if (item) {
       // Support both field naming conventions from different call sites
-      const quantity = Number(item.qty_issued ?? item.quantity ?? item.quantity_figures ?? 0)
+      const quantity = Number(item.qty_issued ?? item.qty_approved ?? item.quantity ?? item.quantity_figures ?? 0)
       const unit = item.unit || item.measurement_unit || ''
-      const description = item.article || item.description || item.chemical_name || ''
+      const description = item.article || item.description || item.chemical_name || item.chemical?.name || ''
       const rate = Number(item.rate_ghc ?? item.rate ?? item.unit_price ?? item.preparation_rate ?? 0)
       const currentStock = Number(item.current_stock ?? item.stock_on_hand ?? 0)
       const stockAfterIssue = Number(item.stock_after_issuance ?? Math.max(0, currentStock - quantity))
@@ -642,7 +642,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
       const rateFormatted2 = typeof rate === 'number' && !isNaN(rate) ? rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'
       pdf.text(rateFormatted2, colStarts[3] + 2, y + 5)
       
-      const amount = quantity * rate
+      const amount = Number(item.amount ?? item.amount_ghs ?? ((Number(item.amt_ghc || 0) + Number(item.amt_gp || 0) / 100)) ?? (quantity * rate))
       const cedis = Math.floor(amount)
       const pesewas = Math.round((amount - cedis) * 100)
       // Amount GHS - formatted as number (GHS symbol shown in header)
@@ -667,9 +667,9 @@ export function generateStoreIssueVoucherPDF(data: any) {
     
     // Sum all amounts — support both rate_ghc and rate field names
     data.items.forEach((item: any) => {
-      const quantity = Number(item.qty_issued ?? item.quantity ?? item.quantity_figures ?? 0)
+      const quantity = Number(item.qty_issued ?? item.qty_approved ?? item.quantity ?? item.quantity_figures ?? 0)
       const rate = Number(item.rate_ghc ?? item.rate ?? item.unit_price ?? item.preparation_rate ?? 0)
-      const amount = quantity * rate
+      const amount = Number(item.amount ?? item.amount_ghs ?? ((Number(item.amt_ghc || 0) + Number(item.amt_gp || 0) / 100)) ?? (quantity * rate))
       subtotalCedis += Math.floor(amount)
       subtotalPesewas += Math.round((amount - Math.floor(amount)) * 100)
     })

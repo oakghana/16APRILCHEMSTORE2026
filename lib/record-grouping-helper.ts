@@ -94,9 +94,10 @@ export async function groupReceiptsByBatch(
     }
 
     const group = grouped.get(batchKey)!
+    const quantity = Number(receipt.number_of_units ?? receipt.total_volume ?? receipt.total_weight ?? 0)
     group.item_count += 1
-    group.total_quantity += receipt.number_of_units || 0
-    group.total_value += (receipt.unit_price || 0) * (receipt.number_of_units || 0)
+    group.total_quantity += quantity
+    group.total_value += (receipt.unit_price || 0) * quantity
     // Add each chemical name to the list (avoid duplicates)
     if (!group.chemical_names.includes(thisChemName)) {
       group.chemical_names.push(thisChemName)
