@@ -673,14 +673,44 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         ...sivRecords,
       ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
-      console.log('[v0] Total issuances to display:', allIssuances.length, allIssuances)
-      setIssuances(allIssuances)
+      const isRegionalStoreKeeperUser = userRole === "Regional Store Keeper" || userRole === "Regional Storekeeper"
+      let scopedIssuances = allIssuances
+
+      if (isRegionalStoreKeeperUser) {
+        if (!userLocationId) {
+          scopedIssuances = []
+        } else {
+          const userLocationName = String(
+            locations.find((loc) => Number(loc.id) === Number(userLocationId))?.name || ''
+          ).trim().toLowerCase()
+
+          scopedIssuances = allIssuances.filter((row: any) => {
+            const fromLocationId = Number(row?.from_location_id || 0)
+            const toLocationId = Number(row?.to_location_id || 0)
+            const fromLocationName = String(row?.from_qcc_locations?.name || '').trim().toLowerCase()
+            const toLocationName = String(row?.to_qcc_locations?.name || '').trim().toLowerCase()
+
+            if (fromLocationId === Number(userLocationId) || toLocationId === Number(userLocationId)) {
+              return true
+            }
+
+            if (userLocationName) {
+              return fromLocationName.includes(userLocationName) || toLocationName.includes(userLocationName)
+            }
+
+            return false
+          })
+        }
+      }
+
+      console.log('[v0] Total issuances to display:', scopedIssuances.length, scopedIssuances)
+      setIssuances(scopedIssuances)
       setReceipts((receiptRes.data as ReceiptRecord[]) ?? [])
       setMaterialReturns((returnRes.data as MaterialReturnRecord[]) ?? [])
     } finally {
       setLoading(false)
     }
-  }, [userLocationId, userRole])
+  }, [locations, userLocationId, userRole])
 
   useEffect(() => {
     loadReferenceData()
