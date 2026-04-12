@@ -102,6 +102,24 @@ export async function GET(req: NextRequest) {
     else if (allowedLocationIds) staffIssuancesQuery = staffIssuancesQuery.in('from_location_id', allowedLocationIds)
     if (chemicalFilter) staffIssuancesQuery = staffIssuancesQuery.eq('chemical_id', parseInt(chemicalFilter))
 
+    // ── Query 3b: Legacy/primary issuances from chemical_issuances ───────────
+    let legacyIssuancesQuery = supabase
+      .from('chemical_issuances')
+      .select(`
+        id, issuance_date, waybill_number, requisition_number,
+        chemical_id, number_of_units, unit_type, unit_price, total_cost,
+        from_location_id, to_location_id, issued_by, issued_to,
+        confirmed, authorization_status, purpose,
+        chemicals(id, name, measurement_unit)
+      `)
+      .gte('issuance_date', startDateStr)
+      .eq('is_deactivated', false)
+      .order('issuance_date', { ascending: false })
+
+    if (location) legacyIssuancesQuery = legacyIssuancesQuery.eq('from_location_id', parseInt(location))
+    else if (allowedLocationIds) legacyIssuancesQuery = legacyIssuancesQuery.in('from_location_id', allowedLocationIds)
+    if (chemicalFilter) legacyIssuancesQuery = legacyIssuancesQuery.eq('chemical_id', parseInt(chemicalFilter))
+
     // ── Query 4: Current Stock Levels ─────────────────────────────────────────
     let stockQuery = supabase
       .from('chemical_stock')
@@ -141,6 +159,7 @@ export async function GET(req: NextRequest) {
       { data: receipts, error: receiptsError },
       { data: vouchers, error: vouchersError },
       { data: staffIssuances, error: staffIssuancesError },
+      { data: legacyIssuances, error: legacyIssuancesError },
       { data: stockLevels, error: stockError },
       { data: allLocations },
       { data: allChemicals },
@@ -149,6 +168,7 @@ export async function GET(req: NextRequest) {
       receiptsQuery,
       vouchersQuery,
       staffIssuancesQuery,
+      legacyIssuancesQuery,
       stockQuery,
       locationsQuery,
       chemicalsQuery,
@@ -156,11 +176,12 @@ export async function GET(req: NextRequest) {
     ])
 
     const issuanceActorIds = Array.from(new Set((staffIssuances || []).flatMap((row: any) => [Number(row.issued_by_user_id || 0), Number(row.issued_to_staff_id || 0)]).filter(Boolean)))
+    const legacyIssuanceActorIds = Array.from(new Set((legacyIssuances || []).flatMap((row: any) => [Number(row.issued_by || 0), Number(row.issued_to || 0)]).filter(Boolean)))
     const receiptActorIds = Array.from(new Set((receipts || []).map((row: any) => Number(row.received_by || 0)).filter(Boolean)))
     const voucherActorIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.issued_by || 0)).filter(Boolean)))
     const requisitionIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.requisition_id || 0)).filter(Boolean)))
 
-    const actorIds = Array.from(new Set([...issuanceActorIds, ...receiptActorIds, ...voucherActorIds]))
+    const actorIds = Array.from(new Set([...issuanceActorIds, ...legacyIssuanceActorIds, ...receiptActorIds, ...voucherActorIds]))
 
     const actorNameById = new Map<number, string>()
     if (actorIds.length > 0) {
@@ -201,6 +222,7 @@ export async function GET(req: NextRequest) {
     if (receiptsError) console.error('[analytics] Receipts error:', receiptsError.message)
     if (vouchersError) console.error('[analytics] Vouchers error:', vouchersError.message)
     if (staffIssuancesError) console.error('[analytics] Staff issuances error:', staffIssuancesError.message)
+    if (legacyIssuancesError) console.error('[analytics] Chemical issuances error:', legacyIssuancesError.message)
     if (stockError) console.error('[analytics] Stock error:', stockError.message)
 
     const prepRatesByChemical = new Map<number, { preparation_rate: number; rate_unit: string | null }>()
@@ -324,12 +346,45 @@ export async function GET(req: NextRequest) {
       })
     }
 
+    for (const ci of (legacyIssuances || [])) {
+      const fromLocName = locNameMap.get(ci.from_location_id) || `Location #${ci.from_location_id}`
+      const toLocName = locNameMap.get(ci.to_location_id) || `Location #${ci.to_location_id}`
+      const recipientName = actorNameById.get(Number(ci.issued_to || 0)) || toLocName
+      const unitRate = Number(ci.unit_price || 0)
+      const qty = Number(ci.number_of_units || 0)
+      const amount = Number(ci.total_cost || qty * unitRate)
+
+      transactions.push({
+        id: `legacy-issuance-${ci.id}`,
+        type: 'ISSUANCE',
+        date: ci.issuance_date,
+        chemical: (ci.chemicals as any)?.name || 'Unknown Chemical',
+        chemicalId: ci.chemical_id,
+        quantity: qty,
+        unit: ci.unit_type || (ci.chemicals as any)?.measurement_unit || 'units',
+        rate: unitRate,
+        amount,
+        sivNumber: ci.waybill_number || ci.requisition_number,
+        issuedBy: actorNameById.get(Number(ci.issued_by || 0)) || 'Unknown User',
+        recipientName,
+        fromLocation: fromLocName,
+        fromLocationId: ci.from_location_id,
+        toStation: toLocName,
+        status: ci.confirmed ? 'COMPLETED' : 'PENDING',
+        description: `Issued ${qty} ${ci.unit_type || 'units'} of ${(ci.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${recipientName}`,
+      })
+    }
+
     // Fallback: include voucher-driven issuances that may not have staff_issuances rows.
     const issuanceSivSet = new Set(
       (staffIssuances || [])
         .map((si: any) => String(si.siv_number || '').trim())
         .filter(Boolean)
     )
+    for (const ci of (legacyIssuances || [])) {
+      const ref = String((ci as any).waybill_number || (ci as any).requisition_number || '').trim()
+      if (ref) issuanceSivSet.add(ref)
+    }
 
     const voucherOnlyRows = (vouchers || []).filter((v: any) => {
       const voucherNumber = String(v.voucher_number || '').trim()
@@ -484,6 +539,63 @@ export async function GET(req: NextRequest) {
       addToUnitMap(issuedByUnit, issuance.measurement_unit, issuance.quantity_issued)
     }
 
+    for (const issuance of (legacyIssuances || [])) {
+      addToUnitMap(
+        issuedByUnit,
+        issuance.unit_type || (issuance.chemicals as any)?.measurement_unit,
+        issuance.number_of_units
+      )
+    }
+
+    const mergedVoucherMap = new Map<string, any>()
+    for (const v of (vouchers || [])) {
+      const key = String(v.voucher_number || `SIV-${v.id}`)
+      mergedVoucherMap.set(key, {
+        id: v.id,
+        voucherNumber: v.voucher_number,
+        issuedAt: v.issued_at,
+        issueTo: v.issue_to,
+        station: v.station,
+        department: v.department,
+        locationId: v.location_id,
+        locationName: locNameMap.get(v.location_id) || v.issue_to || v.station || 'Unknown',
+        totalAmountGhc: Number(v.total_amount_ghc || 0),
+        issuedBy: (v.issuer as any)?.full_name,
+        requisitionId: v.requisition_id,
+        stockDeducted: Boolean(v.stock_deducted),
+      })
+    }
+
+    for (const ci of (legacyIssuances || [])) {
+      const key = String((ci as any).waybill_number || (ci as any).requisition_number || `LEG-${(ci as any).id}`).trim()
+      if (!key) continue
+      const existing = mergedVoucherMap.get(key)
+      if (existing) {
+        existing.totalAmountGhc = Number(existing.totalAmountGhc || 0) + Number((ci as any).total_cost || 0)
+        existing.stockDeducted = Boolean(existing.stockDeducted || (ci as any).confirmed)
+        continue
+      }
+
+      mergedVoucherMap.set(key, {
+        id: `legacy-${(ci as any).id}`,
+        voucherNumber: (ci as any).waybill_number || (ci as any).requisition_number || key,
+        issuedAt: (ci as any).issuance_date,
+        issueTo: actorNameById.get(Number((ci as any).issued_to || 0)) || locNameMap.get((ci as any).to_location_id) || 'Unknown',
+        station: locNameMap.get((ci as any).to_location_id) || 'Unknown',
+        department: (ci as any).purpose || '',
+        locationId: (ci as any).from_location_id,
+        locationName: locNameMap.get((ci as any).from_location_id) || 'Unknown',
+        totalAmountGhc: Number((ci as any).total_cost || 0),
+        issuedBy: actorNameById.get(Number((ci as any).issued_by || 0)) || 'Unknown User',
+        requisitionId: null,
+        stockDeducted: Boolean((ci as any).confirmed),
+      })
+    }
+
+    const mergedVouchers = Array.from(mergedVoucherMap.values()).sort(
+      (a, b) => new Date(b.issuedAt).getTime() - new Date(a.issuedAt).getTime()
+    )
+
     // Reconcile period movement per unit: opening + received - issued = closing(current)
     const openingStockByUnit: Record<string, number> = {}
     const closingStockByUnit: Record<string, number> = { ...currentStockByUnit }
@@ -506,19 +618,19 @@ export async function GET(req: NextRequest) {
     // ── SIV Allocation Summary ────────────────────────────────────────────────
     // Group vouchers by destination for allocation chart
     const allocationsByDest: Record<string, { count: number; total_amount: number; vouchers: any[] }> = {}
-    for (const v of (vouchers || [])) {
-      const dest = v.issue_to || v.station || locNameMap.get(v.location_id) || 'Unknown'
+    for (const v of mergedVouchers) {
+      const dest = v.issueTo || v.station || v.locationName || 'Unknown'
       if (!allocationsByDest[dest]) allocationsByDest[dest] = { count: 0, total_amount: 0, vouchers: [] }
       allocationsByDest[dest].count++
-      allocationsByDest[dest].total_amount += v.total_amount_ghc || 0
+      allocationsByDest[dest].total_amount += v.totalAmountGhc || 0
       allocationsByDest[dest].vouchers.push({
         id: v.id,
-        voucherNumber: v.voucher_number,
-        issuedAt: v.issued_at,
+        voucherNumber: v.voucherNumber,
+        issuedAt: v.issuedAt,
         department: v.department,
-        issuedBy: (v.issuer as any)?.full_name,
-        amount: v.total_amount_ghc,
-        stockDeducted: v.stock_deducted,
+        issuedBy: v.issuedBy,
+        amount: v.totalAmountGhc,
+        stockDeducted: v.stockDeducted,
       })
     }
 
@@ -592,6 +704,13 @@ export async function GET(req: NextRequest) {
     for (const si of (staffIssuances || [])) {
       const dest = si.issue_to_station || 'Unknown'
       issuancesByDestination[dest] = (issuancesByDestination[dest] || 0) + (si.quantity_issued || 0)
+    }
+    for (const ci of (legacyIssuances || [])) {
+      const dest =
+        actorNameById.get(Number((ci as any).issued_to || 0)) ||
+        locNameMap.get(Number((ci as any).to_location_id || 0)) ||
+        'Unknown'
+      issuancesByDestination[dest] = (issuancesByDestination[dest] || 0) + Number((ci as any).number_of_units || 0)
     }
 
     const startOfWeek = (date: Date) => {
@@ -704,20 +823,7 @@ export async function GET(req: NextRequest) {
       success: true,
       data: {
         transactions,
-        vouchers: (vouchers || []).map(v => ({
-          id: v.id,
-          voucherNumber: v.voucher_number,
-          issuedAt: v.issued_at,
-          issueTo: v.issue_to,
-          station: v.station,
-          department: v.department,
-          locationId: v.location_id,
-          locationName: locNameMap.get(v.location_id) || v.issue_to || v.station || 'Unknown',
-          totalAmountGhc: v.total_amount_ghc,
-          issuedBy: (v.issuer as any)?.full_name,
-          requisitionId: v.requisition_id,
-          stockDeducted: v.stock_deducted,
-        })),
+        vouchers: mergedVouchers,
         summary: {
           totalReceived,
           totalIssuances: totalIssued,
@@ -729,15 +835,16 @@ export async function GET(req: NextRequest) {
           receivedByUnit,
           issuedByUnit,
           closingStockByUnit,
-          totalVouchers: (vouchers || []).length,
+          totalVouchers: mergedVouchers.length,
           uniqueChemicals: new Set([
             ...(receipts || []).map(r => r.chemical_id),
             ...(staffIssuances || []).map(si => si.chemical_id),
+            ...(legacyIssuances || []).map(ci => ci.chemical_id),
           ].filter(Boolean)).size,
           transactionCount: transactions.length,
           receiptCount: (receipts || []).length,
-          issuanceCount: (staffIssuances || []).length,
-          voucherCount: (vouchers || []).length,
+          issuanceCount: transactions.filter((row) => row.type === 'ISSUANCE').length,
+          voucherCount: mergedVouchers.length,
           dateRange: {
             from: startDateStr,
             to: new Date().toISOString().split('T')[0],
