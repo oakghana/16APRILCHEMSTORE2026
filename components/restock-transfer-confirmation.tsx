@@ -137,6 +137,7 @@ export function RestockTransferConfirmation() {
         body: JSON.stringify({
           restockRequestId: selectedTransfer.id,
           confirmedQuantity: qty,
+          confirmedByUserId: user?.id,
         }),
       })
 

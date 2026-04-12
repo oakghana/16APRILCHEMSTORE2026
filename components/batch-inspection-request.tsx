@@ -93,9 +93,76 @@ export function BatchInspectionRequest() {
       const { data: receipts, error: receiptsError } = await receiptQuery
       if (receiptsError) throw receiptsError
 
-      // Filter to only receipts with stock > 0
-      const eligible = (receipts || [])
+      const availableReceipts = (receipts || [])
         .filter((row: any) => Number(row.number_of_units || 0) > 0)
+
+      if (availableReceipts.length === 0) {
+        setBatches([])
+        return
+      }
+
+      const candidateBatchNumbers = availableReceipts
+        .map((row: any) => String(row.batch_number || `RECEIPT-${row.id}`).trim())
+        .filter(Boolean)
+
+      const blockedBatchNumbers = new Set<string>()
+
+      if (candidateBatchNumbers.length > 0) {
+        const { data: inspectionBatchRows, error: inspectionBatchError } = await supabase
+          .from('inspection_batches')
+          .select('batch_number, inspection_id')
+          .in('batch_number', candidateBatchNumbers)
+
+        if (inspectionBatchError) throw inspectionBatchError
+
+        const inspectionIds = Array.from(new Set((inspectionBatchRows || [])
+          .map((row: any) => row.inspection_id)
+          .filter(Boolean)))
+
+        const activeInspectionIds = new Set<any>()
+        if (inspectionIds.length > 0) {
+          const { data: inspectionRequests, error: requestError } = await supabase
+            .from('inspection_requests')
+            .select('id, status')
+            .in('id', inspectionIds)
+
+          if (requestError) throw requestError
+
+          ;(inspectionRequests || []).forEach((request: any) => {
+            const status = normalizeStatus(request?.status)
+            if (status === 'pending' || status === 'scheduled' || status === 'completed') {
+              activeInspectionIds.add(request.id)
+            }
+          })
+        }
+
+        ;(inspectionBatchRows || []).forEach((row: any) => {
+          if (activeInspectionIds.has(row.inspection_id) && row.batch_number) {
+            blockedBatchNumbers.add(String(row.batch_number).trim())
+          }
+        })
+
+        const { data: legacyInspections, error: legacyError } = await supabase
+          .from('chemical_batch_inspections')
+          .select('batch_number, inspection_status')
+          .in('batch_number', candidateBatchNumbers)
+
+        if (legacyError && (legacyError.message || legacyError.code)) {
+          console.warn('[v0] Legacy inspection batch lookup skipped:', legacyError.message || legacyError.code)
+        }
+
+        ;(legacyInspections || []).forEach((row: any) => {
+          const status = normalizeStatus(row?.inspection_status)
+          if ((status === 'pending' || status === 'scheduled' || status === 'completed') && row.batch_number) {
+            blockedBatchNumbers.add(String(row.batch_number).trim())
+          }
+        })
+      }
+
+      const eligible = availableReceipts.filter((row: any) => {
+        const batchNumber = String(row.batch_number || `RECEIPT-${row.id}`).trim()
+        return !blockedBatchNumbers.has(batchNumber)
+      })
 
       setBatches(eligible)
     } catch (err) {
@@ -143,7 +210,9 @@ export function BatchInspectionRequest() {
       .limit(100)
 
     if (error) {
-      console.error('[v0] Legacy inspection fallback error:', error)
+      if (error.message || error.code) {
+        console.warn('[v0] Legacy inspection fallback skipped:', error.message || error.code)
+      }
       return []
     }
 

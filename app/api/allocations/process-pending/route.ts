@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
+import { isAdminRole, isCentralKeeperRole, isHeadOfficeExecutiveRole } from '@/lib/role-utils'
 
 /**
  * Batch process all pending allocations and deduct their stocks
@@ -7,10 +8,38 @@ import { NextRequest, NextResponse } from 'next/server'
  */
 export async function POST(req: NextRequest) {
   try {
+    const body = await req.json().catch(() => ({}))
+    const adminUserId = Number(body?.adminUserId)
+
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
+
+    if (!adminUserId) {
+      return NextResponse.json({ error: 'adminUserId is required' }, { status: 400 })
+    }
+
+    const { data: actor, error: actorError } = await supabase
+      .from('qcc_users')
+      .select('id, status, is_deactivated, user_roles(name)')
+      .eq('id', adminUserId)
+      .maybeSingle()
+
+    if (actorError || !actor) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    const actorInactive = actor.is_deactivated === true || actor.status === 'inactive' || actor.status === 'deactivated'
+    if (actorInactive) {
+      return NextResponse.json({ error: 'Account is deactivated' }, { status: 403 })
+    }
+
+    const actorRoleName = String((actor.user_roles as any)?.name || '')
+    const canProcess = isAdminRole(actorRoleName) || isCentralKeeperRole(actorRoleName) || isHeadOfficeExecutiveRole(actorRoleName)
+    if (!canProcess) {
+      return NextResponse.json({ error: 'Not authorized to process pending allocations' }, { status: 403 })
+    }
 
     console.log('[v0] Processing pending allocation stock deductions')
 
@@ -43,10 +72,7 @@ export async function POST(req: NextRequest) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               allocation_id: allocation.id,
-              location_id: allocation.to_location_id,
-              chemical_id: allocation.chemical_id,
-              quantity_allocated: allocation.quantity_allocated,
-              status: 'confirmed',
+              processedByUserId: adminUserId,
             }),
           }
         )

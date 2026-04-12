@@ -158,6 +158,8 @@ export async function GET(req: NextRequest) {
     const issuanceActorIds = Array.from(new Set((staffIssuances || []).flatMap((row: any) => [Number(row.issued_by_user_id || 0), Number(row.issued_to_staff_id || 0)]).filter(Boolean)))
     const receiptActorIds = Array.from(new Set((receipts || []).map((row: any) => Number(row.received_by || 0)).filter(Boolean)))
     const voucherActorIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.issued_by || 0)).filter(Boolean)))
+    const requisitionIds = Array.from(new Set((vouchers || []).map((row: any) => Number(row.requisition_id || 0)).filter(Boolean)))
+
     const actorIds = Array.from(new Set([...issuanceActorIds, ...receiptActorIds, ...voucherActorIds]))
 
     const actorNameById = new Map<number, string>()
@@ -171,6 +173,28 @@ export async function GET(req: NextRequest) {
         const id = Number((row as any).id || 0)
         if (!id) continue
         actorNameById.set(id, String((row as any).full_name || (row as any).email || `User #${id}`))
+      }
+    }
+
+    const requisitionById = new Map<number, any>()
+    if (requisitionIds.length > 0) {
+      const { data: requisitions } = await supabase
+        .from('chemical_requisitions')
+        .select(`
+          id,
+          officer_name,
+          requested_by,
+          department,
+          requisition_items(
+            chemical_id,
+            quantity_figures,
+            chemical:chemicals(id, name, measurement_unit)
+          )
+        `)
+        .in('id', requisitionIds)
+
+      for (const req of requisitions || []) {
+        requisitionById.set(Number((req as any).id || 0), req)
       }
     }
 
@@ -347,13 +371,37 @@ export async function GET(req: NextRequest) {
       for (const v of voucherOnlyRows) {
         const fromLocName = locNameMap.get(v.location_id) || v.station || `Location #${v.location_id}`
         const issuedByName = (v.issuer as any)?.full_name || actorNameById.get(Number(v.issued_by || 0)) || 'Unknown User'
-        const vItems = itemsByVoucherId.get(Number(v.id)) || []
+        const requisition = requisitionById.get(Number(v.requisition_id || 0))
+        const requisitionItems = Array.isArray(requisition?.requisition_items) ? requisition.requisition_items : []
+        const fallbackRecipientName =
+          String(v.issue_to || '').trim() ||
+          String(requisition?.officer_name || '').trim() ||
+          actorNameById.get(Number(requisition?.requested_by || 0)) ||
+          v.station ||
+          null
+
+        const fallbackItems = requisitionItems
+          .map((item: any, index: number) => ({
+            id: `req-${v.id}-${index}`,
+            chemical_id: item.chemical_id,
+            qty_issued: Number(item.quantity_figures || 0),
+            unit: (item.chemical as any)?.measurement_unit || 'units',
+            rate_ghc: 0,
+            amt_ghc: 0,
+            amt_gp: 0,
+            chemicals: item.chemical,
+          }))
+          .filter((item: any) => item.chemical_id && item.qty_issued > 0)
+
+        const vItems = (itemsByVoucherId.get(Number(v.id)) || []).length > 0
+          ? (itemsByVoucherId.get(Number(v.id)) || [])
+          : fallbackItems
 
         if (vItems.length > 0) {
           for (const item of vItems) {
             const amountWhole = Number(item.amt_ghc || 0)
             const amountFraction = Number(item.amt_gp || 0) / 100
-            const amount = Number((amountWhole + amountFraction).toFixed(2))
+            const amount = Number((amountWhole + amountFraction).toFixed(2)) || Number(v.total_amount_ghc || 0)
             const unitRate = Number(item.rate_ghc || 0)
             const qtyIssued = Number(item.qty_issued || 0)
             const chemicalName = (item.chemicals as any)?.name || 'Unknown Chemical'
@@ -371,33 +419,34 @@ export async function GET(req: NextRequest) {
               amount,
               sivNumber: v.voucher_number,
               issuedBy: issuedByName,
-              recipientName: v.issue_to || null,
+              recipientName: fallbackRecipientName,
               fromLocation: fromLocName,
               fromLocationId: v.location_id,
-              toStation: v.issue_to || v.station || 'Unknown Destination',
+              toStation: fallbackRecipientName || v.station || 'Unknown Destination',
               status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
-              description: `Issued ${qtyIssued} ${measurementUnit} of ${chemicalName} from ${fromLocName} to ${v.issue_to || 'destination'} (voucher ${v.voucher_number})`,
+              description: `Issued ${qtyIssued} ${measurementUnit} of ${chemicalName} from ${fromLocName} to ${fallbackRecipientName || 'destination'} (voucher ${v.voucher_number})`,
             })
           }
         } else {
+          const totalFallbackQty = requisitionItems.reduce((sum: number, item: any) => sum + Number(item.quantity_figures || 0), 0)
           transactions.push({
             id: `voucher-${v.id}`,
             type: 'ISSUANCE',
             date: v.issued_at,
             chemical: 'Voucher issuance',
             chemicalId: null,
-            quantity: 0,
+            quantity: totalFallbackQty,
             unit: 'units',
             rate: 0,
             amount: Number(v.total_amount_ghc || 0),
             sivNumber: v.voucher_number,
             issuedBy: issuedByName,
-            recipientName: v.issue_to || null,
+            recipientName: fallbackRecipientName,
             fromLocation: fromLocName,
             fromLocationId: v.location_id,
-            toStation: v.issue_to || v.station || 'Unknown Destination',
+            toStation: fallbackRecipientName || v.station || 'Unknown Destination',
             status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
-            description: `Issued via voucher ${v.voucher_number} from ${fromLocName} to ${v.issue_to || 'destination'}`,
+            description: `Issued via voucher ${v.voucher_number} from ${fromLocName} to ${fallbackRecipientName || 'destination'}`,
           })
         }
       }
@@ -408,7 +457,9 @@ export async function GET(req: NextRequest) {
 
     // ── Summary Stats ─────────────────────────────────────────────────────────
     const totalReceived = (receipts || []).reduce((s, r) => s + (r.number_of_units || 0), 0)
-    const totalIssued = (staffIssuances || []).reduce((s, si) => s + (si.quantity_issued || 0), 0)
+    const totalIssued = transactions
+      .filter((row) => row.type === 'ISSUANCE')
+      .reduce((sum, row) => sum + Number(row.quantity || 0), 0)
     const currentStock = (stockLevels || []).reduce((s, st) => s + (st.current_stock || 0), 0)
     const reservedStock = (stockLevels || []).reduce((s, st) => s + (st.reserved_stock || 0), 0)
 

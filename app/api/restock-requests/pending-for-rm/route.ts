@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { isAdminRole, isRegionalManagerRole } from '@/lib/role-utils'
 
 function getSupabaseAdmin() {
   return createClient(
@@ -13,8 +14,30 @@ export async function POST(req: Request) {
   try {
     const { userId } = await req.json()
 
-    if (!userId) {
+    const actingUserId = Number(userId)
+
+    if (!actingUserId) {
       return NextResponse.json({ error: 'User ID required' }, { status: 400 })
+    }
+
+    const { data: actor, error: actorError } = await supabaseAdmin
+      .from('qcc_users')
+      .select('id, status, is_deactivated, region_id, user_roles(name)')
+      .eq('id', actingUserId)
+      .maybeSingle()
+
+    if (actorError || !actor) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    const actorInactive = actor.is_deactivated === true || actor.status === 'inactive' || actor.status === 'deactivated'
+    if (actorInactive) {
+      return NextResponse.json({ error: 'Account is deactivated' }, { status: 403 })
+    }
+
+    const actorRoleName = String((actor.user_roles as any)?.name || '')
+    if (!isAdminRole(actorRoleName) && !isRegionalManagerRole(actorRoleName)) {
+      return NextResponse.json({ error: 'Regional Manager access required' }, { status: 403 })
     }
 
     console.log('[v0] Fetching restock requests for RM userId:', userId)
@@ -29,7 +52,7 @@ export async function POST(req: Request) {
         requesting_location:requesting_location_id(name, type, region_id),
         chemical:chemical_id(name, measurement_unit)
       `)
-      .eq('regional_manager_id', userId)
+      .eq('regional_manager_id', actingUserId)
       .eq('regional_status', 'pending')
       .order('created_at', { ascending: false })
 

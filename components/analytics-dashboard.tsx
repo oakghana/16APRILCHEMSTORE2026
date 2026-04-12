@@ -311,17 +311,36 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       .sort((a, b) => a.date.localeCompare(b.date))
       .slice(-parseInt(days) > 60 ? -30 : -parseInt(days))
 
+    const locationChemicalRows = (analytics.locations || [])
+      .flatMap((loc: any) =>
+        (loc.chemicals || []).map((chemical: any, index: number) => {
+          const current = Number(chemical.current_stock || 0)
+          const reserved = Number(chemical.reserved_stock || 0)
+          const available = Math.max(0, current - reserved)
+          const locationName = loc.location_name || 'Unknown'
+          const chemicalName = chemical.chemical_name || 'Unknown chemical'
+
+          return {
+            id: `${loc.location_id || locationName}-${chemical.chemical_id || chemicalName}-${index}`,
+            name: `${chemicalName.length > 18 ? chemicalName.slice(0, 16) + '…' : chemicalName}`,
+            fullName: `${locationName} - ${chemicalName}`,
+            locationName,
+            chemicalName,
+            stock: parseFloat(available.toFixed(1)),
+            reserved: parseFloat(reserved.toFixed(1)),
+            current: parseFloat(current.toFixed(1)),
+            supplierName: chemical.supplier_name || '-',
+            expiryDate: chemical.expiry_date || null,
+            unit: chemical.measurement_unit || '',
+          }
+        })
+      )
+      .filter(row => row.current > 0)
+
     // Location stock bar chart
-    const locationStock = analytics.locations
-      .map(loc => ({
-        name: loc.location_name?.split(' ').slice(0, 2).join(' ') || 'Unknown',
-        fullName: loc.location_name || 'Unknown',
-        stock: parseFloat((loc.current_stock || 0).toFixed(1)),
-        reserved: parseFloat((loc.reserved_stock || 0).toFixed(1)),
-      }))
-      .filter(l => l.stock > 0)
+    const locationStock = locationChemicalRows
       .sort((a, b) => b.stock - a.stock)
-      .slice(0, 8)
+      .slice(0, 10)
 
     // Allocation pie chart from SIV vouchers
     const allocationPie = Object.entries(analytics.allocationsByDest)
@@ -339,7 +358,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 8)
 
-    return { daily, locationStock, allocationPie, destinationBar }
+    return { daily, locationStock, locationChemicalRows, allocationPie, destinationBar }
   }, [analytics, days])
 
   const reportColumns = useMemo<Record<string, ReportColumn[]>>(() => ({
@@ -1211,8 +1230,8 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
             {/* Stock levels per location */}
             <Card className="border">
               <CardHeader className="pb-2 pt-4 px-5">
-                <CardTitle className="text-sm font-semibold">Stock Levels by Location</CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">Current stock vs reserved</p>
+                <CardTitle className="text-sm font-semibold">Stock Levels by Location and Chemical</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">Top available chemical stock lines across locations</p>
               </CardHeader>
               <CardContent className="px-2 pb-4">
                 {chartData.locationStock.length > 0 ? (
@@ -1221,7 +1240,13 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" strokeOpacity={0.5} />
                       <XAxis dataKey="name" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
-                      <Tooltip {...tooltipStyle} formatter={(v, n, p) => [v, n === 'stock' ? p.payload.fullName + ' — Available' : p.payload.fullName + ' — Reserved']} />
+                      <Tooltip
+                        {...tooltipStyle}
+                        formatter={(v, n, p) => [
+                          `${v} ${p.payload.unit || ''}`.trim(),
+                          n === 'stock' ? p.payload.fullName + ' - Available' : p.payload.fullName + ' - Reserved'
+                        ]}
+                      />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
                       <Bar dataKey="stock" name="Available" fill="#10b981" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="reserved" name="Reserved" fill="#f59e0b" radius={[4, 4, 0, 0]} />
@@ -1277,7 +1302,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           <Card className="border">
             <CardHeader className="pb-3 px-5 pt-4">
               <CardTitle className="text-sm font-semibold">Stock Detail by Location</CardTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">{analytics.locations.length} location(s)</p>
+              <p className="text-xs text-muted-foreground mt-0.5">{chartData.locationChemicalRows.length} chemical stock row(s) across {analytics.locations.length} location(s)</p>
             </CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
@@ -1285,36 +1310,43 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   <thead>
                     <tr className="border-b bg-muted/40">
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Location</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Current Stock</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Reserved</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Available</th>
-                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">Chemicals</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">Supplier / Expiry</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {analytics.locations.length === 0 && (
+                    {chartData.locationChemicalRows.length === 0 && (
                       <tr>
-                        <td colSpan={5} className="p-10 text-center text-sm text-muted-foreground">
+                        <td colSpan={6} className="p-10 text-center text-sm text-muted-foreground">
                           No stock records found
                         </td>
                       </tr>
                     )}
-                    {analytics.locations.sort((a, b) => b.current_stock - a.current_stock).map((loc, i) => (
-                      <tr key={loc.location_id || i} className="border-b hover:bg-muted/30 transition-colors">
-                        <td className="p-3 font-medium text-sm">{loc.location_name}</td>
-                        <td className="p-3 text-right font-mono text-sm">{(loc.current_stock || 0).toLocaleString()}</td>
-                        <td className="p-3 text-right font-mono text-sm text-amber-600">{(loc.reserved_stock || 0).toLocaleString()}</td>
+                    {chartData.locationChemicalRows
+                      .slice()
+                      .sort((a, b) => {
+                        const byLocation = a.locationName.localeCompare(b.locationName)
+                        if (byLocation !== 0) return byLocation
+                        return b.stock - a.stock
+                      })
+                      .map((row) => (
+                      <tr key={row.id} className="border-b hover:bg-muted/30 transition-colors">
+                        <td className="p-3 font-medium text-sm">{row.locationName}</td>
+                        <td className="p-3 text-sm">{row.chemicalName}</td>
+                        <td className="p-3 text-right font-mono text-sm">{row.current.toLocaleString()} {row.unit}</td>
+                        <td className="p-3 text-right font-mono text-sm text-amber-600">{row.reserved.toLocaleString()} {row.unit}</td>
                         <td className="p-3 text-right font-mono text-sm text-emerald-600">
-                          {Math.max(0, (loc.current_stock || 0) - (loc.reserved_stock || 0)).toLocaleString()}
+                          {row.stock.toLocaleString()} {row.unit}
                         </td>
                         <td className="p-3 hidden md:table-cell">
-                          <div className="flex flex-wrap gap-1">
-                            {(loc.chemicals || []).slice(0, 3).map((c: any, ci: number) => (
-                              <Badge key={ci} variant="outline" className="text-xs">{c.chemical_name}</Badge>
-                            ))}
-                            {(loc.chemicals || []).length > 3 && (
-                              <Badge variant="outline" className="text-xs text-muted-foreground">+{loc.chemicals.length - 3}</Badge>
-                            )}
+                          <div className="space-y-1">
+                            <div className="text-sm">{row.supplierName}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {row.expiryDate ? `Expiry: ${fmtDate(row.expiryDate)}` : 'Expiry: -'}
+                            </div>
                           </div>
                         </td>
                       </tr>
