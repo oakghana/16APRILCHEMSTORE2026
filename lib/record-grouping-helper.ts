@@ -79,6 +79,20 @@ export async function groupReceiptsByBatch(
     return 'pending'
   }
 
+  const statusPriority = (status?: string | null): number => {
+    const s = normalizeInspectionStatus(status)
+    if (s === 'rejected') return 3
+    if (s === 'completed') return 2
+    if (s === 'pending') return 1
+    return 0
+  }
+
+  const mergeStatus = (current?: string | null, candidate?: string | null): string => {
+    return statusPriority(candidate) > statusPriority(current)
+      ? normalizeInspectionStatus(candidate)
+      : normalizeInspectionStatus(current)
+  }
+
   const supabase = createClient()
 
   // Build a batch->inspection-status map so receipt list reflects inspection team actions.
@@ -195,23 +209,17 @@ export async function groupReceiptsByBatch(
 
     // Prefer workflow-driven status from inspection_requests when available.
     const batchStatus = inspectionStatusByBatch.get(receipt.batch_number)
-    if (batchStatus) {
-      group.inspection_status = batchStatus
-    } else if (!group.inspection_status) {
-      const chemicalInspectionStatus = inspectionStatusByChemical.get(Number(receipt.chemical_id))
-      if (chemicalInspectionStatus) {
-        group.inspection_status = chemicalInspectionStatus
-        group.items.push(receipt)
-        continue
-      }
+    const chemicalInspectionStatus = inspectionStatusByChemical.get(Number(receipt.chemical_id))
+    const chemicalStatus = chemicalStatusById.get(Number(receipt.chemical_id))
+    const receiptStatus = normalizeInspectionStatus(receipt.inspection_status)
 
-      const chemicalStatus = chemicalStatusById.get(Number(receipt.chemical_id))
-      if (chemicalStatus) {
-        group.inspection_status = chemicalStatus
-      } else {
-        group.inspection_status = normalizeInspectionStatus(receipt.inspection_status)
-      }
-    }
+    const candidateStatus =
+      batchStatus ||
+      chemicalInspectionStatus ||
+      chemicalStatus ||
+      receiptStatus
+
+    group.inspection_status = mergeStatus(group.inspection_status, candidateStatus)
 
     group.items.push(receipt)
   }
