@@ -130,6 +130,95 @@ export async function POST(req: NextRequest) {
       rejected: !!insertResult?.[0]?.rejection_reason
     })
 
+    const applyInspectionOutcome = async (outcome: 'completed' | 'rejected') => {
+      const now = new Date().toISOString()
+
+      // Update the parent inspection request status.
+      await supabaseAdmin
+        .from('inspection_requests')
+        .update({ status: outcome, updated_at: now })
+        .eq('id', inspectionId)
+
+      // Sync all batches linked to this inspection so batch-dependent modules stay consistent.
+      const { data: batchesInInspection } = await supabaseAdmin
+        .from('inspection_batches')
+        .select('id, chemical_id, batch_number')
+        .eq('inspection_id', inspectionId)
+
+      await supabaseAdmin
+        .from('inspection_batches')
+        .update(
+          outcome === 'completed'
+            ? {
+                is_locked: false,
+                inspection_status: 'completed',
+                unlocked_at: now,
+              }
+            : {
+                is_locked: true,
+                inspection_status: 'rejected',
+              }
+        )
+        .eq('inspection_id', inspectionId)
+
+      const batchNumbers = (batchesInInspection || [])
+        .map((b: any) => String(b.batch_number || '').trim())
+        .filter((b: string) => b.length > 0)
+
+      // Keep receipt-level inspection status in sync for receipt/issuance/analytics modules.
+      if (batchNumbers.length > 0) {
+        await supabaseAdmin
+          .from('chemical_receipts')
+          .update({ inspection_status: outcome === 'completed' ? 'approved' : 'rejected' })
+          .in('batch_number', batchNumbers)
+      }
+
+      // Sync chemical-level issuance gate used by issuance modules.
+      const chemicalIds = Array.from(
+        new Set(
+          (batchesInInspection || [])
+            .map((b: any) => Number(b.chemical_id))
+            .filter((id: number) => Number.isFinite(id) && id > 0)
+        )
+      )
+
+      for (const chemicalId of chemicalIds) {
+        const { data: existing } = await supabaseAdmin
+          .from('chemical_issuance_approval_status')
+          .select('id')
+          .eq('chemical_id', chemicalId)
+          .maybeSingle()
+
+        const approvalPayload = {
+          head_office_inspection_status: outcome,
+          can_be_issued: outcome === 'completed',
+          inspection_completed_at: outcome === 'completed' ? now : null,
+        }
+
+        if (existing) {
+          await supabaseAdmin
+            .from('chemical_issuance_approval_status')
+            .update(approvalPayload)
+            .eq('chemical_id', chemicalId)
+        } else {
+          const { data: chemical } = await supabaseAdmin
+            .from('chemicals')
+            .select('name')
+            .eq('id', chemicalId)
+            .single()
+
+          await supabaseAdmin
+            .from('chemical_issuance_approval_status')
+            .insert({
+              chemical_id: chemicalId,
+              chemical_name: chemical?.name || 'Unknown',
+              research_approval_status: 'pending',
+              ...approvalPayload,
+            })
+        }
+      }
+    }
+
     // If CONFIRMED, check if all required departments have now confirmed
     if (confirmationStatus === 'confirmed') {
       const requiredDepts = ['Audit', 'Procurement', 'Security', 'User Department']
@@ -158,72 +247,12 @@ export async function POST(req: NextRequest) {
       // If any department rejected, mark inspection as rejected
       if (rejectedDepts.length > 0) {
         console.log('[v0] Batch rejected by:', rejectedDepts.join(', '))
-        await supabaseAdmin
-          .from('inspection_requests')
-          .update({ status: 'rejected', updated_at: new Date().toISOString() })
-          .eq('id', inspectionId)
+        await applyInspectionOutcome('rejected')
       }
       // If all departments confirmed, mark inspection as completed
       else if (allConfirmed) {
         console.log('[v0] All departments confirmed, marking inspection as completed')
-        await supabaseAdmin
-          .from('inspection_requests')
-          .update({ status: 'completed', updated_at: new Date().toISOString() })
-          .eq('id', inspectionId)
-
-        // ─── Mark chemicals as approved for issuance ────────────────────────
-        console.log('[v0] Marking chemicals from this inspection as inspection-approved')
-        const { data: batchesInInspection } = await supabaseAdmin
-          .from('inspection_batches')
-          .select('chemical_id')
-          .eq('inspection_id', inspectionId)
-          .neq('chemical_id', null)
-
-        if (batchesInInspection && batchesInInspection.length > 0) {
-          const chemicalIds = batchesInInspection.map(b => b.chemical_id)
-          console.log('[v0] Found chemicals to approve:', chemicalIds)
-
-          // Update or create records in chemical_issuance_approval_status
-          for (const chemicalId of chemicalIds) {
-            const { data: existing } = await supabaseAdmin
-              .from('chemical_issuance_approval_status')
-              .select('id')
-              .eq('chemical_id', chemicalId)
-              .maybeSingle()
-
-            if (existing) {
-              // Update existing record
-              await supabaseAdmin
-                .from('chemical_issuance_approval_status')
-                .update({
-                  head_office_inspection_status: 'completed',
-                  can_be_issued: true,
-                  inspection_completed_at: new Date().toISOString(),
-                })
-                .eq('chemical_id', chemicalId)
-              console.log('[v0] Updated approval status for chemical:', chemicalId)
-            } else {
-              // Create new record (shouldn't happen but just in case)
-              const { data: chemical } = await supabaseAdmin
-                .from('chemicals')
-                .select('name')
-                .eq('id', chemicalId)
-                .single()
-
-              await supabaseAdmin
-                .from('chemical_issuance_approval_status')
-                .insert({
-                  chemical_id: chemicalId,
-                  chemical_name: chemical?.name || 'Unknown',
-                  head_office_inspection_status: 'completed',
-                  research_approval_status: 'pending',
-                  can_be_issued: true,
-                  inspection_completed_at: new Date().toISOString(),
-                })
-              console.log('[v0] Created approval status for chemical:', chemicalId)
-            }
-          }
-        }
+        await applyInspectionOutcome('completed')
 
         // Notify HO CSK that inspection is complete
         const { data: hoCskRole } = await supabaseAdmin
@@ -256,10 +285,7 @@ export async function POST(req: NextRequest) {
     // If REJECTED, immediately mark inspection as rejected
     else if (confirmationStatus === 'rejected') {
       console.log('[v0] Batch rejected by', normalizedDepartment)
-      await supabaseAdmin
-        .from('inspection_requests')
-        .update({ status: 'rejected', updated_at: new Date().toISOString() })
-        .eq('id', inspectionId)
+      await applyInspectionOutcome('rejected')
 
       // Notify relevant parties of rejection
       const { data: headOfficeUsers } = await supabaseAdmin
