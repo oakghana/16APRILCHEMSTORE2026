@@ -103,59 +103,30 @@ export async function groupReceiptsByBatch(
   const inspectionStatusByBatch = new Map<string, string>()
   const inspectionStatusByChemical = new Map<number, string>()
   const chemicalStatusById = new Map<number, string>()
+
   if (batchNumbers.length > 0) {
-    const { data: inspectionBatches } = await supabase
-      .from('inspection_batches')
-      .select('batch_number, inspection_id')
-      .in('batch_number', batchNumbers)
-
-    const inspectionIds = Array.from(
-      new Set((inspectionBatches || []).map((r: any) => r.inspection_id).filter(Boolean))
-    )
-
-    const requestStatusById = new Map<string, string>()
-    if (inspectionIds.length > 0) {
-      const { data: inspectionRequests } = await supabase
-        .from('inspection_requests')
-        .select('id, status')
-        .in('id', inspectionIds)
-
-      for (const req of inspectionRequests || []) {
-        requestStatusById.set(String((req as any).id), normalizeInspectionStatus((req as any).status))
-      }
-    }
-
-    for (const row of inspectionBatches || []) {
-      const batch = String((row as any).batch_number || '').trim()
-      const chemicalId = Number((row as any).chemical_id)
-      if (!batch) continue
-      const status = requestStatusById.get(String((row as any).inspection_id)) || ''
-      if (!status) continue
-
-      if (Number.isFinite(chemicalId) && chemicalId > 0) {
-        const existingByChemical = inspectionStatusByChemical.get(chemicalId)
-        if (existingByChemical !== 'rejected') {
-          if (status === 'rejected') {
-            inspectionStatusByChemical.set(chemicalId, 'rejected')
-          } else if (status === 'completed' || (status === 'pending' && !existingByChemical)) {
-            inspectionStatusByChemical.set(chemicalId, status)
-          }
+    // ── Lookup via /api/inspections/batch-status (service-role, bypasses RLS) ──
+    // This handles both the receipt_batch_numbers direct path and the inspection_batches
+    // fallback on the server side, ensuring all roles see the correct inspection outcome.
+    try {
+      const res = await fetch('/api/inspections/batch-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batch_numbers: batchNumbers }),
+      })
+      if (res.ok) {
+        const statusMap: Record<string, string> = await res.json()
+        for (const [bn, status] of Object.entries(statusMap)) {
+          if (status) inspectionStatusByBatch.set(bn, status)
         }
       }
-
-      const existing = inspectionStatusByBatch.get(batch)
-      // Status precedence: rejected > completed > pending
-      if (existing === 'rejected') continue
-      if (status === 'rejected') {
-        inspectionStatusByBatch.set(batch, 'rejected')
-      } else if (status === 'completed' || (status === 'pending' && !existing)) {
-        inspectionStatusByBatch.set(batch, status)
-      }
+    } catch {
+      // non-fatal – fall through to chemical-level fallbacks below
     }
   }
 
-  // Fallback status source for modules/users that can read chemical approval status
-  // even when inspection_batches / inspection_requests are restricted by RLS.
+  // ── Tier 2 (fallback): chemical_issuance_approval_status view ──
+  // Used when both Tier 0 and Tier 1 return no data for some chemicals.
   const chemicalIds = Array.from(
     new Set(receipts.map((r) => Number(r.chemical_id)).filter((id) => Number.isFinite(id) && id > 0))
   )
