@@ -384,7 +384,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isRegionalManagerRole) {
-      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff", "staff-analytics"])
+      return withNotificationsByDefault(["confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "my-staff"])
     }
 
     if (isHeadOfficeStorekeeper) {
@@ -396,7 +396,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
 
     if (isDistrictOfficerRole) {
-      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions", "staff-analytics"]
+      return ["notifications", "confirmations", "stock", "transfers", "approvals", "approval-workflow", "requisitions"]
     }
 
     if (isZonalOfficerRole) {
