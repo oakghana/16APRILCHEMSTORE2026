@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download } from "lucide-react"
+import { Plus, FileText, Package, RotateCcw, Eye, Loader2, X, Maximize2, Minimize2, Pencil, Truck, Download, AlertCircle } from "lucide-react"
 import { PaginationControls } from "@/components/pagination-controls"
 import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybill"
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
@@ -51,6 +51,8 @@ interface Location {
 interface UserProfile {
   id: number
   full_name: string
+  location_id?: number | null
+  user_roles?: { name?: string | null } | null
 }
 
 interface IssuanceRecord {
@@ -766,6 +768,8 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
           unit_type: chemical?.measurement_unit || item.chemical?.measurement_unit || item.chemicals?.measurement_unit || "units",
           rate: (stockInfo?.unit_price && stockInfo.unit_price > 0) ? stockInfo.unit_price : fallbackRate,
           ledger_folio: item.ledger_folio || "",
+          amount_cedis: 0,
+          amount_pesewas: 0,
         }
       })
       
@@ -1611,6 +1615,54 @@ setVoucherRows([emptyRow()])
     }
   }
 
+  const issuanceGroups = Object.entries(
+    issuances.reduce((acc: any, r) => {
+      const key = r.waybill_number || r.requisition_number || `#${r.id}`
+      if (!acc[key]) {
+        acc[key] = {
+          key,
+          items: [],
+          fromLocation: (r as any).from_qcc_locations?.name,
+          toLocation: (r as any).to_qcc_locations?.name,
+          date: r.issuance_date,
+          confirmed: r.confirmed,
+          issuedBy: r.issued_by,
+          id: r.id,
+        }
+      }
+      acc[key].items.push({
+        id: r.id,
+        chemical_id: r.chemical_id,
+        chemical: (r as any).chemicals?.name || `ID:${r.chemical_id}`,
+        batchNumber: getIssuanceBatchNumber(r),
+        qty: r.number_of_units,
+        unit: r.unit_type,
+        rate: r.unit_price || 0,
+        amount_ghs: r.total_cost || 0,
+        current_stock: 0,
+      })
+      return acc
+    }, {})
+  ) as Array<[string, any]>
+
+  const totalIssuancePages = Math.max(1, Math.ceil(issuanceGroups.length / itemsPerPage))
+  const safeIssuancePage = Math.min(issuancePage, totalIssuancePages)
+  const issuanceStartIdx = issuanceGroups.length === 0 ? 0 : (safeIssuancePage - 1) * itemsPerPage
+  const issuanceEndIdx = Math.min(issuanceStartIdx + itemsPerPage, issuanceGroups.length)
+  const paginatedIssuanceGroups = issuanceGroups.slice(issuanceStartIdx, issuanceEndIdx)
+
+  const totalReceiptPages = Math.max(1, Math.ceil(groupedReceipts.length / itemsPerPage))
+  const safeReceiptPage = Math.min(receiptPage, totalReceiptPages)
+  const receiptStartIdx = groupedReceipts.length === 0 ? 0 : (safeReceiptPage - 1) * itemsPerPage
+  const receiptEndIdx = Math.min(receiptStartIdx + itemsPerPage, groupedReceipts.length)
+  const paginatedReceipts = groupedReceipts.slice(receiptStartIdx, receiptEndIdx)
+
+  const totalReturnPages = Math.max(1, Math.ceil(materialReturns.length / itemsPerPage))
+  const safeReturnPage = Math.min(returnPage, totalReturnPages)
+  const returnStartIdx = materialReturns.length === 0 ? 0 : (safeReturnPage - 1) * itemsPerPage
+  const returnEndIdx = Math.min(returnStartIdx + itemsPerPage, materialReturns.length)
+  const paginatedReturns = materialReturns.slice(returnStartIdx, returnEndIdx)
+
   return (
     <div className="space-y-4">
 
@@ -1669,6 +1721,7 @@ setVoucherRows([emptyRow()])
                   <p>No issuances recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
+                <>
                 <div className="overflow-x-auto -mx-4 md:mx-0">
                 <Table>
                   <TableHeader>
@@ -1684,36 +1737,7 @@ setVoucherRows([emptyRow()])
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {/* Group issuances by SIV/waybill number */}
-                    {Object.entries(
-                      issuances.reduce((acc: any, r) => {
-                        const key = r.waybill_number || r.requisition_number || `#${r.id}`
-                        if (!acc[key]) {
-                          acc[key] = {
-                            key,
-                            items: [],
-                            fromLocation: (r.from_qcc_locations as any)?.name,
-                            toLocation: (r.to_qcc_locations as any)?.name,
-                            date: r.issuance_date,
-                            confirmed: r.confirmed,
-                            issuedBy: r.issued_by,
-                            id: r.id
-                          }
-                        }
-                        acc[key].items.push({
-                          id: r.id,
-                          chemical_id: r.chemical_id,
-                          chemical: (r.chemicals as any)?.name || `ID:${r.chemical_id}`,
-                          batchNumber: getIssuanceBatchNumber(r),
-                          qty: r.number_of_units,
-                          unit: r.unit_type,
-                          rate: r.unit_price || 0,
-                          amount_ghs: r.total_cost || 0,
-                          current_stock: 0,
-                        })
-                        return acc
-                      }, {})
-                    ).map(([key, group]: any) => (
+                    {paginatedIssuanceGroups.map(([key, group]: any) => (
                       <TableRow key={key}>
                         <TableCell className="font-mono text-xs sm:text-sm whitespace-nowrap font-medium">{key}</TableCell>
                         <TableCell className="max-w-[200px]">
@@ -1739,7 +1763,7 @@ setVoucherRows([emptyRow()])
                           <Button 
                             variant="ghost" 
                             size="sm" 
-                            onClick={() => setViewRecord(issuances.find(r => r.id === group.id))} 
+                            onClick={() => setViewRecord(issuances.find(r => r.id === group.id) || null)} 
                             title="View details"
                           >
                             <Eye className="h-4 w-4" />
@@ -1766,13 +1790,15 @@ setVoucherRows([emptyRow()])
                                 amount: item.amount_ghs || 0,
                                 current_stock: item.current_stock || 0,
                               }))
+
+                              const selectedGroupRecord = issuances.find((r) => r.id === group.id) as any
                               
                               const voucherData = {
                                 voucherNumber: key,
-                                department: issuances.find(r => r.id === group.id)?.department || group.toLocation || 'N/A',
-                                officer_rank: issuances.find(r => r.id === group.id)?.officer_rank || 'N/A',
-                                officer_name: issuances.find(r => r.id === group.id)?.officer_name || group.toLocation || 'N/A',
-                                issue_to: issuances.find(r => r.id === group.id)?.officer_name || group.toLocation || 'N/A',
+                                department: selectedGroupRecord?.department || group.toLocation || 'N/A',
+                                officer_rank: selectedGroupRecord?.officer_rank || 'N/A',
+                                officer_name: selectedGroupRecord?.officer_name || group.toLocation || 'N/A',
+                                issue_to: selectedGroupRecord?.officer_name || group.toLocation || 'N/A',
                                 date_issued: group.date,
                                 station: group.toLocation || '',
                                 from_source: group.fromLocation || '',
@@ -1816,6 +1842,22 @@ setVoucherRows([emptyRow()])
                   </TableBody>
                 </Table>
                 </div>
+                <PaginationControls
+                  currentPage={safeIssuancePage}
+                  totalPages={totalIssuancePages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={issuanceGroups.length}
+                  startIdx={issuanceStartIdx}
+                  endIdx={issuanceEndIdx}
+                  onPageChange={setIssuancePage}
+                  onItemsPerPageChange={(size) => {
+                    setItemsPerPage(size)
+                    setIssuancePage(1)
+                    setReceiptPage(1)
+                    setReturnPage(1)
+                  }}
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -1836,6 +1878,7 @@ setVoucherRows([emptyRow()])
                   <p>No receipts recorded{!isHOUser() ? " for your location" : ""}</p>
                 </div>
               ) : (
+                <>
                 <div className="overflow-x-auto -mx-4 md:mx-0">
                 <Table>
                   <TableHeader>
@@ -1852,7 +1895,7 @@ setVoucherRows([emptyRow()])
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {groupedReceipts.map((group: any) => {
+                    {paginatedReceipts.map((group: any) => {
                       const total = group.total_value || 0
                       const normalizedInspectionStatus = String(group.inspection_status || '').toLowerCase()
                       return (
@@ -1995,6 +2038,22 @@ setVoucherRows([emptyRow()])
                   </TableBody>
                 </Table>
                 </div>
+                <PaginationControls
+                  currentPage={safeReceiptPage}
+                  totalPages={totalReceiptPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={groupedReceipts.length}
+                  startIdx={receiptStartIdx}
+                  endIdx={receiptEndIdx}
+                  onPageChange={setReceiptPage}
+                  onItemsPerPageChange={(size) => {
+                    setItemsPerPage(size)
+                    setIssuancePage(1)
+                    setReceiptPage(1)
+                    setReturnPage(1)
+                  }}
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -2041,6 +2100,7 @@ setVoucherRows([emptyRow()])
                   <p>No material returns recorded</p>
                 </div>
               ) : (
+                <>
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -2053,7 +2113,7 @@ setVoucherRows([emptyRow()])
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {materialReturns.map((r) => (
+                    {paginatedReturns.map((r) => (
                       <TableRow key={r.id}>
                         <TableCell className="font-mono text-xs">{r.return_number || `MR-${r.id}`}</TableCell>
                         <TableCell>{r.return_date}</TableCell>
@@ -2111,6 +2171,22 @@ setVoucherRows([emptyRow()])
                     ))}
                   </TableBody>
                 </Table>
+                <PaginationControls
+                  currentPage={safeReturnPage}
+                  totalPages={totalReturnPages}
+                  itemsPerPage={itemsPerPage}
+                  totalItems={materialReturns.length}
+                  startIdx={returnStartIdx}
+                  endIdx={returnEndIdx}
+                  onPageChange={setReturnPage}
+                  onItemsPerPageChange={(size) => {
+                    setItemsPerPage(size)
+                    setIssuancePage(1)
+                    setReceiptPage(1)
+                    setReturnPage(1)
+                  }}
+                />
+                </>
               )}
             </CardContent>
           </Card>
@@ -2591,7 +2667,7 @@ setVoucherRows([emptyRow()])
                             className="h-8 text-xs text-center" readOnly={row.chemical_id != null} title="Auto-populated from chemical" />
                         </td>
                         <td className="p-1">
-                          <Input type="number" min="0" step="0.01" value={row.rate || ""}
+                          <Input value={row.rate || ""}
                             onChange={(e) => updateVoucherRow(receiptRows, setReceiptRows, i, "rate", Number(e.target.value))}
                             className="h-8 text-xs text-right"
                             placeholder="0.00"

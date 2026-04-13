@@ -13,6 +13,8 @@ import { createClient } from "@/lib/supabase/client"
 import { formatCurrency } from "@/lib/utils/currency"
 import { usePermissions } from "@/lib/permissions"
 import { useAuth } from "@/lib/auth"
+import { usePagination } from "@/lib/hooks/use-pagination"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 import { showErrorToast, showSuccessToast } from "@/lib/toast-notifications"
 
 interface ExpiringChemical {
@@ -34,6 +36,8 @@ interface ExpiringChemical {
   notes: string
   days_until_expiry: number
   is_expired: boolean
+  remaining_units: number
+  remaining_value: number
 }
 
 interface ExpirationStats {
@@ -62,6 +66,8 @@ export function ExpirationMonitoring() {
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editData, setEditData] = useState<Partial<ExpiringChemical> | null>(null)
   const [savingEdit, setSavingEdit] = useState(false)
+
+  const expiryPagination = usePagination(filteredChemicals, { defaultPageSize: 10 })
 
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
 
@@ -97,6 +103,19 @@ export function ExpirationMonitoring() {
         return
       }
 
+      // Fetch live stock balances so expiry risk reflects remaining stock, not original receipt quantities.
+      let stockQuery = supabaseClient
+        .from("chemical_stock")
+        .select("chemical_id, location_id, current_stock")
+
+      stockQuery = dataFilter.applyLocationFilter(stockQuery, "location_id")
+
+      const { data: stockData, error: stockError } = await stockQuery
+
+      if (stockError) {
+        console.error("Error loading stock balances for expiration monitoring:", stockError)
+      }
+
       // Fetch related data separately
       const [chemicalsResult, suppliersResult, locationsResult, usersResult] = await Promise.all([
         supabaseClient.from("chemicals").select("id, name, measurement_unit"),
@@ -111,6 +130,43 @@ export function ExpirationMonitoring() {
       const locationsMap = new Map(locationsResult.data?.map((l) => [l.id, l]) || [])
       const usersMap = new Map(usersResult.data?.map((u) => [u.id, u]) || [])
 
+      const liveStockByKey = new Map<string, number>()
+      for (const stock of stockData || []) {
+        const key = `${stock.location_id}:${stock.chemical_id}`
+        liveStockByKey.set(key, Number(stock.current_stock || 0))
+      }
+
+      const allocatedRemainingByReceiptId = new Map<number, number>()
+      const receiptsByChemicalLocation = new Map<string, any[]>()
+
+      for (const receipt of receiptsData || []) {
+        const key = `${receipt.location_id}:${receipt.chemical_id}`
+        if (!receiptsByChemicalLocation.has(key)) {
+          receiptsByChemicalLocation.set(key, [])
+        }
+        receiptsByChemicalLocation.get(key)!.push(receipt)
+      }
+
+      for (const [key, receiptRows] of receiptsByChemicalLocation.entries()) {
+        const sortedRows = [...receiptRows].sort((a, b) => {
+          const expiryA = new Date(a.expiry_date).getTime()
+          const expiryB = new Date(b.expiry_date).getTime()
+          if (expiryA !== expiryB) return expiryA - expiryB
+          const receiptA = new Date(a.receipt_date || a.created_at || 0).getTime()
+          const receiptB = new Date(b.receipt_date || b.created_at || 0).getTime()
+          return receiptA - receiptB
+        })
+
+        let availableStock = Number(liveStockByKey.get(key) || 0)
+
+        for (const row of sortedRows) {
+          const rowQty = Math.max(0, Number(row.number_of_units || 0))
+          const remainingUnits = Math.max(0, Math.min(rowQty, availableStock))
+          allocatedRemainingByReceiptId.set(Number(row.id), remainingUnits)
+          availableStock = Math.max(0, availableStock - remainingUnits)
+        }
+      }
+
       // Calculate days until expiry and categorize
       const today = new Date()
       const processedData = (receiptsData || []).map((item) => {
@@ -124,9 +180,21 @@ export function ExpirationMonitoring() {
             ? item.total_cost
             : (item.unit_price || 0) * (item.number_of_units || 0)
 
+        const rowQty = Math.max(0, Number(item.number_of_units || 0))
+        const remainingUnits = Math.max(0, Number(allocatedRemainingByReceiptId.get(Number(item.id)) || 0))
+        const effectiveUnitPrice =
+          Number(item.unit_price || 0) > 0
+            ? Number(item.unit_price)
+            : rowQty > 0
+              ? Number(computedValue || 0) / rowQty
+              : 0
+        const remainingValue = remainingUnits * effectiveUnitPrice
+
         return {
           ...item,
           total_cost: computedValue,
+          remaining_units: remainingUnits,
+          remaining_value: remainingValue,
           chemicals: chemicalsMap.get(item.chemical_id) || { name: "Unknown Chemical", measurement_unit: "" },
           suppliers: suppliersMap.get(item.supplier_id) || { name: "Unknown Supplier" },
           qcc_locations: locationsMap.get(item.location_id) || { name: "Unknown Location" },
@@ -146,8 +214,8 @@ export function ExpirationMonitoring() {
 
       // At-risk value = sum of all items expiring within 90 days OR already expired
       const totalValue = processedData
-        .filter((item) => item.days_until_expiry <= 90)
-        .reduce((sum, item) => sum + (item.total_cost || 0), 0)
+        .filter((item) => item.days_until_expiry <= 90 && item.remaining_units > 0)
+        .reduce((sum, item) => sum + (item.remaining_value || 0), 0)
 
       setStats({
         expiredCount: expired.length,
@@ -279,9 +347,9 @@ export function ExpirationMonitoring() {
       item.batch_number,
       item.suppliers?.name || "",
       item.qcc_locations?.name || "",
-      `${item.number_of_units} units`,
+      `${item.remaining_units} units`,
       `${item.total_weight}kg`,
-      formatCurrency(item.total_cost),
+      formatCurrency(item.remaining_value),
       item.expiry_date,
       item.days_until_expiry,
       item.is_expired
@@ -491,7 +559,7 @@ export function ExpirationMonitoring() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredChemicals.map((item) => (
+                  {expiryPagination.paginatedItems.map((item) => (
                     <TableRow
                       key={item.id}
                       className={
@@ -515,11 +583,11 @@ export function ExpirationMonitoring() {
                       <TableCell>{item.qcc_locations?.name}</TableCell>
                       <TableCell>
                         <div className="text-sm">
-                          <div className="font-medium">{item.number_of_units} units</div>
+                          <div className="font-medium">{item.remaining_units} units</div>
                           <div className="text-muted-foreground">{item.total_weight}kg</div>
                         </div>
                       </TableCell>
-                      <TableCell className="font-medium">{formatCurrency(item.total_cost)}</TableCell>
+                      <TableCell className="font-medium">{formatCurrency(item.remaining_value)}</TableCell>
                       <TableCell>
                         <div className="text-sm">
                           <div className="font-medium">{new Date(item.expiry_date).toLocaleDateString()}</div>
@@ -537,6 +605,20 @@ export function ExpirationMonitoring() {
                 </TableBody>
               </Table>
             </div>
+          )}
+          {filteredChemicals.length > 0 && (
+            <PaginationControls
+              currentPage={expiryPagination.currentPage}
+              pageSize={expiryPagination.pageSize}
+              totalItems={expiryPagination.totalItems}
+              totalPages={expiryPagination.totalPages}
+              startIndex={expiryPagination.startIndex}
+              endIndex={expiryPagination.endIndex}
+              onPageChange={expiryPagination.setCurrentPage}
+              onPageSizeChange={expiryPagination.setPageSize}
+              itemLabel="expiry records"
+              className="mt-4 flex flex-col gap-3 border-t border-border/50 pt-4 sm:flex-row sm:items-center sm:justify-between"
+            />
           )}
         </CardContent>
       </Card>

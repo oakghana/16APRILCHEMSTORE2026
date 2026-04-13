@@ -31,6 +31,8 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { StockReportsTab } from './stock-reports-tab'
+import { usePagination } from '@/lib/hooks/use-pagination'
+import { PaginationControls } from '@/components/ui/pagination-controls'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Transaction {
@@ -758,6 +760,10 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
     })
   }, [reportRows, reportSearch, reportSortDirection, reportSortKey])
 
+  const recentTransactionsPagination = usePagination(filteredTransactions, { defaultPageSize: 10 })
+  const vouchersPagination = usePagination(analytics?.vouchers || [], { defaultPageSize: 10 })
+  const reportRowsPagination = usePagination(filteredAndSortedReportRows, { defaultPageSize: 10 })
+
   const handleReportSort = (columnKey: string) => {
     if (reportSortKey === columnKey) {
       setReportSortDirection(prev => (prev === 'asc' ? 'desc' : 'asc'))
@@ -1202,7 +1208,9 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                 <div>
                   <CardTitle className="text-sm font-semibold">Recent Transactions</CardTitle>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Showing {Math.min(filteredTransactions.length, 25)} of {filteredTransactions.length}
+                    {filteredTransactions.length === 0
+                      ? 'Showing 0 of 0'
+                      : `Showing ${recentTransactionsPagination.startIndex + 1}-${recentTransactionsPagination.endIndex} of ${filteredTransactions.length}`}
                   </p>
                 </div>
               </div>
@@ -1224,7 +1232,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredTransactions.slice(0, 25).map((t, i) => (
+                    {recentTransactionsPagination.paginatedItems.map((t, i) => (
                       <tr key={t.id || i} className="border-b hover:bg-muted/30 transition-colors">
                         <td className="p-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(t.date)}</td>
                         <td className="p-3">
@@ -1258,6 +1266,22 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   </tbody>
                 </table>
               </div>
+              {filteredTransactions.length > 0 && (
+                <div className="px-5 pb-4">
+                  <PaginationControls
+                    currentPage={recentTransactionsPagination.currentPage}
+                    pageSize={recentTransactionsPagination.pageSize}
+                    totalItems={recentTransactionsPagination.totalItems}
+                    totalPages={recentTransactionsPagination.totalPages}
+                    startIndex={recentTransactionsPagination.startIndex}
+                    endIndex={recentTransactionsPagination.endIndex}
+                    onPageChange={recentTransactionsPagination.setCurrentPage}
+                    onPageSizeChange={recentTransactionsPagination.setPageSize}
+                    pageSizeOptions={[10, 15, 25, 50]}
+                    itemLabel="transactions"
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1371,7 +1395,11 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           <Card className="border">
             <CardHeader className="pb-3 px-5 pt-4">
               <CardTitle className="text-sm font-semibold">Store Issue Vouchers (SIV)</CardTitle>
-              <p className="text-xs text-muted-foreground mt-0.5">{analytics.vouchers.length} voucher(s) in period</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {analytics.vouchers.length === 0
+                  ? '0 voucher(s) in period'
+                  : `Showing ${vouchersPagination.startIndex + 1}-${vouchersPagination.endIndex} of ${analytics.vouchers.length} voucher(s) in period`}
+              </p>
             </CardHeader>
             <CardContent className="p-0">
               <div className="overflow-x-auto">
@@ -1400,7 +1428,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                         </td>
                       </tr>
                     )}
-                    {analytics.vouchers.map((v, i) => (
+                    {vouchersPagination.paginatedItems.map((v, i) => (
                       <tr key={v.id || i} className="border-b hover:bg-muted/30 transition-colors">
                         <td className="p-3 font-mono text-xs font-medium text-primary">{v.voucherNumber || `SIV-${v.id}`}</td>
                         <td className="p-3 text-xs text-muted-foreground whitespace-nowrap">{fmtDate(v.issuedAt)}</td>
@@ -1427,6 +1455,22 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   </tbody>
                 </table>
               </div>
+              {analytics.vouchers.length > 0 && (
+                <div className="px-5 pb-4">
+                  <PaginationControls
+                    currentPage={vouchersPagination.currentPage}
+                    pageSize={vouchersPagination.pageSize}
+                    totalItems={vouchersPagination.totalItems}
+                    totalPages={vouchersPagination.totalPages}
+                    startIndex={vouchersPagination.startIndex}
+                    endIndex={vouchersPagination.endIndex}
+                    onPageChange={vouchersPagination.setCurrentPage}
+                    onPageSizeChange={vouchersPagination.setPageSize}
+                    pageSizeOptions={[10, 15, 25, 50]}
+                    itemLabel="vouchers"
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -1936,6 +1980,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   )}
                 </div>
               ) : (
+              <>
               <div className="overflow-x-auto rounded-md border">
                 <table className="w-full text-sm">
                   <thead>
@@ -1965,7 +2010,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                         </td>
                       </tr>
                     )}
-                    {filteredAndSortedReportRows.map((row, idx) => (
+                    {reportRowsPagination.paginatedItems.map((row, idx) => (
                       <tr key={`${reportType}-${idx}`} className="border-b hover:bg-muted/30 transition-colors">
                         {(reportColumns[reportType] || []).map(column => (
                           <td
@@ -1982,6 +2027,23 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                   </tbody>
                 </table>
               </div>
+              {filteredAndSortedReportRows.length > 0 && (
+                <div className="px-5 pb-4">
+                  <PaginationControls
+                    currentPage={reportRowsPagination.currentPage}
+                    pageSize={reportRowsPagination.pageSize}
+                    totalItems={reportRowsPagination.totalItems}
+                    totalPages={reportRowsPagination.totalPages}
+                    startIndex={reportRowsPagination.startIndex}
+                    endIndex={reportRowsPagination.endIndex}
+                    onPageChange={reportRowsPagination.setCurrentPage}
+                    onPageSizeChange={reportRowsPagination.setPageSize}
+                    pageSizeOptions={[10, 20, 50, 100]}
+                    itemLabel="report rows"
+                  />
+                </div>
+              )}
+              </>
               )}
             </CardContent>
           </Card>

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { isAdminRole, isCentralKeeperRole, isDistrictOfficerRole, isRegionalStoreKeeperRole, isZonalRole } from '@/lib/role-utils'
+import { reconcileChemicalStockForLocation } from '@/lib/server/stock-reconciliation'
 
 function getAdmin() {
   return createClient(
@@ -14,7 +15,7 @@ function getAdmin() {
  *
  * CONFIRMATION = RECEIPT ACKNOWLEDGMENT at destination.
  * Source stock is deducted at issuance save time.
- * Destination stock must be incremented exactly once on confirmation.
+ * Destination stock is reconciled from transaction truth on confirmation.
  *
  * Lifecycle: Issued → Pending Confirmation → Confirmed
  */
@@ -105,62 +106,19 @@ export async function POST(req: Request) {
       )
     }
 
-    // 4. Increment destination location stock exactly once.
-    // Idempotency is guaranteed by the early return when issuance.confirmed is already true.
+    // 4. Reconcile destination location stock from authoritative movement history.
     const destinationLocationId = Number(receivingLocationId || issuance.to_location_id || 0)
     const chemicalId = Number(issuance.chemical_id || 0)
     const qty = Number(issuance.number_of_units || 0)
 
     if (destinationLocationId > 0 && chemicalId > 0 && qty > 0) {
-      const { data: destStock, error: destStockErr } = await supabase
-        .from('chemical_stock')
-        .select('id, current_stock')
-        .eq('location_id', destinationLocationId)
-        .eq('chemical_id', chemicalId)
-        .maybeSingle()
-
-      if (destStockErr) {
+      try {
+        await reconcileChemicalStockForLocation(supabase, destinationLocationId, chemicalId, { timestamp })
+      } catch (reconcileError: any) {
         return NextResponse.json(
-          { error: `Failed to fetch destination stock: ${destStockErr.message}` },
+          { error: `Failed to reconcile destination stock: ${reconcileError.message}` },
           { status: 500 }
         )
-      }
-
-      if (destStock?.id) {
-        const newStock = Number(destStock.current_stock || 0) + qty
-        const { error: upErr } = await supabase
-          .from('chemical_stock')
-          .update({
-            current_stock: Math.max(0, newStock),
-            last_updated: timestamp,
-          } as any)
-          .eq('id', destStock.id)
-
-        if (upErr) {
-          return NextResponse.json(
-            { error: `Failed to update destination stock: ${upErr.message}` },
-            { status: 500 }
-          )
-        }
-      } else {
-        const { error: insErr } = await supabase
-          .from('chemical_stock')
-          .insert({
-            chemical_id: chemicalId,
-            location_id: destinationLocationId,
-            current_stock: qty,
-            reserved_stock: 0,
-            minimum_stock: 0,
-            maximum_stock: 0,
-            last_updated: timestamp,
-          } as any)
-
-        if (insErr) {
-          return NextResponse.json(
-            { error: `Failed to create destination stock row: ${insErr.message}` },
-            { status: 500 }
-          )
-        }
       }
     }
 

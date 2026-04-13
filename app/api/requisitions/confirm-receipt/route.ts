@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { reconcileChemicalStockForLocation } from '@/lib/server/stock-reconciliation'
 
 function getAdmin() {
   return createClient(
@@ -134,9 +135,10 @@ export async function POST(req: Request) {
       }
     }
 
-    const pendingChemicalIssuanceIds = (chemicalIssuances || [])
+    const pendingChemicalIssuances = (chemicalIssuances || [])
       .filter((row: any) => row && !row.confirmed)
-      .map((row: any) => row.id)
+
+    const pendingChemicalIssuanceIds = pendingChemicalIssuances.map((row: any) => row.id)
 
     if (pendingChemicalIssuanceIds.length > 0) {
       const { error: chemicalUpdateError } = await supabase
@@ -157,6 +159,31 @@ export async function POST(req: Request) {
           notes: notes || `Receipt confirmed for requisition ${requisition.requisition_number}`,
         })) as any
       )
+
+      const { data: confirmedIssuanceRows, error: confirmedIssuanceRowsError } = await supabase
+        .from('chemical_issuances')
+        .select('chemical_id, to_location_id')
+        .in('id', pendingChemicalIssuanceIds)
+
+      if (confirmedIssuanceRowsError) {
+        return NextResponse.json({ error: `Failed to load confirmed issuance rows: ${confirmedIssuanceRowsError.message}` }, { status: 500 })
+      }
+
+      const uniqueReconciliations = new Set(
+        (confirmedIssuanceRows || [])
+          .map((row: any) => `${Number(row.to_location_id || 0)}:${Number(row.chemical_id || 0)}`)
+          .filter((key) => key !== '0:0')
+      )
+
+      for (const reconciliationKey of uniqueReconciliations) {
+        const [locationIdText, chemicalIdText] = reconciliationKey.split(':')
+        await reconcileChemicalStockForLocation(
+          supabase,
+          Number(locationIdText),
+          Number(chemicalIdText),
+          { timestamp: nowIso }
+        )
+      }
     }
 
     if ((vouchers || []).length > 0) {

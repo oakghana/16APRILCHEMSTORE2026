@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { isCentralKeeperRole } from "@/lib/role-utils"
+import { usePagination } from "@/lib/hooks/use-pagination"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 import { toast } from "sonner"
 import { ClipboardList, Package, Send, ShieldCheck, Edit2, Save, X } from "lucide-react"
 
@@ -73,6 +75,9 @@ export function KeeperRequestCenter() {
     () => chemicals.find((c) => String(c.id) === skChemicalId),
     [chemicals, skChemicalId],
   )
+
+  const authRequestsPagination = usePagination(myAuthRequests, { defaultPageSize: 10 })
+  const storekeeperRequestsPagination = usePagination(myStorekeeperRequests, { defaultPageSize: 10 })
 
   const parseQuantity = (value: string) => {
     const normalized = value.trim().replace(/,/g, ".")
@@ -355,12 +360,15 @@ export function KeeperRequestCenter() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">My Authorization Requests</CardTitle>
+              <CardDescription>
+                Showing {authRequestsPagination.totalItems} request{authRequestsPagination.totalItems === 1 ? "" : "s"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {myAuthRequests.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No authorization requests submitted yet.</p>
               ) : (
-                myAuthRequests.map((r) => (
+                authRequestsPagination.paginatedItems.map((r) => (
                   <div key={r.id} className="border rounded-md p-3 flex items-start justify-between gap-3">
                     <div>
                       <p className="font-medium text-sm">{r.chemical?.name || "Unknown chemical"}</p>
@@ -372,6 +380,20 @@ export function KeeperRequestCenter() {
                     </Badge>
                   </div>
                 ))
+              )}
+              {myAuthRequests.length > 0 && (
+                <PaginationControls
+                  currentPage={authRequestsPagination.currentPage}
+                  pageSize={authRequestsPagination.pageSize}
+                  totalItems={authRequestsPagination.totalItems}
+                  totalPages={authRequestsPagination.totalPages}
+                  startIndex={authRequestsPagination.startIndex}
+                  endIndex={authRequestsPagination.endIndex}
+                  onPageChange={authRequestsPagination.setCurrentPage}
+                  onPageSizeChange={authRequestsPagination.setPageSize}
+                  itemLabel="authorization requests"
+                  className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+                />
               )}
             </CardContent>
           </Card>
@@ -428,12 +450,15 @@ export function KeeperRequestCenter() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">My Storekeeper Requests</CardTitle>
+              <CardDescription>
+                Showing {storekeeperRequestsPagination.totalItems} request{storekeeperRequestsPagination.totalItems === 1 ? "" : "s"}
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {myStorekeeperRequests.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No storekeeper requests submitted yet.</p>
               ) : (
-                myStorekeeperRequests.map((r) => (
+                storekeeperRequestsPagination.paginatedItems.map((r) => (
                   <div key={r.id} className="border rounded-md p-3 flex items-start justify-between gap-3">
                     <div>
                       <p className="font-medium text-sm">{r.chemical?.name || "Unknown chemical"}</p>
@@ -482,6 +507,20 @@ export function KeeperRequestCenter() {
                     </div>
                   </div>
                 ))
+              )}
+              {myStorekeeperRequests.length > 0 && (
+                <PaginationControls
+                  currentPage={storekeeperRequestsPagination.currentPage}
+                  pageSize={storekeeperRequestsPagination.pageSize}
+                  totalItems={storekeeperRequestsPagination.totalItems}
+                  totalPages={storekeeperRequestsPagination.totalPages}
+                  startIndex={storekeeperRequestsPagination.startIndex}
+                  endIndex={storekeeperRequestsPagination.endIndex}
+                  onPageChange={storekeeperRequestsPagination.setCurrentPage}
+                  onPageSizeChange={storekeeperRequestsPagination.setPageSize}
+                  itemLabel="storekeeper requests"
+                  className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+                />
               )}
             </CardContent>
           </Card>

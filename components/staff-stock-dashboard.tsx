@@ -10,6 +10,8 @@ import { Package, TrendingUp, AlertTriangle, CheckCircle, Search, RefreshCw, Map
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
 import { isCentralKeeperRole } from "@/lib/role-utils"
+import { usePagination } from "@/lib/hooks/use-pagination"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 
 interface StockLevelCard {
   chemical_name: string
@@ -423,6 +425,8 @@ export function StaffStockDashboard() {
     return <MapPin className="h-4 w-4" />
   }
 
+  const stockPagination = usePagination(filteredStockLevels, { defaultPageSize: 9 })
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -557,7 +561,9 @@ export function StaffStockDashboard() {
             Chemical Stock Levels
           </CardTitle>
           <CardDescription>
-            Showing {filteredStockLevels.length} of {stockLevels.length} stock entries
+            {filteredStockLevels.length === 0
+              ? `Showing 0 of ${stockLevels.length} stock entries`
+              : `Showing ${stockPagination.startIndex + 1}-${stockPagination.endIndex} of ${filteredStockLevels.length} filtered entries (${stockLevels.length} total)`}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -576,8 +582,9 @@ export function StaffStockDashboard() {
               </div>
             </div>
           ) : (
+            <>
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredStockLevels.map((stock, index) => (
+              {stockPagination.paginatedItems.map((stock, index) => (
                 <Card key={index} className="shadow-sm hover:shadow-md transition-all duration-200">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
@@ -612,6 +619,20 @@ export function StaffStockDashboard() {
                 </Card>
               ))}
             </div>
+            <PaginationControls
+              className="mt-4"
+              currentPage={stockPagination.currentPage}
+              pageSize={stockPagination.pageSize}
+              totalItems={stockPagination.totalItems}
+              totalPages={stockPagination.totalPages}
+              startIndex={stockPagination.startIndex}
+              endIndex={stockPagination.endIndex}
+              onPageChange={stockPagination.setCurrentPage}
+              onPageSizeChange={stockPagination.setPageSize}
+              pageSizeOptions={[6, 9, 12, 18]}
+              itemLabel="stock entries"
+            />
+            </>
           )}
         </CardContent>
       </Card>

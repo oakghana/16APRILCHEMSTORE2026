@@ -32,6 +32,8 @@ import { formatDistanceToNow } from "date-fns"
 import { cn } from "@/lib/utils"
 import { useNotifications, type Notification, type NotificationPreferences } from "@/lib/notification-service"
 import { useToast } from "@/hooks/use-toast"
+import { usePagination } from "@/lib/hooks/use-pagination"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 
 export function NotificationCenter() {
   const [notifications, setNotifications] = useState<Notification[]>([])
@@ -181,6 +183,7 @@ export function NotificationCenter() {
     if (activeTab === "unread") return !notification.read_at
     return notification.notification_types?.category === activeTab
   })
+  const notificationPagination = usePagination(filteredNotifications, { defaultPageSize: 8 })
 
   return (
     <div className="space-y-4">
@@ -235,7 +238,7 @@ export function NotificationCenter() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {filteredNotifications.map((notification) => (
+                    {notificationPagination.paginatedItems.map((notification) => (
                       <div
                         key={notification.id}
                         className={cn(
@@ -287,6 +290,21 @@ export function NotificationCenter() {
                   </div>
                 )}
               </ScrollArea>
+              {!loading && filteredNotifications.length > 0 && (
+                <PaginationControls
+                  className="mt-4"
+                  currentPage={notificationPagination.currentPage}
+                  pageSize={notificationPagination.pageSize}
+                  totalItems={notificationPagination.totalItems}
+                  totalPages={notificationPagination.totalPages}
+                  startIndex={notificationPagination.startIndex}
+                  endIndex={notificationPagination.endIndex}
+                  onPageChange={notificationPagination.setCurrentPage}
+                  onPageSizeChange={notificationPagination.setPageSize}
+                  pageSizeOptions={[4, 8, 12, 20]}
+                  itemLabel="notifications"
+                />
+              )}
             </TabsContent>
           </Tabs>
         </CardContent>

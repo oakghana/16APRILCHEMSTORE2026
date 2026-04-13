@@ -37,6 +37,8 @@ import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatCurrency } from "@/lib/utils/currency"
 import { ConfirmChemicalReceiptModal } from "@/components/confirm-chemical-receipt-modal"
+import { usePagination } from "@/lib/hooks/use-pagination"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 
 interface PendingConfirmation {
   id: number
@@ -140,6 +142,17 @@ function formatIssuanceReason(purpose?: string | null, notes?: string | null) {
 function fmtBatch(value?: string | null) {
   const text = String(value || "").trim()
   return text || "BATCH-UNTRACKED"
+}
+
+function isReadyForStaffReceiptConfirmation(status: string | null | undefined) {
+  const normalized = String(status || "").trim().toLowerCase()
+  return [
+    "issued",
+    "approved",
+    "ho_approved",
+    "account_approved",
+    "regional_approved",
+  ].includes(normalized)
 }
 
 function resolveBatchFromMaps(
@@ -256,6 +269,13 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
   const [prepGuideLoading, setPrepGuideLoading] = useState(false)
   const [prepGuideRows, setPrepGuideRows] = useState<PreparationGuideRow[]>([])
   const [prepGuideChemicalName, setPrepGuideChemicalName] = useState<string>("")
+
+  const pendingPagination = usePagination(pendingConfirmations, { defaultPageSize: 10 })
+  const sentPagination = usePagination(sentIssuances, { defaultPageSize: 10 })
+  const confirmedPagination = usePagination(confirmedIssuances, { defaultPageSize: 10 })
+  const rejectedPagination = usePagination(rejectedIssuances, { defaultPageSize: 10 })
+  const staffPendingPagination = usePagination(staffPendingReqs, { defaultPageSize: 10 })
+  const staffConfirmedPagination = usePagination(staffConfirmedReqs, { defaultPageSize: 10 })
 
   const normalizeRequisitionRows = (rows: any[]): StaffRequisitionPending[] => {
     return (rows || []).map((req: any) => ({
@@ -389,7 +409,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
     })
     const pending = batchEnriched.filter((req: any) => {
       const isConfirmed = (req as any)._raw?.receipt_confirmed === true || confirmedById.has(Number(req.id))
-      return req.status === 'issued' && !isConfirmed
+      return isReadyForStaffReceiptConfirmation(req.status) && !isConfirmed
     })
 
     return { pending, confirmed }
@@ -1519,7 +1539,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   </CardContent>
                 </Card>
               ) : (
-                staffPendingReqs.map((req) => (
+                staffPendingPagination.paginatedItems.map((req) => (
                   <RequisitionCard key={req.id} req={req} showConfirmButton />
                 ))
               )
@@ -1532,7 +1552,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   </CardContent>
                 </Card>
               ) : (
-                pendingConfirmations.map((issuance) => (
+                pendingPagination.paginatedItems.map((issuance) => (
                   <IssuanceCard
                     key={issuance.id}
                     issuance={issuance}
@@ -1541,6 +1561,20 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   />
                 ))
               )
+            )}
+            {(isCurrentUserStaff ? staffPendingReqs.length : pendingConfirmations.length) > 0 && (
+              <PaginationControls
+                currentPage={isCurrentUserStaff ? staffPendingPagination.currentPage : pendingPagination.currentPage}
+                pageSize={isCurrentUserStaff ? staffPendingPagination.pageSize : pendingPagination.pageSize}
+                totalItems={isCurrentUserStaff ? staffPendingPagination.totalItems : pendingPagination.totalItems}
+                totalPages={isCurrentUserStaff ? staffPendingPagination.totalPages : pendingPagination.totalPages}
+                startIndex={isCurrentUserStaff ? staffPendingPagination.startIndex : pendingPagination.startIndex}
+                endIndex={isCurrentUserStaff ? staffPendingPagination.endIndex : pendingPagination.endIndex}
+                onPageChange={isCurrentUserStaff ? staffPendingPagination.setCurrentPage : pendingPagination.setCurrentPage}
+                onPageSizeChange={isCurrentUserStaff ? staffPendingPagination.setPageSize : pendingPagination.setPageSize}
+                itemLabel={isCurrentUserStaff ? "pending requisitions" : "pending confirmations"}
+                className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+              />
             )}
           </ScrollArea>
         </TabsContent>
@@ -1556,13 +1590,27 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                 </CardContent>
               </Card>
             ) : (
-              sentIssuances.map((issuance) => (
+              sentPagination.paginatedItems.map((issuance) => (
                 <IssuanceCard
                   key={issuance.id}
                   issuance={issuance}
                   type="sent"
                 />
               ))
+            )}
+            {sentIssuances.length > 0 && (
+              <PaginationControls
+                currentPage={sentPagination.currentPage}
+                pageSize={sentPagination.pageSize}
+                totalItems={sentPagination.totalItems}
+                totalPages={sentPagination.totalPages}
+                startIndex={sentPagination.startIndex}
+                endIndex={sentPagination.endIndex}
+                onPageChange={sentPagination.setCurrentPage}
+                onPageSizeChange={sentPagination.setPageSize}
+                itemLabel="sent issuances"
+                className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+              />
             )}
           </ScrollArea>
         </TabsContent>
@@ -1579,7 +1627,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   </CardContent>
                 </Card>
               ) : (
-                staffConfirmedReqs.map((req) => (
+                staffConfirmedPagination.paginatedItems.map((req) => (
                   <RequisitionCard key={req.id} req={req} showConfirmButton={false} />
                 ))
               )
@@ -1592,7 +1640,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   </CardContent>
                 </Card>
               ) : (
-                confirmedIssuances.map((issuance) => (
+                confirmedPagination.paginatedItems.map((issuance) => (
                   <IssuanceCard
                     key={issuance.id}
                     issuance={issuance}
@@ -1600,6 +1648,20 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   />
                 ))
               )
+            )}
+            {(isCurrentUserStaff ? staffConfirmedReqs.length : confirmedIssuances.length) > 0 && (
+              <PaginationControls
+                currentPage={isCurrentUserStaff ? staffConfirmedPagination.currentPage : confirmedPagination.currentPage}
+                pageSize={isCurrentUserStaff ? staffConfirmedPagination.pageSize : confirmedPagination.pageSize}
+                totalItems={isCurrentUserStaff ? staffConfirmedPagination.totalItems : confirmedPagination.totalItems}
+                totalPages={isCurrentUserStaff ? staffConfirmedPagination.totalPages : confirmedPagination.totalPages}
+                startIndex={isCurrentUserStaff ? staffConfirmedPagination.startIndex : confirmedPagination.startIndex}
+                endIndex={isCurrentUserStaff ? staffConfirmedPagination.endIndex : confirmedPagination.endIndex}
+                onPageChange={isCurrentUserStaff ? staffConfirmedPagination.setCurrentPage : confirmedPagination.setCurrentPage}
+                onPageSizeChange={isCurrentUserStaff ? staffConfirmedPagination.setPageSize : confirmedPagination.setPageSize}
+                itemLabel={isCurrentUserStaff ? "confirmed requisitions" : "confirmed issuances"}
+                className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+              />
             )}
           </ScrollArea>
         </TabsContent>
@@ -1615,13 +1677,27 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                 </CardContent>
               </Card>
             ) : (
-              rejectedIssuances.map((issuance) => (
+              rejectedPagination.paginatedItems.map((issuance) => (
                 <IssuanceCard
                   key={issuance.id}
                   issuance={issuance}
                   type="received"
                 />
               ))
+            )}
+            {rejectedIssuances.length > 0 && (
+              <PaginationControls
+                currentPage={rejectedPagination.currentPage}
+                pageSize={rejectedPagination.pageSize}
+                totalItems={rejectedPagination.totalItems}
+                totalPages={rejectedPagination.totalPages}
+                startIndex={rejectedPagination.startIndex}
+                endIndex={rejectedPagination.endIndex}
+                onPageChange={rejectedPagination.setCurrentPage}
+                onPageSizeChange={rejectedPagination.setPageSize}
+                itemLabel="rejected issuances"
+                className="mt-3 flex flex-col gap-3 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between"
+              />
             )}
           </ScrollArea>
         </TabsContent>

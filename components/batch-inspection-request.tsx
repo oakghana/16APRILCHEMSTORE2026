@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,6 +21,8 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
+import { usePagination } from '@/lib/hooks/use-pagination'
+import { PaginationControls } from '@/components/ui/pagination-controls'
 
 export function BatchInspectionRequest() {
   const supabase = createClient()
@@ -359,6 +361,17 @@ export function BatchInspectionRequest() {
     return configs[status] || configs.pending
   }
 
+  const pendingInspections = useMemo(
+    () => inspections.filter((i: any) => i.status === 'pending' || i.status === 'scheduled'),
+    [inspections],
+  )
+  const completedInspections = useMemo(
+    () => inspections.filter((i: any) => i.status === 'completed'),
+    [inspections],
+  )
+  const pendingPagination = usePagination(pendingInspections, { defaultPageSize: 6 })
+  const completedPagination = usePagination(completedInspections, { defaultPageSize: 6 })
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -396,9 +409,7 @@ export function BatchInspectionRequest() {
 
           <TabsContent value="pending" className="space-y-3">
             {(() => {
-              const filtered = inspections.filter((i: any) => i.status === 'pending' || i.status === 'scheduled')
-              
-              if (filtered.length === 0) {
+              if (pendingInspections.length === 0) {
                 return (
                   <Card>
                     <CardContent className="p-8 text-center">
@@ -408,7 +419,12 @@ export function BatchInspectionRequest() {
                 )
               }
 
-              return filtered.map(inspection => {
+              return (
+                <>
+                <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  Showing {pendingPagination.startIndex + 1}-{pendingPagination.endIndex} of {pendingInspections.length} pending inspections
+                </div>
+                {pendingPagination.paginatedItems.map(inspection => {
                 const cfg = getStatusCfg(inspection.status)
                 
                 return (
@@ -489,15 +505,27 @@ export function BatchInspectionRequest() {
                     </CardContent>
                   </Card>
                 )
-              })
+                })}
+                <PaginationControls
+                  currentPage={pendingPagination.currentPage}
+                  pageSize={pendingPagination.pageSize}
+                  totalItems={pendingPagination.totalItems}
+                  totalPages={pendingPagination.totalPages}
+                  startIndex={pendingPagination.startIndex}
+                  endIndex={pendingPagination.endIndex}
+                  onPageChange={pendingPagination.setCurrentPage}
+                  onPageSizeChange={pendingPagination.setPageSize}
+                  pageSizeOptions={[3, 6, 9, 12]}
+                  itemLabel="pending inspections"
+                />
+                </>
+              )
             })()}
           </TabsContent>
 
           <TabsContent value="completed" className="space-y-3">
             {(() => {
-              const filtered = inspections.filter((i: any) => i.status === 'completed')
-              
-              if (filtered.length === 0) {
+              if (completedInspections.length === 0) {
                 return (
                   <Card>
                     <CardContent className="p-8 text-center">
@@ -507,7 +535,12 @@ export function BatchInspectionRequest() {
                 )
               }
 
-              return filtered.map(inspection => {
+              return (
+                <>
+                <div className="rounded-lg border bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+                  Showing {completedPagination.startIndex + 1}-{completedPagination.endIndex} of {completedInspections.length} completed inspections
+                </div>
+                {completedPagination.paginatedItems.map(inspection => {
                 const cfg = getStatusCfg(inspection.status)
                 
                 return (
@@ -682,7 +715,21 @@ export function BatchInspectionRequest() {
                     </CardContent>
                   </Card>
                 )
-              })
+                })}
+                <PaginationControls
+                  currentPage={completedPagination.currentPage}
+                  pageSize={completedPagination.pageSize}
+                  totalItems={completedPagination.totalItems}
+                  totalPages={completedPagination.totalPages}
+                  startIndex={completedPagination.startIndex}
+                  endIndex={completedPagination.endIndex}
+                  onPageChange={completedPagination.setCurrentPage}
+                  onPageSizeChange={completedPagination.setPageSize}
+                  pageSizeOptions={[3, 6, 9, 12]}
+                  itemLabel="completed inspections"
+                />
+                </>
+              )
             })()}
           </TabsContent>
         </Tabs>
