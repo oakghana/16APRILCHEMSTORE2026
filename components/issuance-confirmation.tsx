@@ -36,6 +36,7 @@ import { formatCurrency } from "@/lib/utils/currency"
 interface PendingConfirmation {
   id: number
   issuance_id: number
+  source_type?: "staff_issuance" | "chemical_issuance"
   chemical_name: string
   quantity: number
   unit: string
@@ -159,10 +160,47 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
 
         if (staffError) throw staffError
 
-        // Fetch related data for staff issuances
-        const chemicalIds = [...new Set((staffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
-        const userIds = [...new Set((staffIssuances || []).flatMap(si => [si.issued_by_user_id]).filter(Boolean))]
-        const locationIds = [...new Set((staffIssuances || []).map(si => si.from_location_id).filter(Boolean))]
+        // Also load direct chemical_issuances assigned to staff (legacy/non-staff_issuances flow)
+        const { data: directIssuances, error: directError } = await supabase
+          .from("chemical_issuances")
+          .select(`
+            id,
+            requisition_number,
+            chemical_id,
+            issued_to,
+            issued_by,
+            from_location_id,
+            to_location_id,
+            number_of_units,
+            unit_price,
+            total_cost,
+            purpose,
+            issuance_date,
+            confirmed,
+            created_at
+          `)
+          .eq("issued_to", user.id)
+          .eq("is_deactivated", false)
+          .eq("confirmed", false)
+          .order("created_at", { ascending: false })
+
+        if (directError) {
+          console.warn("[v0] Direct staff chemical_issuances lookup warning:", directError.message)
+        }
+
+        // Fetch related data for both sources
+        const chemicalIds = [...new Set([
+          ...((staffIssuances || []).map(si => si.chemical_id)),
+          ...((directIssuances || []).map(di => di.chemical_id)),
+        ].filter(Boolean))]
+        const userIds = [...new Set([
+          ...((staffIssuances || []).map(si => si.issued_by_user_id)),
+          ...((directIssuances || []).map(di => di.issued_by)),
+        ].filter(Boolean))]
+        const locationIds = [...new Set([
+          ...((staffIssuances || []).map(si => si.from_location_id)),
+          ...((directIssuances || []).flatMap(di => [di.from_location_id, di.to_location_id])),
+        ].filter(Boolean))]
 
         const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
           chemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds) : { data: [] },
@@ -182,6 +220,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           return {
             id: si.id,
             issuance_id: si.id,
+            source_type: "staff_issuance",
             chemical_name: chemical?.name || "Unknown",
             quantity: si.quantity_issued,
             unit: si.measurement_unit || chemical?.measurement_unit || "units",
@@ -199,8 +238,38 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           }
         })
 
-        console.log("[v0] Staff pending issuances loaded:", enrichedStaffIssuances.length, "for user:", user.id)
-        setPendingConfirmations(enrichedStaffIssuances)
+        const enrichedDirectIssuances: PendingConfirmation[] = (directIssuances || []).map(di => {
+          const chemical = chemicalsMap.get(di.chemical_id)
+          const issuedBy = usersMap.get(di.issued_by)
+          const fromLocation = locationsMap.get(di.from_location_id)
+          const toLocation = locationsMap.get(di.to_location_id)
+
+          return {
+            id: di.id,
+            issuance_id: di.id,
+            source_type: "chemical_issuance",
+            chemical_name: chemical?.name || "Unknown",
+            quantity: di.number_of_units,
+            unit: chemical?.measurement_unit || "units",
+            issued_by_name: issuedBy?.full_name || "Storekeeper",
+            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
+            from_location: fromLocation?.name || "Head Office",
+            to_location: toLocation?.name || "Staff",
+            issuance_date: di.issuance_date,
+            requisition_number: di.requisition_number || "",
+            purpose: di.purpose || "",
+            unit_price: di.unit_price || 0,
+            total_cost: di.total_cost || 0,
+            confirmation_status: "pending",
+            created_at: di.created_at,
+          }
+        })
+
+        const combinedPending = [...enrichedStaffIssuances, ...enrichedDirectIssuances]
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+
+        console.log("[v0] Staff pending issuances loaded:", combinedPending.length, "for user:", user.id)
+        setPendingConfirmations(combinedPending)
         return
       }
 
@@ -511,6 +580,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           return {
             id: si.id,
             issuance_id: si.id,
+            source_type: "staff_issuance",
             chemical_name: chemical?.name || "Unknown",
             quantity: si.quantity_issued,
             unit: si.measurement_unit || chemical?.measurement_unit || "units",
@@ -528,7 +598,73 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           }
         })
 
-        setConfirmedIssuances(enrichedStaffConfirmed)
+        const { data: confirmedDirectIssuances } = await supabase
+          .from("chemical_issuances")
+          .select(`
+            id,
+            requisition_number,
+            chemical_id,
+            issued_by,
+            from_location_id,
+            to_location_id,
+            number_of_units,
+            unit_price,
+            total_cost,
+            purpose,
+            issuance_date,
+            created_at
+          `)
+          .eq("issued_to", user.id)
+          .eq("is_deactivated", false)
+          .eq("confirmed", true)
+          .order("created_at", { ascending: false })
+          .limit(50)
+
+        const directChemicalIds = [...new Set((confirmedDirectIssuances || []).map(di => di.chemical_id).filter(Boolean))]
+        const directUserIds = [...new Set((confirmedDirectIssuances || []).map(di => di.issued_by).filter(Boolean))]
+        const directLocationIds = [...new Set((confirmedDirectIssuances || []).flatMap(di => [di.from_location_id, di.to_location_id]).filter(Boolean))]
+
+        const [directChemicalsRes, directUsersRes, directLocationsRes] = await Promise.all([
+          directChemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", directChemicalIds) : { data: [] },
+          directUserIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", directUserIds) : { data: [] },
+          directLocationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", directLocationIds) : { data: [] },
+        ])
+
+        const directChemicalsMap = new Map((directChemicalsRes.data || []).map(c => [c.id, c]))
+        const directUsersMap = new Map((directUsersRes.data || []).map(u => [u.id, u]))
+        const directLocationsMap = new Map((directLocationsRes.data || []).map(l => [l.id, l]))
+
+        const enrichedDirectConfirmed: PendingConfirmation[] = (confirmedDirectIssuances || []).map(di => {
+          const chemical = directChemicalsMap.get(di.chemical_id)
+          const issuedBy = directUsersMap.get(di.issued_by)
+          const fromLocation = directLocationsMap.get(di.from_location_id)
+          const toLocation = directLocationsMap.get(di.to_location_id)
+
+          return {
+            id: di.id,
+            issuance_id: di.id,
+            source_type: "chemical_issuance",
+            chemical_name: chemical?.name || "Unknown",
+            quantity: di.number_of_units,
+            unit: chemical?.measurement_unit || "units",
+            issued_by_name: issuedBy?.full_name || "Storekeeper",
+            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
+            from_location: fromLocation?.name || "Head Office",
+            to_location: toLocation?.name || "Staff",
+            issuance_date: di.issuance_date,
+            requisition_number: di.requisition_number || "",
+            purpose: di.purpose || "",
+            unit_price: di.unit_price || 0,
+            total_cost: di.total_cost || 0,
+            confirmation_status: "confirmed",
+            created_at: di.created_at,
+          }
+        })
+
+        setConfirmedIssuances(
+          [...enrichedStaffConfirmed, ...enrichedDirectConfirmed]
+            .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        )
         return
       }
 
@@ -652,7 +788,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const supabase = createClient()
 
       // === STAFF ISSUANCE CONFIRMATION ===
-      if (isStaffRole) {
+      if (isStaffRole && selectedIssuance.source_type !== "chemical_issuance") {
         // Update staff_issuances table directly
         const { error: staffUpdateError } = await supabase
           .from("staff_issuances")
@@ -687,6 +823,29 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         }
 
         console.log("[v0] Staff issuance confirmation complete")
+
+        toast.success("Receipt confirmed successfully!", {
+          description: `You have confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}.`,
+        })
+
+        setConfirmDialogOpen(false)
+        setSelectedIssuance(null)
+        loadPendingConfirmations()
+        loadConfirmedIssuances()
+        return
+      }
+
+      if (isStaffRole && selectedIssuance.source_type === "chemical_issuance") {
+        const { error: directUpdateError } = await supabase
+          .from("chemical_issuances")
+          .update({ confirmed: true })
+          .eq("id", selectedIssuance.issuance_id || selectedIssuance.id)
+          .eq("issued_to", user.id)
+
+        if (directUpdateError) {
+          console.error("[v0] Direct staff chemical issuance confirm error:", directUpdateError)
+          throw new Error(directUpdateError.message || "Failed to confirm issuance")
+        }
 
         toast.success("Receipt confirmed successfully!", {
           description: `You have confirmed receipt of ${selectedIssuance.quantity} ${selectedIssuance.unit} of ${selectedIssuance.chemical_name}.`,

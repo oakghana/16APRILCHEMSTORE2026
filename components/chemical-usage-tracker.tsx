@@ -382,6 +382,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
             const assigned = roundQuantity(issuance.quantity_issued || 0)
             return {
               id: issuance.id,
+              source_type: "staff_issuance",
               chemical_id: issuance.chemical_id,
               chemicals: chemicalsMap.get(issuance.chemical_id),
               quantity_assigned: assigned,
@@ -399,7 +400,79 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           })
           .filter(issuance => issuance.remainingQty > 0)
 
-        setAvailableIssuances(enrichedIssuances)
+        // Fallback path: direct chemical_issuances assigned to staff accounts.
+        const { data: directIssuances, error: directError } = await supabase
+          .from("chemical_issuances")
+          .select("id, chemical_id, number_of_units, unit_type, issuance_date, requisition_number, issued_by, confirmed")
+          .eq("issued_to", user.id)
+          .eq("is_deactivated", false)
+          .eq("confirmed", true)
+          .order("issuance_date", { ascending: false })
+
+        if (directError) {
+          console.warn("[v0] Direct chemical issuances lookup warning:", directError.message)
+          setAvailableIssuances(enrichedIssuances)
+          return
+        }
+
+        const directChemicalIds = [...new Set((directIssuances || []).map(di => di.chemical_id).filter(Boolean))]
+        const directUserIds = [...new Set((directIssuances || []).map(di => di.issued_by).filter(Boolean))]
+
+        const [directChemicalsRes, directUsersRes] = await Promise.all([
+          directChemicalIds.length > 0
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", directChemicalIds)
+            : { data: [] },
+          directUserIds.length > 0
+            ? supabase.from("qcc_users").select("id, full_name").in("id", directUserIds)
+            : { data: [] },
+        ])
+
+        const directChemicalsMap = new Map((directChemicalsRes.data || []).map(c => [c.id, c]))
+        const directUsersMap = new Map((directUsersRes.data || []).map(u => [u.id, u]))
+
+        const directIssuanceIds = (directIssuances || []).map(di => di.id)
+        let directUsageTotals: Record<number, number> = {}
+        if (directIssuanceIds.length > 0) {
+          const { data: usageData } = await supabase
+            .from("chemical_usage")
+            .select("issuance_id, quantity_used")
+            .eq("staff_id", user.id)
+            .in("issuance_id", directIssuanceIds)
+
+          directUsageTotals = (usageData || []).reduce((acc, row) => {
+            const key = Number((row as any).issuance_id)
+            acc[key] = roundQuantity((acc[key] || 0) + Number((row as any).quantity_used || 0))
+            return acc
+          }, {} as Record<number, number>)
+        }
+
+        const fallbackIssuances = (directIssuances || [])
+          .map((issuance) => {
+            const assigned = roundQuantity(issuance.number_of_units || 0)
+            const totalUsed = roundQuantity(directUsageTotals[Number(issuance.id)] || 0)
+            const remaining = roundQuantity(Math.max(0, assigned - totalUsed))
+            return {
+              id: -Number(issuance.id),
+              source_type: "chemical_issuance",
+              chemical_issuance_id: issuance.id,
+              chemical_id: issuance.chemical_id,
+              chemicals: directChemicalsMap.get(issuance.chemical_id),
+              quantity_assigned: assigned,
+              totalUsed,
+              remainingQty: remaining,
+              number_of_units: assigned,
+              issuance_date: issuance.issuance_date,
+              assigned_date: issuance.issuance_date,
+              requisition_number: issuance.requisition_number || "",
+              issued_by_user: directUsersMap.get(issuance.issued_by),
+              confirmed: issuance.confirmed,
+              status: issuance.confirmed ? "received" : "pending",
+              measurement_unit: issuance.unit_type,
+            }
+          })
+          .filter((issuance) => issuance.remainingQty > 0)
+
+        setAvailableIssuances([...enrichedIssuances, ...fallbackIssuances])
         return
       }
 
@@ -730,6 +803,26 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       if (isStaffRole) {
+        if (selectedIssuance?.source_type === "chemical_issuance") {
+          const directIssuanceId = Number(selectedIssuance?.chemical_issuance_id || Math.abs(usageForm.issuance_id || 0))
+          const { error } = await supabase.from("chemical_usage").insert([
+            {
+              issuance_id: directIssuanceId,
+              staff_id: user?.id,
+              usage_date: usageForm.usage_date,
+              volume_used: Number.parseFloat(usageForm.volume_used),
+              area_treated: Number.parseFloat(usageForm.area_treated),
+              quantity_used: Number.parseFloat(usageForm.quantity_used),
+              notes: composeUsageNotes(),
+            },
+          ])
+
+          if (error) {
+            console.error("[v0] Error recording direct issuance usage:", error)
+            toast.error(`Failed to record chemical usage: ${error.message}`)
+            return
+          }
+        } else {
         // For staff users: insert into staff_usage_records (linked to staff_issuances)
         const { error } = await supabase.from("staff_usage_records").insert([
           {
@@ -764,6 +857,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
             last_usage_date: usageForm.usage_date
           })
           .eq("id", usageForm.issuance_id)
+        }
       } else {
         // For other users: insert into chemical_usage (linked to chemical_issuances)
         const { error } = await supabase.from("chemical_usage").insert([
