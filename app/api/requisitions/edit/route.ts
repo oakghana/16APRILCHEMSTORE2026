@@ -20,9 +20,14 @@ export async function PUT(req: NextRequest) {
     const body = await req.json()
     const { requisition_id, items, purpose, notes, edited_by_id } = body
     const normalizedPurpose = purpose === 'stock_replenish' ? 'immediate_use' : (purpose || 'immediate_use')
+    const editedByIdNum = Number(edited_by_id)
 
     if (!requisition_id || !items || !edited_by_id) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+
+    if (!Number.isFinite(editedByIdNum) || editedByIdNum <= 0) {
+      return NextResponse.json({ error: 'Invalid edited_by_id' }, { status: 400 })
     }
 
     console.log('[v0] Edit requisition request:', { requisition_id, edited_by_id, itemCount: items.length })
@@ -40,7 +45,7 @@ export async function PUT(req: NextRequest) {
     }
 
     // 2. Verify the requester is the one who created it
-    if (requisition.requested_by !== edited_by_id) {
+    if (Number(requisition.requested_by) !== editedByIdNum) {
       console.log('[v0] User is not the requester - permission denied')
       return NextResponse.json({ error: 'You can only edit your own requisitions' }, { status: 403 })
     }
@@ -53,19 +58,9 @@ export async function PUT(req: NextRequest) {
       }, { status: 409 })
     }
 
-    // 4. Double-check no approval_queue entries exist (safety measure)
-    const { data: approvals, error: approvalCheckError } = await supabaseAdmin
-      .from('approval_queue')
-      .select('id')
-      .eq('requisition_id', requisition_id)
-      .limit(1)
-
-    if (approvals && approvals.length > 0) {
-      console.log('[v0] Approval chain already started for requisition:', requisition_id)
-      return NextResponse.json({
-        error: 'This requisition has already entered the approval process and cannot be edited'
-      }, { status: 409 })
-    }
+    // 4. Do not block solely because approval_queue rows exist.
+    // Queue entries may be pre-created while requisition is still pending.
+    // Status is the source of truth for editability.
 
     // 5. Update the requisition header (purpose, notes)
     const { error: headerError } = await supabaseAdmin
@@ -125,7 +120,7 @@ export async function PUT(req: NextRequest) {
         table_name: 'chemical_requisitions',
         action: 'UPDATE',
         record_id: requisition_id,
-        user_id: edited_by_id,
+        user_id: editedByIdNum,
         description: `Requisition edited before approval: ${items.length} items, purpose: ${normalizedPurpose}`,
         new_values: { items, purpose: normalizedPurpose, notes },
         created_at: new Date().toISOString(),

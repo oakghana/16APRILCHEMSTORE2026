@@ -930,6 +930,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
               unit_price: row.rate,
               total_cost: row.rate * row.quantity,
               issuance_date: issueDate,
+              confirmed: (baseRecord as any)?.confirmed ?? false,
               purpose: department,
               notes: notesText,
               is_deactivated: false,
@@ -966,6 +967,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
             unit_price: row.rate,
             total_cost: row.rate * row.quantity,
             issuance_date: issueDate,
+            confirmed: false,
             purpose: department,
             notes: notesText,
             is_deactivated: false,
@@ -1001,6 +1003,7 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
         unit_price: r.rate,
         total_cost: r.rate * r.quantity,
         issuance_date: issueDate,
+        confirmed: false,
         purpose: department,
         notes: finalWaybillData 
           ? `Vehicle: ${finalWaybillData.vehicleNumber}. Driver: ${finalWaybillData.driverName}. Transported by: ${finalWaybillData.transportedBy}. Station: ${station}. Storekeeper: ${storekeeperSig}. Supervising: ${supervisingSig}. Received by: ${receivedBy}.`

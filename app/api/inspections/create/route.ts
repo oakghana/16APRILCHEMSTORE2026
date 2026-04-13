@@ -24,32 +24,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
-    // Generate inspection number
-    const { count } = await supabaseAdmin
-      .from('inspection_requests')
-      .select('id', { count: 'exact', head: true })
-
-    const requestNumber = `INS-${new Date().toISOString().split('T')[0]}-${String((count || 0) + 1).padStart(4, '0')}`
-
-    // Create inspection request
-    const { data: inspectionRequest, error: reqError } = await supabaseAdmin
-      .from('inspection_requests')
-      .insert({
-        request_number: requestNumber,
-        location_id: locationId,
-        initiated_by: userId,
-        scheduled_date: new Date().toISOString().split('T')[0],
-        status: 'pending',
-        notes: notes || null,
-        ho_storekeeper_id: userId,
-        ho_storekeeper_present: false,
-      })
-      .select()
-      .single()
-
-    if (reqError) throw reqError
-
-    // Fetch selected receipt rows in one query and insert inspection batches in bulk.
+    // Fetch selected receipt rows FIRST so we have batch numbers ready for both
+    // duplicate-check and embedding into the inspection_request row.
     const { data: receiptEntries, error: receiptError } = await supabaseAdmin
       .from('chemical_receipts')
       .select('id, chemical_id, location_id, number_of_units, batch_number')
@@ -64,6 +40,53 @@ export async function POST(req: NextRequest) {
     const selectedBatchNumbers = receiptEntries
       .map((r: any) => String(r.batch_number || '').trim())
       .filter(Boolean)
+
+    // Generate inspection number
+    const { count } = await supabaseAdmin
+      .from('inspection_requests')
+      .select('id', { count: 'exact', head: true })
+
+    const requestNumber = `INS-${new Date().toISOString().split('T')[0]}-${String((count || 0) + 1).padStart(4, '0')}`
+
+    // Base payload for inspection_request
+    const basePayload: Record<string, any> = {
+      request_number: requestNumber,
+      location_id: locationId,
+      initiated_by: userId,
+      scheduled_date: new Date().toISOString().split('T')[0],
+      status: 'pending',
+      notes: notes || null,
+      ho_storekeeper_id: userId,
+      ho_storekeeper_present: false,
+    }
+
+    // Include receipt_batch_numbers so the receipt list UI can find inspection
+    // status without traversing inspection_batches (which may be RLS-restricted).
+    // Gracefully omitted if the column does not yet exist.
+    const payloadWithBatches = selectedBatchNumbers.length > 0
+      ? { ...basePayload, receipt_batch_numbers: selectedBatchNumbers }
+      : basePayload
+
+    let { data: inspectionRequest, error: reqError } = await supabaseAdmin
+      .from('inspection_requests')
+      .insert(payloadWithBatches)
+      .select()
+      .single()
+
+    if (reqError) {
+      if ((reqError as any).code === '42703') {
+        // Column not yet added — fall back to insert without receipt_batch_numbers.
+        const fallback = await supabaseAdmin
+          .from('inspection_requests')
+          .insert(basePayload)
+          .select()
+          .single()
+        if (fallback.error) throw fallback.error
+        inspectionRequest = fallback.data
+      } else {
+        throw reqError
+      }
+    }
 
     // Prevent duplicate population: batches already in pending/scheduled/completed inspections are not allowed.
     if (selectedBatchNumbers.length > 0) {

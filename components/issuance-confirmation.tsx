@@ -1,6 +1,6 @@
 "use client"
 
-// Build cache buster: inter-transfer-workflow-20260331-v2
+// Build cache buster: confirmation-redesign-requisition-based-20260413-v1
 import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -27,11 +27,16 @@ import {
   Send,
   Inbox,
   Eye,
+  FileText,
+  MapPin,
+  Calendar,
+  User,
 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
 import { formatCurrency } from "@/lib/utils/currency"
+import { ConfirmChemicalReceiptModal } from "@/components/confirm-chemical-receipt-modal"
 
 interface PendingConfirmation {
   id: number
@@ -82,6 +87,85 @@ interface PreparationGuideRow {
   confirmed_at: string | null
 }
 
+// Represents a chemical_requisitions row with items for the staff confirmation flow
+interface StaffRequisitionPending {
+  id: number
+  requisition_number: string
+  department: string
+  purpose: string
+  officer_name: string
+  status: string
+  location_name: string
+  created_at: string
+  updated_at: string
+  items: Array<{
+    id: number
+    chemical_name: string
+    quantity: number
+    unit: string
+    unit_rate: number
+    amount: number
+    chemical_id: number
+  }>
+  // raw row forwarded to ConfirmChemicalReceiptModal
+  _raw: any
+}
+
+const PURPOSE_LABELS: Record<string, string> = {
+  immediate_use: "Immediate Use",
+  stock_replenish: "Stock Replenishment",
+  replenishment: "Stock Replenishment",
+  routine_operation: "Routine Operation",
+  emergency_use: "Emergency Use",
+  research: "Research",
+}
+
+function formatIssuanceReason(purpose?: string | null, notes?: string | null) {
+  const normalizedPurposeKey = String(purpose || "").trim().toLowerCase()
+  const purposeLabel = PURPOSE_LABELS[normalizedPurposeKey] || String(purpose || "").replace(/_/g, " ").trim()
+  const notesText = String(notes || "").trim()
+
+  if (purposeLabel && notesText) {
+    return `${purposeLabel}: ${notesText}`
+  }
+
+  return notesText || purposeLabel || ""
+}
+
+async function loadRequisitionReasonMap(supabase: ReturnType<typeof createClient>, requisitionNumbers: Array<string | null | undefined>) {
+  const uniqueNumbers = Array.from(
+    new Set(
+      requisitionNumbers
+        .map((value) => String(value || "").trim())
+        .filter(Boolean)
+    )
+  )
+
+  if (uniqueNumbers.length === 0) {
+    return new Map<string, string>()
+  }
+
+  const { data, error } = await supabase
+    .from("chemical_requisitions")
+    .select("requisition_number, purpose, notes")
+    .in("requisition_number", uniqueNumbers)
+
+  if (error) {
+    console.warn("[v0] Failed to load requisition reasons:", error.message)
+    return new Map<string, string>()
+  }
+
+  return new Map(
+    (data || [])
+      .map((row: any) => {
+        const key = String(row.requisition_number || "").trim()
+        const value = formatIssuanceReason(row.purpose, row.notes)
+        return key && value ? [key, value] : null
+      })
+      .filter(Boolean) as Array<[string, string]>
+  )
+}
+
 export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issuanceId: number) => void }) {
   const { user } = useAuth()
   const [activeTab, setActiveTab] = useState("pending")
@@ -89,6 +173,11 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
   const [sentIssuances, setSentIssuances] = useState<SentIssuance[]>([])
   const [confirmedIssuances, setConfirmedIssuances] = useState<PendingConfirmation[]>([])
   const [rejectedIssuances, setRejectedIssuances] = useState<PendingConfirmation[]>([])
+  // Staff-specific state: requisition-based confirmation
+  const [staffPendingReqs, setStaffPendingReqs] = useState<StaffRequisitionPending[]>([])
+  const [staffConfirmedReqs, setStaffConfirmedReqs] = useState<StaffRequisitionPending[]>([])
+  const [confirmReceiptOpen, setConfirmReceiptOpen] = useState(false)
+  const [confirmReceiptRequisition, setConfirmReceiptRequisition] = useState<any | null>(null)
   const [loading, setLoading] = useState(false)
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false)
@@ -98,6 +187,105 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
   const [prepGuideLoading, setPrepGuideLoading] = useState(false)
   const [prepGuideRows, setPrepGuideRows] = useState<PreparationGuideRow[]>([])
   const [prepGuideChemicalName, setPrepGuideChemicalName] = useState<string>("")
+
+  const normalizeRequisitionRows = (rows: any[]): StaffRequisitionPending[] => {
+    return (rows || []).map((req: any) => ({
+      id: req.id,
+      requisition_number: req.requisition_number,
+      department: req.department || "",
+      purpose: req.purpose || "",
+      officer_name: req.officer_name || "",
+      status: String(req.status || "").toLowerCase(),
+      location_name: req.qcc_locations?.name || req.target_store?.name || req.location?.name || "Store",
+      created_at: req.created_at,
+      updated_at: req.updated_at,
+      items: (req.requisition_items || []).map((item: any) => ({
+        id: item.id,
+        chemical_name: item.chemical?.name || "Unknown Chemical",
+        quantity: Number(item.quantity_figures || 0),
+        unit: item.chemical?.measurement_unit || "units",
+        unit_rate: Number(item.unit_rate || 0),
+        amount: Number(item.amount_ghc || 0),
+        chemical_id: item.chemical_id,
+      })),
+      _raw: req,
+    }))
+  }
+
+  const loadStaffRequisitionBuckets = async (userId: number) => {
+    const params = new URLSearchParams({
+      userId: String(userId),
+      hoTracker: "false",
+    })
+
+    params.set('_ts', String(Date.now()))
+
+    const response = await fetch(`/api/requisitions/list?${params.toString()}`, {
+      cache: 'no-store',
+    })
+    const payload = await response.json().catch(() => ({ data: [] }))
+
+    if (!response.ok) {
+      throw new Error(payload?.error || "Failed to load requisitions for confirmation")
+    }
+
+    const allRows = Array.isArray(payload) ? payload : (payload?.data || [])
+    const normalized = normalizeRequisitionRows(allRows)
+
+    const supabase = createClient()
+    const requisitionIds = normalized.map((req) => req.id)
+    const requisitionNumbers = normalized.map((req) => req.requisition_number).filter(Boolean)
+
+    const [voucherResult, staffIssuanceResult] = await Promise.all([
+      requisitionIds.length > 0
+        ? supabase
+            .from('store_issue_vouchers_new')
+            .select('requisition_id, received_at')
+            .in('requisition_id', requisitionIds)
+        : Promise.resolve({ data: [] } as any),
+      requisitionNumbers.length > 0
+        ? supabase
+            .from('staff_issuances')
+            .select('requisition_number, status')
+            .in('requisition_number', requisitionNumbers)
+            .eq('is_deactivated', false)
+        : Promise.resolve({ data: [] } as any),
+    ])
+
+    const confirmedById = new Set<number>()
+
+    for (const voucher of voucherResult.data || []) {
+      if ((voucher as any)?.received_at) {
+        confirmedById.add(Number((voucher as any).requisition_id))
+      }
+    }
+
+    const staffStatuses = new Map<string, string[]>()
+    for (const row of staffIssuanceResult.data || []) {
+      const key = String((row as any).requisition_number || '')
+      const current = staffStatuses.get(key) || []
+      current.push(String((row as any).status || '').toLowerCase())
+      staffStatuses.set(key, current)
+    }
+
+    for (const req of normalized) {
+      const statuses = staffStatuses.get(String(req.requisition_number || '')) || []
+      if (statuses.some((status) => ['received', 'in_use', 'confirmed'].includes(status))) {
+        confirmedById.add(Number(req.id))
+      }
+    }
+
+    const confirmed = normalized.filter((req: any) => {
+      if ((req as any)._raw?.receipt_confirmed === true) return true
+      return confirmedById.has(Number(req.id))
+    })
+    const pending = normalized.filter((req: any) => {
+      const isConfirmed = (req as any)._raw?.receipt_confirmed === true || confirmedById.has(Number(req.id))
+      return req.status === 'issued' && !isConfirmed
+    })
+
+    return { pending, confirmed }
+  }
 
   const loadPendingConfirmations = async () => {
     if (!user) return
@@ -129,147 +317,12 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const isAuthorisedToConfirm = canConfirmRoles.some(r => userRoleLower.includes(r))
       const isAdmin = userRoleLower.includes('admin')
 
-      // === STAFF ISSUANCES (for Staff roles) ===
+      // === STAFF ROLE: use chemical_requisitions as source of truth ===
       if (isStaffRole) {
-        // Query staff_issuances where this staff member is the recipient
-        const { data: staffIssuances, error: staffError } = await supabase
-          .from("staff_issuances")
-          .select(`
-            id,
-            siv_number,
-            chemical_id,
-            issued_to_staff_id,
-            issued_by_user_id,
-            from_location_id,
-            quantity_issued,
-            quantity_remaining,
-            measurement_unit,
-            rate,
-            amount_ghs,
-            issue_date,
-            issue_to_station,
-            requisition_number,
-            notes,
-            status,
-            created_at
-          `)
-          .eq("issued_to_staff_id", user.id)
-          .eq("is_deactivated", false)
-          .in("status", ["issued", "pending"])
-          .order("created_at", { ascending: false })
-
-        if (staffError) throw staffError
-
-        // Also load direct chemical_issuances assigned to staff (legacy/non-staff_issuances flow)
-        const { data: directIssuances, error: directError } = await supabase
-          .from("chemical_issuances")
-          .select(`
-            id,
-            requisition_number,
-            chemical_id,
-            issued_to,
-            issued_by,
-            from_location_id,
-            to_location_id,
-            number_of_units,
-            unit_price,
-            total_cost,
-            purpose,
-            issuance_date,
-            confirmed,
-            created_at
-          `)
-          .eq("issued_to", user.id)
-          .eq("is_deactivated", false)
-          .eq("confirmed", false)
-          .order("created_at", { ascending: false })
-
-        if (directError) {
-          console.warn("[v0] Direct staff chemical_issuances lookup warning:", directError.message)
-        }
-
-        // Fetch related data for both sources
-        const chemicalIds = [...new Set([
-          ...((staffIssuances || []).map(si => si.chemical_id)),
-          ...((directIssuances || []).map(di => di.chemical_id)),
-        ].filter(Boolean))]
-        const userIds = [...new Set([
-          ...((staffIssuances || []).map(si => si.issued_by_user_id)),
-          ...((directIssuances || []).map(di => di.issued_by)),
-        ].filter(Boolean))]
-        const locationIds = [...new Set([
-          ...((staffIssuances || []).map(si => si.from_location_id)),
-          ...((directIssuances || []).flatMap(di => [di.from_location_id, di.to_location_id])),
-        ].filter(Boolean))]
-
-        const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
-          chemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds) : { data: [] },
-          userIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", userIds) : { data: [] },
-          locationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", locationIds) : { data: [] },
-        ])
-
-        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
-        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
-        const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
-
-        const enrichedStaffIssuances: PendingConfirmation[] = (staffIssuances || []).map(si => {
-          const chemical = chemicalsMap.get(si.chemical_id)
-          const issuedBy = usersMap.get(si.issued_by_user_id)
-          const fromLocation = locationsMap.get(si.from_location_id)
-
-          return {
-            id: si.id,
-            issuance_id: si.id,
-            source_type: "staff_issuance",
-            chemical_name: chemical?.name || "Unknown",
-            quantity: si.quantity_issued,
-            unit: si.measurement_unit || chemical?.measurement_unit || "units",
-            issued_by_name: issuedBy?.full_name || "Storekeeper",
-            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
-            from_location: fromLocation?.name || "Head Office",
-            to_location: si.issue_to_station || "Staff",
-            issuance_date: si.issue_date,
-            requisition_number: si.requisition_number || si.siv_number || "",
-            purpose: si.notes || "",
-            unit_price: si.rate || 0,
-            total_cost: si.amount_ghs || 0,
-            confirmation_status: si.status === "received" ? "confirmed" : "pending",
-            created_at: si.created_at,
-          }
-        })
-
-        const enrichedDirectIssuances: PendingConfirmation[] = (directIssuances || []).map(di => {
-          const chemical = chemicalsMap.get(di.chemical_id)
-          const issuedBy = usersMap.get(di.issued_by)
-          const fromLocation = locationsMap.get(di.from_location_id)
-          const toLocation = locationsMap.get(di.to_location_id)
-
-          return {
-            id: di.id,
-            issuance_id: di.id,
-            source_type: "chemical_issuance",
-            chemical_name: chemical?.name || "Unknown",
-            quantity: di.number_of_units,
-            unit: chemical?.measurement_unit || "units",
-            issued_by_name: issuedBy?.full_name || "Storekeeper",
-            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
-            from_location: fromLocation?.name || "Head Office",
-            to_location: toLocation?.name || "Staff",
-            issuance_date: di.issuance_date,
-            requisition_number: di.requisition_number || "",
-            purpose: di.purpose || "",
-            unit_price: di.unit_price || 0,
-            total_cost: di.total_cost || 0,
-            confirmation_status: "pending",
-            created_at: di.created_at,
-          }
-        })
-
-        const combinedPending = [...enrichedStaffIssuances, ...enrichedDirectIssuances]
-          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-
-        console.log("[v0] Staff pending issuances loaded:", combinedPending.length, "for user:", user.id)
-        setPendingConfirmations(combinedPending)
+        const { pending } = await loadStaffRequisitionBuckets(user.id)
+        console.log("[v0] Staff pending requisitions loaded via API:", pending.length, "for user:", user.id)
+        setStaffPendingReqs(pending)
+        setPendingConfirmations([])
         return
       }
 
@@ -298,7 +351,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           confirmed,
           created_at
         `)
-        .eq("confirmed", false)
+        .or("confirmed.is.null,confirmed.eq.false")
 
       if (isAdmin) {
         // Admins see all pending confirmations
@@ -526,145 +579,11 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       // Check if user is a Staff role
       const isStaffRole = userRoleLower.includes('staff') && !userRoleLower.includes('store')
 
-      // === STAFF CONFIRMED ISSUANCES ===
+      // === STAFF ROLE: use chemical_requisitions as source of truth ===
       if (isStaffRole) {
-        const { data: confirmedStaffIssuances, error: staffError } = await supabase
-          .from("staff_issuances")
-          .select(`
-            id,
-            siv_number,
-            chemical_id,
-            issued_to_staff_id,
-            issued_by_user_id,
-            from_location_id,
-            quantity_issued,
-            quantity_remaining,
-            measurement_unit,
-            rate,
-            amount_ghs,
-            issue_date,
-            issue_to_station,
-            requisition_number,
-            notes,
-            status,
-            created_at
-          `)
-          .eq("issued_to_staff_id", user.id)
-          .eq("is_deactivated", false)
-          .in("status", ["received", "in_use", "confirmed"])
-          .order("created_at", { ascending: false })
-          .limit(50)
-
-        if (staffError) throw staffError
-
-        // Fetch related data
-        const chemicalIds = [...new Set((confirmedStaffIssuances || []).map(si => si.chemical_id).filter(Boolean))]
-        const userIds = [...new Set((confirmedStaffIssuances || []).flatMap(si => [si.issued_by_user_id]).filter(Boolean))]
-        const locationIds = [...new Set((confirmedStaffIssuances || []).map(si => si.from_location_id).filter(Boolean))]
-
-        const [chemicalsRes, usersRes, locationsRes] = await Promise.all([
-          chemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", chemicalIds) : { data: [] },
-          userIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", userIds) : { data: [] },
-          locationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", locationIds) : { data: [] },
-        ])
-
-        const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
-        const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
-        const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
-
-        const enrichedStaffConfirmed: PendingConfirmation[] = (confirmedStaffIssuances || []).map(si => {
-          const chemical = chemicalsMap.get(si.chemical_id)
-          const issuedBy = usersMap.get(si.issued_by_user_id)
-          const fromLocation = locationsMap.get(si.from_location_id)
-
-          return {
-            id: si.id,
-            issuance_id: si.id,
-            source_type: "staff_issuance",
-            chemical_name: chemical?.name || "Unknown",
-            quantity: si.quantity_issued,
-            unit: si.measurement_unit || chemical?.measurement_unit || "units",
-            issued_by_name: issuedBy?.full_name || "Storekeeper",
-            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
-            from_location: fromLocation?.name || "Head Office",
-            to_location: si.issue_to_station || "Staff",
-            issuance_date: si.issue_date,
-            requisition_number: si.requisition_number || si.siv_number || "",
-            purpose: si.notes || "",
-            unit_price: si.rate || 0,
-            total_cost: si.amount_ghs || 0,
-            confirmation_status: "confirmed",
-            created_at: si.created_at,
-          }
-        })
-
-        const { data: confirmedDirectIssuances } = await supabase
-          .from("chemical_issuances")
-          .select(`
-            id,
-            requisition_number,
-            chemical_id,
-            issued_by,
-            from_location_id,
-            to_location_id,
-            number_of_units,
-            unit_price,
-            total_cost,
-            purpose,
-            issuance_date,
-            created_at
-          `)
-          .eq("issued_to", user.id)
-          .eq("is_deactivated", false)
-          .eq("confirmed", true)
-          .order("created_at", { ascending: false })
-          .limit(50)
-
-        const directChemicalIds = [...new Set((confirmedDirectIssuances || []).map(di => di.chemical_id).filter(Boolean))]
-        const directUserIds = [...new Set((confirmedDirectIssuances || []).map(di => di.issued_by).filter(Boolean))]
-        const directLocationIds = [...new Set((confirmedDirectIssuances || []).flatMap(di => [di.from_location_id, di.to_location_id]).filter(Boolean))]
-
-        const [directChemicalsRes, directUsersRes, directLocationsRes] = await Promise.all([
-          directChemicalIds.length > 0 ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", directChemicalIds) : { data: [] },
-          directUserIds.length > 0 ? supabase.from("qcc_users").select("id, full_name, user_roles(name)").in("id", directUserIds) : { data: [] },
-          directLocationIds.length > 0 ? supabase.from("qcc_locations").select("id, name").in("id", directLocationIds) : { data: [] },
-        ])
-
-        const directChemicalsMap = new Map((directChemicalsRes.data || []).map(c => [c.id, c]))
-        const directUsersMap = new Map((directUsersRes.data || []).map(u => [u.id, u]))
-        const directLocationsMap = new Map((directLocationsRes.data || []).map(l => [l.id, l]))
-
-        const enrichedDirectConfirmed: PendingConfirmation[] = (confirmedDirectIssuances || []).map(di => {
-          const chemical = directChemicalsMap.get(di.chemical_id)
-          const issuedBy = directUsersMap.get(di.issued_by)
-          const fromLocation = directLocationsMap.get(di.from_location_id)
-          const toLocation = directLocationsMap.get(di.to_location_id)
-
-          return {
-            id: di.id,
-            issuance_id: di.id,
-            source_type: "chemical_issuance",
-            chemical_name: chemical?.name || "Unknown",
-            quantity: di.number_of_units,
-            unit: chemical?.measurement_unit || "units",
-            issued_by_name: issuedBy?.full_name || "Storekeeper",
-            issued_by_role: (issuedBy?.user_roles as any)?.name || "Storekeeper",
-            from_location: fromLocation?.name || "Head Office",
-            to_location: toLocation?.name || "Staff",
-            issuance_date: di.issuance_date,
-            requisition_number: di.requisition_number || "",
-            purpose: di.purpose || "",
-            unit_price: di.unit_price || 0,
-            total_cost: di.total_cost || 0,
-            confirmation_status: "confirmed",
-            created_at: di.created_at,
-          }
-        })
-
-        setConfirmedIssuances(
-          [...enrichedStaffConfirmed, ...enrichedDirectConfirmed]
-            .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-        )
+        const { confirmed } = await loadStaffRequisitionBuckets(user.id)
+        setStaffConfirmedReqs(confirmed)
+        setConfirmedIssuances([])
         return
       }
 
@@ -929,6 +848,12 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
     }
   }, [user])
 
+  // Helper: is the current user a staff role (not SK)?
+  const isCurrentUserStaff = (() => {
+    const roleStr = String(user?.user_roles?.name || "").toLowerCase()
+    return roleStr.includes("staff") && !roleStr.includes("store")
+  })()
+
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "pending":
@@ -1075,6 +1000,108 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
     } finally {
       setPrepGuideLoading(false)
     }
+  }
+
+  // RequisitionCard - displays a chemical_requisitions row with all its chemicals
+  const RequisitionCard = ({
+    req,
+    showConfirmButton = false,
+  }: {
+    req: StaffRequisitionPending
+    showConfirmButton?: boolean
+  }) => {
+    const isConfirmed = ["completed", "received", "confirmed"].includes(req.status)
+    const totalValue = req.items.reduce((sum, it) => sum + it.amount, 0)
+
+    return (
+      <Card className={`mb-4 transition-shadow hover:shadow-md ${showConfirmButton ? "border-amber-200 bg-amber-50/30" : "border-green-200 bg-green-50/20"}`}>
+        <CardHeader className="pb-3 pt-4 px-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <FileText className="h-4 w-4 text-primary shrink-0" />
+                <span className="font-semibold text-sm font-mono">{req.requisition_number}</span>
+                {isConfirmed ? (
+                  <Badge className="bg-green-100 text-green-800 border-green-200 text-xs">
+                    <CheckCircle2 className="h-3 w-3 mr-1" />
+                    Receipt Confirmed
+                  </Badge>
+                ) : (
+                  <Badge className="bg-amber-100 text-amber-800 border-amber-200 text-xs">
+                    <Clock className="h-3 w-3 mr-1" />
+                    Awaiting Confirmation
+                  </Badge>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
+                {req.department && (
+                  <div className="flex items-center gap-1">
+                    <User className="h-3 w-3 shrink-0" />
+                    <span>{req.department}</span>
+                  </div>
+                )}
+                {req.location_name && (
+                  <div className="flex items-center gap-1">
+                    <MapPin className="h-3 w-3 shrink-0" />
+                    <span className="truncate">{req.location_name}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-1">
+                  <Calendar className="h-3 w-3 shrink-0" />
+                  <span>{new Date(req.updated_at || req.created_at).toLocaleDateString()}</span>
+                </div>
+              </div>
+            </div>
+            {showConfirmButton && (
+              <Button
+                size="sm"
+                className="bg-green-600 hover:bg-green-700 shrink-0"
+                onClick={() => {
+                  setConfirmReceiptRequisition(req._raw)
+                  setConfirmReceiptOpen(true)
+                }}
+              >
+                <CheckCircle2 className="h-4 w-4 mr-1" />
+                Confirm Receipt
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="px-4 pb-4 pt-0">
+          <div className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">
+            Chemicals Issued ({req.items.length})
+          </div>
+          <div className="space-y-2">
+            {req.items.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No chemical items found</p>
+            ) : (
+              req.items.map((item, idx) => (
+                <div
+                  key={item.id || idx}
+                  className="flex items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"
+                >
+                  <div className="flex items-center gap-2">
+                    <Package className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="font-medium">{item.chemical_name}</span>
+                  </div>
+                  <div className="flex items-center gap-3 text-muted-foreground text-xs">
+                    <span className="font-semibold text-foreground">{item.quantity} {item.unit}</span>
+                    {item.amount > 0 && (
+                      <span className="hidden sm:inline">{formatCurrency(item.amount)}</span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          {totalValue > 0 && (
+            <div className="mt-3 flex justify-end text-xs text-muted-foreground">
+              <span className="font-medium">Total Value: <span className="text-foreground">{formatCurrency(totalValue)}</span></span>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    )
   }
 
   // IssuanceCard component displays a single chemical issuance  
@@ -1238,15 +1265,27 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           </CardContent>
         </Card>
       )}
+      {isCurrentUserStaff && staffPendingReqs.length > 0 && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <span className="font-medium text-amber-800">
+                You have {staffPendingReqs.length} issued requisition{staffPendingReqs.length > 1 ? "s" : ""} awaiting your receipt confirmation
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 gap-1 h-auto">
           <TabsTrigger value="pending" className="relative text-xs sm:text-sm py-2">
             <Inbox className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2" />
             Pending
-            {pendingConfirmations.length > 0 && (
+            {(isCurrentUserStaff ? staffPendingReqs.length : pendingConfirmations.length) > 0 && (
               <span className="absolute -top-1 -right-1 h-4 w-4 sm:h-5 sm:w-5 rounded-full bg-amber-500 text-white text-[10px] sm:text-xs flex items-center justify-center">
-                {pendingConfirmations.length}
+                {isCurrentUserStaff ? staffPendingReqs.length : pendingConfirmations.length}
               </span>
             )}
           </TabsTrigger>
@@ -1264,30 +1303,57 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           </TabsTrigger>
         </TabsList>
 
+        {/* ====== PENDING TAB ====== */}
         <TabsContent value="pending" className="mt-4">
-          <ScrollArea className="h-[500px]">
-            {pendingConfirmations.length === 0 ? (
+          <ScrollArea className="h-[560px] pr-1">
+            {loading ? (
               <Card>
                 <CardContent className="p-8 text-center">
-                  <CheckCircle2 className="h-12 w-12 mx-auto text-green-500 mb-4" />
-                  <p className="text-muted-foreground">No pending confirmations</p>
+                  <RefreshCw className="h-8 w-8 mx-auto text-muted-foreground mb-3 animate-spin" />
+                  <p className="text-muted-foreground text-sm">Loading...</p>
                 </CardContent>
               </Card>
+            ) : isCurrentUserStaff ? (
+              staffPendingReqs.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-green-500 mb-4" />
+                    <p className="font-medium text-muted-foreground">No pending confirmations</p>
+                    <p className="text-sm text-muted-foreground mt-1">
+                      All your issued requisitions have been confirmed.
+                    </p>
+                  </CardContent>
+                </Card>
+              ) : (
+                staffPendingReqs.map((req) => (
+                  <RequisitionCard key={req.id} req={req} showConfirmButton />
+                ))
+              )
             ) : (
-              pendingConfirmations.map((issuance) => (
-                <IssuanceCard
-                  key={issuance.id}
-                  issuance={issuance}
-                  showActions
-                  type="received"
-                />
-              ))
+              pendingConfirmations.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-green-500 mb-4" />
+                    <p className="text-muted-foreground">No pending confirmations</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                pendingConfirmations.map((issuance) => (
+                  <IssuanceCard
+                    key={issuance.id}
+                    issuance={issuance}
+                    showActions
+                    type="received"
+                  />
+                ))
+              )
             )}
           </ScrollArea>
         </TabsContent>
 
+        {/* ====== SENT TAB ====== */}
         <TabsContent value="sent" className="mt-4">
-          <ScrollArea className="h-[500px]">
+          <ScrollArea className="h-[560px] pr-1">
             {sentIssuances.length === 0 ? (
               <Card>
                 <CardContent className="p-8 text-center">
@@ -1307,29 +1373,46 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           </ScrollArea>
         </TabsContent>
 
+        {/* ====== CONFIRMED TAB ====== */}
         <TabsContent value="confirmed" className="mt-4">
-          <ScrollArea className="h-[500px]">
-            {confirmedIssuances.length === 0 ? (
-              <Card>
-                <CardContent className="p-8 text-center">
-                  <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-                  <p className="text-muted-foreground">No confirmed issuances</p>
-                </CardContent>
-              </Card>
+          <ScrollArea className="h-[560px] pr-1">
+            {isCurrentUserStaff ? (
+              staffConfirmedReqs.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No confirmed requisitions yet</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                staffConfirmedReqs.map((req) => (
+                  <RequisitionCard key={req.id} req={req} showConfirmButton={false} />
+                ))
+              )
             ) : (
-              confirmedIssuances.map((issuance) => (
-                <IssuanceCard
-                  key={issuance.id}
-                  issuance={issuance}
-                  type="received"
-                />
-              ))
+              confirmedIssuances.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+                    <p className="text-muted-foreground">No confirmed issuances</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                confirmedIssuances.map((issuance) => (
+                  <IssuanceCard
+                    key={issuance.id}
+                    issuance={issuance}
+                    type="received"
+                  />
+                ))
+              )
             )}
           </ScrollArea>
         </TabsContent>
 
+        {/* ====== REJECTED TAB ====== */}
         <TabsContent value="rejected" className="mt-4">
-          <ScrollArea className="h-[500px]">
+          <ScrollArea className="h-[560px] pr-1">
             {rejectedIssuances.length === 0 ? (
               <Card>
                 <CardContent className="p-8 text-center">
@@ -1349,6 +1432,19 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           </ScrollArea>
         </TabsContent>
       </Tabs>
+
+      {/* Staff receipt confirmation modal (requisition-based) */}
+      <ConfirmChemicalReceiptModal
+        open={confirmReceiptOpen}
+        onOpenChange={setConfirmReceiptOpen}
+        requisition={confirmReceiptRequisition}
+        onConfirmationComplete={() => {
+          setConfirmReceiptOpen(false)
+          setConfirmReceiptRequisition(null)
+          loadPendingConfirmations()
+          loadConfirmedIssuances()
+        }}
+      />
 
       {/* Confirm Dialog */}
       <Dialog open={confirmDialogOpen} onOpenChange={setConfirmDialogOpen}>

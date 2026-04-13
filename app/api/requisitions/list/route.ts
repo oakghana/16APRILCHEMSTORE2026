@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 
+export const dynamic = 'force-dynamic'
+export const revalidate = 0
+
 // Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
   return createClient(
@@ -127,9 +130,61 @@ export async function GET(req: NextRequest) {
 
     if (error) throw error
 
-    // Add cache headers for better performance
-    const response = NextResponse.json({ data: data || [], count: count || 0 })
-    response.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=120')
+    const requisitions = data || []
+    const requisitionIds = requisitions.map((row: any) => Number(row.id)).filter(Boolean)
+    const requisitionNumbers = requisitions
+      .map((row: any) => String(row.requisition_number || '').trim())
+      .filter(Boolean)
+
+    let vouchersByReqId = new Map<number, any[]>()
+    let staffStatusByReqNumber = new Map<string, string[]>()
+
+    if (requisitionIds.length > 0) {
+      const { data: voucherRows } = await supabaseAdmin
+        .from('store_issue_vouchers_new')
+        .select('requisition_id, received_at')
+        .in('requisition_id', requisitionIds)
+
+      for (const voucher of voucherRows || []) {
+        const key = Number((voucher as any).requisition_id)
+        const list = vouchersByReqId.get(key) || []
+        list.push(voucher)
+        vouchersByReqId.set(key, list)
+      }
+    }
+
+    if (requisitionNumbers.length > 0) {
+      const { data: staffRows } = await supabaseAdmin
+        .from('staff_issuances')
+        .select('requisition_number, status')
+        .in('requisition_number', requisitionNumbers)
+        .eq('is_deactivated', false)
+
+      for (const row of staffRows || []) {
+        const key = String((row as any).requisition_number || '').trim()
+        const list = staffStatusByReqNumber.get(key) || []
+        list.push(String((row as any).status || '').toLowerCase())
+        staffStatusByReqNumber.set(key, list)
+      }
+    }
+
+    const enrichedRows = requisitions.map((row: any) => {
+      const reqId = Number(row.id)
+      const reqNumber = String(row.requisition_number || '').trim()
+      const voucherRows = vouchersByReqId.get(reqId) || []
+      const staffStatuses = staffStatusByReqNumber.get(reqNumber) || []
+
+      const voucherConfirmed = voucherRows.some((voucher: any) => !!voucher.received_at)
+      const staffConfirmed = staffStatuses.some((status) => ['received', 'in_use', 'confirmed'].includes(status))
+
+      return {
+        ...row,
+        receipt_confirmed: voucherConfirmed || staffConfirmed,
+      }
+    })
+
+    const response = NextResponse.json({ data: enrichedRows, count: count || 0 })
+    response.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
     response.headers.set('X-Response-Time', new Date().toISOString())
     
     return response

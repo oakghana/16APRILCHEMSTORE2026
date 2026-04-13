@@ -166,7 +166,8 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         userId: String(userId),
         hoTracker: 'false',
       })
-      const res = await fetch(`/api/requisitions/list?${params}`)
+      params.set('_ts', String(Date.now()))
+      const res = await fetch(`/api/requisitions/list?${params}`, { cache: 'no-store' })
       const raw = await res.text()
       let json: any = { data: [] }
       try {
@@ -1146,7 +1147,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                     const approvedStatuses = ['Approved', 'approved', 'account_approved', 'ho_approved']
                     const isApproved = approvedStatuses.includes(req.status)
                     const isIssued = req.status === 'issued' || req.status === 'inactive'
-                    const isConfirmed = req.status === 'confirmed' || req.status === 'completed' || req.status === 'received'
+                    const isConfirmed = req.receipt_confirmed === true
                     const isRequester = String(req.requested_by) === String(user?.id)
                     const isIssuingStoreKeeper =
                       (req.regional_store_keeper_id && String(req.regional_store_keeper_id) === String(user?.id)) ||
@@ -1197,11 +1198,17 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
                                 }
                                 className="text-xs"
                               >
-                                {req.status === 'pending' ? 'Pending' :
-                                 isApproved ? 'Approved' :
-                                 req.status === 'rejected' ? 'Rejected' :
-                                 req.status === 'issued' ? 'Issued' :
-                                 req.status}
+                                {isConfirmed
+                                  ? 'Confirmed'
+                                  : req.status === 'pending'
+                                    ? 'Pending'
+                                    : isApproved
+                                      ? 'Approved'
+                                      : req.status === 'rejected'
+                                        ? 'Rejected'
+                                        : req.status === 'issued'
+                                          ? 'Issued'
+                                          : req.status}
                               </Badge>
                             </div>
                           </div>

@@ -268,7 +268,7 @@ export async function POST(request: Request) {
         notifDesc = `Your requisition was rejected by ${verifiedRoleName}. ${remarks ? `Reason: ${remarks}` : ''}`
       }
 
-      supabaseAdmin
+      const { error: requesterNotifError } = await supabaseAdmin
         .from('authorization_notifications')
         .insert({
           user_id: updatedRequisition.requested_by,
@@ -279,8 +279,10 @@ export async function POST(request: Request) {
           action_url: '/dashboard?tab=my-approved',
           read: false,
         })
-        .then(() => null)
-        .catch(() => null)
+
+      if (requesterNotifError) {
+        console.warn('[v0] requester notification insert failed:', requesterNotifError.message)
+      }
 
       if (approve && statusText !== 'issued' && statusText !== 'rejected') {
         notifyNextApprover(supabaseAdmin, requisitionId, statusText, {
@@ -292,7 +294,7 @@ export async function POST(request: Request) {
       }
     }
 
-    supabaseAdmin
+    const { error: auditLogError } = await supabaseAdmin
       .from('audit_logs')
       .insert({
         action: approve ? 'REQUISITION_APPROVED' : 'REQUISITION_REJECTED',
@@ -307,7 +309,10 @@ export async function POST(request: Request) {
         },
         created_at: now,
       })
-      .catch(() => null)
+
+    if (auditLogError) {
+      console.warn('[v0] audit log insert failed:', auditLogError.message)
+    }
 
     return NextResponse.json({ success: true })
   } catch (err: any) {
@@ -365,5 +370,11 @@ async function notifyNextApprover(
     read: false,
   }))
 
-  await supabase.from('authorization_notifications').insert(notifications).catch(() => null)
+  const { error: nextApproverNotifError } = await supabase
+    .from('authorization_notifications')
+    .insert(notifications)
+
+  if (nextApproverNotifError) {
+    console.warn('[v0] next approver notifications insert failed:', nextApproverNotifError.message)
+  }
 }

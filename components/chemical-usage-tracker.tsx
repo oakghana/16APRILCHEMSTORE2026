@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -22,10 +22,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 interface ChemicalUsage {
   id: number
   issuance_id: number
+  staff_issuance_id?: number
   staff_id: number
   usage_date: string
   volume_used: number
@@ -42,6 +44,7 @@ interface ChemicalUsage {
   chemical_name?: string
   measurement_unit?: string
   staff_name?: string
+  usage_source?: "staff_usage" | "chemical_usage"
 }
 
 interface ChemicalUsageTrackerProps {
@@ -70,9 +73,52 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
   const [selectedAssignment, setSelectedAssignment] = useState<any>(null)
   const [calculatorDialogOpen, setCalculatorDialogOpen] = useState(false)
 
+  const matchesSelectedIssuance = (issuance: any, selectedId: number) => {
+    if (!issuance || !selectedId) return false
+    return Number(issuance.id) === Number(selectedId) || Number(issuance.chemical_issuance_id) === Number(selectedId)
+  }
+
   const activeIssuance =
     selectedAssignment ||
-    availableIssuances.find((issuance) => issuance.id === usageForm.issuance_id)
+    availableIssuances.find((issuance) => matchesSelectedIssuance(issuance, usageForm.issuance_id))
+
+  const usageTracking = useMemo(() => {
+    const totalEntries = usages.length
+    const totalQuantityUsed = usages.reduce((sum, row) => sum + Number(row.quantity_used || 0), 0)
+    const totalAreaTreated = usages.reduce((sum, row) => sum + Number(row.area_treated || 0), 0)
+    const inLast30Days = usages.filter((row) => {
+      const entryDate = new Date(row.usage_date)
+      const ageMs = Date.now() - entryDate.getTime()
+      return ageMs <= 30 * 24 * 60 * 60 * 1000
+    })
+
+    const last30Quantity = inLast30Days.reduce((sum, row) => sum + Number(row.quantity_used || 0), 0)
+
+    const monthlyMap = new Map<string, { label: string; quantity: number; area: number; entries: number }>()
+    for (const row of usages) {
+      const d = new Date(row.usage_date)
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`
+      const label = d.toLocaleDateString(undefined, { month: "short", year: "numeric" })
+      const current = monthlyMap.get(key) || { label, quantity: 0, area: 0, entries: 0 }
+      current.quantity += Number(row.quantity_used || 0)
+      current.area += Number(row.area_treated || 0)
+      current.entries += 1
+      monthlyMap.set(key, current)
+    }
+
+    const monthlyRows = Array.from(monthlyMap.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .slice(-6)
+      .map(([, value]) => value)
+
+    return {
+      totalEntries,
+      totalQuantityUsed,
+      totalAreaTreated,
+      last30Quantity,
+      monthlyRows,
+    }
+  }, [usages])
 
   const parseUsageNotes = (raw: string | null | undefined) => {
     const text = String(raw || "")
@@ -123,8 +169,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
     if (!issuanceId) return
 
     const match =
-      availableIssuances.find((issuance) => issuance.id === issuanceId) ||
-      allocations.find((assignment) => assignment.id === issuanceId)
+      availableIssuances.find((issuance) => matchesSelectedIssuance(issuance, issuanceId)) ||
+      allocations.find((assignment) => matchesSelectedIssuance(assignment, issuanceId))
 
     if (match) {
       setSelectedAssignment(match)
@@ -232,6 +278,9 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
           return {
             id: usage.id,
+            issuance_id: usage.staff_issuance_id,
+            staff_issuance_id: usage.staff_issuance_id,
+            staff_id: user.id,
             chemical_name: chemical?.name || "Unknown",
             measurement_unit: chemical?.measurement_unit || usage.volume_unit || "units",
             usage_date: usage.usage_date,
@@ -246,6 +295,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
             assigned_by: assignedUser?.full_name || "Unknown",
             approval_status: usage.approval_status,
             created_at: usage.created_at,
+            usage_source: "staff_usage",
           }
         })
 
@@ -301,6 +351,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
             return {
               ...usage,
+              usage_source: "chemical_usage",
               chemical_name: chemical?.name || "Unknown",
               measurement_unit: chemical?.measurement_unit || "units",
               staff_name: staff?.full_name || "Unknown",
@@ -593,7 +644,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           }, {} as Record<number, number>)
         }
 
-        const allocations = (staffIssuances || []).map(si => {
+        const staffAllocations = (staffIssuances || []).map(si => {
           const totalUsed = roundQuantity(usageTotals[si.id] || 0)
           const remainingQty = roundQuantity(si.quantity_remaining ?? si.quantity_issued ?? 0)
           return {
@@ -615,7 +666,77 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           }
         })
 
-        setAllocations(allocations)
+        const { data: directIssuances, error: directError } = await supabase
+          .from("chemical_issuances")
+          .select("id, chemical_id, number_of_units, unit_type, issuance_date, requisition_number, issued_by, confirmed")
+          .eq("issued_to", user.id)
+          .eq("is_deactivated", false)
+          .eq("confirmed", true)
+          .order("issuance_date", { ascending: false })
+
+        if (directError) {
+          console.warn("[v0] Error loading direct staff allocations:", directError.message)
+          setAllocations(staffAllocations)
+          return
+        }
+
+        const directChemicalIds = [...new Set((directIssuances || []).map(di => di.chemical_id).filter(Boolean))]
+        const directUserIds = [...new Set((directIssuances || []).map(di => di.issued_by).filter(Boolean))]
+
+        const [directChemicalsRes, directUsersRes] = await Promise.all([
+          directChemicalIds.length > 0
+            ? supabase.from("chemicals").select("id, name, measurement_unit").in("id", directChemicalIds)
+            : { data: [] },
+          directUserIds.length > 0
+            ? supabase.from("qcc_users").select("id, full_name").in("id", directUserIds)
+            : { data: [] },
+        ])
+
+        const directChemicalsMap = new Map((directChemicalsRes.data || []).map(c => [c.id, c]))
+        const directUsersMap = new Map((directUsersRes.data || []).map(u => [u.id, u]))
+
+        const directIssuanceIds = (directIssuances || []).map(di => di.id)
+        let directUsageTotals: Record<number, number> = {}
+        if (directIssuanceIds.length > 0) {
+          const { data: directUsageData } = await supabase
+            .from("chemical_usage")
+            .select("issuance_id, quantity_used")
+            .eq("staff_id", user.id)
+            .in("issuance_id", directIssuanceIds)
+
+          directUsageTotals = (directUsageData || []).reduce((acc, row) => {
+            const key = Number((row as any).issuance_id)
+            acc[key] = roundQuantity((acc[key] || 0) + Number((row as any).quantity_used || 0))
+            return acc
+          }, {} as Record<number, number>)
+        }
+
+        const directAllocations = (directIssuances || []).map((issuance) => {
+          const assigned = roundQuantity(issuance.number_of_units || 0)
+          const totalUsed = roundQuantity(directUsageTotals[Number(issuance.id)] || 0)
+          const remainingQty = roundQuantity(Math.max(0, assigned - totalUsed))
+          return {
+            id: -Number(issuance.id),
+            chemical_issuance_id: issuance.id,
+            source_type: "chemical_issuance",
+            chemical_id: issuance.chemical_id,
+            chemicals: directChemicalsMap.get(issuance.chemical_id),
+            issued_by_user: directUsersMap.get(issuance.issued_by),
+            quantity_assigned: assigned,
+            number_of_units: assigned,
+            assigned_date: issuance.issuance_date,
+            issuance_date: issuance.issuance_date,
+            confirmed: true,
+            used: remainingQty <= 0,
+            totalUsed,
+            remainingQty,
+            measurement_unit: issuance.unit_type,
+            status: remainingQty > 0 ? "received" : "used",
+            requisition_number: issuance.requisition_number,
+          }
+        })
+
+        setAllocations([...staffAllocations, ...directAllocations])
       } else {
         // For non-staff users: Query chemical_issuances with chemical_usage
         const selectColumns = "id, chemical_id, issued_by, number_of_units, unit_type, issuance_date, issued_to, issued_to_staff_id, confirmed, used"
@@ -737,17 +858,32 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     try {
       const supabase = createClient()
-      const { error } = await supabase
-        .from("chemical_usage")
-        .update({
-          usage_date: usageForm.usage_date,
-          volume_used: Number.parseFloat(usageForm.volume_used),
-          quantity_used: Number.parseFloat(usageForm.quantity_used),
-          area_treated: Number.parseFloat(usageForm.area_treated),
-          notes: composeUsageNotes(),
-        })
-        .eq("id", editingUsage.id)
-        .eq("staff_id", user?.id)
+      const isStaffUsageSource = editingUsage.usage_source === "staff_usage"
+
+      const { error } = isStaffUsageSource
+        ? await supabase
+            .from("staff_usage_records")
+            .update({
+              usage_date: usageForm.usage_date,
+              volume_amount: Number.parseFloat(usageForm.volume_used),
+              quantity_used: Number.parseFloat(usageForm.quantity_used),
+              area_size: Number.parseFloat(usageForm.area_treated),
+              area_dropdown: usageForm.usage_location,
+              remarks: usageForm.notes,
+            })
+            .eq("id", editingUsage.id)
+            .eq("recorded_by_user_id", user?.id)
+        : await supabase
+            .from("chemical_usage")
+            .update({
+              usage_date: usageForm.usage_date,
+              volume_used: Number.parseFloat(usageForm.volume_used),
+              quantity_used: Number.parseFloat(usageForm.quantity_used),
+              area_treated: Number.parseFloat(usageForm.area_treated),
+              notes: composeUsageNotes(),
+            })
+            .eq("id", editingUsage.id)
+            .eq("staff_id", user?.id)
 
       if (error) {
         toast.error(`Failed to update usage record: ${error.message}`)
@@ -759,6 +895,8 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
       setAddDialog(false)
       setUsageForm({ issuance_id: issuanceId || 0, usage_date: new Date().toISOString().split("T")[0], volume_used: "", quantity_used: "", area_treated: "", usage_location: "", site_dimensions: "", notes: "" })
       loadUsages()
+      loadAvailableIssuances()
+      loadAllocations()
       onUsageRecorded?.()
     } catch (error) {
       toast.error("Failed to update usage record.")
@@ -778,7 +916,7 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
 
     // Find the selected issuance to get assigned quantity
     let selectedIssuance =
-      availableIssuances.find((i) => i.id === usageForm.issuance_id) ||
+      availableIssuances.find((i) => matchesSelectedIssuance(i, usageForm.issuance_id)) ||
       selectedAssignment
 
     if (!selectedIssuance) {
@@ -935,95 +1073,143 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
           </div>
         </CardHeader>
         <CardContent>
-          {/* Allocated chemicals for staff */}
-          {allocations.length > 0 && (
-            <div className="mb-8">
-              <h3 className="text-lg font-semibold mb-2">Allocated Chemicals</h3>
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Chemical</TableHead>
-                      <TableHead>Unit</TableHead>
-                      <TableHead>Assigned Qty</TableHead>
-                      <TableHead>Assignment Date</TableHead>
-                      <TableHead>Assigned By</TableHead>
-                    <TableHead>Confirmed</TableHead>
-                    <TableHead>Remaining Qty</TableHead>
-                    <TableHead>Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {allocations.map((assignment) => (
-                      <TableRow key={assignment.id}>
-                        <TableCell>{assignment.chemicals?.name}</TableCell>
-                        <TableCell>{assignment.chemicals?.measurement_unit}</TableCell>
-                        <TableCell>{assignment.quantity_assigned || "N/A"}</TableCell>
-                        <TableCell>
-                          {assignment.assigned_date
-                            ? new Date(assignment.assigned_date).toLocaleDateString()
-                            : "N/A"}
-                        </TableCell>
-                        <TableCell>
-                          {assignment.issued_by_user?.full_name || "Unknown"}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={assignment.confirmed === true ? "default" : "secondary"}>
-                            {assignment.confirmed === true ? "Yes" : "No"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={assignment.remainingQty > 0 ? "secondary" : "default"}>
-                            {assignment.remainingQty > 0
-                              ? `${assignment.remainingQty} ${assignment.chemicals?.measurement_unit || ""}`
-                              : "Fully Used"}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex gap-2">
-<Button
-  variant="default"
-  size="sm"
-  disabled={assignment.remainingQty <= 0}
-  onClick={() => {
-    setUsageForm({
-      ...usageForm,
-      issuance_id: assignment.id,
-      volume_used: "",
-      quantity_used: "",
-      area_treated: "",
-      notes: "",
-    });
-    setSelectedAssignment(assignment);
-    setAddDialog(true);
-  }}
->
-  Record Usage
-</Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+          <Tabs defaultValue="record" className="w-full">
+            <TabsList className="mb-4 grid w-full grid-cols-2">
+              <TabsTrigger value="record">Record Usage</TabsTrigger>
+              <TabsTrigger value="history">Usage History & Tracking</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="record" className="space-y-6">
+              {allocations.length > 0 && (
+                <div className="mb-8">
+                  <h3 className="text-lg font-semibold mb-2">Allocated Chemicals</h3>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Chemical</TableHead>
+                          <TableHead>Unit</TableHead>
+                          <TableHead>Assigned Qty</TableHead>
+                          <TableHead>Assignment Date</TableHead>
+                          <TableHead>Assigned By</TableHead>
+                          <TableHead>Confirmed</TableHead>
+                          <TableHead>Remaining Qty</TableHead>
+                          <TableHead>Actions</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {allocations.map((assignment) => (
+                          <TableRow key={assignment.id}>
+                            <TableCell>{assignment.chemicals?.name}</TableCell>
+                            <TableCell>{assignment.chemicals?.measurement_unit}</TableCell>
+                            <TableCell>{assignment.quantity_assigned || "N/A"}</TableCell>
+                            <TableCell>
+                              {assignment.assigned_date
+                                ? new Date(assignment.assigned_date).toLocaleDateString()
+                                : "N/A"}
+                            </TableCell>
+                            <TableCell>{assignment.issued_by_user?.full_name || "Unknown"}</TableCell>
+                            <TableCell>
+                              <Badge variant={assignment.confirmed === true ? "default" : "secondary"}>
+                                {assignment.confirmed === true ? "Yes" : "No"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Badge variant={assignment.remainingQty > 0 ? "secondary" : "default"}>
+                                {assignment.remainingQty > 0
+                                  ? `${assignment.remainingQty} ${assignment.chemicals?.measurement_unit || ""}`
+                                  : "Fully Used"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              <Button
+                                variant="default"
+                                size="sm"
+                                disabled={assignment.remainingQty <= 0}
+                                onClick={() => {
+                                  setUsageForm({
+                                    ...usageForm,
+                                    issuance_id: assignment.id,
+                                    volume_used: "",
+                                    quantity_used: "",
+                                    area_treated: "",
+                                    notes: "",
+                                  })
+                                  setSelectedAssignment(assignment)
+                                  setAddDialog(true)
+                                }}
+                              >
+                                Record Usage
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
+            </TabsContent>
+
+            <TabsContent value="history" className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Card className="border-border/60">
+                  <CardContent className="p-4">
+                    <p className="text-xs text-muted-foreground">Total Usage Entries</p>
+                    <p className="mt-1 text-2xl font-semibold">{usageTracking.totalEntries}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/60">
+                  <CardContent className="p-4">
+                    <p className="text-xs text-muted-foreground">Total Quantity Used</p>
+                    <p className="mt-1 text-2xl font-semibold">{usageTracking.totalQuantityUsed.toFixed(2)}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/60">
+                  <CardContent className="p-4">
+                    <p className="text-xs text-muted-foreground">Total Area Treated (m²)</p>
+                    <p className="mt-1 text-2xl font-semibold">{usageTracking.totalAreaTreated.toFixed(2)}</p>
+                  </CardContent>
+                </Card>
+                <Card className="border-border/60">
+                  <CardContent className="p-4">
+                    <p className="text-xs text-muted-foreground">Last 30 Days Usage</p>
+                    <p className="mt-1 text-2xl font-semibold">{usageTracking.last30Quantity.toFixed(2)}</p>
+                  </CardContent>
+                </Card>
               </div>
-            </div>
-          )}
-          {loading ? (
-            <div className="flex items-center justify-center py-8">
-              <div className="text-muted-foreground">Loading usage records...</div>
-            </div>
-          ) : usages.length === 0 ? (
-            <div className="text-center py-8">
-              <MapPin className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
-              <h3 className="text-lg font-medium mb-2">No usage records found</h3>
-              <p className="text-muted-foreground mb-4">
-                Start recording chemical usage to track area treated and effectiveness.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
+
+              {usageTracking.monthlyRows.length > 0 && (
+                <div className="rounded-lg border border-border/60 p-3">
+                  <p className="mb-2 text-sm font-medium">Monthly Trend (Last 6 Months)</p>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {usageTracking.monthlyRows.map((row) => (
+                      <div key={row.label} className="rounded-md bg-muted/40 p-2 text-xs">
+                        <p className="font-medium">{row.label}</p>
+                        <p>Entries: {row.entries}</p>
+                        <p>Qty: {row.quantity.toFixed(2)}</p>
+                        <p>Area: {row.area.toFixed(2)} m²</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {loading ? (
+                <div className="flex items-center justify-center py-8">
+                  <div className="text-muted-foreground">Loading usage records...</div>
+                </div>
+              ) : usages.length === 0 ? (
+                <div className="text-center py-8">
+                  <MapPin className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                  <h3 className="text-lg font-medium mb-2">No usage records found</h3>
+                  <p className="text-muted-foreground mb-4">
+                    Start recording chemical usage to track area treated and effectiveness.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Date</TableHead>
@@ -1077,10 +1263,12 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
                         </TableCell>
                       </TableRow>
                     ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+                  </TableBody>
+                </Table>
+              </div>
+              )}
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
 

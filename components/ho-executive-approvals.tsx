@@ -328,9 +328,15 @@ export function HOExecutiveApprovals() {
         const mappedWorkflows = workflowRows.map((w) => {
           const requester = requesterMap.get(Number(w.requester_id || 0))
           const location = locationMap.get(Number(w.requester_location_id || 0))
+          const requestDetails = (w.request_details || {}) as any
+          const fallbackRequesterName =
+            String(requester?.full_name || '').trim() ||
+            String((w as any).requester_name || '').trim() ||
+            String(requestDetails.requester_name || requestDetails.officer_name || requestDetails.requested_by || '').trim() ||
+            'Unknown'
           return {
             ...w,
-            requester_name: requester?.full_name || "Unknown",
+            requester_name: fallbackRequesterName,
             location_name: location?.name || "Unknown",
             region_name: regionMap.get(Number(location?.region_id || 0)) || "Unknown",
           }
@@ -396,7 +402,11 @@ export function HOExecutiveApprovals() {
           directReqs = json.requisitions || []
           setDirectRequisitions(directReqs.map((r: any) => ({
             ...r,
-            requester_name: r.requester?.full_name || "Unknown",
+            requester_name:
+              String(r.requester?.full_name || '').trim() ||
+              String(r.officer_name || '').trim() ||
+              String(r.request_details?.requester_name || r.request_details?.officer_name || '').trim() ||
+              "Unknown",
             requester_role: r.requester?.user_roles?.name || "Unknown",
             location_name: r.location?.name || "Unknown",
             region_name: r.location?.qcc_regions?.name || r.location?.name || "Unknown",
