@@ -114,7 +114,7 @@ export async function PUT(req: NextRequest) {
     console.log('[v0] New requisition items inserted:', newItems.length)
 
     // 8. Log the edit in audit trail
-    await supabaseAdmin
+    const { error: auditLogError } = await supabaseAdmin
       .from('audit_logs')
       .insert({
         table_name: 'chemical_requisitions',
@@ -125,7 +125,10 @@ export async function PUT(req: NextRequest) {
         new_values: { items, purpose: normalizedPurpose, notes },
         created_at: new Date().toISOString(),
       })
-      .catch(err => console.error('[v0] Audit log error:', err))
+
+    if (auditLogError) {
+      console.error('[v0] Audit log error:', auditLogError)
+    }
 
     console.log('[v0] Requisition edit completed successfully')
 
