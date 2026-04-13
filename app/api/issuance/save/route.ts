@@ -195,6 +195,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: ssErr.message }, { status: 500 })
     }
 
+    const sourceStockByChemicalId = new Map((sourceStocks || []).map((row: any) => [Number(row.chemical_id), row]))
+    for (const item of items) {
+      const chemicalId = Number(item.chemical_id || 0)
+      const requestedQty = Number(item.issued_qty || 0)
+      const sourceStock = sourceStockByChemicalId.get(chemicalId)
+      const currentQty = Number(sourceStock?.current_stock || 0)
+
+      if (!sourceStock) {
+        return NextResponse.json(
+          { error: `Cannot issue chemical ${chemicalId}: no stock row exists for source location.` },
+          { status: 400 }
+        )
+      }
+
+      if (requestedQty > currentQty) {
+        return NextResponse.json(
+          { error: `Insufficient stock for chemical ${chemicalId}. Available: ${currentQty}, requested: ${requestedQty}.` },
+          { status: 400 }
+        )
+      }
+    }
+
     // 7. If issuing to staff, prepare staff_issuances data
     const staffIssuanceRows = items.map((it: any) => ({
       chemical_id: it.chemical_id,
