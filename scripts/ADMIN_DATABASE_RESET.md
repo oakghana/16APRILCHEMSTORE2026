@@ -9,15 +9,23 @@ This project uses the transactional reset SQL in scripts/reset-transactional-dat
 - Approval workflow data
 - Issuance data
 - Transfer workflow data
-- Related operational notifications/audit trail rows
+- Confirmation data
+- Messages, broadcast messages, message reads, and notification rows
+- Related operational audit/workflow trail rows
 - Chemical stock balances are reset to 0 (master stock rows stay)
 
 ## What it keeps
 
-- Auth records
+- Auth records and auth sessions
 - Users (qcc_users)
 - Roles (user_roles)
-- Lookup/master tables (locations, regions, chemicals, suppliers, etc.)
+- Chemicals and other master inventory definitions
+- Lookup/master tables (locations, regions, zones, suppliers, departments, etc.)
+
+## Reset intent
+
+The admin reset is designed to clear only operational transactions.
+It must not remove identity data, role data, session data, chemicals, or lookup/configuration data.
 
 ## Admin command
 

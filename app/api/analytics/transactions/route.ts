@@ -429,7 +429,7 @@ export async function GET(req: NextRequest) {
         supplier_name: receiptMeta?.supplier_name || 'Unknown Supplier',
         expiry_date: receiptMeta?.expiry_date || null,
         unit_price: unitPrice,
-        batch_number: ensureBatchNumber(receiptMeta?.batch_number, si.siv_number),
+        batch_number: ensureBatchNumber(receiptMeta?.batch_number),
         preparation_rate: Number(prepMeta?.preparation_rate || 0),
         rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
@@ -457,9 +457,8 @@ export async function GET(req: NextRequest) {
       const qty = Number(ci.number_of_units || 0)
       const amount = Number(ci.total_cost || qty * unitRate)
       const batchNumber = ensureBatchNumber(
-        extractBatch((ci as any).notes, (ci as any).waybill_number, receiptMeta?.batch_number),
-        (ci as any).waybill_number,
-        (ci as any).requisition_number,
+        extractBatch((ci as any).notes, receiptMeta?.batch_number),
+        receiptMeta?.batch_number,
       )
       const impactsStock = legacyIssuanceImpactsStock(ci)
 
@@ -609,8 +608,8 @@ export async function GET(req: NextRequest) {
               latestReceiptMetaByChemical.get(Number(item.chemical_id || 0)) ||
               null
             const batchNumber = ensureBatchNumber(
-              extractBatch((item as any).notes, (v as any).voucher_number, fallbackReceiptMeta?.batch_number),
-              (v as any).voucher_number,
+              extractBatch((item as any).notes, fallbackReceiptMeta?.batch_number),
+              fallbackReceiptMeta?.batch_number,
             )
             const impactsStock = Boolean(v.stock_deducted)
 
@@ -650,7 +649,7 @@ export async function GET(req: NextRequest) {
             unit: 'units',
             rate: 0,
             amount: Number(v.total_amount_ghc || 0),
-            batch_number: ensureBatchNumber(extractBatch((v as any).voucher_number), (v as any).voucher_number),
+            batch_number: ensureBatchNumber(null),
             sivNumber: v.voucher_number,
             issuedBy: issuedByName,
             recipientName: fallbackRecipientName,
@@ -836,7 +835,7 @@ export async function GET(req: NextRequest) {
     for (const tx of transactions) {
       const chemId = Number((tx as any).chemicalId || 0)
       const locationId = Number((tx as any).locationId || (tx as any).fromLocationId || 0)
-      const txBatch = ensureBatchNumber((tx as any).batch_number, (tx as any).batchNumber, (tx as any).sivNumber)
+      const txBatch = ensureBatchNumber((tx as any).batch_number, (tx as any).batchNumber)
       if (chemId && locationId && !latestBatchByChemLocFromTransactions.has(`${chemId}:${locationId}`)) {
         latestBatchByChemLocFromTransactions.set(`${chemId}:${locationId}`, txBatch)
       }

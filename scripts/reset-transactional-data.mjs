@@ -54,12 +54,12 @@ async function confirmDestructiveAction() {
     console.log('╚═══════════════════════════════════════════════════════════════════════╝\n')
 
     console.log('This will CLEAR transactional data, including:')
-    console.log('  • requisitions, approvals, issuances, transfers, and notifications')
-    console.log('  • receipts, usage, workflow logs, and operational audit rows')
+    console.log('  • requisitions, chemical transactions, confirmations, messages, and notifications')
+    console.log('  • receipts, usage, issuances, transfers, workflow logs, and audit rows')
     console.log('  • stock balances reset to zero (master stock rows preserved)\n')
 
     console.log('This will KEEP lookup and identity data, including:')
-    console.log('  • auth, qcc_users, user_roles, locations/regions, chemicals, suppliers\n')
+    console.log('  • auth users/sessions, qcc_users, user_roles, chemicals, and lookup/master data\n')
 
     const first = await rl.question('Type "yes" to continue: ')
     if (first.trim().toLowerCase() !== 'yes') {

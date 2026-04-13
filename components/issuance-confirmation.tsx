@@ -145,7 +145,7 @@ function resolveBatchFromMaps(
   locationId: number | null | undefined,
   byChemicalAndLocation: Map<string, string>,
   byChemical: Map<number, string>,
-  ...fallbacks: Array<string | null | undefined>
+  explicitBatch?: string | null | undefined,
 ) {
   const chemId = Number(chemicalId || 0)
   const locId = Number(locationId || 0)
@@ -157,7 +157,7 @@ function resolveBatchFromMaps(
     const chemicalOnly = byChemical.get(chemId)
     if (chemicalOnly) return chemicalOnly
   }
-  return fmtBatch(fallbacks.find((v) => String(v || "").trim().length > 0))
+  return fmtBatch(explicitBatch)
 }
 
 async function buildLatestBatchMaps(
@@ -313,7 +313,6 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           byChemicalAndLocation,
           byChemical,
           item.batch_number,
-          req.requisition_number,
         ),
       })),
     }))
@@ -486,8 +485,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
             issuance.from_location_id,
             byChemicalAndLocation,
             byChemical,
-            (issuance as any).waybill_number,
-            issuance.requisition_number,
+            null,
           ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
@@ -627,8 +625,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
             issuance.from_location_id,
             byChemicalAndLocation,
             byChemical,
-            (issuance as any).waybill_number,
-            issuance.requisition_number,
+            null,
           ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
@@ -658,8 +655,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
             si.from_location_id,
             byChemicalAndLocation,
             byChemical,
-            si.siv_number,
-            si.requisition_number,
+            null,
           ),
           quantity: si.quantity_issued,
           unit: si.measurement_unit || chemical?.measurement_unit || "units",
@@ -783,8 +779,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
             issuance.from_location_id,
             byChemicalAndLocation,
             byChemical,
-            (issuance as any).waybill_number,
-            issuance.requisition_number,
+            null,
           ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",

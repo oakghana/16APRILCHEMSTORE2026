@@ -1,6 +1,7 @@
 -- CHEMSTORE TRANSACTIONAL DATA RESET
 -- Purpose: Clear operational/transactional data so the app can start fresh.
--- Preserves: auth users, qcc_users, user_roles, locations, regions, chemicals, suppliers, and lookup/master tables.
+-- Preserves: auth.users, auth.sessions, qcc_users, user_roles, locations, regions,
+-- zones, chemicals, suppliers, and all lookup/master/config tables.
 --
 -- Run in Supabase SQL Editor as a privileged role (service role / postgres).
 -- IMPORTANT: Backup database before running.
@@ -27,6 +28,7 @@ declare
     'chemical_usage',
     'chemical_usage_log',
     'chemical_usage_approvals',
+    'staff_usage_records',
     'transactions',
     'tally_entries',
     'tally_cards',
@@ -52,6 +54,7 @@ declare
     'notifications',
     'broadcast_reads',
     'message_reads',
+    'broadcast_messages',
     'inspection_reports'
   ];
   existing_tables text;
@@ -119,6 +122,8 @@ delete from public.requisition_items;
 delete from public.chemical_requisitions;
 
 -- 3) Reset computed stock balances but keep stock master rows intact
+-- NOTE: We intentionally do not delete chemical_stock rows because they are
+-- part of the inventory master structure for the configured chemicals/locations.
 update chemical_stock
 set
   current_stock = 0,
