@@ -43,18 +43,66 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const roleName = (userData.user_roles as any)?.name || ''
+    const roleName = String((userData.user_roles as any)?.name || '')
+    const roleNameLower = roleName.toLowerCase()
     const isHeadOfficeUser = ['Admin', 'Head Office Central Stores Keeper'].includes(roleName)
+    const isRegionalRole = roleNameLower.includes('regional')
+    const isZonalRole = roleNameLower.includes('zonal')
 
-    // Determine location filter
+    // Determine location filter by role scope.
     let locationFilter: number[] = []
     if (locationId && locationId !== 'all') {
       locationFilter = [parseInt(locationId)]
-    } else if (!isHeadOfficeUser) {
-      locationFilter = [userData.location_id]
-    } else {
-      // Head office sees all locations - will be handled by not filtering
+    } else if (isHeadOfficeUser) {
       locationFilter = []
+    } else if (isRegionalRole) {
+      let regionId = userData.region_id
+      if (!regionId && userData.location_id) {
+        const { data: locData } = await supabase
+          .from('qcc_locations')
+          .select('region_id')
+          .eq('id', userData.location_id)
+          .maybeSingle()
+        regionId = (locData as any)?.region_id ?? null
+      }
+
+      if (regionId) {
+        const { data: regionLocations } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('region_id', regionId)
+          .eq('active', true)
+        locationFilter = (regionLocations || []).map((row: any) => Number(row.id)).filter(Boolean)
+      }
+
+      if (locationFilter.length === 0 && userData.location_id) {
+        locationFilter = [Number(userData.location_id)]
+      }
+    } else if (isZonalRole) {
+      let zoneId = (userData as any).zone_id
+      if (!zoneId && userData.location_id) {
+        const { data: locData } = await supabase
+          .from('qcc_locations')
+          .select('zone_id')
+          .eq('id', userData.location_id)
+          .maybeSingle()
+        zoneId = (locData as any)?.zone_id ?? null
+      }
+
+      if (zoneId) {
+        const { data: zoneLocations } = await supabase
+          .from('qcc_locations')
+          .select('id')
+          .eq('zone_id', zoneId)
+          .eq('active', true)
+        locationFilter = (zoneLocations || []).map((row: any) => Number(row.id)).filter(Boolean)
+      }
+
+      if (locationFilter.length === 0 && userData.location_id) {
+        locationFilter = [Number(userData.location_id)]
+      }
+    } else {
+      locationFilter = userData.location_id ? [Number(userData.location_id)] : []
     }
 
     let data: any[] = []

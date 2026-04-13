@@ -232,7 +232,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
   const isRegionalStaffRole = roleName === "Regional Staff"
   const isDistrictStaffRole = roleName === "District Staff"
   const isAnyStaffRole = isHeadOfficeStaffRole || isRegionalStaffRole || isDistrictStaffRole
-  const fixedLocationAnalyticsScope = (isRegionalManagerRole || isDistrictOfficerRole || isZonalOfficerRole)
+  const fixedLocationAnalyticsScope = (isDistrictOfficerRole || isZonalOfficerRole)
     ? user?.location_id
     : undefined
   const canMonitorStaffUsage = isHeadOfficeExecutive || isHeadOfficeAccountHead || isHOCentralKeeperRole || isHeadOfDepartment || isAdmin

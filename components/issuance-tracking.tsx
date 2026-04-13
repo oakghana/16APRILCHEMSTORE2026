@@ -1066,6 +1066,80 @@ setVoucherRows([emptyRow()])
     setSubmitting(true)
     const supabase = createClient()
 
+    const addToDeltaMap = (map: Map<string, { locationId: number; chemicalId: number; delta: number }>, locationId: number, chemicalId: number, delta: number) => {
+      if (!locationId || !chemicalId || !Number.isFinite(delta) || delta === 0) return
+      const key = `${locationId}:${chemicalId}`
+      const current = map.get(key)
+      if (current) {
+        current.delta += delta
+        map.set(key, current)
+      } else {
+        map.set(key, { locationId, chemicalId, delta })
+      }
+    }
+
+    const applyStockDeltas = async (deltaMap: Map<string, { locationId: number; chemicalId: number; delta: number }>) => {
+      const deltas = Array.from(deltaMap.values()).filter((item) => Number.isFinite(item.delta) && item.delta !== 0)
+      if (deltas.length === 0) return
+
+      const locationIds = Array.from(new Set(deltas.map((d) => d.locationId)))
+      const chemicalIds = Array.from(new Set(deltas.map((d) => d.chemicalId)))
+
+      const { data: existingStocks, error: existingStocksError } = await supabase
+        .from("chemical_stock")
+        .select("id, location_id, chemical_id, current_stock, reserved_stock")
+        .in("location_id", locationIds)
+        .in("chemical_id", chemicalIds)
+
+      if (existingStocksError) {
+        throw existingStocksError
+      }
+
+      const existingMap = new Map(
+        (existingStocks || []).map((stock: any) => [`${stock.location_id}:${stock.chemical_id}`, stock])
+      )
+
+      const nowIso = new Date().toISOString()
+      const stockOps: Promise<any>[] = []
+
+      for (const deltaRow of deltas) {
+        const key = `${deltaRow.locationId}:${deltaRow.chemicalId}`
+        const existing = existingMap.get(key)
+        if (existing) {
+          const newStock = Math.max(0, Number(existing.current_stock || 0) + deltaRow.delta)
+          stockOps.push(
+            supabase
+              .from("chemical_stock")
+              .update({
+                current_stock: Number(newStock.toFixed(2)),
+                last_updated: nowIso,
+              })
+              .eq("id", existing.id)
+          )
+        } else if (deltaRow.delta > 0) {
+          stockOps.push(
+            supabase
+              .from("chemical_stock")
+              .insert({
+                chemical_id: deltaRow.chemicalId,
+                location_id: deltaRow.locationId,
+                current_stock: Number(deltaRow.delta.toFixed(2)),
+                reserved_stock: 0,
+                last_updated: nowIso,
+              })
+          )
+        }
+      }
+
+      if (stockOps.length > 0) {
+        const results = await Promise.allSettled(stockOps)
+        const failed = results.find((result) => result.status === "rejected") as PromiseRejectedResult | undefined
+        if (failed) {
+          throw failed.reason
+        }
+      }
+    }
+
     try {
       // Use user from useAuth hook that's already loaded
       if (!user?.id) {
@@ -1086,6 +1160,15 @@ setVoucherRows([emptyRow()])
         const existingRowIds = editingReceiptRowIds.filter((id) => Number.isFinite(id) && id > 0)
         if (existingRowIds.length === 0) {
           throw new Error('Missing existing receipt row IDs; cannot update safely.')
+        }
+
+        const { data: existingRows, error: existingRowsError } = await supabase
+          .from("chemical_receipts")
+          .select("id, location_id, chemical_id, number_of_units, total_volume, total_weight")
+          .in("id", existingRowIds)
+
+        if (existingRowsError) {
+          throw existingRowsError
         }
 
         const updates = activeRows.map((r) => ({
@@ -1136,6 +1219,21 @@ setVoucherRows([emptyRow()])
             throw deleteExtrasError
           }
         }
+
+        // Keep chemical_stock in sync after receipt edits (including moved location, added/removed rows, and quantity changes).
+        const stockDeltaMap = new Map<string, { locationId: number; chemicalId: number; delta: number }>()
+
+        for (const row of existingRows || []) {
+          const oldQty = getReceiptQuantity(row as any)
+          addToDeltaMap(stockDeltaMap, Number((row as any).location_id || 0), Number((row as any).chemical_id || 0), -oldQty)
+        }
+
+        for (const row of updates) {
+          const newQty = getReceiptQuantity(row as any)
+          addToDeltaMap(stockDeltaMap, Number((row as any).location_id || 0), Number((row as any).chemical_id || 0), newQty)
+        }
+
+        await applyStockDeltas(stockDeltaMap)
 
         console.log('[v0] Saving receipt updates:', updates.map(u => ({
           chemical_id: u.chemical_id,
@@ -1197,6 +1295,13 @@ setVoucherRows([emptyRow()])
         if (updateNumbersError) {
           throw updateNumbersError
         }
+
+        // Keep chemical_stock in sync for new receipts.
+        const stockDeltaMap = new Map<string, { locationId: number; chemicalId: number; delta: number }>()
+        for (const row of activeRows) {
+          addToDeltaMap(stockDeltaMap, Number(receiptLocationId || 0), Number(row.chemical_id || 0), Number(row.quantity || 0))
+        }
+        await applyStockDeltas(stockDeltaMap)
 
         // Also create transaction records for audit trail
         const transactionInserts = activeRows.map((r) => ({

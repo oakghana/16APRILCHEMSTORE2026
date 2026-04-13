@@ -427,17 +427,33 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
         const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
         const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
 
+        const staffIssuanceIds = (staffIssuances || []).map((si) => si.id)
+        let usageTotalsByIssuance: Record<number, number> = {}
+        if (staffIssuanceIds.length > 0) {
+          const { data: usageData } = await supabase
+            .from("staff_usage_records")
+            .select("staff_issuance_id, quantity_used")
+            .in("staff_issuance_id", staffIssuanceIds)
+
+          usageTotalsByIssuance = (usageData || []).reduce((acc, row) => {
+            const key = Number((row as any).staff_issuance_id)
+            acc[key] = roundQuantity((acc[key] || 0) + Number((row as any).quantity_used || 0))
+            return acc
+          }, {} as Record<number, number>)
+        }
+
         const enrichedIssuances = (staffIssuances || [])
           .map(issuance => {
-            const remaining = roundQuantity(issuance.quantity_remaining || issuance.quantity_issued || 0)
             const assigned = roundQuantity(issuance.quantity_issued || 0)
+            const totalUsed = roundQuantity(usageTotalsByIssuance[Number(issuance.id)] || 0)
+            const remaining = roundQuantity(Math.max(0, assigned - totalUsed))
             return {
               id: issuance.id,
               source_type: "staff_issuance",
               chemical_id: issuance.chemical_id,
               chemicals: chemicalsMap.get(issuance.chemical_id),
               quantity_assigned: assigned,
-              totalUsed: roundQuantity(assigned - remaining),
+              totalUsed,
               remainingQty: remaining,
               number_of_units: assigned,
               issuance_date: issuance.issue_date,
@@ -645,15 +661,16 @@ export function ChemicalUsageTracker({ issuanceId, onUsageRecorded }: ChemicalUs
         }
 
         const staffAllocations = (staffIssuances || []).map(si => {
+          const assignedQty = roundQuantity(si.quantity_issued || 0)
           const totalUsed = roundQuantity(usageTotals[si.id] || 0)
-          const remainingQty = roundQuantity(si.quantity_remaining ?? si.quantity_issued ?? 0)
+          const remainingQty = roundQuantity(Math.max(0, assignedQty - totalUsed))
           return {
             id: si.id,
             chemical_id: si.chemical_id,
             chemicals: chemicalsMap.get(si.chemical_id),
             issued_by_user: usersMap.get(si.issued_by_user_id),
-            quantity_assigned: roundQuantity(si.quantity_issued || 0),
-            number_of_units: roundQuantity(si.quantity_issued || 0),
+            quantity_assigned: assignedQty,
+            number_of_units: assignedQty,
             assigned_date: si.issue_date,
             issuance_date: si.issue_date,
             confirmed: true,
