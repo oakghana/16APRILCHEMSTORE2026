@@ -172,16 +172,17 @@ export async function POST(req: NextRequest) {
         .filter((b: string) => b.length > 0)
 
       // Keep receipt-level inspection status in sync for receipt/issuance/analytics modules.
+      // Suppress missing-column errors: code 42703 (PostgreSQL) or PGRST204 (PostgREST schema cache).
       if (batchNumbers.length > 0) {
         const { error: receiptStatusError } = await supabaseAdmin
           .from('chemical_receipts')
           .update({ inspection_status: outcome === 'completed' ? 'approved' : 'rejected' })
           .in('batch_number', batchNumbers)
-
-        // Some environments do not yet have chemical_receipts.inspection_status.
-        if (receiptStatusError && (receiptStatusError as any).code !== '42703') {
-          throw receiptStatusError
-        }
+        const isColumnMissing = (e: any) =>
+          e?.code === '42703' ||
+          e?.code === 'PGRST204' ||
+          (typeof e?.message === 'string' && e.message.toLowerCase().includes('inspection_status'))
+        if (receiptStatusError && !isColumnMissing(receiptStatusError)) throw receiptStatusError
       }
 
       // Sync chemical-level issuance gate used by issuance modules.
@@ -193,109 +194,41 @@ export async function POST(req: NextRequest) {
         )
       )
 
-      for (const chemicalId of chemicalIds) {
-        const { data: existing } = await supabaseAdmin
-          .from('chemical_issuance_approval_status')
-          .select('id')
-          .eq('chemical_id', chemicalId)
-          .maybeSingle()
-
-        const approvalPayload = {
-          head_office_inspection_status: outcome,
-          can_be_issued: outcome === 'completed',
-          inspection_completed_at: outcome === 'completed' ? now : null,
-        }
-
-        if (existing) {
-          await supabaseAdmin
-            .from('chemical_issuance_approval_status')
-            .update(approvalPayload)
-            .eq('chemical_id', chemicalId)
-        } else {
-          const { data: chemical } = await supabaseAdmin
-            .from('chemicals')
-            .select('name')
-            .eq('id', chemicalId)
-            .single()
-
-          await supabaseAdmin
-            .from('chemical_issuance_approval_status')
-            .insert({
-              chemical_id: chemicalId,
-              chemical_name: chemical?.name || 'Unknown',
-              research_approval_status: 'pending',
-              ...approvalPayload,
-            })
-        }
+      if (chemicalIds.length > 0) {
+        await supabaseAdmin
+          .from('chemicals')
+          .update({ issuance_locked: outcome !== 'completed' })
+          .in('id', chemicalIds)
       }
     }
 
-    // If CONFIRMED, check if all required departments have now confirmed
-    if (confirmationStatus === 'confirmed') {
-      const requiredDepts = ['Audit', 'Procurement', 'Security', 'User Department']
-      const { data: allConfirmations } = await supabaseAdmin
-        .from('inspection_confirmations')
-        .select('department, confirmed_at, rejection_reason')
-        .eq('inspection_id', inspectionId)
+    // Fetch all current confirmations (including the one just inserted)
+    const requiredDepts = ['Audit', 'Procurement', 'Security', 'User Department']
+    const { data: allConfirmations } = await supabaseAdmin
+      .from('inspection_confirmations')
+      .select('department, confirmed_at, rejection_reason')
+      .eq('inspection_id', inspectionId)
 
-      const confirmedDepts = (allConfirmations || [])
-        .filter(c => c.confirmed_at && !c.rejection_reason)
-        .map(c => c.department)
-      
-      const rejectedDepts = (allConfirmations || [])
-        .filter(c => c.rejection_reason)
-        .map(c => c.department)
+    const confirmedDepts = (allConfirmations || [])
+      .filter(c => c.confirmed_at && !c.rejection_reason)
+      .map(c => c.department)
+    
+    const rejectedDepts = (allConfirmations || [])
+      .filter(c => c.rejection_reason)
+      .map(c => c.department)
 
-      console.log('[v0] Current status:', { 
-        confirmed: confirmedDepts, 
-        rejected: rejectedDepts,
-        required: requiredDepts 
-      })
+    console.log('[v0] Current status:', { 
+      confirmed: confirmedDepts, 
+      rejected: rejectedDepts,
+      required: requiredDepts 
+    })
 
-      // Check if all required departments confirmed
-      const allConfirmed = requiredDepts.every(d => confirmedDepts.includes(d))
+    // Check if all required departments confirmed
+    const allConfirmed = requiredDepts.every(d => confirmedDepts.includes(d))
 
-      // If any department rejected, mark inspection as rejected
-      if (rejectedDepts.length > 0) {
-        console.log('[v0] Batch rejected by:', rejectedDepts.join(', '))
-        await applyInspectionOutcome('rejected')
-      }
-      // If all departments confirmed, mark inspection as completed
-      else if (allConfirmed) {
-        console.log('[v0] All departments confirmed, marking inspection as completed')
-        await applyInspectionOutcome('completed')
-
-        // Notify HO CSK that inspection is complete
-        const { data: hoCskRole } = await supabaseAdmin
-          .from('user_roles')
-          .select('id')
-          .eq('name', 'Head Office Central Stores Keeper')
-          .maybeSingle()
-
-        if (hoCskRole) {
-          const { data: hoCskUsers } = await supabaseAdmin
-            .from('qcc_users')
-            .select('id')
-            .eq('role_id', hoCskRole.id)
-            .eq('status', 'active')
-
-          for (const u of hoCskUsers || []) {
-            await supabaseAdmin.from('authorization_notifications').insert({
-              user_id: u.id,
-              type: 'inspection_completed',
-              title: 'Batch Inspection Completed — Chemicals Ready for Issuance',
-              description: `All inspection team departments have confirmed. Chemicals from this batch inspection are now available for staff requisition issuance.`,
-              action_url: '/dashboard?tab=batch-inspection',
-              read: false,
-              expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-            })
-          }
-        }
-      }
-    }
-    // If REJECTED, immediately mark inspection as rejected
-    else if (confirmationStatus === 'rejected') {
-      console.log('[v0] Batch rejected by', normalizedDepartment)
+    // If any department rejected, mark inspection as rejected
+    if (rejectedDepts.length > 0) {
+      console.log('[v0] Batch rejected by:', rejectedDepts.join(', '))
       await applyInspectionOutcome('rejected')
 
       // Notify relevant parties of rejection
@@ -317,6 +250,38 @@ export async function POST(req: NextRequest) {
         })
       }
     }
+    // If all departments confirmed, mark inspection as completed
+    else if (allConfirmed) {
+      console.log('[v0] All departments confirmed, marking inspection as completed')
+      await applyInspectionOutcome('completed')
+
+      // Notify HO CSK that inspection is complete
+      const { data: hoCskRole } = await supabaseAdmin
+        .from('user_roles')
+        .select('id')
+        .eq('name', 'Head Office Central Stores Keeper')
+        .maybeSingle()
+
+      if (hoCskRole) {
+        const { data: hoCskUsers } = await supabaseAdmin
+          .from('qcc_users')
+          .select('id')
+          .eq('role_id', hoCskRole.id)
+          .eq('status', 'active')
+
+        for (const u of hoCskUsers || []) {
+          await supabaseAdmin.from('authorization_notifications').insert({
+            user_id: u.id,
+            type: 'inspection_completed',
+            title: 'Batch Inspection Completed — Chemicals Ready for Issuance',
+            description: `All inspection team departments have confirmed. Chemicals from this batch inspection are now available for staff requisition issuance.`,
+            action_url: '/dashboard?tab=batch-inspection',
+            read: false,
+            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+          })
+        }
+      }
+    }
 
     return NextResponse.json({ 
       success: true,
@@ -330,4 +295,3 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 })
   }
 }
-

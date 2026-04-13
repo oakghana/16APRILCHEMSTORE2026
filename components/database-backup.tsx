@@ -245,15 +245,14 @@ export function DatabaseBackup() {
     try {
       console.log("[v0] Starting permanent delete for chemical:", item.name)
       
-      // Check for related records in ALL chemical-related tables
-      const [receipts, issuances, stock, returns, inspections, inspectionBatches, tallyCards, requisitionItems, issuanceItems] = await Promise.all([
+      // Check for related operational records before allowing deletion
+      const [receipts, issuances, stock, returns, inspections, inspectionBatches, requisitionItems, issuanceItems] = await Promise.all([
         supabase.from("chemical_receipts").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("chemical_issuances").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("chemical_stock").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("material_return_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("chemical_inspections").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("inspection_batches").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
-        supabase.from("tally_cards").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("requisition_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
         supabase.from("issuance_items").select("id", { count: "exact", head: true }).eq("chemical_id", item.id),
       ])
@@ -265,7 +264,6 @@ export function DatabaseBackup() {
         returns: returns.count ?? 0,
         inspections: inspections.count ?? 0,
         inspection_batches: inspectionBatches.count ?? 0,
-        tally_cards: tallyCards.count ?? 0,
         requisitions: requisitionItems.count ?? 0,
         issuance_items: issuanceItems.count ?? 0,
       }

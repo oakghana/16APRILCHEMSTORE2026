@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+﻿import { createClient } from '@supabase/supabase-js'
 import { NextRequest, NextResponse } from 'next/server'
 
 function getSupabaseAdmin() {
@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
       application_method,
       research_notes,
       status,
+      batch_number,
     } = body
 
     // Validate required fields
@@ -61,9 +62,10 @@ export async function POST(request: NextRequest) {
           application_method: application_method || null,
           research_notes: research_notes || null,
           status: status || 'pending',
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', existingRateId)
+           batch_number: batch_number || null,
+           updated_at: new Date().toISOString(),
+         })
+         .eq('id', existingRateId)
         .select()
         .single()
 
@@ -75,6 +77,7 @@ export async function POST(request: NextRequest) {
         .from('preparation_rates')
         .insert({
           inspection_id,
+          batch_number: batch_number || null,
           chemical_id,
           preparation_rate: parseFloat(preparation_rate),
           rate_unit: rate_unit || 'ml/L',

@@ -125,7 +125,7 @@ export function ApproverStockIntelligenceDialog({ open, onOpenChange, userId }: 
                 <th className="text-left p-2">Chemical</th>
                 <th className="text-right p-2">Requested</th>
                 <th className="text-right p-2">Current Stock</th>
-                <th className="text-right p-2">Reserved</th>
+                <th className="text-right p-2">Yet to Issue</th>
                 <th className="text-right p-2">Approved Not Issued</th>
                 <th className="text-right p-2">Projected Remaining</th>
                 <th className="text-left p-2">Status</th>

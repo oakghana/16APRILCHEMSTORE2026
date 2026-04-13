@@ -10,7 +10,6 @@ import { formatCurrency } from '@/lib/utils/currency';
 import { useToast } from '@/hooks/use-toast';
 import { createClient } from '@/lib/supabase/client';
 import { Plus, Trash2, Printer } from 'lucide-react';
-import { recordReceiptInTally } from '@/lib/tally-card-helper';
 import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers';
 
 interface Location {
@@ -390,24 +389,6 @@ export function StoreReceiptVoucherFormComponent() {
             }
 
             stockUpdatedCount++;
-          }
-          
-          // AUTO-CREATE TALLY ENTRY: Record the receipt in the tally card system
-          // This ADDS to the receiving location's tally balance
-          console.log('[v0] Creating tally entry for receipt - ADDITION to location:', formData.receiving_location_id);
-          const tallyResult = await recordReceiptInTally(
-            chemical.id,
-            formData.receiving_location_id!,
-            item.quantity,
-            finalVoucherNumber,
-            user.id,
-            `Receipt from ${formData.from_source} - ${item.description}`
-          );
-          
-          if (tallyResult.success) {
-            console.log('[v0] Tally entry created:', tallyResult.message);
-          } else {
-            console.warn('[v0] Failed to create tally entry:', tallyResult.error);
           }
         } catch (error) {
           console.error(`Unexpected error updating stock for ${item.description}:`, error);

@@ -446,8 +446,12 @@ export async function GET(req: NextRequest) {
     }
 
     for (const ci of (legacyIssuances || [])) {
+      const fromLocationId = Number(ci.from_location_id || 0)
+      const toLocationId = Number(ci.to_location_id || 0)
       const fromLocName = locNameMap.get(ci.from_location_id) || `Location #${ci.from_location_id}`
       const toLocName = locNameMap.get(ci.to_location_id) || `Location #${ci.to_location_id}`
+      const isOutgoingFromScope = !hasScopedLocations || (fromLocationId > 0 && scopedLocationIds.has(fromLocationId))
+      const isIncomingToScope = hasScopedLocations && toLocationId > 0 && scopedLocationIds.has(toLocationId)
       const receiptMeta =
         latestReceiptMetaByIssuanceKey.get(`${Number(ci.chemical_id || 0)}:${Number(ci.from_location_id || 0)}`) ||
         latestReceiptMetaByChemical.get(Number(ci.chemical_id || 0)) ||
@@ -462,32 +466,31 @@ export async function GET(req: NextRequest) {
       )
       const impactsStock = legacyIssuanceImpactsStock(ci)
 
-      transactions.push({
-        id: `legacy-issuance-${ci.id}`,
-        type: 'ISSUANCE',
-        date: ci.issuance_date,
-        chemical: (ci.chemicals as any)?.name || 'Unknown Chemical',
-        chemicalId: ci.chemical_id,
-        quantity: qty,
-        unit: ci.unit_type || (ci.chemicals as any)?.measurement_unit || 'units',
-        rate: unitRate,
-        amount,
-        batch_number: batchNumber,
-        sivNumber: ci.waybill_number || ci.requisition_number,
-        issuedBy: actorNameById.get(Number(ci.issued_by || 0)) || 'Unknown User',
-        recipientName,
-        fromLocation: fromLocName,
-        fromLocationId: ci.from_location_id,
-        toStation: toLocName,
-        status: ci.confirmed ? 'COMPLETED' : 'PENDING',
-        impactsStock,
-        deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
-        description: `Issued ${qty} ${ci.unit_type || 'units'} of ${(ci.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${recipientName}`,
-      })
+      if (isOutgoingFromScope) {
+        transactions.push({
+          id: `legacy-issuance-${ci.id}`,
+          type: 'ISSUANCE',
+          date: ci.issuance_date,
+          chemical: (ci.chemicals as any)?.name || 'Unknown Chemical',
+          chemicalId: ci.chemical_id,
+          quantity: qty,
+          unit: ci.unit_type || (ci.chemicals as any)?.measurement_unit || 'units',
+          rate: unitRate,
+          amount,
+          batch_number: batchNumber,
+          sivNumber: ci.waybill_number || ci.requisition_number,
+          issuedBy: actorNameById.get(Number(ci.issued_by || 0)) || 'Unknown User',
+          recipientName,
+          fromLocation: fromLocName,
+          fromLocationId: ci.from_location_id,
+          toStation: toLocName,
+          status: ci.confirmed ? 'COMPLETED' : 'PENDING',
+          impactsStock,
+          deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
+          description: `Issued ${qty} ${ci.unit_type || 'units'} of ${(ci.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${recipientName}`,
+        })
+      }
 
-      const toLocationId = Number(ci.to_location_id || 0)
-      const fromLocationId = Number(ci.from_location_id || 0)
-      const isIncomingToScope = hasScopedLocations && toLocationId > 0 && scopedLocationIds.has(toLocationId)
       const shouldTrackTransferReceipt = isIncomingToScope && legacyIssuanceImpactsStock(ci)
 
       if (shouldTrackTransferReceipt) {
@@ -737,6 +740,10 @@ export async function GET(req: NextRequest) {
     }
 
     for (const ci of (legacyIssuances || [])) {
+      const fromLocationId = Number((ci as any).from_location_id || 0)
+      if (hasScopedLocations && (!fromLocationId || !scopedLocationIds.has(fromLocationId))) {
+        continue
+      }
       const key = String((ci as any).waybill_number || (ci as any).requisition_number || `LEG-${(ci as any).id}`).trim()
       if (!key) continue
       const existing = mergedVoucherMap.get(key)
@@ -896,6 +903,10 @@ export async function GET(req: NextRequest) {
       issuancesByDestination[dest] = (issuancesByDestination[dest] || 0) + (si.quantity_issued || 0)
     }
     for (const ci of (legacyIssuances || [])) {
+      const fromLocationId = Number((ci as any).from_location_id || 0)
+      if (hasScopedLocations && (!fromLocationId || !scopedLocationIds.has(fromLocationId))) {
+        continue
+      }
       const dest =
         actorNameById.get(Number((ci as any).issued_to || 0)) ||
         locNameMap.get(Number((ci as any).to_location_id || 0)) ||

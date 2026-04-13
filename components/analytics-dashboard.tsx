@@ -550,7 +550,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       { key: 'supplierName', label: 'Supplier' },
       { key: 'expiryDate', label: 'Expiry Date' },
       { key: 'currentStock', label: 'Current', align: 'right' },
-      { key: 'reservedStock', label: 'Reserved', align: 'right' },
+      { key: 'reservedStock', label: 'Yet to Issue', align: 'right' },
       { key: 'availableStock', label: 'Available', align: 'right' },
       { key: 'unitPrice', label: 'Unit Price', align: 'right', format: 'currency' },
       { key: 'stockValue', label: 'Stock Value', align: 'right', format: 'currency' },
@@ -1456,7 +1456,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                         {...tooltipStyle}
                         formatter={(v, n, p) => [
                           `${v} ${p.payload.unit || ''}`.trim(),
-                          n === 'stock' ? p.payload.fullName + ' - Available' : p.payload.fullName + ' - Reserved'
+                          n === 'stock' ? p.payload.fullName + ' - Available' : p.payload.fullName + ' - Yet to Issue'
                         ]}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -1468,7 +1468,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                           style={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }}
                         />
                       </Bar>
-                      <Bar dataKey="reserved" name="Reserved" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="reserved" name="Yet to Issue" fill="#f59e0b" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -1532,7 +1532,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Current Stock</th>
-                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Reserved</th>
+                      <th className="text-right text-xs font-medium text-muted-foreground p-3">Yet to Issue</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Available</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">Supplier / Expiry</th>
                     </tr>

@@ -1192,11 +1192,18 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                       <th className="px-3 py-2 text-left font-medium">Status</th>
                       <th className="px-3 py-2 text-left font-medium">Date</th>
                       <th className="px-3 py-2 text-left font-medium">Items</th>
+                      <th className="px-3 py-2 text-left font-medium">Chemicals / Qty</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {allApprovedRequisitions.map(req => {
                       const itemCount = req.requisition_items?.length || 0
+                      const chemicalQtyRows = (req.requisition_items || []).map((item: any) => {
+                        const chem = item.chemical || item.chemicals
+                        const qty = item.quantity_figures ?? item.quantity_issued ?? item.quantity ?? 0
+                        const unit = chem?.measurement_unit || item.unit || 'units'
+                        return `${chem?.name || item.description || 'Chemical'} (${qty} ${unit})`
+                      })
                       const isIssued = req.status === 'issued' || req.status === 'inactive'
                       const isPending = ['regional_approved', 'district_approved', 'zonal_approved', 'approved', 'account_approved', 'ho_approved'].includes(req.status)
                       const statusLabel: Record<string, string> = {
@@ -1238,6 +1245,20 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
                           </td>
                           <td className="px-3 py-2">
                             <Badge variant="outline">{itemCount} item{itemCount !== 1 ? 's' : ''}</Badge>
+                          </td>
+                          <td className="px-3 py-2 align-top">
+                            {chemicalQtyRows.length === 0 ? (
+                              <span className="text-xs text-muted-foreground">-</span>
+                            ) : (
+                              <div className="space-y-1 text-xs">
+                                {chemicalQtyRows.slice(0, 2).map((line: string) => (
+                                  <div key={line}>{line}</div>
+                                ))}
+                                {chemicalQtyRows.length > 2 && (
+                                  <div className="text-muted-foreground">+{chemicalQtyRows.length - 2} more</div>
+                                )}
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )

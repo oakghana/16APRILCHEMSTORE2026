@@ -220,6 +220,7 @@ export function ResearchStaffBatchPreparation() {
       const payload = {
         inspection_id: selectedInspection.id,
         chemical_id: selectedBatch.chemical_id,
+        batch_number: selectedBatch.batch_number,
         preparation_rate: parseFloat(rateForm.preparation_rate),
         rate_unit: rateForm.rate_unit,
         dilution_ratio: rateForm.dilution_ratio,
@@ -269,7 +270,6 @@ export function ResearchStaffBatchPreparation() {
         .from('preparation_rates')
         .select('*')
         .eq('chemical_id', batch.chemical_id)
-        .eq('status', 'confirmed')
         .order('created_at', { ascending: false })
         .limit(5)
       

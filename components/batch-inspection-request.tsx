@@ -563,18 +563,21 @@ export function BatchInspectionRequest() {
                           <p className="text-xs font-semibold text-muted-foreground">Preparation Rates:</p>
                           <div className="space-y-2">
                             {inspection.preparation_rates.map((rate: any, idx: number) => {
-                              const linkedRateStatus = inspection.status === 'completed'
-                                ? 'completed'
-                                : (rate.status || 'pending')
+                               const linkedRateStatus = inspection.status === 'completed'
+                                 ? 'completed'
+                                 : (rate.status || 'pending')
+                               const resolvedBatchNumber = rate.batch_number ||
+                                 inspection.inspection_batches?.find((b: any) => b.chemical_id === rate.chemical_id)?.batch_number ||
+                                 'N/A'
 
-                              return (
-                              <div
-                                key={rate.id || idx}
-                                className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 space-y-1.5 text-xs"
-                              >
+                               return (
+                                 <div
+                                   key={rate.id || idx}
+                                   className="rounded-lg border border-blue-200 bg-blue-50 p-2.5 space-y-1.5 text-xs"
+                                 >
                                 <div className="flex items-center justify-between">
                                   <span className="font-semibold text-blue-900">
-                                    Batch: {rate.batch_number}
+                                     Batch: {resolvedBatchNumber}
                                   </span>
                                   <Badge
                                     variant="outline"

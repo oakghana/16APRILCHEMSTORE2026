@@ -23,7 +23,6 @@ import { DigitalWaybill, type WaybillFormData } from "@/components/digital-waybi
 import { generateChemicalIssuanceVoucherPDF, generateChemicalReceiptPDF, downloadPDF } from "@/lib/pdf-generator"
 import { getChemicalRates, formatCurrencyNumber } from "@/lib/chemical-rate-lookup"
 import { groupReceiptsByBatch, groupIssuancesByRequisition, groupMaterialReturnsByReturnNumber, getChemicalUnitPriceFromReceipts } from "@/lib/record-grouping-helper"
-import { recordIssuanceInTally, recordReceiptInTally } from "@/lib/tally-card-helper"
 import { formatDocumentNumber, formatTemporaryDocumentNumber } from "@/lib/document-identifiers"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -1014,26 +1013,6 @@ export function IssuanceTracking({ readOnly = false, prePopulateRequisition = nu
       const { error } = await supabase.from("chemical_issuances").insert(inserts)
       if (error) throw error
 
-      // AUTO-CREATE TALLY ENTRIES: Record each issuance in tally card system
-      // This DEDUCTS from the FROM location's tally
-      for (const row of activeRows) {
-        console.log('[v0] Creating tally entry for issuance - DEDUCTION from location:', fromLocationId)
-        const tallyResult = await recordIssuanceInTally(
-          row.chemical_id!,
-          fromLocationId!,
-          row.quantity,
-          requisitionNo || sivNumber || `ISS-${Date.now()}`,
-          user?.id || 0,
-          `Issued to ${selectedOfficerName || 'recipient'} - ${row.chemical_name || 'chemical'}`
-        )
-        
-        if (tallyResult.success) {
-          console.log('[v0] Tally entry created:', tallyResult.message)
-        } else {
-          console.warn('[v0] Failed to create tally entry:', tallyResult.error)
-        }
-      }
-
       toast.success("Store Issue Voucher saved successfully")
       setShowIssueDialog(false)
       resetIssueForm()
@@ -1231,27 +1210,7 @@ setVoucherRows([emptyRow()])
 
         const { error: transactionError } = await supabase.from("transactions").insert(transactionInserts)
         if (transactionError) console.warn("Transaction log failed (non-critical):", transactionError)
-        
-        // AUTO-CREATE TALLY ENTRIES: Record each receipt in tally card system
-        // This ADDS to the receiving location's tally
-        for (const row of activeRows) {
-          console.log('[v0] Creating tally entry for receipt - ADDITION to location:', receiptLocationId)
-          const tallyResult = await recordReceiptInTally(
-            row.chemical_id!,
-            receiptLocationId!,
-            row.quantity,
-            finalVoucherNumber,
-            user.id,
-            `Received from supplier - ${row.chemical_name || 'chemical'} - Batch: ${finalBatchNumber}`
-          )
-          
-          if (tallyResult.success) {
-            console.log('[v0] Tally entry created:', tallyResult.message)
-          } else {
-            console.warn('[v0] Failed to create tally entry:', tallyResult.error)
-          }
-        }
-        
+
         toast.success(`Store Receipt Voucher saved successfully (${finalVoucherNumber})`)
       }
       setShowReceiptDialog(false)

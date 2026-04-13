@@ -406,7 +406,7 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                         </th>
                         <th className="text-right p-3">Min</th>
                         <th className="text-right p-3">Max</th>
-                        <th className="text-right p-3">Reserved</th>
+                        <th className="text-right p-3">Yet to Issue</th>
                         <th className="text-right p-3">Available</th>
                         <th className="text-left p-3">Unit</th>
                         <th className="text-left p-3">Last Updated</th>

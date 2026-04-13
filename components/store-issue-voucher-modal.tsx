@@ -604,11 +604,9 @@ export function StoreIssueVoucherModal({
 
   // ─── Submit issuance ──────────────────────────────────────────────────────
   const handleIssue = async () => {
-    // Allow submission if:
-    // 1. Not already issued, OR
-    // 2. Already issued but we have an SIV number (editing mode)
-    if (alreadyIssued && !sivNumber) {
-      toast.error(`Cannot submit: Already issued as voucher ${existingVoucherNo}`)
+    // Completed/confirmed issuances are immutable for Store Keeper edits.
+    if (alreadyIssued) {
+      toast.error(`Cannot edit: This issuance is already completed as voucher ${existingVoucherNo || sivNumber}`)
       return
     }
     if (!selectedStaffId) {
