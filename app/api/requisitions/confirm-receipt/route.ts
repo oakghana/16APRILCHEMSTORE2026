@@ -105,7 +105,7 @@ export async function POST(req: Request) {
       const fallbackRows = (requisitionItems || []).map((item: any) => ({
         chemical_id: item.chemical_id,
         issued_to_staff_id: requisition.requested_by,
-        issued_by_user_id: (voucherRecord as any)?.issued_by || null,
+        issued_by_user_id: (voucherRecord as any)?.issued_by || confirmedBy || requisition.requested_by || 1,
         issue_date: issueDate,
         quantity_issued: Number(item.quantity_figures || 0),
         quantity_remaining: Number(item.quantity_figures || 0),
