@@ -70,10 +70,13 @@ interface Analytics {
   summary: {
     totalReceived: number
     totalIssuances: number
+    totalPendingIssuances?: number
     currentStock: number
     reservedStock: number
     availableStock: number
     currentStockByUnit?: Record<string, number>
+    effectiveStockByUnit?: Record<string, number>
+    pendingIssuedByUnit?: Record<string, number>
     openingStockByUnit?: Record<string, number>
     receivedByUnit?: Record<string, number>
     issuedByUnit?: Record<string, number>
@@ -83,6 +86,8 @@ interface Analytics {
     transactionCount: number
     receiptCount: number
     issuanceCount: number
+    deductedIssuanceCount?: number
+    pendingIssuanceCount?: number
     voucherCount: number
     dateRange: { from: string; to: string }
   }
@@ -209,6 +214,11 @@ function fmtCurrency(value: number) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(value || 0))
+}
+
+function fmtBatch(value: any) {
+  const text = String(value || '').trim()
+  return text || 'BATCH-UNTRACKED'
 }
 
 function fmtByUnit(map?: Record<string, number>) {
@@ -501,7 +511,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
             current: parseFloat(current.toFixed(1)),
             supplierName: chemical.supplier_name || '-',
             expiryDate: chemical.expiry_date || null,
-            latestBatchNumber: chemical.latest_batch_number || '-',
+            latestBatchNumber: fmtBatch(chemical.latest_batch_number),
             unit: chemical.measurement_unit || '',
           }
         })
@@ -612,7 +622,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           return {
             location: loc.location_name || '-',
             chemical: chemical.chemical_name || '-',
-            batchNumber: chemical.latest_batch_number || '-',
+            batchNumber: fmtBatch(chemical.latest_batch_number),
             supplierName: chemical.supplier_name || '-',
             expiryDate: chemical.expiry_date ? fmtDate(chemical.expiry_date) : '-',
             currentStock: current,
@@ -634,7 +644,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           date: fmtDate(t.date),
           chemical: t.chemical || '-',
           supplier: t.supplier_name || '-',
-          batchNumber: t.batch_number || '-',
+          batchNumber: fmtBatch(t.batch_number),
           expiryDate: t.expiry_date ? fmtDate(t.expiry_date) : '-',
           fromLocation: t.fromLocation || '-',
           toStation: t.toStation || '-',
@@ -653,7 +663,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
         .map((t: any) => ({
           date: fmtDate(t.date),
           chemical: t.chemical || '-',
-          batchNumber: t.batch_number || t.batchNumber || '-',
+          batchNumber: fmtBatch(t.batch_number || t.batchNumber),
           supplier: t.fromLocation || '-',
           toStation: t.toStation || '-',
           quantity: t.quantity || 0,
@@ -902,10 +912,15 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
   const { summary } = analytics
   const netChange = summary.totalReceived - summary.totalIssuances
   const currentStockByUnitText = fmtByUnit(summary.currentStockByUnit)
+  const effectiveStockByUnitText = fmtByUnit(summary.effectiveStockByUnit)
+  const pendingByUnitText = fmtByUnit(summary.pendingIssuedByUnit)
   const openingByUnitText = fmtByUnit(summary.openingStockByUnit)
   const receivedByUnitText = fmtByUnit(summary.receivedByUnit)
   const issuedByUnitText = fmtByUnit(summary.issuedByUnit)
   const closingByUnitText = fmtByUnit(summary.closingStockByUnit)
+  const pendingIssuanceCount = Number(summary.pendingIssuanceCount || 0)
+  const deductedIssuanceCount = Number(summary.deductedIssuanceCount || summary.issuanceCount || 0)
+  const hasPendingCommitments = pendingIssuanceCount > 0 || Number(summary.totalPendingIssuances || 0) > 0
 
   return (
     <div ref={printRef} className="space-y-6 print:space-y-4">
@@ -1017,11 +1032,11 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       {/* ── KPI Cards ───────────────────────────────────────────────────────── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Current Stock (By Unit)"
-          value={currentStockByUnitText}
-          sub={`Opening in period: ${openingByUnitText}`}
+          label="Effective Stock (By Unit)"
+          value={effectiveStockByUnitText}
+          sub={`Ledger: ${currentStockByUnitText} | Pending issues: ${pendingByUnitText}`}
           icon={Package}
-          color="primary"
+          color={hasPendingCommitments ? 'amber' : 'primary'}
         />
         <StatCard
           label="Total Received (Period)"
@@ -1032,28 +1047,30 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           trend="up"
         />
         <StatCard
-          label="Total Issued (Period)"
+          label="Total Issued (Deducted)"
           value={`- ${issuedByUnitText}`}
-          sub={`${summary.issuanceCount} issuance${summary.issuanceCount !== 1 ? 's' : ''}`}
+          sub={`${deductedIssuanceCount} deducted${pendingIssuanceCount > 0 ? ` | ${pendingIssuanceCount} pending` : ''}`}
           icon={ArrowDownRight}
           color="amber"
         />
         <StatCard
           label="SIV Vouchers"
           value={summary.voucherCount}
-          sub={`Net: ${netChange >= 0 ? '+' : ''}${netChange.toLocaleString()}`}
+          sub={hasPendingCommitments
+            ? `Pending commitment: ${pendingByUnitText}`
+            : `Net: ${netChange >= 0 ? '+' : ''}${netChange.toLocaleString()}`}
           icon={Activity}
-          color={netChange >= 0 ? 'emerald' : 'red'}
-          trend={netChange >= 0 ? 'up' : 'down'}
+          color={hasPendingCommitments ? 'amber' : netChange >= 0 ? 'emerald' : 'red'}
+          trend={hasPendingCommitments ? undefined : netChange >= 0 ? 'up' : 'down'}
         />
       </div>
 
       <Card className="border">
         <CardHeader className="pb-2 pt-4 px-5">
           <CardTitle className="text-sm font-semibold">Stock Reconciliation (Unit-Based)</CardTitle>
-          <p className="text-xs text-muted-foreground mt-0.5">Opening + Received - Issued = Closing for the selected period</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Opening + Received - Deducted Issued = Closing. Pending commitments are shown separately.</p>
         </CardHeader>
-        <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-3 text-sm">
+        <CardContent className="grid grid-cols-1 md:grid-cols-5 gap-3 text-sm">
           <div>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Opening</p>
             <p className="font-medium mt-1">{openingByUnitText}</p>
@@ -1069,6 +1086,10 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
           <div>
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Closing</p>
             <p className="font-medium mt-1">{closingByUnitText}</p>
+          </div>
+          <div>
+            <p className="text-xs uppercase tracking-wide text-muted-foreground">Pending Commitments</p>
+            <p className="font-medium mt-1 text-amber-600">- {pendingByUnitText}</p>
           </div>
         </CardContent>
       </Card>
@@ -1219,7 +1240,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                           </Badge>
                         </td>
                         <td className="p-3 font-medium max-w-[140px] truncate">{t.chemical || '-'}</td>
-                        <td className="p-3 text-xs font-mono text-muted-foreground">{t.batch_number || t.batchNumber || '-'}</td>
+                        <td className="p-3 text-xs font-mono text-muted-foreground">{fmtBatch(t.batch_number || t.batchNumber)}</td>
                         <td className="p-3 text-right font-mono text-xs">{t.quantity?.toLocaleString() ?? '-'} <span className="text-muted-foreground">{t.unit || ''}</span></td>
                         <td className="p-3 text-xs text-muted-foreground hidden md:table-cell max-w-[120px] truncate">{t.fromLocation || '-'}</td>
                         <td className="p-3 text-xs text-muted-foreground hidden lg:table-cell max-w-[120px] truncate">{t.recipientName || t.toStation || '-'}</td>
@@ -1535,7 +1556,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <tr key={row.id} className="border-b hover:bg-muted/30 transition-colors">
                         <td className="p-3 font-medium text-sm">{row.locationName}</td>
                         <td className="p-3 text-sm">{row.chemicalName}</td>
-                        <td className="p-3 text-xs font-mono text-muted-foreground">{row.latestBatchNumber || '-'}</td>
+                        <td className="p-3 text-xs font-mono text-muted-foreground">{fmtBatch(row.latestBatchNumber)}</td>
                         <td className="p-3 text-right font-mono text-sm">{row.current.toLocaleString()} {row.unit}</td>
                         <td className="p-3 text-right font-mono text-sm text-amber-600">{row.reserved.toLocaleString()} {row.unit}</td>
                         <td className="p-3 text-right font-mono text-sm text-emerald-600">

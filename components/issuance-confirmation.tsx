@@ -43,6 +43,7 @@ interface PendingConfirmation {
   issuance_id: number
   source_type?: "staff_issuance" | "chemical_issuance"
   chemical_name: string
+  batch_number: string
   quantity: number
   unit: string
   issued_by_name: string
@@ -61,6 +62,7 @@ interface PendingConfirmation {
 interface SentIssuance {
   id: number
   chemical_name: string
+  batch_number: string
   quantity: number
   unit: string
   issued_to_name: string
@@ -101,6 +103,7 @@ interface StaffRequisitionPending {
   items: Array<{
     id: number
     chemical_name: string
+    batch_number: string
     quantity: number
     unit: string
     unit_rate: number
@@ -130,6 +133,70 @@ function formatIssuanceReason(purpose?: string | null, notes?: string | null) {
   }
 
   return notesText || purposeLabel || ""
+}
+
+function fmtBatch(value?: string | null) {
+  const text = String(value || "").trim()
+  return text || "BATCH-UNTRACKED"
+}
+
+function resolveBatchFromMaps(
+  chemicalId: number | null | undefined,
+  locationId: number | null | undefined,
+  byChemicalAndLocation: Map<string, string>,
+  byChemical: Map<number, string>,
+  ...fallbacks: Array<string | null | undefined>
+) {
+  const chemId = Number(chemicalId || 0)
+  const locId = Number(locationId || 0)
+  if (chemId && locId) {
+    const scoped = byChemicalAndLocation.get(`${chemId}:${locId}`)
+    if (scoped) return scoped
+  }
+  if (chemId) {
+    const chemicalOnly = byChemical.get(chemId)
+    if (chemicalOnly) return chemicalOnly
+  }
+  return fmtBatch(fallbacks.find((v) => String(v || "").trim().length > 0))
+}
+
+async function buildLatestBatchMaps(
+  supabase: ReturnType<typeof createClient>,
+  chemicalIds: number[],
+  locationIds?: number[]
+) {
+  const byChemicalAndLocation = new Map<string, string>()
+  const byChemical = new Map<number, string>()
+
+  const normalizedChemicals = Array.from(new Set(chemicalIds.map((id) => Number(id || 0)).filter(Boolean)))
+  if (normalizedChemicals.length === 0) return { byChemicalAndLocation, byChemical }
+
+  let query = supabase
+    .from("chemical_receipts")
+    .select("chemical_id, location_id, batch_number, receipt_date")
+    .in("chemical_id", normalizedChemicals)
+    .eq("is_deactivated", false)
+    .order("receipt_date", { ascending: false })
+
+  const normalizedLocations = Array.from(new Set((locationIds || []).map((id) => Number(id || 0)).filter(Boolean)))
+  if (normalizedLocations.length > 0) {
+    query = query.in("location_id", normalizedLocations)
+  }
+
+  const { data } = await query
+  for (const row of data || []) {
+    const chemId = Number((row as any).chemical_id || 0)
+    const locId = Number((row as any).location_id || 0)
+    const batch = fmtBatch((row as any).batch_number)
+    if (chemId && locId && !byChemicalAndLocation.has(`${chemId}:${locId}`)) {
+      byChemicalAndLocation.set(`${chemId}:${locId}`, batch)
+    }
+    if (chemId && !byChemical.has(chemId)) {
+      byChemical.set(chemId, batch)
+    }
+  }
+
+  return { byChemicalAndLocation, byChemical }
 }
 
 async function loadRequisitionReasonMap(supabase: ReturnType<typeof createClient>, requisitionNumbers: Array<string | null | undefined>) {
@@ -202,6 +269,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       items: (req.requisition_items || []).map((item: any) => ({
         id: item.id,
         chemical_name: item.chemical?.name || "Unknown Chemical",
+        batch_number: fmtBatch(item.batch_number),
         quantity: Number(item.quantity_figures || 0),
         unit: item.chemical?.measurement_unit || "units",
         unit_rate: Number(item.unit_rate || 0),
@@ -231,10 +299,27 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
 
     const allRows = Array.isArray(payload) ? payload : (payload?.data || [])
     const normalized = normalizeRequisitionRows(allRows)
-
     const supabase = createClient()
-    const requisitionIds = normalized.map((req) => req.id)
-    const requisitionNumbers = normalized.map((req) => req.requisition_number).filter(Boolean)
+
+    const batchChemIds = normalized.flatMap((req) => req.items.map((item) => Number(item.chemical_id || 0))).filter(Boolean)
+    const { byChemicalAndLocation, byChemical } = await buildLatestBatchMaps(supabase, batchChemIds)
+    const batchEnriched = normalized.map((req) => ({
+      ...req,
+      items: req.items.map((item) => ({
+        ...item,
+        batch_number: resolveBatchFromMaps(
+          item.chemical_id,
+          null,
+          byChemicalAndLocation,
+          byChemical,
+          item.batch_number,
+          req.requisition_number,
+        ),
+      })),
+    }))
+
+    const requisitionIds = batchEnriched.map((req) => req.id)
+    const requisitionNumbers = batchEnriched.map((req) => req.requisition_number).filter(Boolean)
 
     const [voucherResult, staffIssuanceResult] = await Promise.all([
       requisitionIds.length > 0
@@ -268,18 +353,18 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       staffStatuses.set(key, current)
     }
 
-    for (const req of normalized) {
+    for (const req of batchEnriched) {
       const statuses = staffStatuses.get(String(req.requisition_number || '')) || []
       if (statuses.some((status) => ['received', 'in_use', 'confirmed'].includes(status))) {
         confirmedById.add(Number(req.id))
       }
     }
 
-    const confirmed = normalized.filter((req: any) => {
+    const confirmed = batchEnriched.filter((req: any) => {
       if ((req as any)._raw?.receipt_confirmed === true) return true
       return confirmedById.has(Number(req.id))
     })
-    const pending = normalized.filter((req: any) => {
+    const pending = batchEnriched.filter((req: any) => {
       const isConfirmed = (req as any)._raw?.receipt_confirmed === true || confirmedById.has(Number(req.id))
       return req.status === 'issued' && !isConfirmed
     })
@@ -338,6 +423,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         .select(`
           id,
           requisition_number,
+          waybill_number,
           chemical_id,
           issued_to,
           issued_by,
@@ -381,6 +467,9 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
       const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
       const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
+      const batchChemIds = (issuances || []).map((issuance) => Number(issuance.chemical_id || 0)).filter(Boolean)
+      const batchLocationIds = (issuances || []).map((issuance) => Number(issuance.from_location_id || 0)).filter(Boolean)
+      const { byChemicalAndLocation, byChemical } = await buildLatestBatchMaps(supabase, batchChemIds, batchLocationIds)
 
       const enrichedIssuances: PendingConfirmation[] = (issuances || []).map(issuance => {
         const chemical = chemicalsMap.get(issuance.chemical_id)
@@ -392,6 +481,14 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           id: issuance.id,
           issuance_id: issuance.id,
           chemical_name: chemical?.name || "Unknown",
+          batch_number: resolveBatchFromMaps(
+            issuance.chemical_id,
+            issuance.from_location_id,
+            byChemicalAndLocation,
+            byChemical,
+            (issuance as any).waybill_number,
+            issuance.requisition_number,
+          ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
           issued_by_name: issuedBy?.full_name || "Unknown",
@@ -439,6 +536,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         .select(`
           id,
           requisition_number,
+          waybill_number,
           chemical_id,
           issued_to,
           from_location_id,
@@ -507,6 +605,12 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const chemicalsMap = new Map((chemicalsRes.data || []).map(c => [c.id, c]))
       const usersMap = new Map((usersRes.data || []).map(u => [u.id, u]))
       const locationsMap = new Map((locationsRes.data || []).map(l => [l.id, l]))
+      const batchChemIds = allChemicalIds.map((id) => Number(id || 0)).filter(Boolean)
+      const batchLocationIds = [
+        ...(issuances || []).map((i) => Number(i.from_location_id || 0)),
+        ...(staffIssuancesSent || []).map((s) => Number(s.from_location_id || 0)),
+      ].filter(Boolean)
+      const { byChemicalAndLocation, byChemical } = await buildLatestBatchMaps(supabase, batchChemIds, batchLocationIds)
 
       // Enrich chemical_issuances
       const enrichedChemicalIssuances: SentIssuance[] = (issuances || []).map(issuance => {
@@ -518,6 +622,14 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         return {
           id: issuance.id,
           chemical_name: chemical?.name || "Unknown",
+          batch_number: resolveBatchFromMaps(
+            issuance.chemical_id,
+            issuance.from_location_id,
+            byChemicalAndLocation,
+            byChemical,
+            (issuance as any).waybill_number,
+            issuance.requisition_number,
+          ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
           issued_to_name: issuedTo?.full_name || "Unknown",
@@ -541,6 +653,14 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         return {
           id: si.id,
           chemical_name: chemical?.name || "Unknown",
+          batch_number: resolveBatchFromMaps(
+            si.chemical_id,
+            si.from_location_id,
+            byChemicalAndLocation,
+            byChemical,
+            si.siv_number,
+            si.requisition_number,
+          ),
           quantity: si.quantity_issued,
           unit: si.measurement_unit || chemical?.measurement_unit || "units",
           issued_to_name: issuedTo?.full_name || "Staff",
@@ -606,6 +726,7 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
         .select(`
           id,
           requisition_number,
+          waybill_number,
           chemical_id,
           issued_to,
           issued_by,
@@ -643,6 +764,9 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const chemicalsMap = new Map(chemicalsRes.data?.map(c => [c.id, c]) || [])
       const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
       const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
+      const batchChemIds = (issuances || []).map((issuance) => Number(issuance.chemical_id || 0)).filter(Boolean)
+      const batchLocationIds = (issuances || []).map((issuance) => Number(issuance.from_location_id || 0)).filter(Boolean)
+      const { byChemicalAndLocation, byChemical } = await buildLatestBatchMaps(supabase, batchChemIds, batchLocationIds)
 
       const enrichedIssuances: PendingConfirmation[] = (issuances || []).map(issuance => {
         const chemical = chemicalsMap.get(issuance.chemical_id)
@@ -654,6 +778,14 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           id: issuance.id,
           issuance_id: issuance.id,
           chemical_name: chemical?.name || "Unknown",
+          batch_number: resolveBatchFromMaps(
+            issuance.chemical_id,
+            issuance.from_location_id,
+            byChemicalAndLocation,
+            byChemical,
+            (issuance as any).waybill_number,
+            issuance.requisition_number,
+          ),
           quantity: issuance.number_of_units,
           unit: chemical?.measurement_unit || "units",
           issued_by_name: issuedBy?.full_name || "Unknown",
@@ -1083,6 +1215,9 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                   <div className="flex items-center gap-2">
                     <Package className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span className="font-medium">{item.chemical_name}</span>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {fmtBatch(item.batch_number)}
+                    </Badge>
                   </div>
                   <div className="flex items-center gap-3 text-muted-foreground text-xs">
                     <span className="font-semibold text-foreground">{item.quantity} {item.unit}</span>
@@ -1141,6 +1276,10 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
               <div>
                 <span className="font-medium">REQ:</span>{" "}
                 <span className="font-mono">{issuance.requisition_number}</span>
+              </div>
+              <div>
+                <span className="font-medium">Batch:</span>{" "}
+                <span className="font-mono">{fmtBatch((issuance as any).batch_number)}</span>
               </div>
               <div className="truncate">
                 <span className="font-medium">From:</span> {issuance.from_location}

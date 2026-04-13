@@ -31,9 +31,16 @@ const compactLocationLabel = (value: any) => {
   return text.length > 16 ? `${text.slice(0, 14)}...` : text
 }
 
+const fmtBatch = (value: any) => {
+  const text = String(value || '').trim()
+  return text || 'BATCH-UNTRACKED'
+}
+
 interface StockRecord {
   chemical_name: string
   location_name: string
+  batch_number: string
+  supplier_name: string
   current_stock: number
   minimum_stock: number
   maximum_stock: number
@@ -46,6 +53,7 @@ interface AllocationRecord {
   allocation_id: string
   chemical_name: string
   location_name: string
+  batch_number: string
   allocated_qty: number
   allocated_date: string
   status: 'Pending' | 'Confirmed' | 'Used' | 'Cancelled'
@@ -59,6 +67,7 @@ interface StockMovement {
   issuances: number
   closing_stock: number
   location_name: string
+  batch_number: string
 }
 
 interface ReportData {
@@ -68,8 +77,22 @@ interface ReportData {
   total_receipts: number
   total_issuances: number
   closing_stock: number
+  pending_commitments: number
   average_daily_usage: number
   stock_value: number
+}
+
+interface SmartSummary {
+  currentStockByUnit?: Record<string, number>
+  effectiveStockByUnit?: Record<string, number>
+  pendingIssuedByUnit?: Record<string, number>
+  openingStockByUnit?: Record<string, number>
+  receivedByUnit?: Record<string, number>
+  issuedByUnit?: Record<string, number>
+  closingStockByUnit?: Record<string, number>
+  receiptCount?: number
+  deductedIssuanceCount?: number
+  pendingIssuanceCount?: number
 }
 
 export function CombinedAnalyticsDashboard({
@@ -91,6 +114,7 @@ export function CombinedAnalyticsDashboard({
   const [allocationRecords, setAllocationRecords] = useState<AllocationRecord[]>([])
   const [movementData, setMovementData] = useState<StockMovement[]>([])
   const [reportData, setReportData] = useState<ReportData[]>([])
+  const [smartSummary, setSmartSummary] = useState<SmartSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('stock')
   const [dateRange, setDateRange] = useState('30d')
@@ -99,7 +123,16 @@ export function CombinedAnalyticsDashboard({
   const [locationsLoading, setLocationsLoading] = useState(true)
 
   const isHeadOffice = isHeadOfficeKeeper || isExecutive || isAccountHead || isHOD
-  const isSupervisor = isRegionalKeeper || isDistrictKeeper
+
+  const fmtByUnit = (map?: Record<string, number>) => {
+    if (!map) return '0'
+    const entries = Object.entries(map).filter(([, value]) => Number(value || 0) !== 0)
+    if (entries.length === 0) return '0'
+    return entries
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([unit, value]) => `${Number(value).toLocaleString()} ${unit}`)
+      .join(' | ')
+  }
 
   // Load available locations based on user role
   useEffect(() => {
@@ -113,6 +146,19 @@ export function CombinedAnalyticsDashboard({
         } else if (isRegionalKeeper && userRegionId) {
           // Regional SK sees only their region locations
           query = query.eq('region_id', userRegionId)
+        } else if (isRegionalKeeper && userLocationId) {
+          // Fallback: derive region from assigned location when region id is not in context.
+          const { data: locationRow } = await supabase
+            .from('qcc_locations')
+            .select('region_id')
+            .eq('id', userLocationId)
+            .single()
+          const resolvedRegionId = (locationRow as any)?.region_id
+          if (resolvedRegionId) {
+            query = query.eq('region_id', resolvedRegionId)
+          } else {
+            query = query.eq('id', userLocationId)
+          }
         } else if (isDistrictKeeper && userZoneId) {
           // District SK sees only their zone locations
           query = query.eq('zone_id', userZoneId)
@@ -160,232 +206,139 @@ export function CombinedAnalyticsDashboard({
     return { type: 'location', id: userLocationId }
   }, [isHeadOffice, isRegionalKeeper, isDistrictKeeper, isZonalOfficer, userRegionId, userLocationId, userZoneId])
 
-  // Load detailed stock data (not aggregated)
-  const loadStockData = useCallback(async () => {
+  const loadCombinedAnalytics = useCallback(async () => {
     try {
-      const filters = getLocationFilters()
-      let query = supabase
-        .from('chemical_stock')
-        .select(`
-          chemical:chemical_id (name),
-          location:location_id (name, region_id, zone_id),
-          current_stock,
-          minimum_stock,
-          maximum_stock,
-          reserved_stock,
-          last_updated
-        `)
-        .order('last_updated', { ascending: false })
-        .limit(500)
+      const days = parseInt(dateRange.replace(/[^0-9]/g, ''), 10) || 30
+      const params = new URLSearchParams({ days: String(days) })
+      if (selectedLocation) params.append('location', String(selectedLocation))
+      if (user?.id) params.append('userId', String(user.id))
 
-      if (filters?.type === 'location') {
-        query = query.eq('location_id', filters.id)
-      } else if (filters?.type === 'region') {
-        // Regional keeper sees all locations in their region
-        const { data: locations } = await supabase
-          .from('qcc_locations')
-          .select('id')
-          .eq('region_id', filters.id)
-        const locationIds = (locations || []).map(l => l.id)
-        if (locationIds.length > 0) {
-          query = query.in('location_id', locationIds)
-        }
+      const response = await fetch(`/api/analytics/transactions?${params.toString()}`, { cache: 'no-store' })
+      const json = await response.json()
+      if (!response.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to load analytics payload')
       }
 
-      const { data, error } = await query
+      const payload = json.data || {}
+      const transactions = Array.isArray(payload.transactions) ? payload.transactions : []
+      const locations = Array.isArray(payload.locations) ? payload.locations : []
+      const summary = (payload.summary || {}) as SmartSummary
 
-      if (error) throw error
+      const mappedStock: StockRecord[] = locations.flatMap((locationRow: any) => {
+        const locationName = locationRow.location_name || 'Unknown'
+        return (locationRow.chemicals || []).map((chemical: any) => {
+          const current = Number(chemical.current_stock || 0)
+          const minimum = Number(chemical.minimum_stock || 0)
+          const maximum = Number(chemical.maximum_stock || 0)
+          let status: 'Critical' | 'Low' | 'Adequate' | 'Optimal' = 'Adequate'
+          if (current <= 0) status = 'Critical'
+          else if (minimum > 0 && current <= minimum * 0.5) status = 'Critical'
+          else if (minimum > 0 && current <= minimum) status = 'Low'
+          else if (maximum > 0 && current >= maximum * 0.9) status = 'Optimal'
 
-      const processed = (data || []).map((item: any) => {
-        const current = item.current_stock || 0
-        const minimum = item.minimum_stock || 0
-        let status: 'Critical' | 'Low' | 'Adequate' | 'Optimal' = 'Adequate'
-        
-        if (current === 0) status = 'Critical'
-        else if (current <= minimum * 0.5) status = 'Critical'
-        else if (current <= minimum) status = 'Low'
-        else if (current >= (item.maximum_stock || 0) * 0.9) status = 'Optimal'
-
-        return {
-          chemical_name: item.chemical?.name || 'Unknown',
-          location_name: item.location?.name || 'Unknown',
-          current_stock: current,
-          minimum_stock: minimum,
-          maximum_stock: item.maximum_stock || 0,
-          reserved_stock: item.reserved_stock || 0,
-          status,
-          last_updated: item.last_updated || new Date().toISOString(),
-        }
+          return {
+            chemical_name: chemical.chemical_name || 'Unknown',
+            location_name: locationName,
+            batch_number: fmtBatch(chemical.latest_batch_number),
+            supplier_name: chemical.supplier_name || '-',
+            current_stock: current,
+            minimum_stock: minimum,
+            maximum_stock: maximum,
+            reserved_stock: Number(chemical.reserved_stock || 0),
+            status,
+            last_updated: new Date().toISOString(),
+          }
+        })
       })
 
-      setStockRecords(processed)
-    } catch (err) {
-      console.error('[v0] Error loading stock data:', err)
-    }
-  }, [supabase, getLocationFilters])
+      const issuanceRows = transactions
+        .filter((row: any) => row.type === 'ISSUANCE')
+        .map((row: any) => ({
+          allocation_id: String(row.id || ''),
+          chemical_name: row.chemical || 'Unknown',
+          location_name: row.fromLocation || 'Unknown',
+          batch_number: fmtBatch(row.batch_number || row.batchNumber),
+          allocated_qty: Number(row.quantity || 0),
+          allocated_date: String(row.date || ''),
+          status: row.impactsStock === false ? 'Pending' : 'Used',
+          remarks: row.sivNumber ? `Ref ${row.sivNumber}` : '-',
+        })) as AllocationRecord[]
 
-  // Load allocation data with location filter (show what was allocated from store)
-  const loadAllocationData = useCallback(async () => {
-    try {
-      let query = supabase
-        .from('chemical_allocations')
-        .select(`
-          id,
-          chemical:chemical_id (name),
-          location:location_id (name),
-          quantity_allocated,
-          allocation_date,
-          status,
-          remarks
-        `)
-        .order('allocation_date', { ascending: false })
-        .limit(500)
-
-      // Apply location filter
-      if (selectedLocation) {
-        query = query.eq('location_id', selectedLocation)
-      } else if (!isHeadOffice && availableLocations.length > 0) {
-        // Non-HO users: filter to their locations
-        const locationIds = availableLocations.map(l => l.id)
-        query = query.in('location_id', locationIds)
-      }
-
-      const { data, error } = await query
-
-      if (error) throw error
-
-      const processed = (data || []).map((item: any) => ({
-        allocation_id: item.id,
-        chemical_name: item.chemical?.name || 'Unknown',
-        location_name: item.location?.name || 'Unknown',
-        allocated_qty: item.quantity_allocated || 0,
-        allocated_date: item.allocation_date || '',
-        status: item.status || 'Pending',
-        remarks: item.remarks || '',
-      }))
-
-      setAllocationRecords(processed)
-    } catch (err) {
-      console.error('[v0] Error loading allocation data:', err)
-    }
-  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
-
-  // Load detailed stock movement with location filter
-  const loadMovementData = useCallback(async () => {
-    try {
-      let query = supabase
-        .from('location_stock_logs')
-        .select(`
-          date: created_at,
-          opening_stock,
-          quantity_change,
-          change_type,
-          location:location_id (name)
-        `)
-        .order('created_at', { ascending: false })
-        .limit(1000)
-
-      // Apply location filter
-      if (selectedLocation) {
-        query = query.eq('location_id', selectedLocation)
-      } else if (!isHeadOffice && availableLocations.length > 0) {
-        // Non-HO users default to their locations
-        const locationIds = availableLocations.map(l => l.id)
-        query = query.in('location_id', locationIds)
-      }
-
-      const { data, error } = await query
-
-      if (error) throw error
-
-      // Group by day for visualization
-      const dailyData: Record<string, StockMovement> = {}
-      data?.forEach((log: any) => {
-        const dateStr = log.date?.split('T')[0] || new Date().toISOString().split('T')[0]
-        if (!dailyData[dateStr]) {
-          dailyData[dateStr] = {
-            date: dateStr,
-            opening_stock: log.opening_stock || 0,
+      const movementByDate = new Map<string, StockMovement>()
+      for (const row of transactions) {
+        const date = String(row.date || '').split('T')[0]
+        if (!date) continue
+        if (!movementByDate.has(date)) {
+          movementByDate.set(date, {
+            date,
+            opening_stock: 0,
             receipts: 0,
             issuances: 0,
             closing_stock: 0,
-            location_name: log.location?.name || 'All',
-          }
+            location_name: row.location || row.fromLocation || row.toStation || 'Scoped',
+            batch_number: fmtBatch(row.batch_number || row.batchNumber),
+          })
         }
-        
-        if (log.change_type === 'receipt') {
-          dailyData[dateStr].receipts += Math.max(0, log.quantity_change || 0)
-        } else if (log.change_type === 'issuance') {
-          dailyData[dateStr].issuances += Math.max(0, Math.abs(log.quantity_change || 0))
+        const bucket = movementByDate.get(date)!
+        if (row.type === 'RECEIPT') bucket.receipts += Number(row.quantity || 0)
+        if (row.type === 'ISSUANCE' && row.impactsStock !== false) bucket.issuances += Number(row.quantity || 0)
+        if (bucket.batch_number === 'BATCH-UNTRACKED' && (row.batch_number || row.batchNumber)) {
+          bucket.batch_number = fmtBatch(row.batch_number || row.batchNumber)
         }
-        dailyData[dateStr].closing_stock = Math.max(0, (dailyData[dateStr].opening_stock + dailyData[dateStr].receipts - dailyData[dateStr].issuances))
+      }
+
+      const movement = Array.from(movementByDate.values())
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+        .map((entry, index, arr) => {
+          const opening = index === 0 ? 0 : Number(arr[index - 1].closing_stock || 0)
+          const closing = Number((opening + entry.receipts - entry.issuances).toFixed(2))
+          return { ...entry, opening_stock: opening, closing_stock: closing }
+        })
+        .slice(-60)
+
+      const reports = locations.map((locationRow: any) => {
+        const locationName = locationRow.location_name || 'Unknown'
+        const chemicals = Array.isArray(locationRow.chemicals) ? locationRow.chemicals : []
+        const closingStock = chemicals.reduce((sum: number, c: any) => sum + Number(c.current_stock || 0), 0)
+        const pendingCommitment = transactions
+          .filter((row: any) => row.type === 'ISSUANCE' && row.impactsStock === false && row.fromLocation === locationName)
+          .reduce((sum: number, row: any) => sum + Number(row.quantity || 0), 0)
+        const receipts = transactions
+          .filter((row: any) => row.type === 'RECEIPT' && (row.location === locationName || row.toStation === locationName))
+          .reduce((sum: number, row: any) => sum + Number(row.quantity || 0), 0)
+        const issuances = transactions
+          .filter((row: any) => row.type === 'ISSUANCE' && row.impactsStock !== false && row.fromLocation === locationName)
+          .reduce((sum: number, row: any) => sum + Number(row.quantity || 0), 0)
+
+        return {
+          period: new Date().toISOString().split('T')[0],
+          location: locationName,
+          opening_stock: Number((closingStock + issuances - receipts).toFixed(2)),
+          total_receipts: Number(receipts.toFixed(2)),
+          total_issuances: Number(issuances.toFixed(2)),
+          closing_stock: Number(closingStock.toFixed(2)),
+          pending_commitments: Number(pendingCommitment.toFixed(2)),
+          average_daily_usage: Number((issuances / Math.max(1, days)).toFixed(2)),
+          stock_value: chemicals.reduce((sum: number, c: any) => sum + Number(c.stock_value || 0), 0),
+        }
       })
 
-      const sorted = Object.values(dailyData).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
-      setMovementData(sorted.slice(-60)) // Last 60 days
-    } catch (err) {
-      console.error('[v0] Error loading movement data:', err)
-    }
-  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
-
-  // Load detailed report data with location filter
-  const loadReportData = useCallback(async () => {
-    try {
-      // Generate summary reports by location
-      const reports: ReportData[] = []
-      let locationsToReport: Array<{ id: number; name: string }> = []
-
-      if (selectedLocation) {
-        // Single selected location
-        const { data: loc } = await supabase
-          .from('qcc_locations')
-          .select('id, name')
-          .eq('id', selectedLocation)
-          .single()
-        if (loc) locationsToReport = [loc]
-      } else if (!isHeadOffice && availableLocations.length > 0) {
-        // Non-HO users: show their assigned locations
-        locationsToReport = availableLocations
-      } else if (isHeadOffice) {
-        // HO users: show all active locations
-        const { data: allLocs } = await supabase
-          .from('qcc_locations')
-          .select('id, name')
-          .eq('active', true)
-        locationsToReport = allLocs || []
-      }
-
-      for (const location of locationsToReport) {
-        const { data: stock } = await supabase
-          .from('chemical_stock')
-          .select('current_stock')
-          .eq('location_id', location.id)
-        
-        const totalStock = stock?.reduce((sum, s) => sum + (s.current_stock || 0), 0) || 0
-        reports.push({
-          period: new Date().toISOString().split('T')[0],
-          location: location.name,
-          opening_stock: totalStock,
-          total_receipts: 0,
-          total_issuances: 0,
-          closing_stock: totalStock,
-          average_daily_usage: 0,
-          stock_value: 0,
-        })
-      }
-
+      setSmartSummary(summary)
+      setStockRecords(mappedStock)
+      setAllocationRecords(issuanceRows.slice(0, 500))
+      setMovementData(movement)
       setReportData(reports)
     } catch (err) {
-      console.error('[v0] Error loading report data:', err)
+      console.error('[v0] Error loading combined analytics:', err)
     }
-  }, [supabase, selectedLocation, isHeadOffice, availableLocations])
+  }, [dateRange, selectedLocation, user?.id])
 
   useEffect(() => {
     setLoading(true)
-    Promise.all([loadStockData(), loadAllocationData(), loadMovementData(), loadReportData()])
+    loadCombinedAnalytics()
       .catch(console.error)
       .finally(() => setLoading(false))
-  }, [loadStockData, loadAllocationData, loadMovementData, loadReportData])
+  }, [loadCombinedAnalytics])
 
   // Export to PDF
   const exportToPDF = () => {
@@ -394,10 +347,10 @@ STOCK & ALLOCATION REPORT - ${new Date().toLocaleDateString()}
 Location: ${getLocationFilters()?.id || 'All Locations'}
 
 STOCK STATUS:
-${stockRecords.map(r => `${r.chemical_name} (${r.location_name}): ${r.current_stock}/${r.maximum_stock} [${r.status}]`).join('\n')}
+${stockRecords.map(r => `${r.chemical_name} [Batch ${r.batch_number}] (${r.location_name}): ${r.current_stock}/${r.maximum_stock} [${r.status}]`).join('\n')}
 
 ALLOCATIONS:
-${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a.status})`).join('\n')}
+${allocationRecords.map(a => `${a.chemical_name} [Batch ${a.batch_number}] - ${a.allocated_qty} units (${a.status})`).join('\n')}
     `.trim()
     
     const blob = new Blob([content], { type: 'text/plain' })
@@ -411,8 +364,8 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
   // Export to Excel/CSV
   const exportToExcel = () => {
     const csv = [
-      ['Chemical', 'Location', 'Current Stock', 'Minimum', 'Maximum', 'Reserved', 'Status', 'Last Updated'],
-      ...stockRecords.map(r => [r.chemical_name, r.location_name, r.current_stock, r.minimum_stock, r.maximum_stock, r.reserved_stock, r.status, r.last_updated]),
+      ['Chemical', 'Batch', 'Location', 'Current Stock', 'Minimum', 'Maximum', 'Reserved', 'Status', 'Last Updated'],
+      ...stockRecords.map(r => [r.chemical_name, r.batch_number, r.location_name, r.current_stock, r.minimum_stock, r.maximum_stock, r.reserved_stock, r.status, r.last_updated]),
     ]
       .map(row => row.join(','))
       .join('\n')
@@ -476,6 +429,50 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                 Showing {availableLocations.length} location{availableLocations.length !== 1 ? 's' : ''} in your {isDistrictKeeper ? 'district' : isRegionalKeeper ? 'region' : 'zone'}
               </span>
             )}
+          </div>
+        )}
+
+        {smartSummary && (
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 mb-2">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Effective Stock</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm font-semibold">{fmtByUnit(smartSummary.effectiveStockByUnit)}</p>
+                <p className="text-xs text-muted-foreground mt-1">Ledger: {fmtByUnit(smartSummary.currentStockByUnit)}</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Received (Scoped)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm font-semibold text-emerald-600">+ {fmtByUnit(smartSummary.receivedByUnit)}</p>
+                <p className="text-xs text-muted-foreground mt-1">{Number(smartSummary.receiptCount || 0)} receipts</p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Issued (Deducted)</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm font-semibold text-amber-600">- {fmtByUnit(smartSummary.issuedByUnit)}</p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {Number(smartSummary.deductedIssuanceCount || 0)} deducted
+                  {Number(smartSummary.pendingIssuanceCount || 0) > 0 ? ` | ${Number(smartSummary.pendingIssuanceCount || 0)} pending` : ''}
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Pending Commitments</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-sm font-semibold text-amber-600">- {fmtByUnit(smartSummary.pendingIssuedByUnit)}</p>
+                <p className="text-xs text-muted-foreground mt-1">Not yet deducted from ledger</p>
+              </CardContent>
+            </Card>
           </div>
         )}
 
@@ -567,6 +564,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                   <thead className="border-b">
                     <tr>
                       <th className="text-left p-2">Chemical</th>
+                      <th className="text-left p-2">Batch</th>
                       <th className="text-left p-2">Location</th>
                       <th className="text-right p-2">Current</th>
                       <th className="text-right p-2">Min</th>
@@ -579,6 +577,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                     {stockRecords.slice(0, 50).map((record, idx) => (
                       <tr key={idx} className="border-b hover:bg-gray-50">
                         <td className="p-2 font-medium">{record.chemical_name}</td>
+                        <td className="p-2 font-mono text-xs">{record.batch_number || '-'}</td>
                         <td className="p-2">{record.location_name}</td>
                         <td className="text-right p-2 font-semibold">{record.current_stock}</td>
                         <td className="text-right p-2">{record.minimum_stock}</td>
@@ -665,6 +664,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                   <thead className="border-b">
                     <tr>
                       <th className="text-left p-2">Chemical</th>
+                      <th className="text-left p-2">Batch</th>
                       <th className="text-left p-2">Location</th>
                       <th className="text-right p-2">Quantity</th>
                       <th className="text-left p-2">Date</th>
@@ -676,6 +676,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                     {allocationRecords.slice(0, 50).map((record, idx) => (
                       <tr key={idx} className="border-b hover:bg-gray-50">
                         <td className="p-2 font-medium">{record.chemical_name}</td>
+                        <td className="p-2 font-mono text-xs">{record.batch_number || '-'}</td>
                         <td className="p-2">{record.location_name}</td>
                         <td className="text-right p-2 font-semibold">{record.allocated_qty}</td>
                         <td className="p-2">{record.allocated_date?.split('T')[0]}</td>
@@ -729,6 +730,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                   <thead className="border-b">
                     <tr>
                       <th className="text-left p-2">Date</th>
+                      <th className="text-left p-2">Batch</th>
                       <th className="text-left p-2">Location</th>
                       <th className="text-right p-2">Opening</th>
                       <th className="text-right p-2">Receipts</th>
@@ -740,6 +742,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                     {movementData.slice(-30).map((record, idx) => (
                       <tr key={idx} className="border-b hover:bg-gray-50">
                         <td className="p-2">{record.date}</td>
+                        <td className="p-2 font-mono text-xs">{record.batch_number || '-'}</td>
                         <td className="p-2">{record.location_name}</td>
                         <td className="text-right p-2">{record.opening_stock}</td>
                         <td className="text-right p-2 text-green-600">{record.receipts}</td>
@@ -767,6 +770,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                     <p>Opening: {report.opening_stock}</p>
                     <p>Receipts: {report.total_receipts}</p>
                     <p>Issuances: {report.total_issuances}</p>
+                    <p>Pending: {report.pending_commitments}</p>
                     <p className="font-semibold">Closing: {report.closing_stock}</p>
                   </div>
                 </CardContent>
@@ -787,6 +791,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                       <th className="text-right p-2">Opening Stock</th>
                       <th className="text-right p-2">Receipts</th>
                       <th className="text-right p-2">Issuances</th>
+                      <th className="text-right p-2">Pending</th>
                       <th className="text-right p-2">Closing Stock</th>
                       <th className="text-right p-2">Avg Daily Usage</th>
                     </tr>
@@ -798,6 +803,7 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                         <td className="text-right p-2">{report.opening_stock}</td>
                         <td className="text-right p-2 text-green-600">{report.total_receipts}</td>
                         <td className="text-right p-2 text-red-600">{report.total_issuances}</td>
+                        <td className="text-right p-2 text-amber-600">{report.pending_commitments}</td>
                         <td className="text-right p-2 font-semibold">{report.closing_stock}</td>
                         <td className="text-right p-2">{report.average_daily_usage}</td>
                       </tr>

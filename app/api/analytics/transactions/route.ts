@@ -8,6 +8,14 @@ const supabase = createClient(
 
 export async function GET(req: NextRequest) {
   try {
+    const ensureBatchNumber = (...values: Array<string | null | undefined>): string => {
+      for (const value of values) {
+        const text = String(value || '').trim()
+        if (text) return text.toUpperCase()
+      }
+      return 'BATCH-UNTRACKED'
+    }
+
     const extractBatch = (...values: Array<string | null | undefined>): string | null => {
       for (const value of values) {
         const text = String(value || '').trim()
@@ -47,10 +55,20 @@ export async function GET(req: NextRequest) {
 
         if (roleName.includes('regional')) {
           // Regional roles: only see their region's locations
+          let resolvedRegionId = user.region_id || null
+          if (!resolvedRegionId && user.location_id) {
+            const { data: userLocation } = await supabase
+              .from('qcc_locations')
+              .select('region_id')
+              .eq('id', user.location_id)
+              .single()
+            resolvedRegionId = (userLocation as any)?.region_id || null
+          }
+
           const { data: regionLocs } = await supabase
             .from('qcc_locations')
             .select('id')
-            .eq('region_id', user.region_id || user.location_id)
+            .eq('region_id', resolvedRegionId || user.location_id)
 
           allowedLocationIds = regionLocs?.map((l: any) => l.id) || [user.location_id]
         } else if (
@@ -130,8 +148,13 @@ export async function GET(req: NextRequest) {
       .eq('is_deactivated', false)
       .order('issuance_date', { ascending: false })
 
-    if (location) legacyIssuancesQuery = legacyIssuancesQuery.eq('from_location_id', parseInt(location))
-    else if (allowedLocationIds) legacyIssuancesQuery = legacyIssuancesQuery.in('from_location_id', allowedLocationIds)
+    if (location) {
+      const locationId = parseInt(location)
+      legacyIssuancesQuery = legacyIssuancesQuery.or(`from_location_id.eq.${locationId},to_location_id.eq.${locationId}`)
+    } else if (allowedLocationIds && allowedLocationIds.length > 0) {
+      const ids = allowedLocationIds.join(',')
+      legacyIssuancesQuery = legacyIssuancesQuery.or(`from_location_id.in.(${ids}),to_location_id.in.(${ids})`)
+    }
     if (chemicalFilter) legacyIssuancesQuery = legacyIssuancesQuery.eq('chemical_id', parseInt(chemicalFilter))
 
     // ── Query 4: Current Stock Levels ─────────────────────────────────────────
@@ -274,6 +297,65 @@ export async function GET(req: NextRequest) {
       locNameMap.set(loc.id, loc.name)
     }
 
+    const scopedLocationIds = new Set<number>()
+    if (location) {
+      scopedLocationIds.add(parseInt(location))
+    } else if (allowedLocationIds && allowedLocationIds.length > 0) {
+      for (const id of allowedLocationIds) scopedLocationIds.add(Number(id))
+    }
+    const hasScopedLocations = scopedLocationIds.size > 0
+
+    const normalized = (value: unknown) => String(value || '').trim().toLowerCase()
+    const deductedIssuanceStatuses = new Set([
+      'issued',
+      'confirmed',
+      'completed',
+      'partially_used',
+      'partially-used',
+      'used',
+      'active',
+    ])
+    const nonDeductedIssuanceStatuses = new Set([
+      'pending',
+      'awaiting_confirmation',
+      'awaiting-confirmation',
+      'draft',
+      'requested',
+      'cancelled',
+      'canceled',
+      'rejected',
+      'void',
+    ])
+
+    const voucherStockDeductedByNumber = new Map<string, boolean>()
+    for (const voucher of (vouchers || [])) {
+      const key = String((voucher as any).voucher_number || '').trim()
+      if (!key) continue
+      voucherStockDeductedByNumber.set(key, Boolean((voucher as any).stock_deducted))
+    }
+
+    const staffIssuanceImpactsStock = (row: any): boolean => {
+      const voucherNumber = String(row?.siv_number || '').trim()
+      if (voucherNumber && voucherStockDeductedByNumber.has(voucherNumber)) {
+        return Boolean(voucherStockDeductedByNumber.get(voucherNumber))
+      }
+
+      const status = normalized(row?.status)
+      if (nonDeductedIssuanceStatuses.has(status)) return false
+      if (deductedIssuanceStatuses.has(status)) return true
+
+      // Default to deducted for older rows with weak status quality.
+      return Number(row?.quantity_issued || 0) > 0
+    }
+
+    const legacyIssuanceImpactsStock = (row: any): boolean => {
+      if (Boolean(row?.confirmed)) return true
+      const auth = normalized(row?.authorization_status)
+      if (auth === 'approved' || auth === 'authorized' || auth === 'completed') return true
+      if (auth === 'rejected' || auth === 'cancelled' || auth === 'void') return false
+      return false
+    }
+
     for (const r of (receipts || [])) {
       const locName = locNameMap.get(r.location_id) || `Location #${r.location_id}`
       transactions.push({
@@ -283,10 +365,10 @@ export async function GET(req: NextRequest) {
         chemical: (r.chemicals as any)?.name || 'Unknown Chemical',
         chemicalId: r.chemical_id,
         quantity: r.number_of_units || 0,
-        unit: 'units',
+        unit: (r.chemicals as any)?.measurement_unit || 'units',
         rate: r.unit_price || 0,
         amount: r.total_cost || 0,
-        batchNumber: r.batch_number,
+        batchNumber: ensureBatchNumber(r.batch_number),
         location: locName,
         locationId: r.location_id,
         supplier: (r.suppliers as any)?.name || 'Unknown Supplier',
@@ -310,7 +392,7 @@ export async function GET(req: NextRequest) {
           supplier_name: (r.suppliers as any)?.name || 'Unknown Supplier',
           expiry_date: r.expiry_date || null,
           unit_price: Number(r.unit_price || 0),
-          batch_number: r.batch_number || null,
+          batch_number: ensureBatchNumber(r.batch_number),
         })
       }
       if (chemId && !latestReceiptMetaByChemical.has(chemId)) {
@@ -318,7 +400,7 @@ export async function GET(req: NextRequest) {
           supplier_name: (r.suppliers as any)?.name || 'Unknown Supplier',
           expiry_date: r.expiry_date || null,
           unit_price: Number(r.unit_price || 0),
-          batch_number: r.batch_number || null,
+          batch_number: ensureBatchNumber(r.batch_number),
         })
       }
     }
@@ -332,6 +414,7 @@ export async function GET(req: NextRequest) {
         null
       const prepMeta = prepRatesByChemical.get(Number(si.chemical_id || 0)) || null
       const unitPrice = Number(si.rate || receiptMeta?.unit_price || 0)
+      const impactsStock = staffIssuanceImpactsStock(si)
       transactions.push({
         id: `issuance-${si.id}`,
         type: 'ISSUANCE',
@@ -346,7 +429,7 @@ export async function GET(req: NextRequest) {
         supplier_name: receiptMeta?.supplier_name || 'Unknown Supplier',
         expiry_date: receiptMeta?.expiry_date || null,
         unit_price: unitPrice,
-        batch_number: receiptMeta?.batch_number || null,
+        batch_number: ensureBatchNumber(receiptMeta?.batch_number, si.siv_number),
         preparation_rate: Number(prepMeta?.preparation_rate || 0),
         rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
@@ -356,6 +439,8 @@ export async function GET(req: NextRequest) {
         fromLocationId: si.from_location_id,
         toStation: si.issue_to_station || 'Unknown Destination',
         status: si.status || 'COMPLETED',
+        impactsStock,
+        deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
         description: `Issued ${si.quantity_issued || 0} ${si.measurement_unit || 'units'} of ${(si.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${si.issue_to_station || 'destination'}`,
       })
     }
@@ -371,7 +456,12 @@ export async function GET(req: NextRequest) {
       const unitRate = Number(ci.unit_price || 0)
       const qty = Number(ci.number_of_units || 0)
       const amount = Number(ci.total_cost || qty * unitRate)
-      const batchNumber = extractBatch((ci as any).notes, (ci as any).waybill_number, receiptMeta?.batch_number)
+      const batchNumber = ensureBatchNumber(
+        extractBatch((ci as any).notes, (ci as any).waybill_number, receiptMeta?.batch_number),
+        (ci as any).waybill_number,
+        (ci as any).requisition_number,
+      )
+      const impactsStock = legacyIssuanceImpactsStock(ci)
 
       transactions.push({
         id: `legacy-issuance-${ci.id}`,
@@ -391,8 +481,41 @@ export async function GET(req: NextRequest) {
         fromLocationId: ci.from_location_id,
         toStation: toLocName,
         status: ci.confirmed ? 'COMPLETED' : 'PENDING',
+        impactsStock,
+        deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
         description: `Issued ${qty} ${ci.unit_type || 'units'} of ${(ci.chemicals as any)?.name || 'chemical'} from ${fromLocName} to ${recipientName}`,
       })
+
+      const toLocationId = Number(ci.to_location_id || 0)
+      const fromLocationId = Number(ci.from_location_id || 0)
+      const isIncomingToScope = hasScopedLocations && toLocationId > 0 && scopedLocationIds.has(toLocationId)
+      const shouldTrackTransferReceipt = isIncomingToScope && legacyIssuanceImpactsStock(ci)
+
+      if (shouldTrackTransferReceipt) {
+        transactions.push({
+          id: `transfer-receipt-${ci.id}`,
+          type: 'RECEIPT',
+          date: ci.issuance_date,
+          chemical: (ci.chemicals as any)?.name || 'Unknown Chemical',
+          chemicalId: ci.chemical_id,
+          quantity: qty,
+          unit: ci.unit_type || (ci.chemicals as any)?.measurement_unit || 'units',
+          rate: unitRate,
+          amount,
+          batchNumber,
+          location: toLocName,
+          locationId: toLocationId,
+          supplier: fromLocName,
+          sivNumber: ci.waybill_number || ci.requisition_number,
+          receivedBy: recipientName || toLocName,
+          fromLocation: fromLocName,
+          toStation: toLocName,
+          status: 'COMPLETED',
+          impactsStock: true,
+          deductionState: 'DEDUCTED',
+          description: `Received ${qty} ${ci.unit_type || 'units'} of ${(ci.chemicals as any)?.name || 'chemical'} into ${toLocName} from ${fromLocName}`,
+        })
+      }
     }
 
     // Fallback: include voucher-driven issuances that may not have staff_issuances rows.
@@ -485,7 +608,11 @@ export async function GET(req: NextRequest) {
               latestReceiptMetaByIssuanceKey.get(`${Number(item.chemical_id || 0)}:${Number(v.location_id || 0)}`) ||
               latestReceiptMetaByChemical.get(Number(item.chemical_id || 0)) ||
               null
-            const batchNumber = extractBatch((item as any).notes, (v as any).voucher_number, fallbackReceiptMeta?.batch_number)
+            const batchNumber = ensureBatchNumber(
+              extractBatch((item as any).notes, (v as any).voucher_number, fallbackReceiptMeta?.batch_number),
+              (v as any).voucher_number,
+            )
+            const impactsStock = Boolean(v.stock_deducted)
 
             transactions.push({
               id: `voucher-item-${v.id}-${item.id}`,
@@ -505,11 +632,14 @@ export async function GET(req: NextRequest) {
               fromLocationId: v.location_id,
               toStation: fallbackRecipientName || v.station || 'Unknown Destination',
               status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
+              impactsStock,
+              deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
               description: `Issued ${qtyIssued} ${measurementUnit} of ${chemicalName} from ${fromLocName} to ${fallbackRecipientName || 'destination'} (voucher ${v.voucher_number})`,
             })
           }
         } else {
           const totalFallbackQty = requisitionItems.reduce((sum: number, item: any) => sum + Number(item.quantity_figures || 0), 0)
+          const impactsStock = Boolean(v.stock_deducted)
           transactions.push({
             id: `voucher-${v.id}`,
             type: 'ISSUANCE',
@@ -520,7 +650,7 @@ export async function GET(req: NextRequest) {
             unit: 'units',
             rate: 0,
             amount: Number(v.total_amount_ghc || 0),
-            batch_number: extractBatch((v as any).voucher_number),
+            batch_number: ensureBatchNumber(extractBatch((v as any).voucher_number), (v as any).voucher_number),
             sivNumber: v.voucher_number,
             issuedBy: issuedByName,
             recipientName: fallbackRecipientName,
@@ -528,6 +658,8 @@ export async function GET(req: NextRequest) {
             fromLocationId: v.location_id,
             toStation: fallbackRecipientName || v.station || 'Unknown Destination',
             status: v.stock_deducted ? 'COMPLETED' : 'PENDING',
+            impactsStock,
+            deductionState: impactsStock ? 'DEDUCTED' : 'PENDING',
             description: `Issued via voucher ${v.voucher_number} from ${fromLocName} to ${fallbackRecipientName || 'destination'}`,
           })
         }
@@ -538,10 +670,13 @@ export async function GET(req: NextRequest) {
 
 
     // ── Summary Stats ─────────────────────────────────────────────────────────
-    const totalReceived = (receipts || []).reduce((s, r) => s + (r.number_of_units || 0), 0)
-    const totalIssued = transactions
-      .filter((row) => row.type === 'ISSUANCE')
-      .reduce((sum, row) => sum + Number(row.quantity || 0), 0)
+    const receiptTransactions = transactions.filter((row) => row.type === 'RECEIPT')
+    const totalReceived = receiptTransactions.reduce((sum, row) => sum + Number(row.quantity || 0), 0)
+    const issuanceTransactions = transactions.filter((row) => row.type === 'ISSUANCE')
+    const deductedIssuances = issuanceTransactions.filter((row) => row.impactsStock !== false)
+    const pendingIssuances = issuanceTransactions.filter((row) => row.impactsStock === false)
+    const totalIssued = deductedIssuances.reduce((sum, row) => sum + Number(row.quantity || 0), 0)
+    const totalPendingIssuances = pendingIssuances.reduce((sum, row) => sum + Number(row.quantity || 0), 0)
     const currentStock = (stockLevels || []).reduce((s, st) => s + (st.current_stock || 0), 0)
     const reservedStock = (stockLevels || []).reduce((s, st) => s + (st.reserved_stock || 0), 0)
 
@@ -553,25 +688,34 @@ export async function GET(req: NextRequest) {
     const currentStockByUnit: Record<string, number> = {}
     const receivedByUnit: Record<string, number> = {}
     const issuedByUnit: Record<string, number> = {}
+    const pendingIssuedByUnit: Record<string, number> = {}
+    const effectiveStockByUnit: Record<string, number> = {}
 
     for (const stock of (stockLevels || [])) {
       addToUnitMap(currentStockByUnit, (stock.chemicals as any)?.measurement_unit, stock.current_stock)
     }
 
-    for (const receipt of (receipts || [])) {
-      addToUnitMap(receivedByUnit, (receipt.chemicals as any)?.measurement_unit, receipt.number_of_units)
+    for (const receipt of receiptTransactions) {
+      addToUnitMap(receivedByUnit, receipt.unit, receipt.quantity)
     }
 
-    for (const issuance of (staffIssuances || [])) {
-      addToUnitMap(issuedByUnit, issuance.measurement_unit, issuance.quantity_issued)
+    for (const issuance of deductedIssuances) {
+      addToUnitMap(issuedByUnit, issuance.unit, issuance.quantity)
     }
 
-    for (const issuance of (legacyIssuances || [])) {
-      addToUnitMap(
-        issuedByUnit,
-        issuance.unit_type || (issuance.chemicals as any)?.measurement_unit,
-        issuance.number_of_units
-      )
+    for (const issuance of pendingIssuances) {
+      addToUnitMap(pendingIssuedByUnit, issuance.unit, issuance.quantity)
+    }
+
+    const stockUnits = new Set<string>([
+      ...Object.keys(currentStockByUnit),
+      ...Object.keys(pendingIssuedByUnit),
+    ])
+
+    for (const unit of stockUnits) {
+      const ledgerCurrent = Number(currentStockByUnit[unit] || 0)
+      const pending = Number(pendingIssuedByUnit[unit] || 0)
+      effectiveStockByUnit[unit] = Number((ledgerCurrent - pending).toFixed(3))
     }
 
     const mergedVoucherMap = new Map<string, any>()
@@ -672,7 +816,7 @@ export async function GET(req: NextRequest) {
         expiry_date: r.expiry_date || null,
         unit_price: Number(r.unit_price || 0),
         receipt_date: r.receipt_date,
-        batch_number: r.batch_number || null,
+        batch_number: ensureBatchNumber(r.batch_number),
       }
 
       const idKey = `${r.chemical_id}:${r.location_id}`
@@ -687,6 +831,20 @@ export async function GET(req: NextRequest) {
     }
 
     const locationStockMap = new Map<number, any>()
+    const latestBatchByChemLocFromTransactions = new Map<string, string>()
+    const latestBatchByChemicalFromTransactions = new Map<number, string>()
+    for (const tx of transactions) {
+      const chemId = Number((tx as any).chemicalId || 0)
+      const locationId = Number((tx as any).locationId || (tx as any).fromLocationId || 0)
+      const txBatch = ensureBatchNumber((tx as any).batch_number, (tx as any).batchNumber, (tx as any).sivNumber)
+      if (chemId && locationId && !latestBatchByChemLocFromTransactions.has(`${chemId}:${locationId}`)) {
+        latestBatchByChemLocFromTransactions.set(`${chemId}:${locationId}`, txBatch)
+      }
+      if (chemId && !latestBatchByChemicalFromTransactions.has(chemId)) {
+        latestBatchByChemicalFromTransactions.set(chemId, txBatch)
+      }
+    }
+
     for (const stock of (stockLevels || [])) {
       const locId = stock.location_id
       const locName = locNameMap.get(locId) || `Location #${locId}`
@@ -706,6 +864,12 @@ export async function GET(req: NextRequest) {
       const receiptMeta =
         latestReceiptMetaByIdKey.get(`${stock.chemical_id}:${locId}`) ||
         latestReceiptMetaByNameKey.get(`${stock.chemical_id}:${locName}`) ||
+        latestReceiptMetaByChemical.get(Number(stock.chemical_id || 0)) ||
+        null
+
+      const txBatch =
+        latestBatchByChemLocFromTransactions.get(`${Number(stock.chemical_id || 0)}:${Number(locId || 0)}`) ||
+        latestBatchByChemicalFromTransactions.get(Number(stock.chemical_id || 0)) ||
         null
 
       const unitPrice = Number(receiptMeta?.unit_price || 0)
@@ -722,7 +886,7 @@ export async function GET(req: NextRequest) {
         expiry_date: receiptMeta?.expiry_date || null,
         unit_price: unitPrice,
         stock_value: Number((currentStock * unitPrice).toFixed(2)),
-        latest_batch_number: receiptMeta?.batch_number || null,
+        latest_batch_number: ensureBatchNumber(receiptMeta?.batch_number, txBatch),
       })
     }
 
@@ -854,10 +1018,13 @@ export async function GET(req: NextRequest) {
         summary: {
           totalReceived,
           totalIssuances: totalIssued,
+          totalPendingIssuances,
           currentStock,
           reservedStock,
           availableStock: Math.max(0, currentStock - reservedStock),
           currentStockByUnit,
+          effectiveStockByUnit,
+          pendingIssuedByUnit,
           openingStockByUnit,
           receivedByUnit,
           issuedByUnit,
@@ -870,7 +1037,9 @@ export async function GET(req: NextRequest) {
           ].filter(Boolean)).size,
           transactionCount: transactions.length,
           receiptCount: (receipts || []).length,
-          issuanceCount: transactions.filter((row) => row.type === 'ISSUANCE').length,
+          issuanceCount: issuanceTransactions.length,
+          deductedIssuanceCount: deductedIssuances.length,
+          pendingIssuanceCount: pendingIssuances.length,
           voucherCount: mergedVouchers.length,
           dateRange: {
             from: startDateStr,
