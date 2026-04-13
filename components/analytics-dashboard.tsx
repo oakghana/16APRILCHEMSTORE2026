@@ -546,7 +546,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
     stock: [
       { key: 'location', label: 'Location' },
       { key: 'chemical', label: 'Chemical' },
-      { key: 'batchNumber', label: 'Batch' },
+      { key: 'batchNumber', label: 'Batch / Ref' },
       { key: 'supplierName', label: 'Supplier' },
       { key: 'expiryDate', label: 'Expiry Date' },
       { key: 'currentStock', label: 'Current', align: 'right' },
@@ -561,7 +561,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       { key: 'date', label: 'Date' },
       { key: 'chemical', label: 'Chemical' },
       { key: 'supplier', label: 'Supplier' },
-      { key: 'batchNumber', label: 'Batch' },
+      { key: 'batchNumber', label: 'Batch / Ref' },
       { key: 'expiryDate', label: 'Expiry Date' },
       { key: 'fromLocation', label: 'From' },
       { key: 'toStation', label: 'To' },
@@ -1215,7 +1215,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Date</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Type</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
-                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch / Ref</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Qty</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden md:table-cell">From</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3 hidden lg:table-cell">To</th>
@@ -1530,7 +1530,7 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                     <tr className="border-b bg-muted/40">
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Location</th>
                       <th className="text-left text-xs font-medium text-muted-foreground p-3">Chemical</th>
-                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch</th>
+                      <th className="text-left text-xs font-medium text-muted-foreground p-3">Batch / Ref</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Current Stock</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Yet to Issue</th>
                       <th className="text-right text-xs font-medium text-muted-foreground p-3">Available</th>

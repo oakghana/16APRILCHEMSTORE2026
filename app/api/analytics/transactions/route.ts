@@ -240,6 +240,7 @@ export async function GET(req: NextRequest) {
         .from('chemical_requisitions')
         .select(`
           id,
+          requisition_number,
           officer_name,
           requested_by,
           department,
@@ -269,7 +270,7 @@ export async function GET(req: NextRequest) {
         .from('preparation_rates')
         .select('chemical_id, preparation_rate, rate_unit, status, created_at')
         .in('chemical_id', prepChemicalIds)
-        .eq('status', 'confirmed')
+        .neq('status', 'rejected')
         .order('created_at', { ascending: false })
 
       for (const row of prepRows || []) {
@@ -429,7 +430,7 @@ export async function GET(req: NextRequest) {
         supplier_name: receiptMeta?.supplier_name || 'Unknown Supplier',
         expiry_date: receiptMeta?.expiry_date || null,
         unit_price: unitPrice,
-        batch_number: ensureBatchNumber(receiptMeta?.batch_number),
+        batch_number: ensureBatchNumber(receiptMeta?.batch_number, si.requisition_number, si.siv_number),
         preparation_rate: Number(prepMeta?.preparation_rate || 0),
         rate_unit: prepMeta?.rate_unit || si.measurement_unit || 'units',
         sivNumber: si.siv_number,
@@ -463,6 +464,8 @@ export async function GET(req: NextRequest) {
       const batchNumber = ensureBatchNumber(
         extractBatch((ci as any).notes, receiptMeta?.batch_number),
         receiptMeta?.batch_number,
+        (ci as any).requisition_number,
+        (ci as any).waybill_number,
       )
       const impactsStock = legacyIssuanceImpactsStock(ci)
 
@@ -613,6 +616,8 @@ export async function GET(req: NextRequest) {
             const batchNumber = ensureBatchNumber(
               extractBatch((item as any).notes, fallbackReceiptMeta?.batch_number),
               fallbackReceiptMeta?.batch_number,
+              requisition?.requisition_number,
+              v.voucher_number,
             )
             const impactsStock = Boolean(v.stock_deducted)
 
@@ -652,7 +657,7 @@ export async function GET(req: NextRequest) {
             unit: 'units',
             rate: 0,
             amount: Number(v.total_amount_ghc || 0),
-            batch_number: ensureBatchNumber(null),
+            batch_number: ensureBatchNumber(requisition?.requisition_number, v.voucher_number),
             sivNumber: v.voucher_number,
             issuedBy: issuedByName,
             recipientName: fallbackRecipientName,

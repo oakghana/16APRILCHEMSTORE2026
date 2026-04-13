@@ -106,6 +106,8 @@ interface StaffRequisitionPending {
     batch_number: string
     quantity: number
     unit: string
+    preparation_rate?: number | null
+    rate_unit?: string | null
     unit_rate: number
     amount: number
     chemical_id: number
@@ -303,6 +305,26 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
 
     const batchChemIds = normalized.flatMap((req) => req.items.map((item) => Number(item.chemical_id || 0))).filter(Boolean)
     const { byChemicalAndLocation, byChemical } = await buildLatestBatchMaps(supabase, batchChemIds)
+
+    const prepRateByChemical = new Map<number, { preparation_rate: number; rate_unit: string | null }>()
+    if (batchChemIds.length > 0) {
+      const { data: prepRates } = await supabase
+        .from('preparation_rates')
+        .select('chemical_id, preparation_rate, rate_unit, status, created_at')
+        .in('chemical_id', Array.from(new Set(batchChemIds)))
+        .neq('status', 'rejected')
+        .order('created_at', { ascending: false })
+
+      for (const row of prepRates || []) {
+        const chemId = Number((row as any).chemical_id || 0)
+        if (!chemId || prepRateByChemical.has(chemId)) continue
+        prepRateByChemical.set(chemId, {
+          preparation_rate: Number((row as any).preparation_rate || 0),
+          rate_unit: (row as any).rate_unit || null,
+        })
+      }
+    }
+
     const batchEnriched = normalized.map((req) => ({
       ...req,
       items: req.items.map((item) => ({
@@ -314,6 +336,8 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
           byChemical,
           item.batch_number,
         ),
+        preparation_rate: prepRateByChemical.get(Number(item.chemical_id || 0))?.preparation_rate ?? null,
+        rate_unit: prepRateByChemical.get(Number(item.chemical_id || 0))?.rate_unit ?? null,
       })),
     }))
 
@@ -1213,6 +1237,42 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
                     <Badge variant="outline" className="font-mono text-[10px]">
                       {fmtBatch(item.batch_number)}
                     </Badge>
+                    {item.preparation_rate != null && item.preparation_rate > 0 && (
+                      <Badge variant="secondary" className="text-[10px]">
+                        Prep: {item.preparation_rate} {item.rate_unit || item.unit}
+                      </Badge>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2"
+                      title="View preparation guide"
+                      onClick={() =>
+                        openPreparationGuide({
+                          id: Number(item.id || idx),
+                          issuance_id: Number(req.id),
+                          source_type: "staff_issuance",
+                          chemical_name: item.chemical_name,
+                          batch_number: item.batch_number,
+                          quantity: item.quantity,
+                          unit: item.unit,
+                          issued_by_name: req.officer_name || "",
+                          issued_by_role: "",
+                          from_location: req.location_name || "",
+                          to_location: req.location_name || "",
+                          issuance_date: req.updated_at || req.created_at,
+                          requisition_number: req.requisition_number,
+                          purpose: req.purpose || "",
+                          unit_price: item.unit_rate || 0,
+                          total_cost: item.amount || 0,
+                          confirmation_status: "pending",
+                          created_at: req.created_at,
+                        })
+                      }
+                    >
+                      <Eye className="h-3.5 w-3.5 mr-1" />
+                      Guide
+                    </Button>
                   </div>
                   <div className="flex items-center gap-3 text-muted-foreground text-xs">
                     <span className="font-semibold text-foreground">{item.quantity} {item.unit}</span>

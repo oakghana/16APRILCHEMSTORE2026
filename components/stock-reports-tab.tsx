@@ -399,7 +399,7 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                           Chemical {sortKey === 'chemical' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('batchNumber')}>
-                          Batch No. {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
+                          Batch / Ref {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
                         <th className="text-right p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('currentStock')}>
                           Current Stock {sortKey === 'currentStock' && (sortDirection === 'asc' ? '↑' : '↓')}
@@ -423,7 +423,7 @@ export function StockReportsTab({ currentUser }: { currentUser?: any }) {
                           Chemical {sortKey === 'chemical' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('batchNumber')}>
-                          Batch No. {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
+                          Batch / Ref {sortKey === 'batchNumber' && (sortDirection === 'asc' ? '↑' : '↓')}
                         </th>
                         <th className="text-left p-3 cursor-pointer hover:bg-muted" onClick={() => toggleSort('location')}>
                           Location {sortKey === 'location' && (sortDirection === 'asc' ? '↑' : '↓')}

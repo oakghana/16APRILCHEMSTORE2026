@@ -99,6 +99,7 @@ export async function GET(request: NextRequest) {
       )
 
       const latestBatchByKey = new Map<string, string>()
+      const latestReferenceByKey = new Map<string, string>()
       if (stockKeys.length > 0) {
         const locationIds = Array.from(new Set((stocks || []).map((stock: any) => stock.location_id).filter(Boolean)))
         const chemicalIds = Array.from(new Set((stocks || []).map((stock: any) => stock.chemical_id).filter(Boolean)))
@@ -119,6 +120,30 @@ export async function GET(request: NextRequest) {
               latestBatchByKey.set(key, String((row as any).batch_number || '').trim())
             }
           }
+
+          // Fallback reference for non-HO tracking when batch is unavailable at receiving locations.
+          const { data: issuanceRows } = await supabase
+            .from('chemical_issuances')
+            .select('to_location_id, chemical_id, requisition_number, waybill_number, issuance_date, created_at, confirmed')
+            .in('to_location_id', locationIds)
+            .in('chemical_id', chemicalIds)
+            .eq('is_deactivated', false)
+            .order('issuance_date', { ascending: false })
+            .order('created_at', { ascending: false })
+
+          for (const row of issuanceRows || []) {
+            const key = `${(row as any).to_location_id}:${(row as any).chemical_id}`
+            if (latestReferenceByKey.has(key)) continue
+
+            // Prefer requisition number, then waybill as traceable references.
+            const reference =
+              String((row as any).requisition_number || '').trim() ||
+              String((row as any).waybill_number || '').trim()
+
+            if (reference) {
+              latestReferenceByKey.set(key, reference)
+            }
+          }
         }
       }
 
@@ -126,7 +151,10 @@ export async function GET(request: NextRequest) {
         id: stock.id,
         location: stock.qcc_locations?.name || 'Unknown',
         chemical: stock.chemicals?.name || 'Unknown',
-        batchNumber: latestBatchByKey.get(`${stock.location_id}:${stock.chemical_id}`) || '-',
+        batchNumber:
+          latestBatchByKey.get(`${stock.location_id}:${stock.chemical_id}`) ||
+          latestReferenceByKey.get(`${stock.location_id}:${stock.chemical_id}`) ||
+          '-',
         unit: stock.chemicals?.measurement_unit || '',
         currentStock: stock.current_stock || 0,
         minimumStock: stock.minimum_stock || 0,
@@ -180,6 +208,8 @@ export async function GET(request: NextRequest) {
           chemical_id,
           issued_to,
           batch_number,
+          requisition_number,
+          waybill_number,
           chemicals(name, measurement_unit)
         `
       } else if (tableName === 'chemical_usage') {
@@ -240,13 +270,13 @@ export async function GET(request: NextRequest) {
             : tableName === 'chemical_issuances' ? 'ISSUANCE'
               : 'USAGE',
           chemical: txn.chemicals?.name || 'Unknown',
-          batchNumber: txn.batch_number || '-',
+          batchNumber: txn.batch_number || txn.requisition_number || txn.waybill_number || '-',
           location: tableName === 'chemical_issuances' ? 'N/A' : txn.qcc_locations?.name || 'Unknown',
           unit: txn.chemicals?.measurement_unit || txn.unit_type || '',
           quantity: tableName === 'chemical_usage' ? txn.quantity_used 
             : tableName === 'chemical_receipts' ? txn.number_of_units
               : txn.number_of_units || 0,
-          reference: txn.batch_number || '',
+          reference: txn.batch_number || txn.requisition_number || txn.waybill_number || '',
           notes: txn.notes || txn.issued_to || txn.suppliers?.name || '',
         }
         return baseData
