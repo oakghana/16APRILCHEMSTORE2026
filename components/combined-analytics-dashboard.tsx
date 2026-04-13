@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { LineChart, Line, BarChart, Bar, ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area, ComposedChart, Cell } from 'recharts'
+import { LineChart, Line, BarChart, Bar, ScatterChart, Scatter, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area, ComposedChart, Cell, LabelList } from 'recharts'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/lib/auth'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,12 @@ interface AnalyticsDashboardProps {
 }
 
 const COLORS = ['#059669', '#f59e0b', '#dc2626', '#0891b2', '#8b5cf6', '#ec4899', '#06b6d4', '#14b8a6']
+
+const compactLocationLabel = (value: any) => {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  return text.length > 16 ? `${text.slice(0, 14)}...` : text
+}
 
 interface StockRecord {
   chemical_name: string
@@ -635,7 +641,14 @@ ${allocationRecords.map(a => `${a.chemical_name} - ${a.allocated_qty} units (${a
                   <YAxis />
                   <Tooltip />
                   <Legend />
-                  <Bar dataKey="allocated_qty" fill={COLORS[0]} radius={[8, 8, 0, 0]} />
+                  <Bar dataKey="allocated_qty" fill={COLORS[0]} radius={[8, 8, 0, 0]}>
+                    <LabelList
+                      dataKey="location_name"
+                      position="top"
+                      formatter={compactLocationLabel}
+                      style={{ fontSize: 9, fill: '#6b7280' }}
+                    />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>

@@ -26,6 +26,7 @@ import {
   PieChart,
   Pie,
   Cell,
+  LabelList,
 } from 'recharts'
 import {
   TrendingUp,
@@ -67,6 +68,12 @@ type LocationPoint = {
 type ChemicalPoint = {
   name: string
   quantity: number
+}
+
+const compactLocationLabel = (value: any) => {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  return text.length > 16 ? `${text.slice(0, 14)}...` : text
 }
 
 interface UsageMetrics {
@@ -715,7 +722,14 @@ export function ModernStaffUsageDashboard({ fixedLocationId, currentUser }: { fi
                 <YAxis stroke="#9ca3af" style={{ fontSize: '12px' }} />
                 <Tooltip />
                 <Legend />
-                <Bar dataKey="quantity" fill="#10b981" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="quantity" fill="#10b981" radius={[8, 8, 0, 0]}>
+                  <LabelList
+                    dataKey="name"
+                    position="top"
+                    formatter={compactLocationLabel}
+                    style={{ fontSize: 9, fill: '#6b7280' }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

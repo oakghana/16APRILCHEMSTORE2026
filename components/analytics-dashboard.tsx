@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, LabelList,
 } from 'recharts'
 import {
   TrendingUp, TrendingDown, Package, ArrowUpRight, ArrowDownRight,
@@ -297,6 +297,12 @@ const tooltipStyle = {
     fontSize: '12px',
   },
   labelStyle: { color: 'hsl(var(--foreground))', fontWeight: 600 },
+}
+
+const compactLocationLabel = (value: any) => {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  return text.length > 18 ? `${text.slice(0, 16)}...` : text
 }
 
 // ── Main Component ─────────────────────────────────────────────────��──────────
@@ -1149,7 +1155,14 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
                       <YAxis type="category" dataKey="name" width={70} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
                       <Tooltip {...tooltipStyle} formatter={(v, _, p) => [v, p.payload.fullName]} />
-                      <Bar dataKey="stock" name="Stock" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="stock" name="Stock" fill="hsl(var(--primary))" radius={[0, 4, 4, 0]}>
+                        <LabelList
+                          dataKey="fullName"
+                          position="right"
+                          formatter={compactLocationLabel}
+                          style={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }}
+                        />
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -1314,7 +1327,14 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                       <XAxis type="number" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
                       <YAxis type="category" dataKey="name" width={85} tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
                       <Tooltip {...tooltipStyle} formatter={(v, _, p) => [v, p.payload.fullName]} />
-                      <Bar dataKey="qty" name="Qty Issued" fill="#f59e0b" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="qty" name="Qty Issued" fill="#f59e0b" radius={[0, 4, 4, 0]}>
+                        <LabelList
+                          dataKey="fullName"
+                          position="right"
+                          formatter={compactLocationLabel}
+                          style={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }}
+                        />
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -1419,7 +1439,14 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
                         ]}
                       />
                       <Legend wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="stock" name="Available" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="stock" name="Available" fill="#10b981" radius={[4, 4, 0, 0]}>
+                        <LabelList
+                          dataKey="fullName"
+                          position="top"
+                          formatter={compactLocationLabel}
+                          style={{ fontSize: 9, fill: 'hsl(var(--muted-foreground))' }}
+                        />
+                      </Bar>
                       <Bar dataKey="reserved" name="Reserved" fill="#f59e0b" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
