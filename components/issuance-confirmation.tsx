@@ -146,13 +146,7 @@ function fmtBatch(value?: string | null) {
 
 function isReadyForStaffReceiptConfirmation(status: string | null | undefined) {
   const normalized = String(status || "").trim().toLowerCase()
-  return [
-    "issued",
-    "approved",
-    "ho_approved",
-    "account_approved",
-    "regional_approved",
-  ].includes(normalized)
+  return normalized === "issued"
 }
 
 function resolveBatchFromMaps(
@@ -364,25 +358,35 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
     const requisitionIds = batchEnriched.map((req) => req.id)
     const requisitionNumbers = batchEnriched.map((req) => req.requisition_number).filter(Boolean)
 
-    const [voucherResult, staffIssuanceResult] = await Promise.all([
+    const [voucherResult, staffIssuanceResult, chemicalIssuanceResult] = await Promise.all([
       requisitionIds.length > 0
         ? supabase
             .from('store_issue_vouchers_new')
-            .select('requisition_id, received_at')
+            .select('requisition_id, received_at, stock_deducted, issued_by')
             .in('requisition_id', requisitionIds)
         : Promise.resolve({ data: [] } as any),
       requisitionNumbers.length > 0
         ? supabase
             .from('staff_issuances')
-            .select('requisition_number, status')
+            .select('requisition_number, status, issued_by_user_id, siv_number')
             .in('requisition_number', requisitionNumbers)
             .eq('is_deactivated', false)
+        : Promise.resolve({ data: [] } as any),
+      requisitionIds.length > 0
+        ? supabase
+            .from('chemical_issuances')
+            .select('requisition_id, confirmed, issued_by')
+            .in('requisition_id', requisitionIds)
         : Promise.resolve({ data: [] } as any),
     ])
 
     const confirmedById = new Set<number>()
+    const issuedById = new Set<number>()
 
     for (const voucher of voucherResult.data || []) {
+      if (Boolean((voucher as any)?.stock_deducted) && Number((voucher as any)?.issued_by || 0) > 0) {
+        issuedById.add(Number((voucher as any).requisition_id))
+      }
       if ((voucher as any)?.received_at) {
         confirmedById.add(Number((voucher as any).requisition_id))
       }
@@ -394,6 +398,20 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
       const current = staffStatuses.get(key) || []
       current.push(String((row as any).status || '').toLowerCase())
       staffStatuses.set(key, current)
+
+      const hasIssuedStaffArtifact = Number((row as any).issued_by_user_id || 0) > 0 || Boolean((row as any).siv_number)
+      if (hasIssuedStaffArtifact) {
+        const req = batchEnriched.find((item) => String(item.requisition_number || '') === key)
+        if (req?.id) {
+          issuedById.add(Number(req.id))
+        }
+      }
+    }
+
+    for (const row of chemicalIssuanceResult.data || []) {
+      if (Number((row as any).issued_by || 0) > 0) {
+        issuedById.add(Number((row as any).requisition_id))
+      }
     }
 
     for (const req of batchEnriched) {
@@ -405,7 +423,8 @@ export function IssuanceConfirmation({ onUseChemical }: { onUseChemical?: (issua
 
     const confirmed = batchEnriched.filter((req: any) => {
       if ((req as any)._raw?.receipt_confirmed === true) return true
-      return confirmedById.has(Number(req.id))
+      const hasIssuedArtifact = issuedById.has(Number(req.id))
+      return isReadyForStaffReceiptConfirmation(req.status) && hasIssuedArtifact && !isConfirmed
     })
     const pending = batchEnriched.filter((req: any) => {
       const isConfirmed = (req as any)._raw?.receipt_confirmed === true || confirmedById.has(Number(req.id))
