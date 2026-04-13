@@ -445,6 +445,27 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
       if (chemicals.length === 0) {
         await fetchChemicalsWithStock(user?.location_id || null)
       }
+
+      const mapItemsForEdit = (sourceItems: any[]) => sourceItems.map((it: any) => {
+        const chemical = it.chemical || it.chemicals || null
+        return {
+          chemical_id: String(it.chemical_id ?? chemical?.id ?? ''),
+          quantity: String(it.quantity_figures ?? it.quantity_required_figures ?? it.quantity_required ?? 0),
+          unit_type: chemical?.measurement_unit || '',
+          works_order_no: it.works_order_no || '',
+          chemical_name: chemical?.name || it.description || `Chemical ${it.chemical_id}`,
+          measurement_unit: chemical?.measurement_unit || '',
+        }
+      })
+
+      // Prefer the already-loaded requisition items from the API response.
+      const preloadedItems = Array.isArray(req?.requisition_items) ? req.requisition_items : []
+      if (preloadedItems.length > 0) {
+        setEditItems(mapItemsForEdit(preloadedItems))
+        setIsEditItemsLoading(false)
+        setEditModalOpen(true)
+        return
+      }
       
       // Fetch existing items for this requisition
       const { data: existingItems, error } = await supabase
@@ -456,7 +477,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           quantity_words,
           description,
           works_order_no,
-          chemical:chemical_id(id, name, measurement_unit)
+          chemicals!requisition_items_chemical_id_fkey(id, name, measurement_unit)
         `)
         .eq('requisition_id', req.id)
       
@@ -468,14 +489,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         return
       }
       
-      const mappedItems = (existingItems || []).map((it: any) => ({
-        chemical_id: String(it.chemical_id ?? it.chemical?.id ?? ''),
-        quantity: String(it.quantity_figures ?? it.quantity_required_figures ?? it.quantity_required ?? 0),
-        unit_type: '',
-        works_order_no: it.works_order_no || '',
-        chemical_name: it.chemical?.name || `Chemical ${it.chemical_id}`,
-        measurement_unit: it.chemical?.measurement_unit || '',
-      }))
+      const mappedItems = mapItemsForEdit(existingItems || [])
 
       if (mappedItems.length > 0) {
         setEditItems(mappedItems)
