@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers'
+import { isAdminRole, isCentralKeeperRole, isRegionalStoreKeeperRole } from '@/lib/role-utils'
 
 function getAdmin() {
   return createClient(
@@ -40,6 +41,36 @@ export async function POST(req: Request) {
 
     if (!items || items.length === 0) {
       return NextResponse.json({ error: 'No items to issue' }, { status: 400 })
+    }
+
+    if (!issuedByUserId) {
+      return NextResponse.json({ error: 'Missing issuer user ID' }, { status: 400 })
+    }
+
+    const { data: issuerUser, error: issuerUserError } = await supabase
+      .from('qcc_users')
+      .select('id, user_roles(name)')
+      .eq('id', issuedByUserId)
+      .maybeSingle()
+
+    if (issuerUserError || !issuerUser) {
+      return NextResponse.json({ error: 'Issuing user not found' }, { status: 403 })
+    }
+
+    const issuerRoleName = Array.isArray((issuerUser as any).user_roles)
+      ? (issuerUser as any).user_roles[0]?.name
+      : (issuerUser as any).user_roles?.name
+
+    const canIssueVoucher =
+      isAdminRole(issuerRoleName) ||
+      isCentralKeeperRole(issuerRoleName) ||
+      isRegionalStoreKeeperRole(issuerRoleName)
+
+    if (!canIssueVoucher) {
+      return NextResponse.json(
+        { error: 'Only authorized store keepers can issue chemicals and generate vouchers.' },
+        { status: 403 }
+      )
     }
 
     const timestamp = new Date().toISOString()

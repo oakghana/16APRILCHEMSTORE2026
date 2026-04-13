@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { reconcileChemicalStockForLocation } from '@/lib/server/stock-reconciliation'
+import { isAdminRole, isCentralKeeperRole, isRegionalStoreKeeperRole } from '@/lib/role-utils'
 
 function getAdmin() {
   return createClient(
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
 
     const { data: vouchers } = await supabase
       .from('store_issue_vouchers_new')
-      .select('id, issued_by, location_id, received_at')
+      .select('id, issued_by, location_id, received_at, stock_deducted')
       .eq('requisition_id', requisition.id)
 
     const { data: staffIssuances } = await supabase
@@ -47,6 +48,44 @@ export async function POST(req: Request) {
       .from('chemical_issuances')
       .select('id, confirmed, to_location_id, issued_by')
       .eq('requisition_id', requisition.id)
+
+    // Enforce workflow: confirmation only after storekeeper/regional SK issuance and voucher generation.
+    const issuedVoucherRows = (vouchers || []).filter((row: any) => Number(row?.issued_by || 0) > 0 && Boolean(row?.stock_deducted))
+    if (issuedVoucherRows.length === 0) {
+      return NextResponse.json(
+        { error: 'Confirmation is not allowed yet. A storekeeper must first issue and generate a deducted voucher for this requisition.' },
+        { status: 400 }
+      )
+    }
+
+    const voucherIssuerIds = Array.from(new Set(issuedVoucherRows.map((row: any) => Number(row.issued_by || 0)).filter(Boolean)))
+    if (voucherIssuerIds.length === 0) {
+      return NextResponse.json(
+        { error: 'Confirmation is blocked because voucher issuer information is missing.' },
+        { status: 400 }
+      )
+    }
+
+    const { data: voucherIssuerUsers, error: voucherIssuerUsersError } = await supabase
+      .from('qcc_users')
+      .select('id, user_roles(name)')
+      .in('id', voucherIssuerIds)
+
+    if (voucherIssuerUsersError) {
+      return NextResponse.json({ error: `Failed to validate voucher issuer role: ${voucherIssuerUsersError.message}` }, { status: 500 })
+    }
+
+    const hasAuthorizedIssuer = (voucherIssuerUsers || []).some((issuer: any) => {
+      const roleName = Array.isArray(issuer?.user_roles) ? issuer.user_roles[0]?.name : issuer?.user_roles?.name
+      return isAdminRole(roleName) || isCentralKeeperRole(roleName) || isRegionalStoreKeeperRole(roleName)
+    })
+
+    if (!hasAuthorizedIssuer) {
+      return NextResponse.json(
+        { error: 'Confirmation is not allowed. Voucher must be issued by an authorized store keeper or regional store keeper.' },
+        { status: 403 }
+      )
+    }
 
     let effectiveStaffIssuanceCount = (staffIssuances || []).length
 
