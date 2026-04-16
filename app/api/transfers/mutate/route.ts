@@ -9,7 +9,7 @@ import {
   isRegionalStoreKeeperRole,
   isZonalRole,
 } from '@/lib/role-utils'
-import { assertTransferPersistence, isMissingColumnError } from '@/utils/transfer-stock-validation'
+import { assertTransferPersistence, isMissingColumnError, mapTransferStatusForDatabase } from '@/utils/transfer-stock-validation'
 
 function getSupabaseAdmin() {
   return createClient(
@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
 
       for (const key of ['chemical_id', 'from_district_id', 'to_district_id', 'quantity', 'reason', 'status', 'approved_by', 'approved_at']) {
         if (payload?.[key] !== undefined) {
-          updatePayload[key] = payload[key]
+          updatePayload[key] = key === 'status' ? mapTransferStatusForDatabase(String(payload[key])) : payload[key]
         }
       }
 
@@ -185,7 +185,7 @@ export async function POST(request: NextRequest) {
       }
 
       const updatePayload: Record<string, any> = {
-        status: nextStatus,
+        status: mapTransferStatusForDatabase(nextStatus),
         approved_by: actorId,
         approved_at: now,
         updated_at: now,
@@ -250,7 +250,7 @@ export async function POST(request: NextRequest) {
       const { data: issuedRow, error: issueError } = await supabase
         .from('stock_transfer_requests')
         .update({
-          status: 'issued_to_region',
+          status: mapTransferStatusForDatabase('issued_to_region'),
           issued_by: actorId,
           issued_at: now,
           updated_at: now,
@@ -275,7 +275,7 @@ export async function POST(request: NextRequest) {
       const { data: receivedRow, error: receiveError } = await supabase
         .from('stock_transfer_requests')
         .update({
-          status: 'received',
+          status: mapTransferStatusForDatabase('received'),
           received_by: actorId,
           received_at: now,
           updated_at: now,

@@ -25,12 +25,45 @@ export function isMissingColumnError(error: unknown, columnName: string): boolea
   )
 }
 
+export function usesHeadOfficeTransferEscalation(reason?: string | null): boolean {
+  const normalizedReason = String(reason || '').toLowerCase()
+  return normalizedReason.includes('rm remarks to ho executive') || normalizedReason.includes('inter-transfer support')
+}
+
+export function mapTransferStatusForDatabase(status: string): string {
+  switch (status) {
+    case 'pending_ho_approval':
+      return 'pending'
+    case 'ho_approved':
+    case 'issued_to_region':
+    case 'received':
+      return 'approved'
+    default:
+      return status
+  }
+}
+
 export function normalizeTransferWorkflowStatus(
   status: string,
-  approvedBy?: number | null
+  approvedBy?: number | null,
+  reason?: string | null,
+  issuedBy?: number | null,
+  receivedBy?: number | null
 ): string {
+  if (receivedBy) {
+    return 'received'
+  }
+
+  if (issuedBy) {
+    return 'issued_to_region'
+  }
+
   if (status === 'pending' && approvedBy) {
     return 'pending_ho_approval'
+  }
+
+  if (status === 'approved' && usesHeadOfficeTransferEscalation(reason)) {
+    return 'ho_approved'
   }
 
   return status
@@ -93,12 +126,12 @@ export function shouldAllowHeadOfficeEscalation({
     }
   }
 
-  if (userRole === 'Regional Manager' && regionalStockTotal <= 0) {
+  if (userRole === 'Regional Manager') {
     return {
       allowUpdate: true,
       escalatesToHeadOffice: true,
       regionalStockTotal,
-      reason: 'regional_stock_empty' as const,
+      reason: regionalStockTotal <= 0 ? 'regional_stock_empty' as const : 'source_stock_insufficient' as const,
     }
   }
 

@@ -4,6 +4,7 @@ import {
   buildRegionalManagerEscalationNote,
   getRegionalChemicalStockTotal,
   isMissingColumnError,
+  mapTransferStatusForDatabase,
   normalizeTransferWorkflowStatus,
   shouldAllowHeadOfficeEscalation,
 } from '@/utils/transfer-stock-validation'
@@ -29,7 +30,7 @@ describe('transfer stock escalation', () => {
     expect(result.reason).toBe('regional_stock_empty')
   })
 
-  it('blocks escalation when another district in the region still has stock', () => {
+  it('allows RM to forward the transfer to HO even when another district still has stock', () => {
     const districtStocks = [
       { chemical_id: 1, current_stock: 0 },
       { chemical_id: 1, current_stock: 12 },
@@ -43,8 +44,8 @@ describe('transfer stock escalation', () => {
       districtStocks,
     })
 
-    expect(result.allowUpdate).toBe(false)
-    expect(result.escalatesToHeadOffice).toBe(false)
+    expect(result.allowUpdate).toBe(true)
+    expect(result.escalatesToHeadOffice).toBe(true)
     expect(result.reason).toBe('source_stock_insufficient')
   })
 
@@ -76,5 +77,17 @@ describe('transfer stock escalation', () => {
   it('detects missing soft-delete columns and allows a fallback query', () => {
     expect(isMissingColumnError({ message: 'column stock_transfer_requests.deleted_at does not exist' }, 'deleted_at')).toBe(true)
     expect(isMissingColumnError({ message: 'some other error' }, 'deleted_at')).toBe(false)
+  })
+
+  it('maps workflow states to database-safe legacy statuses', () => {
+    expect(mapTransferStatusForDatabase('pending_ho_approval')).toBe('pending')
+    expect(mapTransferStatusForDatabase('ho_approved')).toBe('approved')
+    expect(mapTransferStatusForDatabase('issued_to_region')).toBe('approved')
+  })
+
+  it('normalizes approved HO transfer records from legacy rows', () => {
+    expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', null, null)).toBe('ho_approved')
+    expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', 5, null)).toBe('issued_to_region')
+    expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', 5, 9)).toBe('received')
   })
 })

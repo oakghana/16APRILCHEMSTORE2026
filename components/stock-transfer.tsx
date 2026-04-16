@@ -336,7 +336,7 @@ export function StockTransfer() {
         quantity: req.quantity,
         unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
         reason: req.reason,
-        status: normalizeTransferWorkflowStatus(req.status, req.approved_by) as TransferRequest["status"],
+        status: normalizeTransferWorkflowStatus(req.status, req.approved_by, req.reason, req.issued_by, req.received_by) as TransferRequest["status"],
         requested_by: req.requested_by,
         requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
         approved_by: req.approved_by,
@@ -416,7 +416,7 @@ export function StockTransfer() {
       const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
 
       const enrichedRequests: TransferRequest[] = (data || []).map(req => {
-        const normalizedStatus = normalizeTransferWorkflowStatus(req.status, req.approved_by)
+        const normalizedStatus = normalizeTransferWorkflowStatus(req.status, req.approved_by, req.reason, req.issued_by, req.received_by)
         return {
           id: req.id,
           chemical_id: req.chemical_id,
