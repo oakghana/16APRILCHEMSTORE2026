@@ -53,6 +53,7 @@ const BatchInspectionRequest = dynamic(() => import("@/components/batch-inspecti
 // Workflow modules
 const ChemicalRequisitionForm = dynamic(() => import("@/components/chemical-requisition-form").then(mod => ({ default: mod.ChemicalRequisitionForm })), { loading: LoadingFallback, ssr: false })
 const InterTransferWorkflow = dynamic(() => import("@/components/inter-transfer-workflow").then(mod => ({ default: mod.InterTransferWorkflow })), { loading: LoadingFallback, ssr: false })
+const StockTransfer = dynamic(() => import("@/components/stock-transfer").then(mod => ({ default: mod.StockTransfer })), { loading: LoadingFallback, ssr: false })
 const DigitalRequisitionWorkflow = dynamic(() => import("@/components/digital-requisition-workflow").then(mod => ({ default: mod.DigitalRequisitionWorkflow })), { loading: LoadingFallback, ssr: false })
 const RequisitionsManagement = dynamic(() => import("@/components/requisitions-management").then(mod => ({ default: mod.RequisitionsManagement })), { loading: LoadingFallback, ssr: false })
 const KeeperRequestCenter = dynamic(() => import("@/components/keeper-request-center").then(mod => ({ default: mod.KeeperRequestCenter })), { loading: LoadingFallback, ssr: false })
@@ -450,6 +451,17 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
     }
   }, [activeTab])
 
+  useEffect(() => {
+    const openTransferApprovals = () => {
+      if (visibleTabs.includes("transfers")) {
+        setActiveTab("transfers")
+      }
+    }
+
+    window.addEventListener("qcc-open-transfer-approvals", openTransferApprovals)
+    return () => window.removeEventListener("qcc-open-transfer-approvals", openTransferApprovals)
+  }, [visibleTabs])
+
   const mobilePrimaryTabs = useMemo(() => {
     const preferredOrder = ["notifications", "requisitions", "usage", "issuance", "stock", "confirmations", "approvals", "transfers", "approval-workflow", "keeper-requests", "procurement", "analytics", "my-staff", "batch-inspection", "admin"]
     return preferredOrder.filter((tab) => visibleTabs.includes(tab))
@@ -759,7 +771,7 @@ export function ChemicalDashboard({ onShowWorkflowGuide }: { onShowWorkflowGuide
           ) : isRegionalStoreKeeperRole ? (
             <RegionalStockTransfer />
           ) : isHeadOfficeExecutive || isHeadOfficeAccountHead || isRegionalManagerRole || isDistrictOfficerRole || isZonalOfficerRole ? (
-            <InterTransferWorkflow />
+            <StockTransfer />
           ) : (
             <div className="text-center p-8 text-gray-500">
               You don&apos;t have access to this section

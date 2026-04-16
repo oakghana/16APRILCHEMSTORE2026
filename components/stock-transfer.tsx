@@ -822,6 +822,12 @@ export function StockTransfer() {
       if (canApprove) {
         loadPendingApprovals()
       }
+
+      const shouldOpenApprove = typeof window !== "undefined" && sessionStorage.getItem("qcc-open-transfer-approve") === "1"
+      if (shouldOpenApprove) {
+        setActiveTab(canApprove ? "approve" : "create")
+        sessionStorage.removeItem("qcc-open-transfer-approve")
+      }
     }
   }, [user])
 

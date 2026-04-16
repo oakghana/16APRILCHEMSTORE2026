@@ -823,6 +823,11 @@ export function HOExecutiveApprovals() {
         createdCount += 1
       }
 
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem("qcc-open-transfer-approve", "1")
+        window.dispatchEvent(new Event("qcc-open-transfer-approvals"))
+      }
+
       if (createdCount === 0) {
         showModernToast('warning', 'Transfer already started', 'A pending inter-transfer request already exists for this requisition.')
       } else {
