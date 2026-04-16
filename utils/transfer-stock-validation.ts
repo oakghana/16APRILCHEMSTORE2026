@@ -78,6 +78,14 @@ export function appendTransferWorkflowMarker(reason: string | null | undefined, 
   return baseReason ? `${baseReason}\n\n${normalizedMarker}` : normalizedMarker
 }
 
+export function stripTransferWorkflowMarkers(reason: string | null | undefined): string {
+  return String(reason || '')
+    .replace(/\s*\[(?:ho-issued-to-region|transfer-received|voucher-saved)\]\s*/gi, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
 export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
   return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
 }

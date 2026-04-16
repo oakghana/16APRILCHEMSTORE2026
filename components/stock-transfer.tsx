@@ -48,7 +48,8 @@ import { isCentralKeeperRole } from "@/lib/role-utils"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
-import { buildRegionalManagerEscalationNote, getExecutiveTransferTrackingRequests, getRegionalChemicalStockTotal, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
+import { StoreIssueVoucherModal } from "./store-issue-voucher-modal"
+import { buildRegionalManagerEscalationNote, getExecutiveTransferTrackingRequests, getRegionalChemicalStockTotal, hasTransferWorkflowMarker, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation, stripTransferWorkflowMarkers } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -110,6 +111,9 @@ export function StockTransfer() {
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [viewFlowRequest, setViewFlowRequest] = useState<TransferRequest | null>(null)
   const [selectedRequest, setSelectedRequest] = useState<TransferRequest | null>(null)
+  const [selectedTransferForIssuance, setSelectedTransferForIssuance] = useState<TransferRequest | null>(null)
+  const [transferVoucherRequisition, setTransferVoucherRequisition] = useState<any | null>(null)
+  const [transferIssueVoucherOpen, setTransferIssueVoucherOpen] = useState(false)
   const [rejectionReason, setRejectionReason] = useState("")
 
   const [transferForm, setTransferForm] = useState({
@@ -428,7 +432,7 @@ export function StockTransfer() {
           to_district_name: locationsMap.get(req.to_district_id)?.name || "Unknown",
           quantity: req.quantity,
           unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
-          reason: req.reason,
+          reason: stripTransferWorkflowMarkers(req.reason),
           status: normalizedStatus as TransferRequest["status"],
           requested_by: req.requested_by,
           requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
@@ -719,7 +723,7 @@ export function StockTransfer() {
         chemical_name: updatedChemical?.name || selectedRequest.chemical_name,
         quantity: newQuantity,
         unit: updatedChemical?.measurement_unit || selectedRequest.unit,
-        reason: persistedTransfer.reason || savedReason,
+        reason: stripTransferWorkflowMarkers(persistedTransfer.reason || savedReason),
         status: normalizeTransferWorkflowStatus(persistedTransfer.status, persistedTransfer.approved_by) as TransferRequest["status"],
         approved_by: persistedTransfer.approved_by ?? null,
         approved_by_name: persistedTransfer.approved_by
@@ -841,7 +845,7 @@ export function StockTransfer() {
         const forwardedRequest: TransferRequest = {
           ...selectedRequest,
           status: normalizeTransferWorkflowStatus(persistedTransfer.status, persistedTransfer.approved_by) as TransferRequest["status"],
-          reason: persistedTransfer.reason || forwardedReason,
+          reason: stripTransferWorkflowMarkers(persistedTransfer.reason || forwardedReason),
           approved_by: persistedTransfer.approved_by ?? user.id,
           approved_by_name: user.full_name || selectedRequest.approved_by_name,
           approved_at: persistedTransfer.approved_at || new Date().toISOString(),
@@ -960,11 +964,11 @@ export function StockTransfer() {
 
       const { data: destinationDistrict } = await supabase
         .from("qcc_locations")
-        .select("region_id, name")
+        .select("id, region_id, name")
         .eq("id", request.to_district_id)
         .maybeSingle()
 
-      await persistTransferMutation("issue", request.id)
+      let destinationRegionalStoreKeeper: { id: number; full_name: string; location_id: number | null } | null = null
 
       if (destinationDistrict?.region_id) {
         const { data: regionalStoreRole } = await supabase
@@ -974,33 +978,50 @@ export function StockTransfer() {
           .maybeSingle()
 
         if (regionalStoreRole?.id) {
-          const { data: regionalStoreKeepers } = await supabase
+          const { data: keeper } = await supabase
             .from("qcc_users")
-            .select("id")
+            .select("id, full_name, location_id")
             .eq("role_id", regionalStoreRole.id)
             .eq("region_id", destinationDistrict.region_id)
+            .eq("status", "active")
+            .limit(1)
+            .maybeSingle()
 
-          for (const keeper of regionalStoreKeepers || []) {
-            await supabase.from("authorization_notifications").insert({
-              user_id: keeper.id,
-              type: "transfer_issue",
-              title: "Head Office has issued stock to your region",
-              description: `${request.quantity} ${request.unit} of ${request.chemical_name} has been issued for your region. Please continue the regional handling process.`,
-              read: false,
-              related_request_id: request.id,
-            })
-          }
+          destinationRegionalStoreKeeper = keeper || null
         }
       }
 
-      toast.success("Issued to Regional Store Keeper", {
-        description: "The approved quantity has been released for the receiving region.",
+      setSelectedTransferForIssuance(request)
+      setTransferVoucherRequisition({
+        id: 0,
+        requisition_number: `TRF-${String(request.id).padStart(6, "0")}`,
+        officer_name: destinationRegionalStoreKeeper?.full_name || request.to_district_name,
+        department: "Regional Transfer",
+        station: destinationDistrict?.name || request.to_district_name,
+        requested_by: destinationRegionalStoreKeeper?.id || null,
+        location_id: destinationRegionalStoreKeeper?.location_id || request.to_district_id,
+        notes: `Transfer from ${request.from_district_name} to ${request.to_district_name}. ${stripTransferWorkflowMarkers(request.reason)}`.trim(),
+        requisition_items: [
+          {
+            id: request.id,
+            chemical_id: request.chemical_id,
+            quantity_figures: request.quantity,
+            chemicals: {
+              id: request.chemical_id,
+              name: request.chemical_name,
+              measurement_unit: request.unit,
+            },
+          },
+        ],
       })
 
-      await Promise.all([loadTransferRequests(), loadPendingApprovals()])
+      setTransferIssueVoucherOpen(true)
+      toast.info("Transfer voucher ready", {
+        description: "Review the prefilled issue voucher and save it to complete the transfer.",
+      })
     } catch (error: any) {
-      console.error("Error issuing transfer to region:", error)
-      toast.error("Failed to issue transfer", { description: error.message })
+      console.error("Error preparing transfer issuance:", error)
+      toast.error("Failed to prepare issuance form", { description: error.message })
     } finally {
       setLoading(false)
     }
@@ -1480,7 +1501,8 @@ export function StockTransfer() {
                     isDistrictOfficer &&
                     request.status === 'approved' &&
                     request.to_district_id === user?.location_id
-                  const canIssueToRegion = canIssueFromHO && request.status === 'ho_approved'
+                  const voucherSavedForTransfer = hasTransferWorkflowMarker(request.reason, 'voucher-saved')
+                  const canIssueToRegion = canIssueFromHO && (request.status === 'ho_approved' || (request.status === 'issued_to_region' && !voucherSavedForTransfer))
                   const isRegionalReceiptNotice = isRegionalStoreKeeper && request.status === 'issued_to_region'
 
                   return (
@@ -1520,7 +1542,9 @@ export function StockTransfer() {
                             {canIssueToRegion && (
                               <div className="mt-3 pt-3 border-t border-violet-200 flex items-center justify-between gap-3">
                                 <p className="text-xs text-violet-700 font-medium">
-                                  Head Office Executive has approved this request. Issue the approved quantity to the receiving region's Regional Store Keeper.
+                                  {request.status === 'issued_to_region'
+                                    ? "This transfer still needs a saved issue voucher so it appears in the issuance view. Open the prefilled voucher to finalize it."
+                                    : "Head Office Executive has approved this request. Open the prefilled issue voucher for the receiving region's Regional Store Keeper."}
                                 </p>
                                 <Button
                                   size="sm"
@@ -1529,7 +1553,7 @@ export function StockTransfer() {
                                   disabled={loading}
                                 >
                                   <Send className="h-4 w-4" />
-                                  Issue to Region
+                                  {request.status === 'issued_to_region' ? 'Complete Issue Voucher' : 'Issue to Region'}
                                 </Button>
                               </div>
                             )}
@@ -1907,6 +1931,42 @@ export function StockTransfer() {
 
       </div>
       </TabsContent>
+
+      <StoreIssueVoucherModal
+        open={transferIssueVoucherOpen}
+        onOpenChange={(open) => {
+          setTransferIssueVoucherOpen(open)
+          if (!open) {
+            setSelectedTransferForIssuance(null)
+            setTransferVoucherRequisition(null)
+          }
+        }}
+        requisition={transferVoucherRequisition || undefined}
+        chemical={selectedTransferForIssuance ? {
+          id: selectedTransferForIssuance.chemical_id,
+          name: selectedTransferForIssuance.chemical_name,
+          measurement_unit: selectedTransferForIssuance.unit,
+        } : null}
+        onIssuanceComplete={async () => {
+          if (!selectedTransferForIssuance) return
+
+          try {
+            await persistTransferMutation("issue", selectedTransferForIssuance.id)
+            toast.success("Transfer voucher saved", {
+              description: "The issuance has been recorded and is now visible in the issuance view.",
+            })
+
+            await Promise.all([loadTransferRequests(), loadPendingApprovals(), loadDistrictStocks()])
+          } catch (error: any) {
+            console.error("Error finalizing transfer issuance:", error)
+            toast.error("Voucher saved but transfer update failed", { description: error.message })
+          } finally {
+            setTransferIssueVoucherOpen(false)
+            setSelectedTransferForIssuance(null)
+            setTransferVoucherRequisition(null)
+          }
+        }}
+      />
 
       {/* Edit Transfer Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>

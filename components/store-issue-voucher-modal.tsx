@@ -178,8 +178,10 @@ export function StoreIssueVoucherModal({
         .eq('active', true)
         .order('name')
 
-      // Scope to region if regional user
-      if (currentUser?.region_id) {
+      // Scope to region only for non-HO users; HO/Nsawam store roles can issue across regions.
+      const normalizedRole = String(userRole || currentUser?.role_name || '').toLowerCase()
+      const isHeadOfficeStoreContext = normalizedRole.includes('head office') || normalizedRole.includes('nsawam') || normalizedRole.includes('central')
+      if (currentUser?.region_id && !isHeadOfficeStoreContext) {
         query = query.eq('region_id', currentUser.region_id)
       }
 

@@ -279,7 +279,10 @@ export async function POST(request: NextRequest) {
         issued_by: actorId,
         issued_at: now,
         updated_at: now,
-        reason: appendTransferWorkflowMarker(transfer.reason, 'ho-issued-to-region'),
+        reason: appendTransferWorkflowMarker(
+          appendTransferWorkflowMarker(transfer.reason, 'ho-issued-to-region'),
+          'voucher-saved'
+        ),
       })
 
       if (issueError) {

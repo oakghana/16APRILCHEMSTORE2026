@@ -10,6 +10,7 @@ import {
   mapTransferStatusForDatabase,
   normalizeTransferWorkflowStatus,
   shouldAllowHeadOfficeEscalation,
+  stripTransferWorkflowMarkers,
 } from '@/utils/transfer-stock-validation'
 
 describe('transfer stock escalation', () => {
@@ -101,6 +102,10 @@ describe('transfer stock escalation', () => {
 
     expect(normalizeTransferWorkflowStatus('approved', 8, issuedReason, null, null)).toBe('issued_to_region')
     expect(normalizeTransferWorkflowStatus('approved', 8, receivedReason, null, null)).toBe('received')
+  })
+
+  it('removes internal workflow markers from display text', () => {
+    expect(stripTransferWorkflowMarkers('Need stock urgently [ho-issued-to-region] [voucher-saved]')).toBe('Need stock urgently')
   })
 
   it('returns only approved HO-tracked transfers for executive follow-up', () => {
