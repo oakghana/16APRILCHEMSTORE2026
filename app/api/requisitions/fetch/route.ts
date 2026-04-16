@@ -273,6 +273,14 @@ export async function POST(req: NextRequest) {
           }
         }
 
+        const { data: existingTransfers } = locationIds.length > 0
+          ? await supabaseAdmin
+              .from('stock_transfer_requests')
+              .select('id, to_district_id, reason, status')
+              .in('to_district_id', locationIds)
+              .neq('status', 'rejected')
+          : { data: [] as any[] }
+
         const shortageEscalations = districtRequests
           .map((req: any) => {
             const stockSummary = buildApprovalStockSummary(
@@ -290,13 +298,23 @@ export async function POST(req: NextRequest) {
               })
             )
 
+            const requestTokens = [String(req.requisition_number || '').trim(), String(req.id || '').trim()]
+              .filter(Boolean)
+              .map((token) => token.toLowerCase())
+
+            const transferStarted = (existingTransfers || []).some((transfer: any) => {
+              const reason = String(transfer.reason || '').toLowerCase()
+              return Number(transfer.to_district_id) === Number(req.location_id) && requestTokens.some((token) => reason.includes(token))
+            })
+
             return {
               ...req,
               needs_inter_transfer: stockSummary.approvalBlocked,
               stock_block_reason: stockSummary.blockReason,
+              transfer_started: transferStarted,
             }
           })
-          .filter((req: any) => req.needs_inter_transfer)
+          .filter((req: any) => req.needs_inter_transfer && !req.transfer_started)
 
         requisitions = [...regionalRequests, ...shortageEscalations]
       }

@@ -112,6 +112,7 @@ export function StockTransfer() {
 
   const [transferForm, setTransferForm] = useState({
     from_district_id: user?.location_id?.toString() || "",
+    to_district_id: user?.location_id?.toString() || "",
     chemical_id: "",
     quantity: "",
     reason: "",
@@ -428,7 +429,7 @@ export function StockTransfer() {
         .insert({
           chemical_id: parseInt(transferForm.chemical_id),
           from_district_id: parseInt(transferForm.from_district_id),
-          to_district_id: parseInt(transferForm.from_district_id), // placeholder; RM will update
+          to_district_id: parseInt(transferForm.to_district_id || transferForm.from_district_id),
           quantity: parseInt(transferForm.quantity),
           reason: transferForm.reason,
           requested_by: user.id,
@@ -482,6 +483,7 @@ export function StockTransfer() {
       setCreateDialogOpen(false)
       setTransferForm({
         from_district_id: "",
+        to_district_id: "",
         chemical_id: "",
         quantity: "",
         reason: "",
@@ -508,9 +510,12 @@ export function StockTransfer() {
       return
     }
 
-    if (request.requested_by !== user?.id) {
+    const canEditOwnRequest = request.requested_by === user?.id
+    const canEditAsReviewer = canApprove
+
+    if (!canEditOwnRequest && !canEditAsReviewer) {
       toast.info("Cannot edit this request", {
-        description: "You can only edit requests you created yourself.",
+        description: "You can only edit your own request unless you are the reviewing approver.",
         duration: 4000,
       })
       return
@@ -518,7 +523,8 @@ export function StockTransfer() {
 
     setSelectedRequest(request)
     setTransferForm({
-      from_district_id: request.from_district_id.toString(),
+      from_district_id: request.from_district_id?.toString() || "",
+      to_district_id: request.to_district_id?.toString() || "",
       chemical_id: request.chemical_id.toString(),
       quantity: request.quantity.toString(),
       reason: request.reason,
@@ -544,12 +550,15 @@ export function StockTransfer() {
         return
       }
 
+      const updatedFromDistrictId = parseInt(transferForm.from_district_id || String(selectedRequest.from_district_id))
+      const updatedToDistrictId = parseInt(transferForm.to_district_id || String(selectedRequest.to_district_id || selectedRequest.from_district_id))
+
       // Check if source location has enough stock for the new quantity
       const { data: districtStock } = await supabase
         .from("chemical_stock")
         .select("current_stock")
         .eq("chemical_id", parseInt(transferForm.chemical_id))
-        .eq("location_id", selectedRequest.from_district_id)
+        .eq("location_id", updatedFromDistrictId)
         .single()
 
       if (!districtStock || districtStock.current_stock < newQuantity) {
@@ -563,6 +572,8 @@ export function StockTransfer() {
         .from("stock_transfer_requests")
         .update({
           chemical_id: parseInt(transferForm.chemical_id),
+          from_district_id: updatedFromDistrictId,
+          to_district_id: updatedToDistrictId,
           quantity: newQuantity,
           reason: transferForm.reason,
           updated_at: new Date().toISOString(),
@@ -574,8 +585,8 @@ export function StockTransfer() {
       toast.success("Transfer request updated successfully")
       setEditDialogOpen(false)
       setSelectedRequest(null)
-      setTransferForm({ from_district_id: "", chemical_id: "", quantity: "", reason: "" })
-      await loadTransferRequests()
+      setTransferForm({ from_district_id: "", to_district_id: "", chemical_id: "", quantity: "", reason: "" })
+      await Promise.all([loadTransferRequests(), loadPendingApprovals()])
     } catch (error: any) {
       console.error("[v0] Error updating transfer:", error.message)
       toast.error(error.message || "Failed to update transfer request")
@@ -1377,8 +1388,12 @@ export function StockTransfer() {
                               {request.quantity} {request.unit}
                             </div>
                             <div>
+                              <span className="font-medium">From:</span>{" "}
+                              {request.from_district_name || "Pending source selection"}
+                            </div>
+                            <div>
                               <span className="font-medium">To:</span>{" "}
-                              {request.to_district_name}
+                              {request.to_district_name || "Pending destination selection"}
                             </div>
                             <div>
                               <span className="font-medium">Requested By:</span>{" "}
@@ -1397,6 +1412,16 @@ export function StockTransfer() {
                           )}
                         </div>
                         <div className="flex gap-2 ml-4">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                            onClick={() => handleEditTransfer(request)}
+                            disabled={loading}
+                          >
+                            <Edit2 className="h-4 w-4 mr-1" />
+                            Edit
+                          </Button>
                           <Button
                             size="sm"
                             onClick={() => {
@@ -1447,10 +1472,48 @@ export function StockTransfer() {
           <DialogHeader>
             <DialogTitle>Edit Transfer Request</DialogTitle>
             <DialogDescription>
-              Update your transfer request details. Only pending requests can be edited.
+              Review and amend the transfer details before approval. Only pending requests can be edited.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {canApprove && (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-from-district">Source District *</Label>
+                  <Select value={transferForm.from_district_id} onValueChange={(value) =>
+                    setTransferForm({ ...transferForm, from_district_id: value })
+                  }>
+                    <SelectTrigger id="edit-from-district">
+                      <SelectValue placeholder="Select source district" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {districts.map((district) => (
+                        <SelectItem key={district.id} value={district.id.toString()}>
+                          {district.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-to-district">Destination District *</Label>
+                  <Select value={transferForm.to_district_id} onValueChange={(value) =>
+                    setTransferForm({ ...transferForm, to_district_id: value })
+                  }>
+                    <SelectTrigger id="edit-to-district">
+                      <SelectValue placeholder="Select destination district" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {districts.map((district) => (
+                        <SelectItem key={district.id} value={district.id.toString()}>
+                          {district.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
             <div className="space-y-2">
               <Label htmlFor="edit-chemical">Chemical *</Label>
               <Select value={transferForm.chemical_id} onValueChange={(value) =>
@@ -1494,7 +1557,7 @@ export function StockTransfer() {
             <Button variant="outline" onClick={() => {
               setEditDialogOpen(false)
               setSelectedRequest(null)
-              setTransferForm({ from_district_id: "", chemical_id: "", quantity: "", reason: "" })
+              setTransferForm({ from_district_id: "", to_district_id: "", chemical_id: "", quantity: "", reason: "" })
             }}>
               Cancel
             </Button>

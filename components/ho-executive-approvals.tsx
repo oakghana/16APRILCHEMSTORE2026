@@ -828,6 +828,9 @@ export function HOExecutiveApprovals() {
         window.dispatchEvent(new Event("qcc-open-transfer-approvals"))
       }
 
+      setDirectRequisitions((prev) => prev.filter((row: any) => Number(row.id) !== Number(request?.id)))
+      setWorkflowRequests((prev) => prev.filter((row: any) => Number((row as any)?.request_details?.requisition_id || row.id) !== Number(request?.id)))
+
       if (createdCount === 0) {
         showModernToast('warning', 'Transfer already started', 'A pending inter-transfer request already exists for this requisition.')
       } else {
@@ -1478,6 +1481,7 @@ export function HOExecutiveApprovals() {
                         const districtApprovalDone = districtOfficerDone || zonalOfficerDone || regionalManagerDone
                         const districtIssuanceDone = String((req as any).status || '').toLowerCase() === 'issued' || String((req as any).status || '').toLowerCase() === 'inactive'
                         const needsInterTransfer = !!(req as any).needs_inter_transfer
+                        const transferStarted = !!(req as any).transfer_started
                         
                         const restockRMDone = isRestockRequest && req.regional_status === "approved"
                         const restockHODone = isRestockRequest && req.ho_status === "approved"
@@ -1536,7 +1540,9 @@ export function HOExecutiveApprovals() {
                                 <>
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtApprovalDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO/ZO</span>
                                   {needsInterTransfer && !districtApprovalDone && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-blue-50 text-blue-700 border-blue-200">Transfer</span>
+                                    <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${transferStarted ? "bg-slate-100 text-slate-600 border-slate-200" : "bg-blue-50 text-blue-700 border-blue-200"}`}>
+                                      {transferStarted ? "Transfer Started" : "Transfer"}
+                                    </span>
                                   )}
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtIssuanceDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Issue</span>
                                 </>
@@ -1580,10 +1586,10 @@ export function HOExecutiveApprovals() {
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  className="text-blue-600 border-blue-200 hover:bg-blue-50"
-                                  title="Start inter-transfer for this shortage"
+                                  className={transferStarted ? "text-slate-500 border-slate-200 bg-slate-50" : "text-blue-600 border-blue-200 hover:bg-blue-50"}
+                                  title={transferStarted ? "Inter-transfer already started for this requisition" : "Start inter-transfer for this shortage"}
                                   onClick={() => void handleStartInterTransfer(req)}
-                                  disabled={isProcessing}
+                                  disabled={isProcessing || transferStarted}
                                 >
                                   <ArrowRightLeft className="h-4 w-4" />
                                 </Button>
