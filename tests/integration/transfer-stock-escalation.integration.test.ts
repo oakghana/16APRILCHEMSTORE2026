@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assertTransferPersistence,
   buildRegionalManagerEscalationNote,
+  getExecutiveTransferTrackingRequests,
   getRegionalChemicalStockTotal,
   isMissingColumnError,
   mapTransferStatusForDatabase,
@@ -89,5 +90,20 @@ describe('transfer stock escalation', () => {
     expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', null, null)).toBe('ho_approved')
     expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', 5, null)).toBe('issued_to_region')
     expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', 5, 9)).toBe('received')
+  })
+
+  it('returns only approved HO-tracked transfers for executive follow-up', () => {
+    const requests = [
+      { id: 1, status: 'pending_ho_approval' },
+      { id: 2, status: 'ho_approved' },
+      { id: 3, status: 'issued_to_region' },
+      { id: 4, status: 'received' },
+    ]
+
+    expect(getExecutiveTransferTrackingRequests(requests)).toEqual([
+      { id: 2, status: 'ho_approved' },
+      { id: 3, status: 'issued_to_region' },
+      { id: 4, status: 'received' },
+    ])
   })
 })

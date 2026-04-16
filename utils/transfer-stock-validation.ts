@@ -30,6 +30,10 @@ export function usesHeadOfficeTransferEscalation(reason?: string | null): boolea
   return normalizedReason.includes('rm remarks to ho executive') || normalizedReason.includes('inter-transfer support')
 }
 
+export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
+  return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
+}
+
 export function mapTransferStatusForDatabase(status: string): string {
   switch (status) {
     case 'pending_ho_approval':

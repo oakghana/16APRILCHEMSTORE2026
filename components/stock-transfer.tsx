@@ -47,7 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
-import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
+import { buildRegionalManagerEscalationNote, getExecutiveTransferTrackingRequests, getRegionalChemicalStockTotal, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -81,8 +81,8 @@ interface DistrictStock {
 
 export function StockTransfer() {
   const { user } = useAuth()
+  const isExecutiveInit = user?.user_roles?.name === "Head Office Executive"
   const isHOViewOnlyInit =
-    user?.user_roles?.name === "Head Office Executive" ||
     user?.user_roles?.name === "Head Office Central Stores Keeper" ||
     user?.user_roles?.name === "Head Office Account Head"
   // District Officer and Zonal Officer submit transfers but do NOT approve them —
@@ -92,7 +92,8 @@ export function StockTransfer() {
   const isAdminInit = user?.user_roles?.name === "Admin"
   const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
-    isHOViewOnlyInit ? "all-transfers"
+    isExecutiveInit ? "approve"
+      : isHOViewOnlyInit ? "all-transfers"
       : "create"
   )
   const [loading, setLoading] = useState(false)
@@ -129,7 +130,7 @@ export function StockTransfer() {
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const canIssueFromHO = isHOCentralKeeper || isAdmin
-  const canViewAllTransfers = isRegionalStoreKeeper || isHOCentralKeeper || isHOAccountHead || isAdmin || isZonalOfficer
+  const canViewAllTransfers = isRegionalStoreKeeper || isHOCentralKeeper || isHOAccountHead || isHOExecutive || isAdmin || isZonalOfficer
   // HO Account Head is view-only; HO Central Stores Keeper issues after HO Executive approval
   const isHOViewOnly = isHOAccountHead
   // Approval chain for stock transfers: Regional Manager → HO Executive → HO Central Stores Keeper → Regional Store Keeper
@@ -1180,6 +1181,11 @@ export function StockTransfer() {
     [transferRequests]
   )
 
+  const executiveTrackingRequests = useMemo(
+    () => getExecutiveTransferTrackingRequests(transferRequests),
+    [transferRequests]
+  )
+
   // Check access permissions
   const hasAccess = Boolean(
     isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer ||
@@ -1429,6 +1435,17 @@ export function StockTransfer() {
                 <TabsTrigger value="all-transfers">
                   <ArrowRightLeft className="h-4 w-4 mr-2" />
                   All Transfers
+                </TabsTrigger>
+              )}
+              {(isHOExecutive || isAdmin) && (
+                <TabsTrigger value="executive-tracking" className="relative">
+                  <CheckCircle2 className="h-4 w-4 mr-2" />
+                  Authorized Tracking
+                  {executiveTrackingRequests.length > 0 && (
+                    <span className="absolute -top-1 -right-1 h-5 min-w-5 rounded-full bg-violet-600 px-1 text-white text-[10px] flex items-center justify-center">
+                      {executiveTrackingRequests.length}
+                    </span>
+                  )}
                 </TabsTrigger>
               )}
               {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
@@ -1785,6 +1802,66 @@ export function StockTransfer() {
                     </CardContent>
                   </Card>
                 ))
+              )}
+            </ScrollArea>
+          </TabsContent>
+        )}
+
+        {(isHOExecutive || isAdmin) && (
+          <TabsContent value="executive-tracking" className="mt-4">
+            <ScrollArea className="h-[500px]">
+              {executiveTrackingRequests.length === 0 ? (
+                <Card>
+                  <CardContent className="p-8 text-center">
+                    <CheckCircle2 className="h-12 w-12 mx-auto text-violet-500 mb-4" />
+                    <p className="text-muted-foreground">No authorized regional transfers to track</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="space-y-3">
+                  {executiveTrackingRequests.map((request) => {
+                    const statusNote =
+                      request.status === "ho_approved"
+                        ? "Approved by Head Office Executive and waiting for Head Office Central Stores Keeper issuance."
+                        : request.status === "issued_to_region"
+                        ? "Issued to the receiving region and awaiting final receipt confirmation."
+                        : "Successfully received by the destination region."
+
+                    return (
+                      <Card key={request.id} className="border-violet-200">
+                        <CardContent className="p-4">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-2">
+                                <Package className="h-4 w-4 text-primary" />
+                                <span className="font-semibold">{request.chemical_name}</span>
+                                {getStatusBadge(request.status)}
+                              </div>
+                              <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-muted-foreground">
+                                <div><span className="font-medium">Qty:</span> {request.quantity} {request.unit}</div>
+                                <div><span className="font-medium">From:</span> {request.from_district_name || "Pending source selection"}</div>
+                                <div><span className="font-medium">To:</span> {request.to_district_name || "Pending destination selection"}</div>
+                                <div><span className="font-medium">Requested By:</span> {request.requested_by_name}</div>
+                                <div><span className="font-medium">Created:</span> {formatDateToDDMMYYYY(request.created_at)}</div>
+                                {request.approved_at && (
+                                  <div><span className="font-medium">Approved:</span> {formatDateToDDMMYYYY(request.approved_at)}</div>
+                                )}
+                              </div>
+                              {request.reason && (
+                                <div className="mt-2 text-sm">
+                                  <span className="font-medium text-muted-foreground">Reason:</span> {request.reason}
+                                </div>
+                              )}
+                              <div className="mt-3 rounded border border-violet-200 bg-violet-50 p-3 text-xs text-violet-800">
+                                {statusNote}
+                              </div>
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    )
+                  })}
+                </div>
               )}
             </ScrollArea>
           </TabsContent>
