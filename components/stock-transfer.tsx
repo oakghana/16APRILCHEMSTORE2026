@@ -47,7 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
-import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
+import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -279,30 +279,38 @@ export function StockTransfer() {
     try {
       const supabase = createClient()
 
-      // Load transfer requests created by current user or in their region
-      let query = supabase
-        .from("stock_transfer_requests")
-        .select("*")
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
+      const buildTransferQuery = (includeSoftDeleteFilter = true) => {
+        let query = supabase
+          .from("stock_transfer_requests")
+          .select("*")
 
-      if (isHOViewOnly || isHOCentralKeeper || isAdmin || isHOExecutive) {
-        // HO roles and Admin see all transfers
-      } else if (isZonalOfficer) {
-        // Zonal Officer sees transfers within their zone
-        // TODO: Filter by zone_id when available on user
-        query = query.eq("requested_by", user.id)
-      } else if (isRegionalManager) {
-        // Regional Manager sees transfers they created and any requests they have already escalated to Head Office
-        query = query.or(`requested_by.eq.${user.id},approved_by.eq.${user.id}`)
-      } else if (isRegionalStoreKeeper) {
-        // Regional Store Keeper needs visibility of requests issued into their region
-      } else if (isDistrictOfficer) {
-        // District Officer sees transfers involving their district
-        query = query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
+        if (includeSoftDeleteFilter) {
+          query = query.is("deleted_at", null)
+        }
+
+        query = query.order("created_at", { ascending: false })
+
+        if (isHOViewOnly || isHOCentralKeeper || isAdmin || isHOExecutive) {
+          return query
+        }
+        if (isZonalOfficer) {
+          return query.eq("requested_by", user.id)
+        }
+        if (isRegionalManager) {
+          return query.or(`requested_by.eq.${user.id},approved_by.eq.${user.id},status.eq.pending`)
+        }
+        if (isDistrictOfficer) {
+          return query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
+        }
+
+        return query
       }
 
-      const { data, error } = await query
+      let { data, error } = await buildTransferQuery(true)
+
+      if (error && isMissingColumnError(error, "deleted_at")) {
+        ;({ data, error } = await buildTransferQuery(false))
+      }
 
       if (error) throw error
 
@@ -367,22 +375,32 @@ export function StockTransfer() {
 
       // Regional Manager sees pending transfers in their region; HO Executive/Admin see all.
       // Any approver is excluded from approving their own submissions.
-      let pendingQuery = supabase
-        .from("stock_transfer_requests")
-        .select("*")
-        .is("deleted_at", null)
-        .neq("requested_by", user.id) // never approve your own request
-        .order("created_at", { ascending: false })
+      const buildPendingQuery = (includeSoftDeleteFilter = true) => {
+        let pendingQuery = supabase
+          .from("stock_transfer_requests")
+          .select("*")
+          .neq("requested_by", user.id) // never approve your own request
 
-      if (isHOExecutive) {
-        pendingQuery = pendingQuery.in("status", ["pending", "pending_ho_approval"])
-      } else if (isRegionalManager && !isHOApprover) {
-        pendingQuery = pendingQuery.eq("status", "pending")
-      } else {
-        pendingQuery = pendingQuery.in("status", ["pending", "pending_ho_approval"])
+        if (includeSoftDeleteFilter) {
+          pendingQuery = pendingQuery.is("deleted_at", null)
+        }
+
+        pendingQuery = pendingQuery.order("created_at", { ascending: false })
+
+        if (isHOExecutive) {
+          return pendingQuery.in("status", ["pending", "pending_ho_approval"])
+        }
+        if (isRegionalManager && !isHOApprover) {
+          return pendingQuery.eq("status", "pending")
+        }
+        return pendingQuery.in("status", ["pending", "pending_ho_approval"])
       }
 
-      const { data, error } = await pendingQuery
+      let { data, error } = await buildPendingQuery(true)
+
+      if (error && isMissingColumnError(error, "deleted_at")) {
+        ;({ data, error } = await buildPendingQuery(false))
+      }
 
       if (error) throw error
 

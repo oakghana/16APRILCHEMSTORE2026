@@ -14,6 +14,17 @@ export function assertTransferPersistence<T extends { id?: number | string }>(
   return row
 }
 
+export function isMissingColumnError(error: unknown, columnName: string): boolean {
+  const message = String((error as { message?: string; code?: string } | null)?.message || error || '').toLowerCase()
+  const code = String((error as { code?: string } | null)?.code || '').toLowerCase()
+  const normalizedColumn = columnName.toLowerCase()
+
+  return (
+    (message.includes(normalizedColumn) && message.includes('does not exist')) ||
+    (code === '42703' && message.includes(normalizedColumn))
+  )
+}
+
 export function normalizeTransferWorkflowStatus(
   status: string,
   approvedBy?: number | null

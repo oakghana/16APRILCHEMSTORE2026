@@ -3,6 +3,7 @@ import {
   assertTransferPersistence,
   buildRegionalManagerEscalationNote,
   getRegionalChemicalStockTotal,
+  isMissingColumnError,
   normalizeTransferWorkflowStatus,
   shouldAllowHeadOfficeEscalation,
 } from '@/utils/transfer-stock-validation'
@@ -70,5 +71,10 @@ describe('transfer stock escalation', () => {
   it('returns the updated row when persistence succeeds', () => {
     const persisted = { id: 13, status: 'pending_ho_approval' }
     expect(assertTransferPersistence(persisted, 'approval')).toEqual(persisted)
+  })
+
+  it('detects missing soft-delete columns and allows a fallback query', () => {
+    expect(isMissingColumnError({ message: 'column stock_transfer_requests.deleted_at does not exist' }, 'deleted_at')).toBe(true)
+    expect(isMissingColumnError({ message: 'some other error' }, 'deleted_at')).toBe(false)
   })
 })

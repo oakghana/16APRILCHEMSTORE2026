@@ -9,7 +9,7 @@ import {
   isRegionalStoreKeeperRole,
   isZonalRole,
 } from '@/lib/role-utils'
-import { assertTransferPersistence } from '@/utils/transfer-stock-validation'
+import { assertTransferPersistence, isMissingColumnError } from '@/utils/transfer-stock-validation'
 
 function getSupabaseAdmin() {
   return createClient(
@@ -303,6 +303,19 @@ export async function POST(request: NextRequest) {
         .eq('id', transferId)
         .select('*')
         .maybeSingle()
+
+      if (deleteError && isMissingColumnError(deleteError, 'deleted_at')) {
+        const { error: hardDeleteError } = await supabase
+          .from('stock_transfer_requests')
+          .delete()
+          .eq('id', transferId)
+
+        if (hardDeleteError) {
+          return NextResponse.json({ error: hardDeleteError.message }, { status: 400 })
+        }
+
+        return NextResponse.json({ success: true, transfer: { ...transfer, id: transferId, deleted_at: now } })
+      }
 
       if (deleteError) {
         return NextResponse.json({ error: deleteError.message }, { status: 400 })
