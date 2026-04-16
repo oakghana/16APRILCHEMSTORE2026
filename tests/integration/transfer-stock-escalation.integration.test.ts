@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from '@/utils/transfer-stock-validation'
+
+describe('transfer stock escalation', () => {
+  it('allows regional manager escalation when no district in the region has stock', () => {
+    const districtStocks = [
+      { chemical_id: 1, current_stock: 0 },
+      { chemical_id: 1, current_stock: 0 },
+    ]
+
+    const result = shouldAllowHeadOfficeEscalation({
+      userRole: 'Regional Manager',
+      chemicalId: 1,
+      requestedQuantity: 5,
+      sourceDistrictStock: 0,
+      districtStocks,
+    })
+
+    expect(getRegionalChemicalStockTotal(districtStocks, 1)).toBe(0)
+    expect(result.allowUpdate).toBe(true)
+    expect(result.escalatesToHeadOffice).toBe(true)
+    expect(result.reason).toBe('regional_stock_empty')
+  })
+
+  it('blocks escalation when another district in the region still has stock', () => {
+    const districtStocks = [
+      { chemical_id: 1, current_stock: 0 },
+      { chemical_id: 1, current_stock: 12 },
+    ]
+
+    const result = shouldAllowHeadOfficeEscalation({
+      userRole: 'Regional Manager',
+      chemicalId: 1,
+      requestedQuantity: 5,
+      sourceDistrictStock: 0,
+      districtStocks,
+    })
+
+    expect(result.allowUpdate).toBe(false)
+    expect(result.escalatesToHeadOffice).toBe(false)
+    expect(result.reason).toBe('source_stock_insufficient')
+  })
+})

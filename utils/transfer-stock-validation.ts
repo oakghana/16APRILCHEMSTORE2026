@@ -1,0 +1,63 @@
+export interface TransferStockSnapshot {
+  chemical_id: number
+  current_stock: number
+}
+
+export function getRegionalChemicalStockTotal(
+  districtStocks: TransferStockSnapshot[],
+  chemicalId: number
+): number {
+  return districtStocks
+    .filter((stock) => stock.chemical_id === chemicalId)
+    .reduce((sum, stock) => sum + (Number(stock.current_stock) || 0), 0)
+}
+
+export function shouldAllowHeadOfficeEscalation({
+  userRole,
+  chemicalId,
+  requestedQuantity,
+  sourceDistrictStock,
+  districtStocks,
+}: {
+  userRole: string
+  chemicalId: number
+  requestedQuantity: number
+  sourceDistrictStock: number
+  districtStocks: TransferStockSnapshot[]
+}) {
+  const regionalStockTotal = getRegionalChemicalStockTotal(districtStocks, chemicalId)
+
+  if (requestedQuantity <= 0) {
+    return {
+      allowUpdate: false,
+      escalatesToHeadOffice: false,
+      regionalStockTotal,
+      reason: 'invalid_quantity' as const,
+    }
+  }
+
+  if (sourceDistrictStock >= requestedQuantity) {
+    return {
+      allowUpdate: true,
+      escalatesToHeadOffice: false,
+      regionalStockTotal,
+      reason: 'source_stock_available' as const,
+    }
+  }
+
+  if (userRole === 'Regional Manager' && regionalStockTotal <= 0) {
+    return {
+      allowUpdate: true,
+      escalatesToHeadOffice: true,
+      regionalStockTotal,
+      reason: 'regional_stock_empty' as const,
+    }
+  }
+
+  return {
+    allowUpdate: false,
+    escalatesToHeadOffice: false,
+    regionalStockTotal,
+    reason: 'source_stock_insufficient' as const,
+  }
+}

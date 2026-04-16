@@ -47,6 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
+import { getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -59,7 +60,7 @@ interface TransferRequest {
   quantity: number
   unit: string
   reason: string
-  status: "pending" | "approved" | "rejected"
+  status: "pending" | "pending_ho_approval" | "ho_approved" | "issued_to_region" | "approved" | "rejected" | "received"
   requested_by: number
   requested_by_name: string
   approved_by: number | null
@@ -127,9 +128,11 @@ export function StockTransfer() {
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
   const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
-  // HO Central SK and HO Account Head are view-only (cannot approve/reject)
-  const isHOViewOnly = isHOCentralKeeper || isHOAccountHead
-  // Approval chain for stock transfers: Regional Manager → HO Executive
+  const canIssueFromHO = isHOCentralKeeper || isAdmin
+  const canViewAllTransfers = isRegionalStoreKeeper || isHOCentralKeeper || isHOAccountHead || isAdmin || isZonalOfficer
+  // HO Account Head is view-only; HO Central Stores Keeper issues after HO Executive approval
+  const isHOViewOnly = isHOAccountHead
+  // Approval chain for stock transfers: Regional Manager → HO Executive → HO Central Stores Keeper → Regional Store Keeper
   // District Officer and Zonal Officer only initiate — they cannot approve transfers
   const canApprove = isRegionalManager || isHOExecutive || isAdmin
   // Regional Manager, District Officer, Zonal Officer, and Store Keepers can initiate transfer requests
@@ -282,15 +285,17 @@ export function StockTransfer() {
         .select("*")
         .order("created_at", { ascending: false })
 
-      if (isHOViewOnly || isAdmin || isHOExecutive) {
+      if (isHOViewOnly || isHOCentralKeeper || isAdmin || isHOExecutive) {
         // HO roles and Admin see all transfers
       } else if (isZonalOfficer) {
         // Zonal Officer sees transfers within their zone
         // TODO: Filter by zone_id when available on user
         query = query.eq("requested_by", user.id)
-      } else if (isRegionalStoreKeeper || isRegionalManager) {
-        // Regional roles see transfers in their region
+      } else if (isRegionalManager) {
+        // Regional Manager sees transfers they created; approvals are loaded separately
         query = query.eq("requested_by", user.id)
+      } else if (isRegionalStoreKeeper) {
+        // Regional Store Keeper needs visibility of requests issued into their region
       } else if (isDistrictOfficer) {
         // District Officer sees transfers involving their district
         query = query.or(`from_district_id.eq.${user.location_id},to_district_id.eq.${user.location_id}`)
@@ -332,6 +337,21 @@ export function StockTransfer() {
         approved_at: req.approved_at,
       }))
 
+      if (isRegionalStoreKeeper && user.region_id) {
+        const regionLocationIds = new Set(
+          (locationsRes.data || [])
+            .filter((location: any) => location.region_id === user.region_id)
+            .map((location: any) => location.id)
+        )
+
+        setTransferRequests(
+          enrichedRequests.filter(
+            (request) => regionLocationIds.has(request.from_district_id) || regionLocationIds.has(request.to_district_id)
+          )
+        )
+        return
+      }
+
       setTransferRequests(enrichedRequests)
     } catch (error: any) {
       console.error("Error loading transfer requests:", error)
@@ -349,14 +369,15 @@ export function StockTransfer() {
       let pendingQuery = supabase
         .from("stock_transfer_requests")
         .select("*")
-        .eq("status", "pending")
         .neq("requested_by", user.id) // never approve your own request
         .order("created_at", { ascending: false })
 
-      // Regional Manager: only transfers from districts in their region
-      if (isRegionalManager && !isHOApprover && user.region_id) {
-        // Filter via from_district_id joined to region — approximate by checking location region
-        // Supabase doesn't support JOINs in .select() filters directly, so we load all and filter
+      if (isHOExecutive) {
+        pendingQuery = pendingQuery.eq("status", "pending_ho_approval")
+      } else if (isRegionalManager && !isHOApprover) {
+        pendingQuery = pendingQuery.eq("status", "pending")
+      } else {
+        pendingQuery = pendingQuery.in("status", ["pending", "pending_ho_approval"])
       }
 
       const { data, error } = await pendingQuery
@@ -553,19 +574,27 @@ export function StockTransfer() {
       const updatedFromDistrictId = parseInt(transferForm.from_district_id || String(selectedRequest.from_district_id))
       const updatedToDistrictId = parseInt(transferForm.to_district_id || String(selectedRequest.to_district_id || selectedRequest.from_district_id))
 
-      // Check if source location has enough stock for the new quantity
-      const { data: districtStock } = await supabase
-        .from("chemical_stock")
-        .select("current_stock")
-        .eq("chemical_id", parseInt(transferForm.chemical_id))
-        .eq("location_id", updatedFromDistrictId)
-        .single()
+      const sourceDistrictStock = districtStocks.find(
+        (stock) => stock.location_id === updatedFromDistrictId && stock.chemical_id === parseInt(transferForm.chemical_id)
+      )?.current_stock || 0
 
-      if (!districtStock || districtStock.current_stock < newQuantity) {
+      const escalationDecision = shouldAllowHeadOfficeEscalation({
+        userRole: user.user_roles?.name || "",
+        chemicalId: parseInt(transferForm.chemical_id),
+        requestedQuantity: newQuantity,
+        sourceDistrictStock,
+        districtStocks,
+      })
+
+      if (!escalationDecision.allowUpdate) {
         toast.error(
-          `Insufficient stock. Available: ${districtStock?.current_stock || 0} units`
+          `Insufficient stock in the selected source district. Available: ${sourceDistrictStock} units.`
         )
         return
+      }
+
+      if (escalationDecision.escalatesToHeadOffice) {
+        toast.info("No district in this region has stock for this chemical. The request can be forwarded to Head Office Executive for a final decision.")
       }
 
       const { error } = await supabase
@@ -643,6 +672,118 @@ export function StockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
+      const sourceDistrictStock = districtStocks.find(
+        (stock) => stock.location_id === selectedRequest.from_district_id && stock.chemical_id === selectedRequest.chemical_id
+      )?.current_stock || 0
+
+      const escalationDecision = shouldAllowHeadOfficeEscalation({
+        userRole: user.user_roles?.name || "",
+        chemicalId: selectedRequest.chemical_id,
+        requestedQuantity: selectedRequest.quantity,
+        sourceDistrictStock,
+        districtStocks,
+      })
+
+      if (isRegionalManager && escalationDecision.escalatesToHeadOffice) {
+        const { error: forwardError } = await supabase
+          .from("stock_transfer_requests")
+          .update({
+            status: "pending_ho_approval",
+            approved_by: user.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", selectedRequest.id)
+
+        if (forwardError) throw forwardError
+
+        const { data: hoRole } = await supabase
+          .from("user_roles")
+          .select("id")
+          .ilike("name", "%Head Office Executive%")
+          .maybeSingle()
+
+        if (hoRole?.id) {
+          const { data: hoExecutives } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("role_id", hoRole.id)
+
+          for (const executive of hoExecutives || []) {
+            await supabase.from("authorization_notifications").insert({
+              user_id: executive.id,
+              type: "transfer_request",
+              title: "Regional shortage needs Head Office approval",
+              description: `${selectedRequest.requested_by_name} requested ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. No district stock is available in the region, so your decision is required.`,
+              read: false,
+              related_request_id: selectedRequest.id,
+            })
+          }
+        }
+
+        toast.success("Forwarded to Head Office Executive", {
+          description: "Regional stock is empty, so Head Office will decide the source of supply.",
+        })
+
+        setApproveDialogOpen(false)
+        setSelectedRequest(null)
+        loadPendingApprovals()
+        loadTransferRequests()
+        return
+      }
+
+      if (isHOExecutive && selectedRequest.status === "pending_ho_approval") {
+        const { error: hoApprovalError } = await supabase
+          .from("stock_transfer_requests")
+          .update({
+            status: "ho_approved",
+            approved_by: user.id,
+            approved_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", selectedRequest.id)
+
+        if (hoApprovalError) throw hoApprovalError
+
+        const { data: hoStoreRole } = await supabase
+          .from("user_roles")
+          .select("id")
+          .ilike("name", "%Head Office Central Stores Keeper%")
+          .maybeSingle()
+
+        if (hoStoreRole?.id) {
+          const { data: hoStoreKeepers } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("role_id", hoStoreRole.id)
+
+          for (const keeper of hoStoreKeepers || []) {
+            await supabase.from("authorization_notifications").insert({
+              user_id: keeper.id,
+              type: "transfer_issue",
+              title: "Approved transfer ready for issuance",
+              description: `${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name} has been approved by Head Office Executive. Please issue it to the receiving region's Regional Store Keeper.`,
+              read: false,
+              related_request_id: selectedRequest.id,
+            })
+          }
+        }
+
+        toast.success("Approved and sent for HO issuance", {
+          description: "Head Office Central Stores Keeper will now issue the approved quantity to the receiving region's Regional Store Keeper.",
+        })
+
+        setApproveDialogOpen(false)
+        setSelectedRequest(null)
+        loadPendingApprovals()
+        loadTransferRequests()
+        return
+      }
+
+      if (isRegionalManager && !escalationDecision.allowUpdate) {
+        toast.error(`Insufficient stock. Available: ${sourceDistrictStock} ${selectedRequest.unit}`)
+        return
+      }
+
       // Update transfer request status
       const { error: updateError } = await supabase
         .from("stock_transfer_requests")
@@ -719,6 +860,71 @@ export function StockTransfer() {
     } catch (error: any) {
       console.error("Error approving transfer:", error)
       toast.error("Failed to approve transfer", { description: error.message })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleIssueToRegionalStoreKeeper = async (request: TransferRequest) => {
+    if (!user) return
+
+    try {
+      setLoading(true)
+      const supabase = createClient()
+
+      const { data: destinationDistrict } = await supabase
+        .from("qcc_locations")
+        .select("region_id, name")
+        .eq("id", request.to_district_id)
+        .maybeSingle()
+
+      const { error } = await supabase
+        .from("stock_transfer_requests")
+        .update({
+          status: "issued_to_region",
+          issued_by: user.id,
+          issued_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", request.id)
+
+      if (error) throw error
+
+      if (destinationDistrict?.region_id) {
+        const { data: regionalStoreRole } = await supabase
+          .from("user_roles")
+          .select("id")
+          .ilike("name", "%Regional Store Keeper%")
+          .maybeSingle()
+
+        if (regionalStoreRole?.id) {
+          const { data: regionalStoreKeepers } = await supabase
+            .from("qcc_users")
+            .select("id")
+            .eq("role_id", regionalStoreRole.id)
+            .eq("region_id", destinationDistrict.region_id)
+
+          for (const keeper of regionalStoreKeepers || []) {
+            await supabase.from("authorization_notifications").insert({
+              user_id: keeper.id,
+              type: "transfer_issue",
+              title: "Head Office has issued stock to your region",
+              description: `${request.quantity} ${request.unit} of ${request.chemical_name} has been issued for your region. Please continue the regional handling process.`,
+              read: false,
+              related_request_id: request.id,
+            })
+          }
+        }
+      }
+
+      toast.success("Issued to Regional Store Keeper", {
+        description: "The approved quantity has been released for the receiving region.",
+      })
+
+      await Promise.all([loadTransferRequests(), loadPendingApprovals()])
+    } catch (error: any) {
+      console.error("Error issuing transfer to region:", error)
+      toast.error("Failed to issue transfer", { description: error.message })
     } finally {
       setLoading(false)
     }
@@ -851,6 +1057,27 @@ export function StockTransfer() {
             Pending Approval
           </Badge>
         )
+      case "pending_ho_approval":
+        return (
+          <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200">
+            <Send className="h-3 w-3 mr-1" />
+            Awaiting HO Approval
+          </Badge>
+        )
+      case "ho_approved":
+        return (
+          <Badge variant="outline" className="bg-violet-50 text-violet-700 border-violet-200">
+            <CheckCircle2 className="h-3 w-3 mr-1" />
+            Awaiting HO Issue
+          </Badge>
+        )
+      case "issued_to_region":
+        return (
+          <Badge variant="outline" className="bg-cyan-50 text-cyan-700 border-cyan-200">
+            <Send className="h-3 w-3 mr-1" />
+            Issued to Region
+          </Badge>
+        )
       case "approved":
         return (
           <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
@@ -876,6 +1103,15 @@ export function StockTransfer() {
            s.chemical_id === parseInt(transferForm.chemical_id)
     )[0]?.current_stock || 0
   }, [districtStocks, transferForm.from_district_id, transferForm.chemical_id])
+
+  const sourceStockOptions = useMemo(() => {
+    const selectedChemicalId = parseInt(transferForm.chemical_id)
+    if (!selectedChemicalId) return [] as DistrictStock[]
+
+    return districtStocks
+      .filter((stock) => stock.chemical_id === selectedChemicalId)
+      .sort((a, b) => b.current_stock - a.current_stock)
+  }, [districtStocks, transferForm.chemical_id])
 
   // Check access permissions
   const hasAccess = Boolean(
@@ -920,9 +1156,11 @@ export function StockTransfer() {
               <h2 className="text-2xl font-bold">Stock Transfers</h2>
               <p className="text-muted-foreground">
                 {isRegionalStoreKeeper
-                  ? "Transfer chemicals between districts in your region"
+                  ? "Track transfers affecting your region and receive Head Office-issued stock"
+                  : canIssueFromHO
+                  ? "Issue Head Office-approved quantities to the receiving region's Regional Store Keeper"
                   : isHOViewOnly
-                  ? "View all inter-regional and district transfer requests (read only)"
+                  ? "View all inter-regional and district transfer requests"
                   : canApprove
                   ? "Approve or reject transfer requests for your district"
                   : "View transfer requests"}
@@ -1120,7 +1358,7 @@ export function StockTransfer() {
                   )}
                 </TabsTrigger>
               )}
-              {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+              {canViewAllTransfers && (
                 <TabsTrigger value="all-transfers">
                   <ArrowRightLeft className="h-4 w-4 mr-2" />
                   All Transfers
@@ -1134,7 +1372,7 @@ export function StockTransfer() {
               )}
             </TabsList>
 
-            {(isHOViewOnly || isAdmin || isZonalOfficer) && (
+            {canViewAllTransfers && (
               <TabsContent value="all-transfers" className="mt-4">
                 <ScrollArea className="h-[500px]">
                   {transferRequests.length === 0 ? (
@@ -1151,6 +1389,8 @@ export function StockTransfer() {
                     isDistrictOfficer &&
                     request.status === 'approved' &&
                     request.to_district_id === user?.location_id
+                  const canIssueToRegion = canIssueFromHO && request.status === 'ho_approved'
+                  const isRegionalReceiptNotice = isRegionalStoreKeeper && request.status === 'issued_to_region'
 
                   return (
                     <Card
@@ -1184,6 +1424,29 @@ export function StockTransfer() {
                               <div className="mt-2 p-2 bg-red-50 rounded text-sm">
                                 <span className="font-medium text-red-700">Rejection:</span>{" "}
                                 <span className="text-red-600">{request.rejection_reason}</span>
+                              </div>
+                            )}
+                            {canIssueToRegion && (
+                              <div className="mt-3 pt-3 border-t border-violet-200 flex items-center justify-between gap-3">
+                                <p className="text-xs text-violet-700 font-medium">
+                                  Head Office Executive has approved this request. Issue the approved quantity to the receiving region's Regional Store Keeper.
+                                </p>
+                                <Button
+                                  size="sm"
+                                  className="bg-violet-600 hover:bg-violet-700 gap-1"
+                                  onClick={() => handleIssueToRegionalStoreKeeper(request)}
+                                  disabled={loading}
+                                >
+                                  <Send className="h-4 w-4" />
+                                  Issue to Region
+                                </Button>
+                              </div>
+                            )}
+                            {isRegionalReceiptNotice && (
+                              <div className="mt-3 pt-3 border-t border-cyan-200">
+                                <p className="text-xs text-cyan-700 font-medium">
+                                  Head Office has issued the approved quantity for your region. Please continue with your regional store handling.
+                                </p>
                               </div>
                             )}
                             {canReceive && (
@@ -1487,11 +1750,16 @@ export function StockTransfer() {
                       <SelectValue placeholder="Select source district" />
                     </SelectTrigger>
                     <SelectContent>
-                      {districts.map((district) => (
-                        <SelectItem key={district.id} value={district.id.toString()}>
-                          {district.name}
-                        </SelectItem>
-                      ))}
+                      {districts.map((district) => {
+                        const districtStock = districtStocks.find(
+                          (stock) => stock.location_id === district.id && stock.chemical_id === parseInt(transferForm.chemical_id)
+                        )
+                        return (
+                          <SelectItem key={district.id} value={district.id.toString()}>
+                            {district.name}{districtStock ? ` — ${districtStock.current_stock} ${districtStock.unit}` : " — 0"}
+                          </SelectItem>
+                        )
+                      })}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1531,6 +1799,32 @@ export function StockTransfer() {
                 </SelectContent>
               </Select>
             </div>
+            {canApprove && transferForm.chemical_id && (
+              <div className="rounded-md border border-blue-200 bg-blue-50 p-3 space-y-2">
+                <div className="text-xs font-semibold text-blue-800">District stock levels for selected chemical</div>
+                {sourceStockOptions.length === 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-xs text-blue-700">No district in your region currently has this chemical in stock.</p>
+                    <p className="text-xs text-amber-700 font-medium">RM can still forward this shortage to Head Office Executive for approval.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-1 max-h-32 overflow-auto">
+                    {sourceStockOptions.map((stock) => (
+                      <div
+                        key={`${stock.location_id}-${stock.chemical_id}`}
+                        className={`flex items-center justify-between rounded px-2 py-1 text-xs ${String(stock.location_id) === String(transferForm.from_district_id) ? "bg-white border border-blue-300" : "bg-white/70"}`}
+                      >
+                        <span className="font-medium">{stock.location_name}</span>
+                        <span className={stock.current_stock > 0 ? "text-green-700 font-semibold" : "text-red-600 font-semibold"}>
+                          {stock.current_stock} {stock.unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
               <Label htmlFor="edit-quantity">Quantity *</Label>
               <Input
@@ -1540,7 +1834,13 @@ export function StockTransfer() {
                 onChange={(e) => setTransferForm({ ...transferForm, quantity: e.target.value })}
                 placeholder="Enter quantity"
                 min="1"
+                max={availableStockForTransfer || undefined}
               />
+              {canApprove && transferForm.from_district_id && transferForm.chemical_id && (
+                <p className="text-xs text-muted-foreground">
+                  Available in selected source district: {availableStockForTransfer}
+                </p>
+              )}
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-reason">Reason for Transfer *</Label>
@@ -1578,7 +1878,11 @@ export function StockTransfer() {
           <DialogHeader>
             <DialogTitle>Approve Transfer</DialogTitle>
             <DialogDescription>
-              By approving, stock will be moved from the source location to the destination district.
+              {selectedRequest && isHOExecutive && selectedRequest.status === "pending_ho_approval"
+                ? "Approving will send this request to the Head Office Central Stores Keeper for issuance to the receiving region's Regional Store Keeper."
+                : selectedRequest && isRegionalManager && getRegionalChemicalStockTotal(districtStocks, selectedRequest.chemical_id) <= 0
+                ? "No district stock is available in this region. Approval will forward this request to Head Office Executive."
+                : "By approving, stock will be moved from the source location to the destination district."}
             </DialogDescription>
           </DialogHeader>
           {selectedRequest && (
@@ -1606,7 +1910,11 @@ export function StockTransfer() {
               <div className="flex items-center gap-2 text-sm text-amber-600 bg-amber-50 p-3 rounded">
                 <AlertTriangle className="h-4 w-4" />
                 <span>
-                  Stock will be deducted from your district immediately upon approval
+                  {selectedRequest && isHOExecutive && selectedRequest.status === "pending_ho_approval"
+                    ? "After this approval, Head Office Central Stores Keeper will issue only the approved quantity to the receiving region."
+                    : selectedRequest && isRegionalManager && getRegionalChemicalStockTotal(districtStocks, selectedRequest.chemical_id) <= 0
+                    ? "This region has no stock for the selected chemical. The request will be sent to Head Office Executive instead of being blocked."
+                    : "Stock will be deducted from your district immediately upon approval"}
                 </span>
               </div>
             </div>
@@ -1620,7 +1928,7 @@ export function StockTransfer() {
               disabled={loading}
               className="bg-green-600 hover:bg-green-700"
             >
-              {loading ? "Approving..." : "Approve Transfer"}
+              {loading ? "Approving..." : selectedRequest && isHOExecutive && selectedRequest.status === "pending_ho_approval" ? "Approve & Send to HO Store" : "Approve Transfer"}
             </Button>
           </DialogFooter>
         </DialogContent>

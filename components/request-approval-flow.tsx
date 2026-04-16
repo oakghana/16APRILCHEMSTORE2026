@@ -202,8 +202,10 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
 }
 
 function buildTransferSteps(r: Record<string, any>): ApprovalStep[] {
-  const status: string = r.status || "pending"
+  const status = String(r.status || "pending").toLowerCase()
   const steps: ApprovalStep[] = []
+  const rmDoneStatuses = ["pending_ho_approval", "ho_approved", "issued_to_region", "approved", "completed", "received"]
+  const hoEscalationStatuses = ["pending_ho_approval", "ho_approved", "issued_to_region", "received"]
 
   steps.push({
     key: "submitted",
@@ -236,26 +238,70 @@ function buildTransferSteps(r: Record<string, any>): ApprovalStep[] {
     key: "regional_manager",
     role: "Regional Manager",
     label: "Regional Manager Approval",
-    status:
-      status === "approved" || status === "completed"
-        ? "done"
-        : status === "rejected"
-        ? "rejected"
-        : r.zonal_status === "approved"
-        ? "current"
-        : "pending",
-    actorName: r.approved_by_name || null,
-    actedAt: r.approved_at,
+    status: rmDoneStatuses.includes(status)
+      ? "done"
+      : status === "rejected"
+      ? "rejected"
+      : (r.zonal_status === "approved" || status === "pending")
+      ? "current"
+      : "pending",
+    actorName: ["pending_ho_approval", "approved", "completed"].includes(status) ? r.approved_by_name || null : null,
+    actedAt: ["pending_ho_approval", "approved", "completed"].includes(status) ? r.approved_at || r.updated_at : null,
     remarks: r.rejection_reason || null,
   })
 
-  if (status === "approved" || status === "completed") {
+  if (hoEscalationStatuses.includes(status)) {
+    steps.push({
+      key: "ho_executive",
+      role: "Head Office Executive",
+      label: "Head Office Executive Approval",
+      status:
+        ["ho_approved", "issued_to_region", "received"].includes(status)
+          ? "done"
+          : status === "pending_ho_approval"
+          ? "current"
+          : status === "rejected"
+          ? "rejected"
+          : "pending",
+      actorName: ["ho_approved", "issued_to_region", "received"].includes(status) ? r.approved_by_name || null : null,
+      actedAt: ["ho_approved", "issued_to_region", "received"].includes(status) ? r.approved_at || null : null,
+    })
+
+    steps.push({
+      key: "central_store_keeper",
+      role: "Head Office Central Stores Keeper",
+      label: "Issue Approved Quantity",
+      status:
+        ["issued_to_region", "received"].includes(status)
+          ? "done"
+          : status === "ho_approved"
+          ? "current"
+          : "pending",
+      actorName: r.issued_by_name || null,
+      actedAt: r.issued_at || null,
+    })
+
+    steps.push({
+      key: "regional_store_keeper",
+      role: "Regional Store Keeper",
+      label: "Regional Store Receipt",
+      status:
+        status === "received"
+          ? "done"
+          : status === "issued_to_region"
+          ? "current"
+          : "pending",
+      actedAt: r.received_at || null,
+    })
+  }
+
+  if (["approved", "completed", "received"].includes(status)) {
     steps.push({
       key: "completed",
       role: "System",
-      label: "Stock Transferred",
+      label: status === "received" ? "Transfer Completed" : "Stock Transferred",
       status: "done",
-      actedAt: r.completed_at || r.approved_at,
+      actedAt: r.completed_at || r.received_at || r.approved_at,
     })
   }
 

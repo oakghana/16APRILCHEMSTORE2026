@@ -11,6 +11,8 @@
  * REGIONAL LEVEL:
  * - Regional Manager initiates
  * - Moves to Head Office Executive for approval
+ * - Head Office Central Stores Keeper issues the approved quantity
+ * - Receiving Regional Store Keeper takes over regional handling
  * - If Inter-Regional Transfer → Consult the other Regional Manager for their input
  * - Both Regional Managers + their Regional Store Keepers handle the execution
  */
@@ -64,7 +66,7 @@ export function getDistrictTransferApprovalFlow(
 
 /**
  * Get the approval workflow for regional-level transfers
- * Regional Manager → HO Executive → (if inter-regional: other RM consultation + both RMs & SKs execute)
+ * Regional Manager → HO Executive → HO Central Stores Keeper → Regional Store Keeper
  */
 export function getRegionalTransferApprovalFlow(
   isInterRegionalTransfer: boolean = false
@@ -82,27 +84,33 @@ export function getRegionalTransferApprovalFlow(
       description: 'Approves the regional transfer/return',
       role: 'Head Office Executive',
     },
+    {
+      stepNumber: 3,
+      title: 'Head Office Central Stores Keeper',
+      description: 'Issues the approved quantity to the receiving region',
+      role: 'Head Office Central Stores Keeper',
+    },
   ]
 
   if (isInterRegionalTransfer) {
     steps.push({
-      stepNumber: 3,
+      stepNumber: 4,
       title: 'Other Regional Manager (Consultation)',
       description: 'Consulted for input on receiving region capacity/preferences',
       role: 'Regional Manager (Receiving Region)',
       isConsultation: true,
     },
     {
-      stepNumber: 4,
+      stepNumber: 5,
       title: 'Both Regional Managers + Store Keepers',
       description: 'Execute the inter-regional transfer together',
       role: 'Regional Manager & Regional Store Keeper (Both Regions)',
     })
   } else {
     steps.push({
-      stepNumber: 3,
+      stepNumber: 4,
       title: 'Regional Store Keeper',
-      description: 'Executes the transfer/return within region',
+      description: 'Receives and handles the issued stock within the region',
       role: 'Regional Store Keeper',
     })
   }
@@ -139,10 +147,13 @@ export function getNextApproverForTransfer(
     if (currentStatus === 'pending') {
       return 'Head Office Executive'
     }
-    if (currentStatus === 'ho_approved' && isInterRegionalTransfer) {
+    if (currentStatus === 'ho_approved') {
+      return 'Head Office Central Stores Keeper'
+    }
+    if (currentStatus === 'issued_to_region' && isInterRegionalTransfer) {
       return 'Regional Manager' // Other RM for consultation
     }
-    if (currentStatus === 'rm_consulted' || (currentStatus === 'ho_approved' && !isInterRegionalTransfer)) {
+    if (currentStatus === 'issued_to_region' || currentStatus === 'rm_consulted') {
       return isInterRegionalTransfer
         ? 'Regional Manager & Regional Store Keeper'
         : 'Regional Store Keeper'
@@ -197,7 +208,9 @@ export function getTransferStatusAfterApproval(
 
   if (initiatorLevel === 'regional') {
     if (approverRole === 'Head Office Executive') return 'ho_approved'
+    if (approverRole === 'Head Office Central Stores Keeper') return 'issued_to_region'
     if (approverRole.includes('Regional Manager')) return 'rm_consulted'
+    if (approverRole.includes('Regional Store Keeper')) return 'received'
     if (approverRole.includes('Store Keeper')) return 'executed'
   }
 
@@ -221,9 +234,9 @@ export function getTransferWorkflowSummary(
 
   if (initiatorLevel === 'regional') {
     if (isInterRegionalTransfer) {
-      return 'Regional Manager → HO Executive → Other Regional Manager (consult) → Both RMs & SKs execute'
+      return 'Regional Manager → HO Executive → Head Office Central Stores Keeper → Other Regional Manager (consult) → Both RMs & SKs execute'
     }
-    return 'Regional Manager → HO Executive → Regional Store Keeper'
+    return 'Regional Manager → HO Executive → Head Office Central Stores Keeper → Regional Store Keeper'
   }
 
   return 'Unknown workflow'
