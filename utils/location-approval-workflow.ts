@@ -30,6 +30,23 @@ const STORE_KEEPER_ROLES = [
   'ho central stores keeper',
 ]
 
+function normalizeLocationType(locationType?: string | null): LocationType {
+  const normalized = String(locationType || '').trim().toLowerCase()
+
+  if (!normalized) return 'HO'
+  if (normalized === 'ho' || normalized.includes('head office') || normalized.includes('head_office') || normalized.includes('hq')) {
+    return 'HO'
+  }
+  if (normalized === 'region' || normalized.includes('regional')) {
+    return 'Regional'
+  }
+  if (normalized.includes('district') || normalized.includes('zonal') || normalized.includes('zone')) {
+    return 'District'
+  }
+
+  return 'HO'
+}
+
 export function isStoreKeeperRole(role?: string): boolean {
   return STORE_KEEPER_ROLES.includes((role || '').toLowerCase())
 }
@@ -43,17 +60,20 @@ export function isStoreKeeperRole(role?: string): boolean {
  * @returns Array of workflow steps specific to that location
  */
 export function getApprovalWorkflow(
-  locationType: LocationType, 
-  department?: string, 
+  locationType: LocationType | string,
+  department?: string,
   role?: string,
-  hasZone: boolean = true // Default to true since zones are now mandatory per spec
+  hasZone: boolean = true,
 ): WorkflowStep[] {
-  // Store keepers and Accounts dept both bypass HOD — they go directly to HO Executive
-  const isAccountsDept = department?.toLowerCase().includes('account') || isStoreKeeperRole(role)
+  const normalizedLocationType = normalizeLocationType(locationType)
+  const normalizedDepartment = String(department || '').toLowerCase()
+  const isAccountsDept =
+    normalizedDepartment.includes('account') ||
+    normalizedDepartment.includes('finance') ||
+    isStoreKeeperRole(role)
 
-  if (locationType === 'HO') {
+  if (normalizedLocationType === 'HO') {
     if (isAccountsDept) {
-      // HO Accounts Department - skips HOD, goes directly to Executive
       return [
         {
           stepNumber: 1,
@@ -80,45 +100,43 @@ export function getApprovalWorkflow(
           role: 'Head Office Central Stores Keeper',
         },
       ]
-    } else {
-      // HO Non-Accounts Department - full approval chain
-      return [
-        {
-          stepNumber: 1,
-          title: 'You submit',
-          description: 'Requisition created with status "Pending"',
-          role: 'Requester',
-        },
-        {
-          stepNumber: 2,
-          title: 'HO Head of Department',
-          description: 'HOD reviews and approves before Executive',
-          role: 'Head Office Head of Department',
-        },
-        {
-          stepNumber: 3,
-          title: 'HO Executive',
-          description: 'Reviews after HOD signs off',
-          role: 'Head Office Executive',
-        },
-        {
-          stepNumber: 4,
-          title: 'HO Account Head',
-          description: 'Final financial authorization',
-          role: 'Head Office Account Head',
-        },
-        {
-          stepNumber: 5,
-          title: 'HO Central Store Keeper',
-          description: 'Issues stock after all approvals',
-          role: 'Head Office Central Stores Keeper',
-        },
-      ]
     }
+
+    return [
+      {
+        stepNumber: 1,
+        title: 'You submit',
+        description: 'Requisition created with status "Pending"',
+        role: 'Requester',
+      },
+      {
+        stepNumber: 2,
+        title: 'HO Head of Department',
+        description: 'HOD reviews and approves before Executive',
+        role: 'Head Office Head of Department',
+      },
+      {
+        stepNumber: 3,
+        title: 'HO Executive',
+        description: 'Reviews after HOD signs off',
+        role: 'Head Office Executive',
+      },
+      {
+        stepNumber: 4,
+        title: 'HO Account Head',
+        description: 'Final financial authorization',
+        role: 'Head Office Account Head',
+      },
+      {
+        stepNumber: 5,
+        title: 'HO Central Store Keeper',
+        description: 'Issues stock after all approvals',
+        role: 'Head Office Central Stores Keeper',
+      },
+    ]
   }
 
-  if (locationType === 'Regional') {
-    // Regional Location - Regional Manager → HO Executive → HO Central SK (issues)
+  if (normalizedLocationType === 'Regional') {
     return [
       {
         stepNumber: 1,
@@ -134,103 +152,13 @@ export function getApprovalWorkflow(
       },
       {
         stepNumber: 3,
-        title: 'HO Executive',
-        description: 'Final approval at Head Office',
-        role: 'Head Office Executive',
-      },
-      {
-        stepNumber: 4,
-        title: 'HO Central Store Keeper',
-        description: 'Issues stock after all approvals',
-        role: 'Head Office Central Stores Keeper',
+        title: 'Regional Store Keeper',
+        description: 'Issues stock after regional approval',
+        role: 'Regional Store Keeper',
       },
     ]
   }
 
-  if (locationType === 'District') {
-    // District Location - NEW WORKFLOW with Zonal Officer
-    // Staff → HOD → Zonal Officer → Regional Manager → HO Executive → HO Central SK (issues)
-    // Note: District Officer now handles issuance at district level (DSK role removed)
-    
-    if (hasZone) {
-      // District is part of a zone - includes Zonal Officer step
-      return [
-        {
-          stepNumber: 1,
-          title: 'You submit',
-          description: 'Requisition created with status "Pending"',
-          role: 'Requester',
-        },
-        {
-          stepNumber: 2,
-          title: 'District Officer',
-          description: 'Reviews and approves at district level',
-          role: 'District Officer',
-        },
-        {
-          stepNumber: 3,
-          title: 'Zonal Officer',
-          description: 'Reviews zone-level requests before regional approval',
-          role: 'Zonal Officer',
-          isZonalStep: true,
-        },
-        {
-          stepNumber: 4,
-          title: 'Regional Manager',
-          description: 'Approves after zonal review',
-          role: 'Regional Manager',
-        },
-        {
-          stepNumber: 5,
-          title: 'HO Executive',
-          description: 'Final approval at Head Office',
-          role: 'Head Office Executive',
-        },
-        {
-          stepNumber: 6,
-          title: 'HO Central Store Keeper',
-          description: 'Issues stock after all approvals',
-          role: 'Head Office Central Stores Keeper',
-        },
-      ]
-    } else {
-      // District not in a zone (legacy - should be rare after zone implementation)
-      return [
-        {
-          stepNumber: 1,
-          title: 'You submit',
-          description: 'Requisition created with status "Pending"',
-          role: 'Requester',
-        },
-        {
-          stepNumber: 2,
-          title: 'District Officer',
-          description: 'Reviews and approves at district level',
-          role: 'District Officer',
-        },
-        {
-          stepNumber: 3,
-          title: 'Regional Manager',
-          description: 'Approves at regional level',
-          role: 'Regional Manager',
-        },
-        {
-          stepNumber: 4,
-          title: 'HO Executive',
-          description: 'Final approval at Head Office',
-          role: 'Head Office Executive',
-        },
-        {
-          stepNumber: 5,
-          title: 'HO Central Store Keeper',
-          description: 'Issues stock after all approvals',
-          role: 'Head Office Central Stores Keeper',
-        },
-      ]
-    }
-  }
-
-  // Fallback to HO Non-Accounts if location type not recognized
   return [
     {
       stepNumber: 1,
@@ -240,27 +168,18 @@ export function getApprovalWorkflow(
     },
     {
       stepNumber: 2,
-      title: 'HO Head of Department',
-      description: 'HOD reviews and approves before Executive',
-      role: 'Head Office Head of Department',
+      title: hasZone ? 'District / Zonal Approval' : 'District Approval',
+      description: hasZone
+        ? 'District Officer or Zonal Officer approves and validates the request'
+        : 'District Officer approves and validates the request',
+      role: hasZone ? 'District Officer / Zonal Officer' : 'District Officer',
+      isZonalStep: hasZone,
     },
     {
       stepNumber: 3,
-      title: 'HO Executive',
-      description: 'Reviews after HOD signs off',
-      role: 'Head Office Executive',
-    },
-    {
-      stepNumber: 4,
-      title: 'HO Account Head',
-      description: 'Final financial authorization',
-      role: 'Head Office Account Head',
-    },
-    {
-      stepNumber: 5,
-      title: 'HO Central Store Keeper',
-      description: 'Issues stock after all approvals',
-      role: 'Head Office Central Stores Keeper',
+      title: 'District Issuance',
+      description: 'District Officer issues stock and closes the requisition',
+      role: 'District Officer',
     },
   ]
 }
@@ -268,17 +187,21 @@ export function getApprovalWorkflow(
 /**
  * Get workflow summary based on location type
  */
-export function getWorkflowSummary(locationType: LocationType, department?: string, role?: string, hasZone: boolean = true): string {
-  const isAccountsDeptOrSK = department?.toLowerCase().includes('account') || isStoreKeeperRole(role)
+export function getWorkflowSummary(locationType: LocationType | string, department?: string, role?: string, hasZone: boolean = true): string {
+  const normalizedLocationType = normalizeLocationType(locationType)
+  const normalizedDepartment = String(department || '').toLowerCase()
+  const isAccountsDeptOrSK =
+    normalizedDepartment.includes('account') ||
+    normalizedDepartment.includes('finance') ||
+    isStoreKeeperRole(role)
 
-  if (locationType === 'Regional') {
-    return 'Regional → HO Executive → HO Central SK'
+  if (normalizedLocationType === 'Regional') {
+    return 'Regional Manager → Regional Store Keeper'
   }
-  if (locationType === 'District') {
-    if (hasZone) {
-      return 'District → Zonal → Regional → HO Executive → HO Central SK'
-    }
-    return 'District → Regional → HO Executive → HO Central SK'
+  if (normalizedLocationType === 'District') {
+    return hasZone
+      ? 'District Officer / Zonal Officer → District Issuance'
+      : 'District Officer → District Issuance'
   }
   if (isAccountsDeptOrSK) {
     return 'HO Executive → HO Account Head → HO Central SK (bypasses HOD)'
@@ -290,41 +213,38 @@ export function getWorkflowSummary(locationType: LocationType, department?: stri
  * Get the next approver role based on current status and location type
  */
 export function getNextApproverRole(
-  currentStatus: string, 
-  locationType: LocationType, 
-  hasZone: boolean = true
+  currentStatus: string,
+  locationType: LocationType | string,
+  hasZone: boolean = true,
 ): string | null {
+  const normalizedLocationType = normalizeLocationType(locationType)
+  const normalizedStatus = String(currentStatus || '').trim().toLowerCase()
+
   const statusToRoleMap: Record<LocationType, Record<string, string | null>> = {
-    'District': hasZone ? {
-      'pending': 'District Officer',
-      'district_approved': 'Zonal Officer',
-      'zonal_approved': 'Regional Manager',
-      'regional_approved': 'Head Office Executive',
-      'ho_approved': 'Head Office Central Stores Keeper',
-      'issued': null,
-    } : {
-      'pending': 'District Officer',
-      'district_approved': 'Regional Manager',
-      'regional_approved': 'Head Office Executive',
-      'ho_approved': 'Head Office Central Stores Keeper',
-      'issued': null,
+    District: {
+      pending: hasZone ? 'District Officer / Zonal Officer' : 'District Officer',
+      district_approved: hasZone ? 'Zonal Officer' : 'District Officer',
+      zonal_approved: 'District Officer',
+      issued: null,
+      rejected: null,
     },
-    'Regional': {
-      'pending': 'Regional Manager',
-      'regional_approved': 'Head Office Executive',
-      'ho_approved': 'Head Office Central Stores Keeper',
-      'issued': null,
+    Regional: {
+      pending: 'Regional Manager',
+      regional_approved: 'Regional Store Keeper',
+      issued: null,
+      rejected: null,
     },
-    'HO': {
-      'pending': 'Head Office Head of Department',
-      'hod_approved': 'Head Office Executive',
-      'ho_approved': 'Head Office Account Head',
-      'account_approved': 'Head Office Central Stores Keeper',
-      'issued': null,
+    HO: {
+      pending: 'Head Office Head of Department',
+      hod_approved: 'Head Office Executive',
+      ho_approved: 'Head Office Account Head',
+      account_approved: 'Head Office Central Stores Keeper',
+      issued: null,
+      rejected: null,
     },
   }
 
-  return statusToRoleMap[locationType]?.[currentStatus] || null
+  return statusToRoleMap[normalizedLocationType]?.[normalizedStatus] || null
 }
 
 /**
@@ -333,16 +253,20 @@ export function getNextApproverRole(
 export function canApproveAtStatus(
   roleName: string,
   currentStatus: string,
-  locationType: LocationType,
-  hasZone: boolean = true
+  locationType: LocationType | string,
+  hasZone: boolean = true,
 ): boolean {
+  const normalizedRoleName = String(roleName || '').trim().toLowerCase()
   const nextRole = getNextApproverRole(currentStatus, locationType, hasZone)
   if (!nextRole) return false
-  
-  // Admin can always approve
-  if (roleName === 'Admin') return true
-  
-  return roleName === nextRole
+
+  if (normalizedRoleName === 'admin') return true
+
+  return nextRole
+    .toLowerCase()
+    .split('/')
+    .map((rolePart) => rolePart.trim())
+    .some((rolePart) => normalizedRoleName === rolePart || normalizedRoleName.includes(rolePart) || rolePart.includes(normalizedRoleName))
 }
 
 /**
@@ -350,18 +274,31 @@ export function canApproveAtStatus(
  */
 export function getStatusAfterApproval(
   approverRole: string,
-  locationType: LocationType,
-  hasZone: boolean = true
+  locationType: LocationType | string,
+  hasZone: boolean = true,
 ): string {
-  const roleToStatusMap: Record<string, string> = {
-    'District Officer': 'district_approved',
-    'Zonal Officer': 'zonal_approved',
-    'Regional Manager': 'regional_approved',
-    'Head Office Head of Department': 'hod_approved',
-    'Head Office Executive': 'ho_approved',
-    'Head Office Account Head': 'account_approved',
-    'Head Office Central Stores Keeper': 'issued',
+  const normalizedRole = String(approverRole || '').trim().toLowerCase()
+  const normalizedLocationType = normalizeLocationType(locationType)
+
+  if (normalizedLocationType === 'District') {
+    if (normalizedRole.includes('district officer') || normalizedRole.includes('zonal')) {
+      return 'issued'
+    }
   }
 
-  return roleToStatusMap[approverRole] || 'pending'
+  if (normalizedLocationType === 'Regional') {
+    if (normalizedRole.includes('regional manager')) {
+      return 'regional_approved'
+    }
+    if (normalizedRole.includes('regional store')) {
+      return 'issued'
+    }
+  }
+
+  if (normalizedRole.includes('head office head of department')) return 'hod_approved'
+  if (normalizedRole.includes('head office executive')) return 'ho_approved'
+  if (normalizedRole.includes('account head')) return 'account_approved'
+  if (normalizedRole.includes('central store')) return 'issued'
+
+  return hasZone ? 'pending' : 'pending'
 }

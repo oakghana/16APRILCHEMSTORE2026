@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import { CheckCircle2, Clock, XCircle, AlertCircle, User, ArrowRight, Building2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -41,93 +42,76 @@ function fmt(ts: string | null | undefined): string {
 function approvalStatus(
   approvalField: string | null | undefined,
   actedAt: string | null | undefined,
-  overallStatus: string
+  overallStatus: string,
+  options: { currentStatuses?: string[]; doneStatuses?: string[] } = {}
 ): "done" | "current" | "pending" | "rejected" {
-  // Only mark as done if the approval field is EXPLICITLY set to "approved" or "issued"
-  // Never infer from actedAt alone — require the field to be set
-  if (approvalField === "approved" || approvalField === "issued") return "done"
-  // Mark as rejected only if explicitly rejected
-  if (approvalField === "rejected") return "rejected"
-  // null, undefined, empty string — always pending, never done
+  const normalizedApproval = String(approvalField || '').trim().toLowerCase()
+  const normalizedStatus = String(overallStatus || '').trim().toLowerCase()
+  const currentStatuses = options.currentStatuses || []
+  const doneStatuses = options.doneStatuses || []
+
+  if (normalizedApproval === "approved" || normalizedApproval === "issued") return "done"
+  if (normalizedApproval === "rejected") return "rejected"
+  if (doneStatuses.includes(normalizedStatus) || (!!actedAt && normalizedStatus === 'issued')) return "done"
+  if (currentStatuses.includes(normalizedStatus)) return "current"
+  if (normalizedStatus === 'rejected') return "rejected"
   return "pending"
 }
 
 // ─── Step builders ────────────────────────────────────────────────────────────
 
 function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
-  const locationType: string = (r.location_type || "").toLowerCase()
-  const status: string = r.status || "submitted"
+  const locationType: string = String(r.location_type || r.location?.type || "").toLowerCase()
+  const status: string = String(r.status || "submitted").toLowerCase()
+  const requesterRole = String(r.requester?.user_roles?.name || r.requester_role || '').toLowerCase()
+  const department = String(r.department || r.requester?.department || '').toLowerCase()
+  const isDistrict = locationType.includes("district") || locationType.includes("zonal")
+  const isRegional = !isDistrict && (locationType.includes("regional") || locationType === "region")
+  const needsHOD = !requesterRole.includes('central store') && !department.includes('account') && !department.includes('finance')
   const steps: ApprovalStep[] = []
 
-  // 1. Submitted - This is the initial status when user submits
   steps.push({
     key: "submitted",
     role: "Requester",
     label: "Request Submitted",
-    status: "done", // Submission is always complete
+    status: "done",
     actorName: r.officer_name || r.requester?.full_name || null,
     actedAt: r.requested_at || r.created_at,
   })
 
-  if (locationType === "district") {
-    // District Officer
+  if (isDistrict) {
     steps.push({
-      key: "district_officer",
+      key: "district_or_zonal",
+      role: "District Officer / Zonal Officer",
+      label: "District or Zonal Review",
+      status: approvalStatus(
+        r.district_officer_approval || r.zonal_officer_approval,
+        r.district_officer_approved_at || r.zonal_officer_approved_at,
+        status,
+        { currentStatuses: ["pending"], doneStatuses: ["issued"] }
+      ),
+      actorName: r.district_officer?.full_name || r.zonal_officer?.full_name || null,
+      actedAt: r.district_officer_approved_at || r.zonal_officer_approved_at,
+      remarks: r.district_officer_remarks || r.zonal_officer_remarks,
+    })
+
+    steps.push({
+      key: "district_issuance",
       role: "District Officer",
-      label: "District Officer Review",
-      status: approvalStatus(r.district_officer_approval, r.district_officer_approved_at, status),
-      actorName: r.district_officer?.full_name ?? null,
-      actedAt: r.district_officer_approved_at,
-      remarks: r.district_officer_remarks,
+      label: "District Issuance",
+      status: approvalStatus(status === 'issued' ? 'issued' : null, r.updated_at, status),
+      actorName: r.district_officer?.full_name || null,
+      actedAt: status === 'issued' ? r.updated_at : null,
     })
-    // District Store Keeper
-    steps.push({
-      key: "district_sk",
-      role: "District Store Keeper",
-      label: "District Store Keeper Issuance",
-      status: approvalStatus(r.district_store_keeper_approval, r.district_store_keeper_approved_at, status),
-      actorName: r.district_sk?.full_name ?? null,
-      actedAt: r.district_store_keeper_approved_at,
-      remarks: r.district_store_keeper_remarks,
-    })
-    // Zonal Officer
-    steps.push({
-      key: "zonal_officer",
-      role: "Zonal Officer",
-      label: "Zonal Officer Review",
-      status: approvalStatus(r.zonal_officer_approval, r.zonal_officer_approved_at, status),
-      actorName: r.zonal_officer?.full_name ?? null,
-      actedAt: r.zonal_officer_approved_at,
-      remarks: r.zonal_officer_remarks,
-    })
-    // Regional Manager
+  } else if (isRegional) {
     steps.push({
       key: "regional_manager",
       role: "Regional Manager",
       label: "Regional Manager Approval",
-      status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
-      actorName: r.regional_manager?.full_name ?? null,
-      actedAt: r.regional_manager_approved_at,
-      remarks: r.regional_manager_remarks,
-    })
-    // Regional Store Keeper
-    steps.push({
-      key: "regional_sk",
-      role: "Regional Store Keeper",
-      label: "Regional Store Keeper Issuance",
-      status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status),
-      actorName: r.regional_sk?.full_name ?? null,
-      actedAt: r.regional_store_keeper_approved_at,
-      remarks: r.regional_store_keeper_remarks,
-    })
-  } else if (locationType === "regional" || locationType === "regional office") {
-    // Regional workflow: Regional Manager → Regional Store Keeper (issues)
-    // No RSK pre-review — RM approves, then RSK issues
-    steps.push({
-      key: "regional_manager",
-      role: "Regional Manager",
-      label: "Regional Manager Approval",
-      status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
+      status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status, {
+        currentStatuses: ["pending"],
+        doneStatuses: ["regional_approved", "issued"],
+      }),
       actorName: r.regional_manager?.full_name ?? null,
       actedAt: r.regional_manager_approved_at,
       remarks: r.regional_manager_remarks,
@@ -136,75 +120,72 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
       key: "regional_sk",
       role: "Regional Store Keeper",
       label: "Regional Store Keeper Issuance",
-      status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status),
+      status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status, {
+        currentStatuses: ["regional_approved"],
+        doneStatuses: ["issued"],
+      }),
       actorName: r.regional_sk?.full_name ?? null,
       actedAt: r.regional_store_keeper_approved_at,
       remarks: r.regional_store_keeper_remarks,
     })
   } else {
-    // Fallback: HO-style workflow — only show steps for fields that have actual approval activity
-    if (r.hod_id || r.hod_approval) {
+    if (needsHOD) {
       steps.push({
         key: "hod",
         role: "Head of Department",
         label: "HOD Review",
-        status: approvalStatus(r.hod_approval, r.hod_approved_at, status),
-        actorName: null,
+        status: approvalStatus(r.hod_approval, r.hod_approved_at, status, {
+          currentStatuses: ["pending"],
+          doneStatuses: ["hod_approved", "ho_approved", "account_approved", "issued"],
+        }),
+        actorName: r.hod_approver_name || r.hod?.full_name || null,
         actedAt: r.hod_approved_at,
         remarks: r.hod_remarks,
       })
     }
-    if (r.account_head_approved_at || r.account_head_approval) {
-      steps.push({
-        key: "account_head",
-        role: "HO Account Head",
-        label: "Account Head Review",
-        status: approvalStatus(r.account_head_approval, r.account_head_approved_at, status),
-        actorName: null,
-        actedAt: r.account_head_approved_at,
-        remarks: r.account_head_remarks,
-      })
-    }
-    if (r.regional_manager_approved_at || r.regional_manager_approval) {
-      steps.push({
-        key: "regional_manager",
-        role: "Regional Manager",
-        label: "Regional Manager Approval",
-        status: approvalStatus(r.regional_manager_approval, r.regional_manager_approved_at, status),
-        actorName: null,
-        actedAt: r.regional_manager_approved_at,
-        remarks: r.regional_manager_remarks,
-      })
-    }
-    if (r.executive_approved_at || r.executive_approval || r.head_office_executive_approval) {
-      steps.push({
-        key: "executive",
-        role: "HO Executive",
-        label: "Executive Final Approval",
-        status: approvalStatus(
-          r.executive_approval || r.head_office_executive_approval,
-          r.executive_approved_at || r.head_office_executive_approved_at,
-          status
-        ),
-        actorName: null,
-        actedAt: r.executive_approved_at || r.head_office_executive_approved_at,
-        remarks: r.executive_remarks,
-      })
-    }
-    if (r.regional_store_keeper_approved_at || r.regional_store_keeper_approval) {
-      steps.push({
-        key: "regional_sk",
-        role: "Regional Store Keeper",
-        label: "Stock Issued",
-        status: approvalStatus(r.regional_store_keeper_approval, r.regional_store_keeper_approved_at, status),
-        actorName: null,
-        actedAt: r.regional_store_keeper_approved_at,
-        remarks: r.regional_store_keeper_remarks,
-      })
-    }
+
+    steps.push({
+      key: "executive",
+      role: "HO Executive",
+      label: "Executive Approval",
+      status: approvalStatus(
+        r.executive_approval || r.head_office_executive_approval,
+        r.executive_approved_at || r.head_office_executive_approved_at,
+        status,
+        {
+          currentStatuses: needsHOD ? ["hod_approved"] : ["pending"],
+          doneStatuses: ["ho_approved", "account_approved", "issued"],
+        }
+      ),
+      actorName: r.executive_approver_name || r.executive?.full_name || null,
+      actedAt: r.executive_approved_at || r.head_office_executive_approved_at,
+      remarks: r.executive_remarks,
+    })
+
+    steps.push({
+      key: "account_head",
+      role: "HO Account Head",
+      label: "Account Head Review",
+      status: approvalStatus(r.account_head_approval, r.account_head_approved_at, status, {
+        currentStatuses: ["ho_approved"],
+        doneStatuses: ["account_approved", "issued"],
+      }),
+      actorName: r.account_head_approver_name || null,
+      actedAt: r.account_head_approved_at,
+      remarks: r.account_head_remarks,
+    })
+
+    steps.push({
+      key: "central_store_keeper",
+      role: "Head Office Central Stores Keeper",
+      label: "Central Store Issuance",
+      status: approvalStatus(status === 'issued' ? 'issued' : null, r.updated_at, status, {
+        currentStatuses: ["account_approved"],
+      }),
+      actedAt: status === 'issued' ? r.updated_at : null,
+    })
   }
 
-  // Final completion
   if (status === "completed" || status === "issued") {
     steps.push({
       key: "completed",
@@ -302,12 +283,13 @@ function connectorClass(status: ApprovalStep["status"]) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function RequestApprovalFlow({ type, record, compact = false }: RequestApprovalFlowProps) {
-  const steps = type === "requisition"
-    ? buildRequisitionSteps(record)
-    : buildTransferSteps(record)
+  const steps = useMemo(
+    () => (type === "requisition" ? buildRequisitionSteps(record) : buildTransferSteps(record)),
+    [type, record]
+  )
 
-  const currentStep = steps.find(s => s.status === "current")
-  const rejectedStep = steps.find(s => s.status === "rejected")
+  const currentStep = useMemo(() => steps.find(s => s.status === "current"), [steps])
+  const rejectedStep = useMemo(() => steps.find(s => s.status === "rejected"), [steps])
   // Only "Fully Approved" if there are at least 2 steps (submitted + at least one approver)
   // AND every step (excluding the submitted step itself) is explicitly "done" or "skipped"
   const nonSubmittedSteps = steps.filter(s => s.key !== "submitted")

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -72,7 +72,6 @@ export function MessageCenter() {
   const [messages, setMessages] = useState<Message[]>([])
   const [broadcasts, setBroadcasts] = useState<BroadcastMessage[]>([])
   const [users, setUsers] = useState<User[]>([])
-  const [allowedRecipients, setAllowedRecipients] = useState<User[]>([])
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null)
   const [selectedBroadcast, setSelectedBroadcast] = useState<BroadcastMessage | null>(null)
   const [composing, setComposing] = useState(false)
@@ -83,6 +82,8 @@ export function MessageCenter() {
   const [filterRead, setFilterRead] = useState<"all" | "unread" | "read">("all")
   const [canSendMessages, setCanSendMessages] = useState(false)
   const [activeTab, setActiveTab] = useState<"individual" | "broadcasts">("individual")
+  const supabaseRef = useRef(createClient())
+  const supabase = supabaseRef.current
 
   const [composeData, setComposeData] = useState({
     recipient_id: "",
@@ -90,24 +91,7 @@ export function MessageCenter() {
     content: "",
   })
 
-  useEffect(() => {
-    loadCurrentUser()
-    loadUsers()
-  }, [])
-
-  useEffect(() => {
-    if (currentUser) {
-      loadMessages()
-      loadBroadcasts()
-      const interval = setInterval(() => {
-        loadMessages()
-        loadBroadcasts()
-      }, 30000) // Refresh every 30 seconds
-      return () => clearInterval(interval)
-    }
-  }, [currentUser])
-
-  const loadCurrentUser = async () => {
+  const loadCurrentUser = useCallback(async () => {
     try {
       const userData = localStorage.getItem("qcc_user")
       if (userData) {
@@ -115,7 +99,6 @@ export function MessageCenter() {
         setCurrentUser(user)
         
         // Fetch full user details including role and location
-        const supabase = createClient()
         const { data: userDetails, error } = await supabase
           .from("qcc_users")
           .select(`
@@ -153,11 +136,10 @@ export function MessageCenter() {
     } catch (error) {
       console.error("Failed to load current user:", error)
     }
-  }
+  }, [supabase])
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
-      const supabase = createClient()
       const { data, error } = await supabase
         .from("qcc_users")
         .select(`
@@ -173,37 +155,23 @@ export function MessageCenter() {
     } catch (error) {
       console.error("Failed to load users:", error)
     }
-  }
-  
-  // Filter allowed recipients based on user role and location
-  const filterAllowedRecipients = () => {
-    if (!currentUser || !users.length) {
-      setAllowedRecipients([])
-      return
-    }
-    
+  }, [supabase])
+
+  const allowedRecipients = useMemo(() => {
+    if (!currentUser || users.length === 0) return []
+
     const roleName = currentUserRole.toLowerCase()
-    
-    // Admin can send to all users
+
     if (roleName === "admin") {
-      setAllowedRecipients(users.filter(u => u.id !== currentUser.id))
-      return
+      return users.filter((u) => u.id !== currentUser.id)
     }
-    
-    // Get current user's details
-    const currentUserData = users.find(u => u.id === currentUser.id)
-    if (!currentUserData) {
-      setAllowedRecipients([])
-      return
-    }
-    
-    const currentLocation = currentUserData.qcc_locations
-    const currentLocationType = currentLocation?.type?.toLowerCase() || ""
-    const currentRegionId = currentLocation?.region_id
+
+    const currentUserData = users.find((u) => u.id === currentUser.id)
+    if (!currentUserData) return []
+
+    const currentRegionId = currentUserData.qcc_locations?.region_id
     const currentLocationId = currentUserData.location_id
-    
-    let filtered: User[] = []
-    
+
     const canGlobalSend = [
       "admin",
       "regional manager",
@@ -217,48 +185,27 @@ export function MessageCenter() {
     ].includes(roleName) || (roleName.includes("nsawam") && (roleName.includes("store keeper") || roleName.includes("stores keeper")))
 
     if (canGlobalSend) {
-      filtered = users.filter(u => {
+      return users.filter((u) => u.id !== currentUser.id)
+    }
+
+    if (roleName.includes("regional") && roleName.includes("head")) {
+      return users.filter((u) => {
         if (u.id === currentUser.id) return false
-        return true
+        return u.qcc_locations?.region_id === currentRegionId || u.location_id === currentLocationId
       })
     }
-    // Regional Store Head - can send to staff in their region
-    else if (roleName.includes("regional") && roleName.includes("head")) {
-      filtered = users.filter(u => {
-        if (u.id === currentUser.id) return false
-        const userLocation = u.qcc_locations
-        // Same region or reporting to this regional office
-        return userLocation?.region_id === currentRegionId || 
-               u.location_id === currentLocationId
-      })
+
+    if (roleName.includes("district") && roleName.includes("head")) {
+      return users.filter((u) => u.id !== currentUser.id && u.location_id === currentLocationId)
     }
-    // District Store Head - can send to staff in their district
-    else if (roleName.includes("district") && roleName.includes("head")) {
-      filtered = users.filter(u => {
-        if (u.id === currentUser.id) return false
-        // Same location (district)
-        return u.location_id === currentLocationId
-      })
-    }
-    // All other roles cannot send messages
-    else {
-      filtered = []
-    }
-    
-    setAllowedRecipients(filtered)
-  }
-  
-  useEffect(() => {
-    if (currentUser && users.length > 0) {
-      filterAllowedRecipients()
-    }
+
+    return []
   }, [currentUser, users, currentUserRole])
 
-  const loadMessages = async () => {
+  const loadMessages = useCallback(async () => {
     if (!currentUser) return
 
     try {
-      const supabase = createClient()
       const { data, error } = await supabase
         .from("messages")
         .select("*")
@@ -271,13 +218,13 @@ export function MessageCenter() {
     } catch (error) {
       console.error("Failed to load messages:", error)
     }
-  }
+  }, [currentUser, supabase])
 
-  const loadBroadcasts = async () => {
+  const loadBroadcasts = useCallback(async () => {
     if (!currentUser) return
 
     try {
-      const response = await fetch("/api/messages/broadcasts")
+      const response = await fetch("/api/messages/broadcasts", { cache: "no-store" })
       if (!response.ok) throw new Error("Failed to fetch broadcasts")
       
       const { broadcasts: broadcastData } = await response.json()
@@ -285,9 +232,44 @@ export function MessageCenter() {
     } catch (error) {
       console.error("Failed to load broadcasts:", error)
     }
-  }
+  }, [currentUser])
 
-  const handleSendMessage = async () => {
+  const refreshMailbox = useCallback(async () => {
+    if (!currentUser?.id) return
+    await Promise.all([loadMessages(), loadBroadcasts()])
+  }, [currentUser?.id, loadMessages, loadBroadcasts])
+
+  useEffect(() => {
+    loadCurrentUser()
+    loadUsers()
+  }, [loadCurrentUser, loadUsers])
+
+  useEffect(() => {
+    if (!currentUser?.id) return
+
+    refreshMailbox()
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshMailbox()
+      }
+    }
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshMailbox()
+      }
+    }, 60000)
+
+    document.addEventListener("visibilitychange", onVisibilityChange)
+
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [currentUser?.id, refreshMailbox])
+
+  const handleSendMessage = useCallback(async () => {
     if (!currentUser || !composeData.recipient_id || !composeData.content) {
       toast.error("Please fill in all required fields (recipient and message)")
       return
@@ -295,11 +277,9 @@ export function MessageCenter() {
 
     setLoading(true)
     try {
-      const supabase = createClient()
-      
       const { error } = await supabase.from("messages").insert({
         sender_id: currentUser.id,
-        recipient_id: parseInt(composeData.recipient_id),
+        recipient_id: Number.parseInt(composeData.recipient_id, 10),
         subject: composeData.subject || "No Subject",
         content: composeData.content,
         is_read: false,
@@ -308,79 +288,88 @@ export function MessageCenter() {
       if (error) throw error
 
       toast.success("Message sent successfully!")
-
       setComposeData({ recipient_id: "", subject: "", content: "" })
       setComposing(false)
-      loadMessages()
+      await refreshMailbox()
     } catch (error: any) {
       console.error("Send message error:", error)
       toast.error(error?.message || "Could not send message. Please try again.")
     } finally {
       setLoading(false)
     }
-  }
+  }, [currentUser, composeData, supabase, refreshMailbox])
 
-  const markAsRead = async (messageId: string) => {
+  const markAsRead = useCallback(async (messageId: string) => {
     try {
-      const supabase = createClient()
       const { error } = await supabase
         .from("messages")
         .update({ is_read: true })
         .eq("id", messageId)
 
       if (error) throw error
-      loadMessages()
+      setMessages((prev) => prev.map((message) => message.id === messageId ? { ...message, is_read: true } : message))
     } catch (error) {
       console.error("Failed to mark as read:", error)
     }
-  }
+  }, [supabase])
 
-  const deleteMessage = async (messageId: string) => {
+  const deleteMessage = useCallback(async (messageId: string) => {
     try {
-      const supabase = createClient()
       const { error } = await supabase
         .from("messages")
         .update({ deleted_at: new Date().toISOString() })
         .eq("id", messageId)
 
       if (error) throw error
-      loadMessages()
-      setSelectedMessage(null)
+      setMessages((prev) => prev.filter((message) => message.id !== messageId))
+      setSelectedMessage((prev) => prev?.id === messageId ? null : prev)
       toast.success("Message deleted")
     } catch (error) {
       toast.error("Failed to delete message")
     }
-  }
+  }, [supabase])
 
-  const getSenderName = (userId: number) => {
-    const user = users.find((u) => u.id === userId)
-    return user?.full_name || "Unknown User"
-  }
+  const userNameMap = useMemo(
+    () => new Map(users.map((user) => [user.id, user.full_name || "Unknown User"])),
+    [users]
+  )
 
-  const getRecipientName = (userId: number) => {
-    const user = users.find((u) => u.id === userId)
-    return user?.full_name || "Unknown User"
-  }
+  const getSenderName = useCallback((userId: number) => {
+    return userNameMap.get(userId) || "Unknown User"
+  }, [userNameMap])
 
-  const filteredMessages = messages.filter((msg) => {
-    const isRelevant =
-      msg.sender_id === currentUser?.id ||
-      msg.recipient_id === currentUser?.id
-    const matchesSearch =
-      getSenderName(msg.sender_id).toLowerCase().includes(searchTerm.toLowerCase()) ||
-      msg.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      msg.content.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesFilter =
-      filterRead === "all" ||
-      (filterRead === "unread" && !msg.is_read) ||
-      (filterRead === "read" && msg.is_read)
+  const getRecipientName = useCallback((userId: number) => {
+    return userNameMap.get(userId) || "Unknown User"
+  }, [userNameMap])
 
-    return isRelevant && matchesSearch && matchesFilter
-  })
+  const normalizedSearchTerm = searchTerm.trim().toLowerCase()
 
-  const unreadCount = messages.filter(
-    (m) => m.recipient_id === currentUser?.id && !m.is_read
-  ).length
+  const filteredMessages = useMemo(() => {
+    return messages.filter((msg) => {
+      const isRelevant = msg.sender_id === currentUser?.id || msg.recipient_id === currentUser?.id
+      const matchesSearch =
+        normalizedSearchTerm.length === 0 ||
+        getSenderName(msg.sender_id).toLowerCase().includes(normalizedSearchTerm) ||
+        msg.subject.toLowerCase().includes(normalizedSearchTerm) ||
+        msg.content.toLowerCase().includes(normalizedSearchTerm)
+      const matchesFilter =
+        filterRead === "all" ||
+        (filterRead === "unread" && !msg.is_read) ||
+        (filterRead === "read" && msg.is_read)
+
+      return isRelevant && matchesSearch && matchesFilter
+    })
+  }, [messages, currentUser?.id, normalizedSearchTerm, filterRead, getSenderName])
+
+  const unreadCount = useMemo(
+    () => messages.filter((m) => m.recipient_id === currentUser?.id && !m.is_read).length,
+    [messages, currentUser?.id]
+  )
+
+  const unreadBroadcastCount = useMemo(
+    () => broadcasts.filter((broadcast) => !broadcast.is_read).length,
+    [broadcasts]
+  )
 
   return (
     <div className="space-y-4">
@@ -537,9 +526,9 @@ export function MessageCenter() {
         >
           <Megaphone className="h-4 w-4" />
           Broadcasts
-          {broadcasts.filter(b => !b.is_read).length > 0 && (
+          {unreadBroadcastCount > 0 && (
             <Badge variant="secondary" className="ml-1">
-              {broadcasts.filter(b => !b.is_read).length}
+              {unreadBroadcastCount}
             </Badge>
           )}
         </Button>
@@ -715,9 +704,9 @@ export function MessageCenter() {
         <Card className="md:col-span-2">
           <CardHeader>
             <CardTitle className="text-lg">Broadcast Messages</CardTitle>
-            {broadcasts.filter(b => !b.is_read).length > 0 && (
+            {unreadBroadcastCount > 0 && (
               <div className="text-sm text-amber-600">
-                {broadcasts.filter(b => !b.is_read).length} unread broadcast{broadcasts.filter(b => !b.is_read).length !== 1 ? "s" : ""}
+                {unreadBroadcastCount} unread broadcast{unreadBroadcastCount !== 1 ? "s" : ""}
               </div>
             )}
           </CardHeader>
