@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers'
 import { isAdminRole, isCentralKeeperRole, isRegionalStoreKeeperRole } from '@/lib/role-utils'
+import { isTransferRequisitionReference } from '@/utils/transfer-stock-validation'
 
 function getAdmin() {
   return createClient(
@@ -32,6 +33,7 @@ export async function POST(req: Request) {
       destinationLocationId,
       requisitionId,
       requisitionNumber,
+      transferId,
       batchNumber,
       preparationNotes,
       additionalNotes,
@@ -123,18 +125,95 @@ export async function POST(req: Request) {
     const chemicalIds = items.map(it => it.chemical_id).filter(Boolean)
     const totalGhc = items.reduce((s: number, it: any) => s + (it.issued_qty * it.rate_ghc), 0)
 
-    // ===== STEP 3: CHECK FOR EXISTING VOUCHER =====
-    let voucherNum = sivNumber?.trim() || ''
-    
-    if (requisitionId) {
-      const { data: existing } = await supabase
-        .from('store_issue_vouchers_new')
-        .select('voucher_number')
-        .eq('requisition_id', requisitionId)
+    // ===== STEP 3: RESOLVE/CREATE REQUISITION FOR ISSUANCE =====
+    let resolvedRequisitionId = Number(requisitionId || 0)
+    const normalizedRequisitionNumber = String(requisitionNumber || '').trim()
+
+    if (resolvedRequisitionId <= 0 && normalizedRequisitionNumber) {
+      const { data: existingRequisition } = await supabase
+        .from('chemical_requisitions')
+        .select('id')
+        .eq('requisition_number', normalizedRequisitionNumber)
         .maybeSingle()
-      if (existing) {
-        return NextResponse.json({ voucher_number: existing.voucher_number, already_issued: true })
+
+      if (existingRequisition?.id) {
+        resolvedRequisitionId = Number(existingRequisition.id)
       }
+    }
+
+    if (resolvedRequisitionId <= 0 && isTransferRequisitionReference(requisitionId, normalizedRequisitionNumber)) {
+      const requestorId = Number(issuedToUserId || issuedByUserId || 0)
+      const targetLocationId = Number(destinationLocationId || issuingLocationId || 0)
+
+      const { data: createdRequisition, error: createRequisitionError } = await supabase
+        .from('chemical_requisitions')
+        .insert({
+          requisition_number: normalizedRequisitionNumber,
+          location_id: targetLocationId,
+          department: department || 'Regional Transfer',
+          requested_by: requestorId,
+          requested_at: timestamp,
+          status: 'ready_for_issue',
+          purpose: 'another_store',
+          officer_name: resolvedIssuedToName || null,
+          officer_rank: resolvedIssuedToTitle || null,
+          notes: [
+            additionalNotes,
+            transferId ? `Transfer Request ID: ${transferId}` : null,
+            `Auto-created backing requisition for transfer voucher ${normalizedRequisitionNumber}.`,
+          ].filter(Boolean).join('\n'),
+        })
+        .select('id')
+        .single()
+
+      if (createRequisitionError || !createdRequisition?.id) {
+        console.error('[v0] Create transfer requisition error:', createRequisitionError)
+        return NextResponse.json({ error: createRequisitionError?.message || 'Failed to create backing transfer requisition' }, { status: 500 })
+      }
+
+      resolvedRequisitionId = Number(createdRequisition.id)
+
+      const requisitionItems = items.map((item: any, index: number) => ({
+        requisition_id: resolvedRequisitionId,
+        item_number: index + 1,
+        chemical_id: Number(item.chemical_id),
+        stock_on_hand: Number(item.current_stock || 0),
+        quantity_words: null,
+        quantity_figures: Number(item.issued_qty || 0),
+        works_order_no: normalizedRequisitionNumber || null,
+        description: item.chemical_name || 'Transfer issue item',
+        quantity_issued: Number(item.issued_qty || 0),
+        unit_rate: Number(item.rate_ghc || 0),
+        amount_ghc: Math.floor((Number(item.issued_qty || 0) * Number(item.rate_ghc || 0))),
+        amount_gp: Math.round((((Number(item.issued_qty || 0) * Number(item.rate_ghc || 0)) % 1) * 100)),
+        batch_number: item.batch_number || batchNumber || null,
+      }))
+
+      const { error: requisitionItemsError } = await supabase
+        .from('requisition_items')
+        .insert(requisitionItems)
+
+      if (requisitionItemsError) {
+        console.error('[v0] Create transfer requisition items error:', requisitionItemsError)
+        return NextResponse.json({ error: requisitionItemsError.message || 'Failed to create transfer requisition items' }, { status: 500 })
+      }
+    }
+
+    if (resolvedRequisitionId <= 0) {
+      return NextResponse.json({ error: 'Unable to resolve a valid requisition for this issuance.' }, { status: 400 })
+    }
+
+    // ===== STEP 4: CHECK FOR EXISTING VOUCHER =====
+    let voucherNum = sivNumber?.trim() || ''
+
+    const { data: existing } = await supabase
+      .from('store_issue_vouchers_new')
+      .select('voucher_number')
+      .eq('requisition_id', resolvedRequisitionId)
+      .maybeSingle()
+
+    if (existing) {
+      return NextResponse.json({ voucher_number: existing.voucher_number, already_issued: true })
     }
 
     const isAutoVoucherNumber = !voucherNum
@@ -149,7 +228,7 @@ export async function POST(req: Request) {
       .from('store_issue_vouchers_new')
       .insert({
         voucher_number: voucherNum,
-        requisition_id: requisitionId || null,
+        requisition_id: resolvedRequisitionId,
         department: department || '',
         issue_to: resolvedIssuedToName,
         receiver_title: resolvedIssuedToTitle,
@@ -165,11 +244,11 @@ export async function POST(req: Request) {
       .single()
 
     if (vErr || !voucher) {
-      if ((vErr as any)?.code === '23505' && requisitionId) {
+      if ((vErr as any)?.code === '23505' && resolvedRequisitionId) {
         const { data: existingAfterConflict } = await supabase
           .from('store_issue_vouchers_new')
           .select('voucher_number')
-          .eq('requisition_id', requisitionId)
+          .eq('requisition_id', resolvedRequisitionId)
           .maybeSingle()
 
         if (existingAfterConflict?.voucher_number) {
@@ -198,7 +277,7 @@ export async function POST(req: Request) {
     const { data: issuanceRec, error: irErr } = await supabase
       .from('issuance_records')
       .insert({
-        requisition_id: requisitionId || null,
+        requisition_id: resolvedRequisitionId,
         issued_by_id: issuedByUserId || null,
         issued_location_id: sourceStoreId || null,
         issue_voucher_number: voucherNum,
@@ -411,11 +490,11 @@ export async function POST(req: Request) {
         .update({ stock_deducted: true, stock_deducted_at: timestamp_iso })
         .eq('id', voucher.id),
       
-      requisitionId 
+      resolvedRequisitionId > 0
         ? supabase
             .from('chemical_requisitions')
             .update({ status: 'issued', updated_at: timestamp_iso })
-            .eq('id', requisitionId)
+            .eq('id', resolvedRequisitionId)
         : Promise.resolve()
     ])
 

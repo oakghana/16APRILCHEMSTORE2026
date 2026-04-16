@@ -332,7 +332,18 @@ export function StoreIssueVoucherModal({
   }, [open, issuance?.id])
 
   const checkAlreadyIssued = async () => {
-    const requisitionId = Number(requisition?.id || 0)
+    let requisitionId = Number(requisition?.id || 0)
+
+    if (requisitionId <= 0 && requisition?.requisition_number) {
+      const { data: mappedRequisition } = await supabase
+        .from('chemical_requisitions')
+        .select('id')
+        .eq('requisition_number', String(requisition.requisition_number))
+        .maybeSingle()
+
+      requisitionId = Number(mappedRequisition?.id || 0)
+    }
+
     if (requisitionId <= 0) {
       setAlreadyIssued(false)
       setExistingVoucherNo('')
@@ -784,7 +795,9 @@ export function StoreIssueVoucherModal({
       const isUpdate = alreadyIssued && sivNumber
       const method = isUpdate ? 'PUT' : 'POST'
       const endpoint = isUpdate ? '/api/issuance/update' : '/api/issuance/save'
-      
+      const effectiveRequisitionId = Number(requisition?.id || 0) > 0 ? Number(requisition.id) : null
+      const effectiveTransferId = Number(requisition?.transfer_id || 0) > 0 ? Number(requisition.transfer_id) : null
+
       const res = await fetch(endpoint, {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -798,8 +811,9 @@ export function StoreIssueVoucherModal({
           issuingLocationId: currentUser?.location_id,
           issuingLocationName: issuingLocation,
           destinationLocationId: selectedDestinationId ? Number(selectedDestinationId) : null,
-          requisitionId: requisition?.id || null,
+          requisitionId: effectiveRequisitionId,
           requisitionNumber: requisitionNo,
+          transferId: effectiveTransferId,
           batchNumber,
           preparationNotes,
           additionalNotes,

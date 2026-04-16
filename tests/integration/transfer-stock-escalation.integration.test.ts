@@ -8,6 +8,7 @@ import {
   getRegionalChemicalStockTotal,
   isMissingColumnError,
   mapTransferStatusForDatabase,
+  isTransferRequisitionReference,
   normalizeTransferWorkflowStatus,
   pickPreferredIssueRecipient,
   shouldAllowHeadOfficeEscalation,
@@ -118,6 +119,11 @@ describe('transfer stock escalation', () => {
 
     expect(pickPreferredIssueRecipient(staff, { locationId: 77 })?.id).toBe(2)
     expect(pickPreferredIssueRecipient(staff, { requestedBy: 3, locationId: 77 })?.id).toBe(3)
+  })
+
+  it('recognizes transfer voucher references that need a backing requisition', () => {
+    expect(isTransferRequisitionReference(null, 'TRF-000015')).toBe(true)
+    expect(isTransferRequisitionReference(12, 'REQ-000012')).toBe(false)
   })
 
   it('returns only approved HO-tracked transfers for executive follow-up', () => {

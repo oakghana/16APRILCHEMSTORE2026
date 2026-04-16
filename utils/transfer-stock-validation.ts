@@ -128,6 +128,16 @@ export function pickPreferredIssueRecipient<T extends IssueRecipientSnapshot>(
   return preferredScope.find((staff) => /store\s*keeper/i.test(String(staff.role_name || ''))) || preferredScope[0] || null
 }
 
+export function isTransferRequisitionReference(
+  requisitionId: number | string | null | undefined,
+  requisitionNumber: string | null | undefined
+): boolean {
+  const numericId = Number(requisitionId || 0)
+  const normalizedRef = String(requisitionNumber || '').trim().toUpperCase()
+
+  return numericId <= 0 && /^TRF-\d+$/.test(normalizedRef)
+}
+
 export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
   return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
 }
