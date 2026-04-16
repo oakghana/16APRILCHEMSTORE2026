@@ -12,6 +12,7 @@ import { getChemicalRateDetails } from '@/lib/chemical-rate-lookup'
 import { toast } from 'sonner'
 import { Download, Loader2, Maximize2, Minimize2, Plus, Trash2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { generateStoreIssueVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { pickPreferredIssueRecipient } from '@/utils/transfer-stock-validation'
 
 interface IssuanceItem {
   chemical_id: number
@@ -215,17 +216,114 @@ export function StoreIssueVoucherModal({
     }
   }
 
+  const primaryChemicalId = items[0]?.chemical_id || null
+
+  const loadPreparationNotes = useCallback(async (chemicalId: number | null | undefined, selectedBatchNumber?: string | null) => {
+    if (!chemicalId) return
+
+    try {
+      const normalizedBatch = String(selectedBatchNumber || '').trim()
+      let prepInfo: any = null
+
+      if (normalizedBatch) {
+        const { data } = await supabase
+          .from('chemical_preparation_info')
+          .select('*')
+          .eq('chemical_id', chemicalId)
+          .eq('batch_number', normalizedBatch)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        prepInfo = data
+      }
+
+      if (!prepInfo) {
+        const { data } = await supabase
+          .from('chemical_preparation_info')
+          .select('*')
+          .eq('chemical_id', chemicalId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+
+        prepInfo = data
+      }
+
+      const { data: prepRate } = await supabase
+        .from('preparation_rates')
+        .select('preparation_rate, rate_unit, concentration_percentage, dilution_ratio, application_method, research_notes, status, created_at')
+        .eq('chemical_id', chemicalId)
+        .neq('status', 'rejected')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      const noteSections = [
+        prepInfo?.preparation_instructions && `Preparation: ${prepInfo.preparation_instructions}`,
+        (prepInfo?.safety_precautions || prepInfo?.safety_notes) && `Safety: ${prepInfo?.safety_precautions || prepInfo?.safety_notes}`,
+        (prepInfo?.storage_conditions || prepInfo?.storage_instructions) && `Storage: ${prepInfo?.storage_conditions || prepInfo?.storage_instructions}`,
+        (prepInfo?.usage_dilution_ratio || prepRate?.dilution_ratio) && `Dilution: ${prepInfo?.usage_dilution_ratio || prepRate?.dilution_ratio}`,
+        (prepInfo?.application_method || prepRate?.application_method) && `Application: ${prepInfo?.application_method || prepRate?.application_method}`,
+        prepRate?.concentration_percentage && `Concentration: ${prepRate.concentration_percentage}%`,
+        prepRate?.research_notes && `Research Notes: ${prepRate.research_notes}`,
+        prepInfo?.notes && `Notes: ${prepInfo.notes}`,
+      ].filter(Boolean)
+
+      if (noteSections.length > 0) {
+        setPreparationNotes(noteSections.join('\n'))
+      }
+    } catch (err) {
+      console.warn('[v0] loadPreparationNotes error:', err)
+    }
+  }, [supabase])
+
   // ─── Check if already issued ──────────────────────────────────────────────
   useEffect(() => {
-    if (!open || !requisition?.id) return
-    checkAlreadyIssued()
+    if (!open || !requisition) return
+
+    if (Number(requisition?.id || 0) > 0) {
+      checkAlreadyIssued()
+    } else {
+      setAlreadyIssued(false)
+      setExistingVoucherNo('')
+    }
+
     populateFromRequisition()
-  }, [open, requisition?.id])
+  }, [open, requisition, currentUser?.location_id])
 
   useEffect(() => {
     if (!open || !chemical || requisition) return
     populateFromChemical()
   }, [open, chemical?.id])
+
+  useEffect(() => {
+    if (!open || !requisition || staffList.length === 0) return
+    if (selectedStaffId && staffList.some((staff) => String(staff.id) === selectedStaffId)) return
+
+    const preferredRecipient = pickPreferredIssueRecipient(staffList, {
+      requestedBy: Number(requisition?.requested_by || 0),
+      locationId: Number(requisition?.location_id || selectedDestinationId || 0),
+      officerName: requisition?.officer_name || requisition?.requested_by_name || '',
+    })
+
+    if (preferredRecipient) {
+      setSelectedStaffId(String(preferredRecipient.id))
+      if (preferredRecipient.location_id) {
+        setSelectedDestinationId(String(preferredRecipient.location_id))
+      }
+      if (!department && preferredRecipient.department) {
+        setDepartment(preferredRecipient.department)
+      }
+    } else if (requisition?.location_id) {
+      setSelectedDestinationId(String(requisition.location_id))
+    }
+  }, [open, requisition, staffList, selectedStaffId, selectedDestinationId, department])
+
+  useEffect(() => {
+    if (!open || !primaryChemicalId) return
+    loadPreparationNotes(primaryChemicalId, batchNumber || items[0]?.batch_number || '')
+  }, [open, primaryChemicalId, batchNumber, loadPreparationNotes])
 
   // ─── Load existing issuance for editing ──────────────────────────────────────
   useEffect(() => {
@@ -234,11 +332,17 @@ export function StoreIssueVoucherModal({
   }, [open, issuance?.id])
 
   const checkAlreadyIssued = async () => {
-    if (!requisition?.id) return
+    const requisitionId = Number(requisition?.id || 0)
+    if (requisitionId <= 0) {
+      setAlreadyIssued(false)
+      setExistingVoucherNo('')
+      return
+    }
+
     const { data } = await supabase
       .from('store_issue_vouchers_new')
       .select('voucher_number')
-      .eq('requisition_id', requisition.id)
+      .eq('requisition_id', requisitionId)
       .maybeSingle()
     if (data?.voucher_number) {
       setAlreadyIssued(true)
@@ -396,7 +500,13 @@ export function StoreIssueVoucherModal({
       }
 
       setItems(enriched)
-      if (enriched[0]?.batch_number) setBatchNumber(enriched[0].batch_number)
+      if (enriched[0]?.batch_number) {
+        setBatchNumber(enriched[0].batch_number)
+      }
+
+      if (enriched[0]?.chemical_id) {
+        await loadPreparationNotes(enriched[0].chemical_id, enriched[0].batch_number)
+      }
 
       // Check inspection status for all items
       if (enriched.length > 0) {
@@ -507,6 +617,7 @@ export function StoreIssueVoucherModal({
         supplier_name: supplier,
       }])
       setBatchNumber(batchNo)
+      await loadPreparationNotes(chemical.id, batchNo)
     } catch (err) {
       console.error('[v0] populateFromChemical error:', err)
     } finally {
@@ -526,6 +637,7 @@ export function StoreIssueVoucherModal({
       setDepartment(issuance.department || '')
       setIssuingLocation(issuance.issuing_location_name || '')
       setAdditionalNotes(issuance.notes || '')
+      setPreparationNotes(issuance.preparation_notes || issuance.preparationNotes || '')
       setBatchNumber(issuance.batch_number || '')
 
       // Select the staff member who was issued to
@@ -938,7 +1050,7 @@ export function StoreIssueVoucherModal({
               {/* Show selected staff details */}
               {selectedStaff && (
                 <p className="text-xs text-gray-500 mt-1">
-                  Role: {selectedStaff.role_name || 'N/A'} | NonHO: {selectedStaff.location_type !== 'head_office' ? 'true' : 'false'} | Staff Count: {staffList.length}
+                  {selectedStaff.role_name || 'Staff'} • {selectedStaff.location_name || 'No location assigned'}
                 </p>
               )}
             </div>

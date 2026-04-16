@@ -86,6 +86,48 @@ export function stripTransferWorkflowMarkers(reason: string | null | undefined):
     .trim()
 }
 
+export interface IssueRecipientSnapshot {
+  id: number | string
+  full_name?: string | null
+  role_name?: string | null
+  location_id?: number | null
+  location_name?: string | null
+}
+
+export function pickPreferredIssueRecipient<T extends IssueRecipientSnapshot>(
+  staffList: T[],
+  options: {
+    requestedBy?: number | null
+    locationId?: number | null
+    officerName?: string | null
+  }
+): T | null {
+  const requestedBy = Number(options.requestedBy || 0)
+  if (requestedBy > 0) {
+    const exactMatch = staffList.find((staff) => Number(staff.id) === requestedBy)
+    if (exactMatch) {
+      return exactMatch
+    }
+  }
+
+  const normalizedOfficerName = String(options.officerName || '').trim().toLowerCase()
+  if (normalizedOfficerName) {
+    const nameMatch = staffList.find((staff) => String(staff.full_name || '').trim().toLowerCase() === normalizedOfficerName)
+    if (nameMatch) {
+      return nameMatch
+    }
+  }
+
+  const destinationLocationId = Number(options.locationId || 0)
+  const locationMatches = destinationLocationId > 0
+    ? staffList.filter((staff) => Number(staff.location_id || 0) === destinationLocationId)
+    : staffList
+
+  const preferredScope = locationMatches.length > 0 ? locationMatches : staffList
+
+  return preferredScope.find((staff) => /store\s*keeper/i.test(String(staff.role_name || ''))) || preferredScope[0] || null
+}
+
 export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
   return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
 }

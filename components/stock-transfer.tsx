@@ -49,7 +49,7 @@ import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
 import { StoreIssueVoucherModal } from "./store-issue-voucher-modal"
-import { buildRegionalManagerEscalationNote, getExecutiveTransferTrackingRequests, getRegionalChemicalStockTotal, hasTransferWorkflowMarker, isMissingColumnError, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation, stripTransferWorkflowMarkers } from "@/utils/transfer-stock-validation"
+import { buildRegionalManagerEscalationNote, getExecutiveTransferTrackingRequests, getRegionalChemicalStockTotal, hasTransferWorkflowMarker, isMissingColumnError, normalizeTransferWorkflowStatus, pickPreferredIssueRecipient, shouldAllowHeadOfficeEscalation, stripTransferWorkflowMarkers } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -968,36 +968,42 @@ export function StockTransfer() {
         .eq("id", request.to_district_id)
         .maybeSingle()
 
-      let destinationRegionalStoreKeeper: { id: number; full_name: string; location_id: number | null } | null = null
+      let destinationRegionalStoreKeeper: { id: number; full_name: string; location_id: number | null; role_name?: string | null; location_name?: string | null } | null = null
 
       if (destinationDistrict?.region_id) {
-        const { data: regionalStoreRole } = await supabase
-          .from("user_roles")
-          .select("id")
-          .ilike("name", "%Regional Store Keeper%")
-          .maybeSingle()
+        const { data: destinationStaff } = await supabase
+          .from("qcc_users")
+          .select("id, full_name, location_id, region_id, user_roles(name), qcc_locations(name)")
+          .or(`region_id.eq.${destinationDistrict.region_id},location_id.eq.${request.to_district_id}`)
+          .eq("status", "active")
 
-        if (regionalStoreRole?.id) {
-          const { data: keeper } = await supabase
-            .from("qcc_users")
-            .select("id, full_name, location_id")
-            .eq("role_id", regionalStoreRole.id)
-            .eq("region_id", destinationDistrict.region_id)
-            .eq("status", "active")
-            .limit(1)
-            .maybeSingle()
+        const preferredRecipient = pickPreferredIssueRecipient(
+          (destinationStaff || []).map((staff: any) => ({
+            id: staff.id,
+            full_name: staff.full_name,
+            location_id: staff.location_id,
+            role_name: staff.user_roles?.name || '',
+            location_name: staff.qcc_locations?.name || '',
+          })),
+          {
+            locationId: request.to_district_id,
+            officerName: request.to_district_name,
+          }
+        )
 
-          destinationRegionalStoreKeeper = keeper || null
+        if (preferredRecipient) {
+          destinationRegionalStoreKeeper = preferredRecipient
         }
       }
 
       setSelectedTransferForIssuance(request)
       setTransferVoucherRequisition({
-        id: 0,
+        id: null,
+        transfer_id: request.id,
         requisition_number: `TRF-${String(request.id).padStart(6, "0")}`,
         officer_name: destinationRegionalStoreKeeper?.full_name || request.to_district_name,
-        department: "Regional Transfer",
-        station: destinationDistrict?.name || request.to_district_name,
+        department: destinationRegionalStoreKeeper?.role_name || "Regional Transfer",
+        station: destinationRegionalStoreKeeper?.location_name || destinationDistrict?.name || request.to_district_name,
         requested_by: destinationRegionalStoreKeeper?.id || null,
         location_id: destinationRegionalStoreKeeper?.location_id || request.to_district_id,
         notes: `Transfer from ${request.from_district_name} to ${request.to_district_name}. ${stripTransferWorkflowMarkers(request.reason)}`.trim(),

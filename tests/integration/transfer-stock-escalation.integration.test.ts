@@ -9,6 +9,7 @@ import {
   isMissingColumnError,
   mapTransferStatusForDatabase,
   normalizeTransferWorkflowStatus,
+  pickPreferredIssueRecipient,
   shouldAllowHeadOfficeEscalation,
   stripTransferWorkflowMarkers,
 } from '@/utils/transfer-stock-validation'
@@ -106,6 +107,17 @@ describe('transfer stock escalation', () => {
 
   it('removes internal workflow markers from display text', () => {
     expect(stripTransferWorkflowMarkers('Need stock urgently [ho-issued-to-region] [voucher-saved]')).toBe('Need stock urgently')
+  })
+
+  it('prefers the destination store keeper for transfer voucher auto-population', () => {
+    const staff = [
+      { id: 1, full_name: 'Head Office User', role_name: 'Head Office Central Store Keeper', location_id: 10 },
+      { id: 2, full_name: 'Regional Receiver', role_name: 'Regional Store Keeper', location_id: 77 },
+      { id: 3, full_name: 'District Officer', role_name: 'District Officer', location_id: 77 },
+    ]
+
+    expect(pickPreferredIssueRecipient(staff, { locationId: 77 })?.id).toBe(2)
+    expect(pickPreferredIssueRecipient(staff, { requestedBy: 3, locationId: 77 })?.id).toBe(3)
   })
 
   it('returns only approved HO-tracked transfers for executive follow-up', () => {
