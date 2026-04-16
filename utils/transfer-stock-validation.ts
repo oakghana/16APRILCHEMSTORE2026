@@ -138,6 +138,12 @@ export function isTransferRequisitionReference(
   return numericId <= 0 && /^TRF-\d+$/.test(normalizedRef)
 }
 
+export function getTransferBackingRequisitionStatus(): 'approved' {
+  // Production databases may enforce the older requisition status constraint,
+  // which accepts 'approved' but not 'ready_for_issue'.
+  return 'approved'
+}
+
 export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
   return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
 }

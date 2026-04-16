@@ -6,6 +6,7 @@ import {
   getExecutiveTransferTrackingRequests,
   getHeadOfficeIssuanceRequests,
   getRegionalChemicalStockTotal,
+  getTransferBackingRequisitionStatus,
   isMissingColumnError,
   mapTransferStatusForDatabase,
   isTransferRequisitionReference,
@@ -124,6 +125,10 @@ describe('transfer stock escalation', () => {
   it('recognizes transfer voucher references that need a backing requisition', () => {
     expect(isTransferRequisitionReference(null, 'TRF-000015')).toBe(true)
     expect(isTransferRequisitionReference(12, 'REQ-000012')).toBe(false)
+  })
+
+  it('uses a production-compatible status for transfer backing requisitions', () => {
+    expect(getTransferBackingRequisitionStatus()).toBe('approved')
   })
 
   it('returns only approved HO-tracked transfers for executive follow-up', () => {

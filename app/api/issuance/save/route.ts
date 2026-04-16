@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { formatDocumentNumber, formatTemporaryDocumentNumber } from '@/lib/document-identifiers'
 import { isAdminRole, isCentralKeeperRole, isRegionalStoreKeeperRole } from '@/lib/role-utils'
-import { isTransferRequisitionReference } from '@/utils/transfer-stock-validation'
+import { getTransferBackingRequisitionStatus, isTransferRequisitionReference } from '@/utils/transfer-stock-validation'
 
 function getAdmin() {
   return createClient(
@@ -153,7 +153,7 @@ export async function POST(req: Request) {
           department: department || 'Regional Transfer',
           requested_by: requestorId,
           requested_at: timestamp,
-          status: 'ready_for_issue',
+          status: getTransferBackingRequisitionStatus(),
           purpose: 'another_store',
           officer_name: resolvedIssuedToName || null,
           officer_rank: resolvedIssuedToTitle || null,
