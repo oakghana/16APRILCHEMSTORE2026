@@ -31,6 +31,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { StockReportsTab } from './stock-reports-tab'
+import { addQCCLogoToPDF } from '@/lib/pdf-generator'
 import { usePagination } from '@/lib/hooks/use-pagination'
 import { PaginationControls } from '@/components/ui/pagination-controls'
 
@@ -786,6 +787,8 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       ])
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+      const pageWidth = doc.internal.pageSize.getWidth()
+      const brandedStartY = addQCCLogoToPDF(doc as any, 18, 40, pageWidth)
       const titleMap: Record<string, string> = {
         stock: 'Location Stock Report',
         issuance: 'Issuance Report',
@@ -806,17 +809,17 @@ export function AnalyticsDashboard({ fixedLocationId }: { fixedLocationId?: numb
       )
 
       doc.setFontSize(14)
-      doc.text('QCC CHEMSTORE - Smart Report Export', 40, 36)
+      doc.text('QCC CHEMSTORE - Smart Report Export', 40, brandedStartY + 6)
       doc.setFontSize(10)
-      doc.text(titleMap[reportType] || 'Report', 40, 54)
-      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, 68)
-      doc.text(`Rows: ${filteredAndSortedReportRows.length}`, 40, 82)
+      doc.text(titleMap[reportType] || 'Report', 40, brandedStartY + 22)
+      doc.text(`Generated: ${new Date().toLocaleString()}`, 40, brandedStartY + 36)
+      doc.text(`Rows: ${filteredAndSortedReportRows.length}`, 40, brandedStartY + 50)
       if (reportSearch.trim()) {
-        doc.text(`Search Filter: ${reportSearch.trim()}`, 40, 96)
+        doc.text(`Search Filter: ${reportSearch.trim()}`, 40, brandedStartY + 64)
       }
 
       autoTable(doc as any, {
-        startY: reportSearch.trim() ? 108 : 98,
+        startY: reportSearch.trim() ? brandedStartY + 76 : brandedStartY + 66,
         head,
         body,
         styles: { fontSize: 8, cellPadding: 4 },

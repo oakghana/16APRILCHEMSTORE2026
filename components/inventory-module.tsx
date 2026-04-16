@@ -62,6 +62,7 @@ export function InventoryModule({ readOnly = false }: InventoryModuleProps = {})
   }, [filteredData])
 
   const exportToPDF = useCallback(() => {
+    const logoUrl = `${window.location.origin}/logo-chemstore.png`
     const rows = filteredData.map(item =>
       `<tr>
         <td>${item.location_name}</td>
@@ -78,7 +79,9 @@ export function InventoryModule({ readOnly = false }: InventoryModuleProps = {})
       <html><head><title>QCC Chemical Inventory</title>
       <style>
         body { font-family: Arial, sans-serif; font-size: 11px; }
-        h2 { color: #1a5c1a; }
+        .header { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; border-bottom: 3px solid #1a5c1a; padding-bottom: 12px; }
+        .header img { width: 64px; height: 64px; object-fit: contain; }
+        h2 { color: #1a5c1a; margin: 0 0 4px; }
         p.sub { color: #666; margin: 0 0 12px; }
         table { width: 100%; border-collapse: collapse; }
         th { background: #1a5c1a; color: white; padding: 6px 8px; text-align: left; font-size: 10px; }
@@ -86,8 +89,13 @@ export function InventoryModule({ readOnly = false }: InventoryModuleProps = {})
         tr:nth-child(even) td { background: #f9f9f9; }
       </style></head>
       <body>
-        <h2>QCC CHEMSTORE — Chemical Inventory Report</h2>
-        <p class="sub">Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; ${filteredData.length} locations with active stock</p>
+        <div class="header">
+          <img src="${logoUrl}" alt="QCC Chemstore Logo" />
+          <div>
+            <h2>QCC CHEMSTORE — Chemical Inventory Report</h2>
+            <p class="sub">Generated: ${new Date().toLocaleString()} &nbsp;|&nbsp; ${filteredData.length} locations with active stock</p>
+          </div>
+        </div>
         <table>
           <thead><tr>
             <th>Location</th><th>Type</th><th>Region</th><th>Chemical</th>

@@ -47,7 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
-import { getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
+import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -422,6 +422,36 @@ export function StockTransfer() {
     }
   }
 
+  const notifyHeadOfficeExecutives = async (
+    supabase: ReturnType<typeof createClient>,
+    requestId: number,
+    message: string
+  ) => {
+    const { data: hoRole } = await supabase
+      .from("user_roles")
+      .select("id")
+      .ilike("name", "%Head Office Executive%")
+      .maybeSingle()
+
+    if (!hoRole?.id) return
+
+    const { data: hoExecutives } = await supabase
+      .from("qcc_users")
+      .select("id")
+      .eq("role_id", hoRole.id)
+
+    for (const executive of hoExecutives || []) {
+      await supabase.from("authorization_notifications").insert({
+        user_id: executive.id,
+        type: "transfer_request",
+        title: "Regional shortage needs Head Office approval",
+        description: message,
+        read: false,
+        related_request_id: requestId,
+      })
+    }
+  }
+
   const handleCreateTransfer = async () => {
     if (!user) return
 
@@ -593,25 +623,44 @@ export function StockTransfer() {
         return
       }
 
-      if (escalationDecision.escalatesToHeadOffice) {
-        toast.info("No district in this region has stock for this chemical. The request can be forwarded to Head Office Executive for a final decision.")
+      const shouldEscalateOnSave = isRegionalManager && escalationDecision.escalatesToHeadOffice
+      const rmShortageNote = `No district stock is currently available in this RM location for this chemical.`
+      const savedReason = shouldEscalateOnSave
+        ? buildRegionalManagerEscalationNote(transferForm.reason, rmShortageNote)
+        : transferForm.reason
+
+      const updatePayload: Record<string, any> = {
+        chemical_id: parseInt(transferForm.chemical_id),
+        from_district_id: updatedFromDistrictId,
+        to_district_id: updatedToDistrictId,
+        quantity: newQuantity,
+        reason: savedReason,
+      }
+
+      if (shouldEscalateOnSave) {
+        updatePayload.status = "pending_ho_approval"
+        updatePayload.approved_by = user.id
+        updatePayload.approved_at = new Date().toISOString()
       }
 
       const { error } = await supabase
         .from("stock_transfer_requests")
-        .update({
-          chemical_id: parseInt(transferForm.chemical_id),
-          from_district_id: updatedFromDistrictId,
-          to_district_id: updatedToDistrictId,
-          quantity: newQuantity,
-          reason: transferForm.reason,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq("id", selectedRequest.id)
 
       if (error) throw error
 
-      toast.success("Transfer request updated successfully")
+      if (shouldEscalateOnSave) {
+        await notifyHeadOfficeExecutives(
+          supabase,
+          selectedRequest.id,
+          `${selectedRequest.requested_by_name} requested ${newQuantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. Regional stock is unavailable. ${savedReason.replace(/\s+/g, ' ').trim()}`
+        )
+
+        toast.success("Changes saved and forwarded to Head Office Executive")
+      } else {
+        toast.success("Transfer request updated successfully")
+      }
       setEditDialogOpen(false)
       setSelectedRequest(null)
       setTransferForm({ from_district_id: "", to_district_id: "", chemical_id: "", quantity: "", reason: "" })
@@ -685,40 +734,28 @@ export function StockTransfer() {
       })
 
       if (isRegionalManager && escalationDecision.escalatesToHeadOffice) {
+        const forwardedReason = buildRegionalManagerEscalationNote(
+          selectedRequest.reason,
+          "No district stock is currently available in this RM location for this chemical."
+        )
+
         const { error: forwardError } = await supabase
           .from("stock_transfer_requests")
           .update({
             status: "pending_ho_approval",
             approved_by: user.id,
-            updated_at: new Date().toISOString(),
+            approved_at: new Date().toISOString(),
+            reason: forwardedReason,
           })
           .eq("id", selectedRequest.id)
 
         if (forwardError) throw forwardError
 
-        const { data: hoRole } = await supabase
-          .from("user_roles")
-          .select("id")
-          .ilike("name", "%Head Office Executive%")
-          .maybeSingle()
-
-        if (hoRole?.id) {
-          const { data: hoExecutives } = await supabase
-            .from("qcc_users")
-            .select("id")
-            .eq("role_id", hoRole.id)
-
-          for (const executive of hoExecutives || []) {
-            await supabase.from("authorization_notifications").insert({
-              user_id: executive.id,
-              type: "transfer_request",
-              title: "Regional shortage needs Head Office approval",
-              description: `${selectedRequest.requested_by_name} requested ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. No district stock is available in the region, so your decision is required.`,
-              read: false,
-              related_request_id: selectedRequest.id,
-            })
-          }
-        }
+        await notifyHeadOfficeExecutives(
+          supabase,
+          selectedRequest.id,
+          `${selectedRequest.requested_by_name} requested ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. Regional stock is unavailable. ${forwardedReason.replace(/\s+/g, ' ').trim()}`
+        )
 
         toast.success("Forwarded to Head Office Executive", {
           description: "Regional stock is empty, so Head Office will decide the source of supply.",
@@ -738,7 +775,6 @@ export function StockTransfer() {
             status: "ho_approved",
             approved_by: user.id,
             approved_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
           })
           .eq("id", selectedRequest.id)
 
@@ -884,7 +920,6 @@ export function StockTransfer() {
           status: "issued_to_region",
           issued_by: user.id,
           issued_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
         })
         .eq("id", request.id)
 
@@ -1843,7 +1878,7 @@ export function StockTransfer() {
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-reason">Reason for Transfer *</Label>
+              <Label htmlFor="edit-reason">Reason / RM remarks to Head Office *</Label>
               <Textarea
                 id="edit-reason"
                 value={transferForm.reason}

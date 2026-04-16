@@ -33,6 +33,7 @@ const MARGIN = 20
 const PAGE_WIDTH = 210 // A4 width in mm
 const PAGE_HEIGHT = 297 // A4 height in mm
 const CONTENT_WIDTH = PAGE_WIDTH - (2 * MARGIN)
+const CHEMSTORE_LOGO_DATA = 'data:image/png;base64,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'
 
 // Helper to draw dotted line
 function drawDottedLine(pdf: jsPDF, x1: number, y1: number, x2: number, y2: number, dotSpacing = 1.5) {
@@ -63,6 +64,17 @@ function addCenteredHeader(pdf: jsPDF, text: string, y: number, fontSize: number
   pdf.text(text, PAGE_WIDTH / 2, y, { align: 'center' })
 }
 
+export function addQCCLogoToPDF(pdf: jsPDF, y: number, logoSize = 18, pageWidth = PAGE_WIDTH) {
+  const logoX = pageWidth / 2 - logoSize / 2
+  try {
+    pdf.addImage(CHEMSTORE_LOGO_DATA, 'PNG', logoX, y, logoSize, logoSize)
+    return y + logoSize + 4
+  } catch (err) {
+    console.warn('[v0] Logo not available:', err)
+    return y + 6
+  }
+}
+
 /**
  * 1. STORE RECEIPT VOUCHER (Store Form - with Logo and Supplier Name)
  * Matches: WhatsApp Image 2026-03-27 at 12.23.21 (2).jpeg
@@ -75,20 +87,7 @@ export function generateStoreReceiptVoucherPDF(data: any) {
   })
   
   let y = MARGIN
-  
-  // Add company logo at top
-  const logoSize = 18
-  const logoX = PAGE_WIDTH / 2 - logoSize / 2
-  try {
-    // Embed QCC logo - using base64 data
-    const logoData = 'data:image/png;base64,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'
-    pdf.addImage(logoData, 'PNG', logoX, y, logoSize, logoSize)
-  } catch (err) {
-    // Logo not available, continue
-    console.warn('[v0] Logo not available:', err)
-  }
-  
-  y += 22
+  y = addQCCLogoToPDF(pdf, y)
   
   // Header with company branding
   addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
@@ -354,6 +353,7 @@ export function generateWaybillPDF(data: any) {
   })
   
   let y = MARGIN
+  y = addQCCLogoToPDF(pdf, y)
   
   // Header
   addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION', y, 14, true)
@@ -509,6 +509,7 @@ export function generateStoreIssueVoucherPDF(data: any) {
   })
   
   let y = MARGIN
+  y = addQCCLogoToPDF(pdf, y)
   
   // Header
   addCenteredHeader(pdf, 'QUALITY CONTROL COMPANY LTD', y, 14, true)
@@ -756,6 +757,7 @@ export function generateStoreRequisitionPDF(data: any) {
   })
   
   let y = MARGIN
+  y = addQCCLogoToPDF(pdf, y)
   
   // Header
   addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION (COCOBOD)', y, 12, true)
@@ -946,7 +948,7 @@ export function generateMaterialReturnPDF(data: any) {
     format: 'a4'
   })
   
-  let y = MARGIN + 10
+  let y = addQCCLogoToPDF(pdf, MARGIN) + 6
   
   // Header
   addCenteredHeader(pdf, 'QUALITY CONTROL DIVISION', y, 14, true)
@@ -1122,6 +1124,8 @@ export function generateStockReportPDF(options: {
   let y = MARGIN
   const pageWidth = 297 // A4 landscape
   const contentWidth = pageWidth - (2 * MARGIN)
+
+  y = addQCCLogoToPDF(pdf, y, 16, pageWidth)
 
   // Header
   pdf.setFontSize(16)

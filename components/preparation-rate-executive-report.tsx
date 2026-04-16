@@ -32,6 +32,7 @@ import {
 import { format, startOfMonth, endOfMonth, subMonths } from "date-fns"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
+import { addQCCLogoToPDF } from '@/lib/pdf-generator'
 
 interface PreparationRateReport {
   id: number
@@ -252,26 +253,27 @@ export function PreparationRateExecutiveReport({ user }: PreparationRateExecutiv
   const exportToPDF = () => {
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.getWidth()
+    const brandedStartY = addQCCLogoToPDF(doc as any, 12, 18, pageWidth)
     
     // Header
     doc.setFontSize(16)
     doc.setFont("helvetica", "bold")
-    doc.text("QUALITY CONTROL COMPANY LTD", pageWidth / 2, 15, { align: "center" })
+    doc.text("QUALITY CONTROL COMPANY LTD", pageWidth / 2, brandedStartY + 2, { align: "center" })
     doc.setFontSize(12)
-    doc.text("(COCOBOD)", pageWidth / 2, 22, { align: "center" })
+    doc.text("(COCOBOD)", pageWidth / 2, brandedStartY + 9, { align: "center" })
     doc.setFontSize(14)
-    doc.text("PREPARATION RATE EXECUTIVE REPORT", pageWidth / 2, 32, { align: "center" })
+    doc.text("PREPARATION RATE EXECUTIVE REPORT", pageWidth / 2, brandedStartY + 19, { align: "center" })
     
     // Date
     doc.setFontSize(10)
     doc.setFont("helvetica", "normal")
-    doc.text(`Report Generated: ${format(new Date(), "PPP")}`, 14, 42)
-    doc.text(`Period: ${dateFilter === "all" ? "All Time" : dateFilter.replace("_", " ")}`, 14, 48)
+    doc.text(`Report Generated: ${format(new Date(), "PPP")}`, 14, brandedStartY + 29)
+    doc.text(`Period: ${dateFilter === "all" ? "All Time" : dateFilter.replace("_", " ")}`, 14, brandedStartY + 35)
 
     // Summary Stats
     doc.setFontSize(12)
     doc.setFont("helvetica", "bold")
-    doc.text("SUMMARY", 14, 58)
+    doc.text("SUMMARY", 14, brandedStartY + 45)
     
     doc.setFontSize(10)
     doc.setFont("helvetica", "normal")
@@ -285,7 +287,7 @@ export function PreparationRateExecutiveReport({ user }: PreparationRateExecutiv
     ]
 
     autoTable(doc, {
-      startY: 62,
+      startY: brandedStartY + 49,
       head: [["Metric", "Value"]],
       body: summaryData,
       theme: "grid",

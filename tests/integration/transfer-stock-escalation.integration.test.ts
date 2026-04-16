@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from '@/utils/transfer-stock-validation'
+import {
+  buildRegionalManagerEscalationNote,
+  getRegionalChemicalStockTotal,
+  shouldAllowHeadOfficeEscalation,
+} from '@/utils/transfer-stock-validation'
 
 describe('transfer stock escalation', () => {
   it('allows regional manager escalation when no district in the region has stock', () => {
@@ -39,5 +43,16 @@ describe('transfer stock escalation', () => {
     expect(result.allowUpdate).toBe(false)
     expect(result.escalatesToHeadOffice).toBe(false)
     expect(result.reason).toBe('source_stock_insufficient')
+  })
+
+  it('preserves RM remarks for the Head Office Executive handoff', () => {
+    const note = buildRegionalManagerEscalationNote(
+      'Regional stock is exhausted. Kindly approve central issuance.',
+      'No district currently has Odimafor in stock.'
+    )
+
+    expect(note).toContain('RM Remarks to HO Executive')
+    expect(note).toContain('Regional stock is exhausted')
+    expect(note).toContain('No district currently has Odimafor in stock')
   })
 })

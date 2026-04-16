@@ -3,6 +3,21 @@ export interface TransferStockSnapshot {
   current_stock: number
 }
 
+export function buildRegionalManagerEscalationNote(
+  rmRemarks: string,
+  shortageReason?: string
+): string {
+  const trimmedRemarks = String(rmRemarks || '').trim()
+  const trimmedShortage = String(shortageReason || '').trim()
+
+  const parts = [
+    trimmedRemarks,
+    trimmedShortage ? `RM Remarks to HO Executive: ${trimmedShortage}` : '',
+  ].filter(Boolean)
+
+  return parts.join('\n\n')
+}
+
 export function getRegionalChemicalStockTotal(
   districtStocks: TransferStockSnapshot[],
   chemicalId: number

@@ -22,7 +22,7 @@ import { Loader2, CheckCircle2, FileText, Download, RefreshCw } from 'lucide-rea
 import { PaginationControls } from '@/components/pagination-controls'
 import { requisitionToasts, systemToasts } from '@/components/sleek-toast-notifications'
 import jsPDF from 'jspdf'
-import { generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
+import { addQCCLogoToPDF, generateChemicalIssuanceVoucherPDF, downloadPDF } from '@/lib/pdf-generator'
 import { getChemicalRates } from '@/lib/chemical-rate-lookup'
 import { normalizeStoreIssueVoucherData, preparePDFData } from '@/lib/store-issue-voucher-data-mapper'
 import { StockLevelInfoPanel } from '@/components/stock-level-info-panel'
@@ -558,7 +558,7 @@ export function StorekeeperIssuanceDashboard({ preselectedRequisitionId, onStart
       const pdf = new jsPDF()
       const pageWidth = pdf.internal.pageSize.getWidth()
       const pageHeight = pdf.internal.pageSize.getHeight()
-      let yPosition = 20
+      let yPosition = addQCCLogoToPDF(pdf as any, 12, 18, pageWidth) + 2
 
       // Header
       pdf.setFontSize(14)

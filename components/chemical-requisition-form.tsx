@@ -613,6 +613,7 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   // Download requisition as PDF (HTML format for now - can print to PDF)
   const downloadRequisitionPDF = async (req: any) => {
     try {
+      const logoUrl = `${window.location.origin}/logo-chemstore.png`
       let items = (req.requisition_items || req.items || []).slice() || []
       let queryError: any = null
 
@@ -688,6 +689,14 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
         border-bottom: 3px solid #2c5530; 
         padding-bottom: 15px; 
         margin-bottom: 25px; 
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .header img {
+        width: 68px;
+        height: 68px;
+        object-fit: contain;
       }
       .header h1 { 
         margin: 0 0 5px 0; 
@@ -772,8 +781,11 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
     <button class="print-btn no-print" onclick="window.print()">Print / Save as PDF</button>
     
     <div class="header">
-      <h1>Chemical Requisition</h1>
-      <p class="ref">Reference: ${req.requisition_number}</p>
+      <img src="${logoUrl}" alt="QCC Chemstore Logo" />
+      <div>
+        <h1>Chemical Requisition</h1>
+        <p class="ref">Reference: ${req.requisition_number}</p>
+      </div>
     </div>
     
     <div class="requisition-details">
