@@ -773,6 +773,84 @@ export function HOExecutiveApprovals() {
     }
   }
 
+  const handleStartInterTransfer = async (request: any) => {
+    if (!user) return
+
+    try {
+      setIsProcessing(true)
+      const supabase = createClient()
+      const requisitionItems = Array.isArray(request?.requisition_items) ? request.requisition_items : []
+
+      if (requisitionItems.length === 0) {
+        systemToasts.error("No items found", "This requisition has no chemical items to transfer.")
+        return
+      }
+
+      const requestLocationId = Number(request?.location_id || request?.requester_location_id || 0)
+      const requesterId = Number(request?.requested_by || request?.requester_id || user.id)
+      let createdCount = 0
+
+      for (const item of requisitionItems) {
+        if (!item?.chemical_id || !item?.quantity_figures) continue
+
+        const existingReasonToken = String(request?.requisition_number || request?.id || '')
+        const { data: existingTransfer } = await supabase
+          .from("stock_transfer_requests")
+          .select("id")
+          .eq("chemical_id", Number(item.chemical_id))
+          .eq("from_district_id", requestLocationId)
+          .eq("status", "pending")
+          .ilike("reason", `%${existingReasonToken}%`)
+          .maybeSingle()
+
+        if (existingTransfer) continue
+
+        const transferReason = `RM inter-transfer support for requisition ${request?.requisition_number || request?.id} from ${request?.location_name || 'district location'} due to insufficient local stock.`
+
+        const { error: transferError } = await supabase
+          .from("stock_transfer_requests")
+          .insert({
+            chemical_id: Number(item.chemical_id),
+            from_district_id: requestLocationId,
+            to_district_id: requestLocationId,
+            quantity: Number(item.quantity_figures),
+            reason: transferReason,
+            requested_by: requesterId,
+            status: "pending",
+          })
+
+        if (transferError) throw transferError
+        createdCount += 1
+      }
+
+      if (createdCount === 0) {
+        showModernToast('warning', 'Transfer already started', 'A pending inter-transfer request already exists for this requisition.')
+      } else {
+        await supabase.from("authorization_notifications").insert({
+          user_id: requesterId,
+          type: "transfer_request",
+          title: "Inter-Transfer Started by Regional Manager",
+          description: `An inter-transfer request has been started for requisition ${request?.requisition_number || request?.id} because local stock is unavailable.`,
+          read: false,
+          related_request_id: request?.id,
+        })
+
+        showModernToast('approved', 'Inter-transfer started', `${createdCount} shortage line item(s) have been escalated for stock transfer.`)
+      }
+
+      setSelectedRequest(null)
+      setActionType(null)
+      setActionNotes("")
+      setApprovedQuantities({})
+      setTimeout(() => loadAllRequests(), 300)
+    } catch (err) {
+      console.error("[transfer escalation] Error creating inter-transfer:", err)
+      systemToasts.error("Failed to start inter-transfer", (err as Error).message)
+    } finally {
+      setIsProcessing(false)
+    }
+  }
+
   const handleAction = async () => {
     if (!selectedRequest || !actionType || !user) return
     
@@ -1394,6 +1472,7 @@ export function HOExecutiveApprovals() {
                         const regionalSKDone = isDirect ? !!(req as any).regional_store_keeper_id : req.regional_store_keeper_approval === "approved"
                         const districtApprovalDone = districtOfficerDone || zonalOfficerDone || regionalManagerDone
                         const districtIssuanceDone = String((req as any).status || '').toLowerCase() === 'issued' || String((req as any).status || '').toLowerCase() === 'inactive'
+                        const needsInterTransfer = !!(req as any).needs_inter_transfer
                         
                         const restockRMDone = isRestockRequest && req.regional_status === "approved"
                         const restockHODone = isRestockRequest && req.ho_status === "approved"
@@ -1403,7 +1482,7 @@ export function HOExecutiveApprovals() {
                           (ur === "Regional Manager" && isRestockRequest && req.regional_status === "pending") ||
                           (ur === "Regional Manager" && isRegionalFlow && !regionalManagerDone) ||
                           (ur === "Regional Store Keeper" && isRegionalFlow && regionalManagerDone && !regionalSKDone) ||
-                          ((ur === "District Officer" || ur === "Zonal Officer" || ur === "Zonal Head" || ur === "Regional Manager") && isDistrictFlow && !districtApprovalDone && String((req as any).status || '').toLowerCase() === 'pending') ||
+                          ((ur === "District Officer" || ur === "Zonal Officer" || ur === "Zonal Head") && isDistrictFlow && !districtApprovalDone && String((req as any).status || '').toLowerCase() === 'pending') ||
                           (ur === "Head Office Head of Department" && isHOFlow && !hodDone && !execDone) ||
                           (ur === "Head Office Executive" && isHOFlow && !execDone) ||
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
@@ -1448,9 +1527,12 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${restockSourceAssigned ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Source</span>
                                 </>
                               ) : isDistrictFlow ? (
-                                // District/Zonal workflow: DO/ZO/RM approval → local issuance
+                                // District/Zonal workflow: local approval → local issuance; shortages escalate to RM transfer support
                                 <>
-                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtApprovalDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO/ZO/RM</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtApprovalDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO/ZO</span>
+                                  {needsInterTransfer && !districtApprovalDone && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-medium border bg-blue-50 text-blue-700 border-blue-200">Transfer</span>
+                                  )}
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtIssuanceDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Issue</span>
                                 </>
                               ) : isRegionalFlow ? (
@@ -1489,6 +1571,18 @@ export function HOExecutiveApprovals() {
                               >
                                 <Eye className="h-4 w-4" />
                               </Button>
+                              {ur === "Regional Manager" && isDistrictFlow && needsInterTransfer && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                                  title="Start inter-transfer for this shortage"
+                                  onClick={() => void handleStartInterTransfer(req)}
+                                  disabled={isProcessing}
+                                >
+                                  <ArrowRightLeft className="h-4 w-4" />
+                                </Button>
+                              )}
                               {myApprovalPending && (
                                 <>
                                   <Button

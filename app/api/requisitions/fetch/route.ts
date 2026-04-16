@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { buildApprovalStockSummary } from '@/utils/approval-stock-guard'
 
 // Helper to create service-role Supabase client inside request handler
 function getSupabaseAdmin() {
@@ -7,6 +8,18 @@ function getSupabaseAdmin() {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   )
+}
+
+function normalizeLocationType(value: unknown): 'district' | 'regional' | 'ho' {
+  const locationType = String(value || '').trim().toLowerCase()
+
+  if (locationType.includes('district') || locationType.includes('zonal') || locationType.includes('zone')) {
+    return 'district'
+  }
+  if (locationType === 'region' || locationType.includes('regional')) {
+    return 'regional'
+  }
+  return 'ho'
 }
 
 /**
@@ -231,7 +244,65 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json({ requisitions: data || [] })
+    let requisitions = data || []
+
+    if (roleName === 'Regional Manager' && requisitions.length > 0) {
+      const districtRequests = requisitions.filter((req: any) => normalizeLocationType(req.location?.type || req.location_type) === 'district')
+      const regionalRequests = requisitions.filter((req: any) => normalizeLocationType(req.location?.type || req.location_type) === 'regional')
+
+      if (districtRequests.length > 0) {
+        const locationIds = [...new Set(districtRequests.map((req: any) => Number(req.location_id)).filter(Boolean))]
+        const chemicalIds = [...new Set(
+          districtRequests.flatMap((req: any) => (req.requisition_items || []).map((item: any) => Number(item.chemical_id)).filter(Boolean))
+        )]
+
+        let stockMap = new Map<string, { current_stock: number; reserved_stock: number }>()
+        if (locationIds.length > 0 && chemicalIds.length > 0) {
+          const { data: stockRows } = await supabaseAdmin
+            .from('chemical_stock')
+            .select('location_id, chemical_id, current_stock, reserved_stock')
+            .in('location_id', locationIds)
+            .in('chemical_id', chemicalIds)
+
+          for (const row of stockRows || []) {
+            const key = `${row.location_id}:${row.chemical_id}`
+            const existing = stockMap.get(key) || { current_stock: 0, reserved_stock: 0 }
+            existing.current_stock += Number((row as any).current_stock || 0)
+            existing.reserved_stock += Number((row as any).reserved_stock || 0)
+            stockMap.set(key, existing)
+          }
+        }
+
+        const shortageEscalations = districtRequests
+          .map((req: any) => {
+            const stockSummary = buildApprovalStockSummary(
+              (req.requisition_items || []).map((item: any) => {
+                const key = `${req.location_id}:${item.chemical_id}`
+                const stockRow = stockMap.get(key)
+                return {
+                  chemical_id: item.chemical_id,
+                  current_stock: Number(stockRow?.current_stock || 0),
+                  reserved_stock: Number(stockRow?.reserved_stock || 0),
+                  pending_requisitions: 0,
+                  pending_transfers: 0,
+                  requested_quantity: Number(item.quantity_figures || 0),
+                }
+              })
+            )
+
+            return {
+              ...req,
+              needs_inter_transfer: stockSummary.approvalBlocked,
+              stock_block_reason: stockSummary.blockReason,
+            }
+          })
+          .filter((req: any) => req.needs_inter_transfer)
+
+        requisitions = [...regionalRequests, ...shortageEscalations]
+      }
+    }
+
+    return NextResponse.json({ requisitions })
   } catch (err: any) {
     console.error('[requisitions/fetch] Exception:', err)
     return NextResponse.json({ error: err.message }, { status: 500 })

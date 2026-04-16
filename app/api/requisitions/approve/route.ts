@@ -172,7 +172,7 @@ export async function POST(request: Request) {
       }
 
       if (isRegionalManagerRole(verifiedRoleName)) {
-        return requisition.status === 'pending' && !!approverRegionId && approverRegionId === requisitionRegionId && (isDistrictOrZonalLocation(requisition) || isRegionalLocation(requisition))
+        return requisition.status === 'pending' && !!approverRegionId && approverRegionId === requisitionRegionId && isRegionalLocation(requisition)
       }
 
       if (isRegionalStoreKeeperRole(verifiedRoleName)) {

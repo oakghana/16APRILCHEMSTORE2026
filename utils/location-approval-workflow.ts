@@ -168,9 +168,9 @@ export function getApprovalWorkflow(
     },
     {
       stepNumber: 2,
-      title: 'District / Zonal / Regional Approval',
-      description: 'A District Officer, Zonal Officer/Head, or the supervising Regional Manager can approve the request',
-      role: 'District Officer / Zonal Officer / Regional Manager',
+      title: 'District / Zonal Approval',
+      description: 'The District Officer or Zonal Officer/Head approves locally when stock is available',
+      role: 'District Officer / Zonal Officer',
       isZonalStep: hasZone,
     },
     {
@@ -197,7 +197,7 @@ export function getWorkflowSummary(locationType: LocationType | string, departme
     return 'Regional Manager → Regional Store Keeper'
   }
   if (normalizedLocationType === 'District') {
-    return 'District/Zonal/Regional Approval → District/Zonal Issuance'
+    return 'District/Zonal Approval → District/Zonal Issuance'
   }
   if (isAccountsDeptOrSK) {
     return 'HO Executive → HO Account Head → HO Central SK (bypasses HOD)'
@@ -218,7 +218,7 @@ export function getNextApproverRole(
 
   const statusToRoleMap: Record<LocationType, Record<string, string | null>> = {
     District: {
-      pending: 'District Officer / Zonal Officer / Regional Manager',
+      pending: 'District Officer / Zonal Officer',
       district_approved: 'District Officer / Zonal Officer (Issuance)',
       zonal_approved: 'District Officer / Zonal Officer (Issuance)',
       regional_approved: 'District Officer / Zonal Officer (Issuance)',

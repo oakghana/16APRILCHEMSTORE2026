@@ -101,7 +101,7 @@ function getCurrentStage(req: any): string {
     if (['district_approved', 'zonal_approved', 'regional_approved'].includes(status) || req.district_officer_id || req.zonal_officer_id || req.regional_manager_id) {
       return 'Approved — Awaiting District/Zonal Issuance'
     }
-    return 'Submitted — Awaiting District/Zonal/Regional Approval'
+    return 'Submitted — Awaiting District/Zonal Approval'
   }
 
   if (isRegionalRequisition(req)) {
@@ -123,7 +123,7 @@ function getNextApproverRole(req: any): string | null {
   if (status === 'rejected' || status === 'inactive') return null
 
   if (isDistrictRequisition(req)) {
-    if (status === 'pending') return 'District Officer / Zonal Officer / Regional Manager'
+    if (status === 'pending') return 'District Officer / Zonal Officer'
     if (['district_approved', 'zonal_approved', 'regional_approved'].includes(status)) {
       return 'District Officer / Zonal Head (Issuance)'
     }

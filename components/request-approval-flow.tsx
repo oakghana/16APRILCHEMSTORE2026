@@ -81,9 +81,9 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
 
   if (isDistrict) {
     steps.push({
-      key: "district_zonal_regional_approval",
-      role: "District Officer / Zonal Officer / Regional Manager",
-      label: "District / Zonal / Regional Approval",
+      key: "district_zonal_approval",
+      role: "District Officer / Zonal Officer",
+      label: "District / Zonal Approval",
       status: approvalStatus(
         r.district_officer_approval || r.zonal_officer_approval || r.regional_manager_approval,
         r.district_officer_approved_at || r.zonal_officer_approved_at || r.regional_manager_approved_at,

@@ -52,28 +52,27 @@ describe('location approval workflow mappings', () => {
     expect(getNextApproverRole('regional_approved', 'regional' as any)).toBe('Regional Store Keeper')
   })
 
-  it('routes district and zonal requisitions through local or regional approval and then local issuance only', () => {
+  it('routes district and zonal requisitions through local approval and issuance, with RM only for stock escalation support', () => {
     const districtSteps = getApprovalWorkflow('district' as any, 'Operations', 'District Officer')
     const zonalSteps = getApprovalWorkflow('zonal' as any, 'Operations', 'Zonal Officer')
 
     expect(districtSteps.map((step) => step.role)).toEqual([
       'Requester',
-      'District Officer / Zonal Officer / Regional Manager',
+      'District Officer / Zonal Officer',
       'District Officer / Zonal Officer',
     ])
     expect(zonalSteps.map((step) => step.role)).toEqual([
       'Requester',
-      'District Officer / Zonal Officer / Regional Manager',
+      'District Officer / Zonal Officer',
       'District Officer / Zonal Officer',
     ])
     expect(districtSteps.some((step) => step.role === 'Head Office Executive')).toBe(false)
     expect(getWorkflowSummary('district' as any, 'Operations', 'District Officer')).toBe(
-      'District/Zonal/Regional Approval → District/Zonal Issuance',
+      'District/Zonal Approval → District/Zonal Issuance',
     )
-    expect(getNextApproverRole('pending', 'district' as any)).toBe('District Officer / Zonal Officer / Regional Manager')
+    expect(getNextApproverRole('pending', 'district' as any)).toBe('District Officer / Zonal Officer')
     expect(getNextApproverRole('regional_approved', 'district' as any)).toBe('District Officer / Zonal Officer (Issuance)')
     expect(getStatusAfterApproval('District Officer', 'District')).toBe('district_approved')
     expect(getStatusAfterApproval('Zonal Officer', 'District')).toBe('zonal_approved')
-    expect(getStatusAfterApproval('Regional Manager', 'District')).toBe('regional_approved')
   })
 })
