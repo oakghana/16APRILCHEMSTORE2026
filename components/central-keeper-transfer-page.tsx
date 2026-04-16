@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { RegionalStockTransfer } from "@/components/regional-stock-transfer"
+import { StockTransfer } from "@/components/stock-transfer"
 import { InterTransferWorkflow } from "@/components/inter-transfer-workflow"
 
 export function CentralKeeperTransferPage() {
@@ -22,11 +23,16 @@ export function CentralKeeperTransferPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="regional-stock" className="space-y-4">
+          <Tabs defaultValue="approved-transfer-requests" className="space-y-4">
             <TabsList>
+              <TabsTrigger value="approved-transfer-requests">Approved Transfer Requests</TabsTrigger>
               <TabsTrigger value="regional-stock">Regional Stocks</TabsTrigger>
               <TabsTrigger value="inter-transfer">Inter-Transfer Workflow</TabsTrigger>
             </TabsList>
+
+            <TabsContent value="approved-transfer-requests" className="space-y-4">
+              <StockTransfer />
+            </TabsContent>
 
             <TabsContent value="regional-stock" className="space-y-4">
               <RegionalStockTransfer />
