@@ -82,7 +82,7 @@ export async function GET(req: Request) {
         `)
         .in('chemical_id', targetChemicalIds)
         .eq('chemical_requisitions.location_id', Number(locationId))
-        .in('chemical_requisitions.status', ['pending', 'hod_approved', 'regional_approved', 'zonal_approved'])
+        .in('chemical_requisitions.status', ['pending', 'district_approved', 'zonal_approved', 'regional_approved', 'hod_approved', 'ho_approved', 'account_approved'])
 
       pendingReqs?.forEach((req: any) => {
         pendingQty[req.chemical_id] = (pendingQty[req.chemical_id] || 0) + (req.quantity_figures || 0)

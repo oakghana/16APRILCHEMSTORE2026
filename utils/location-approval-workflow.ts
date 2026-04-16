@@ -168,18 +168,16 @@ export function getApprovalWorkflow(
     },
     {
       stepNumber: 2,
-      title: hasZone ? 'District / Zonal Approval' : 'District Approval',
-      description: hasZone
-        ? 'District Officer or Zonal Officer approves and validates the request'
-        : 'District Officer approves and validates the request',
-      role: hasZone ? 'District Officer / Zonal Officer' : 'District Officer',
+      title: 'District / Zonal / Regional Approval',
+      description: 'A District Officer, Zonal Officer/Head, or the supervising Regional Manager can approve the request',
+      role: 'District Officer / Zonal Officer / Regional Manager',
       isZonalStep: hasZone,
     },
     {
       stepNumber: 3,
-      title: 'District Issuance',
-      description: 'District Officer issues stock and closes the requisition',
-      role: 'District Officer',
+      title: 'District / Zonal Issuance',
+      description: 'The District or Zonal Officer issues stock to the requesting staff',
+      role: 'District Officer / Zonal Officer',
     },
   ]
 }
@@ -199,9 +197,7 @@ export function getWorkflowSummary(locationType: LocationType | string, departme
     return 'Regional Manager → Regional Store Keeper'
   }
   if (normalizedLocationType === 'District') {
-    return hasZone
-      ? 'District Officer / Zonal Officer → District Issuance'
-      : 'District Officer → District Issuance'
+    return 'District/Zonal/Regional Approval → District/Zonal Issuance'
   }
   if (isAccountsDeptOrSK) {
     return 'HO Executive → HO Account Head → HO Central SK (bypasses HOD)'
@@ -222,9 +218,10 @@ export function getNextApproverRole(
 
   const statusToRoleMap: Record<LocationType, Record<string, string | null>> = {
     District: {
-      pending: hasZone ? 'District Officer / Zonal Officer' : 'District Officer',
-      district_approved: hasZone ? 'Zonal Officer' : 'District Officer',
-      zonal_approved: 'District Officer',
+      pending: 'District Officer / Zonal Officer / Regional Manager',
+      district_approved: 'District Officer / Zonal Officer (Issuance)',
+      zonal_approved: 'District Officer / Zonal Officer (Issuance)',
+      regional_approved: 'District Officer / Zonal Officer (Issuance)',
       issued: null,
       rejected: null,
     },
@@ -281,8 +278,14 @@ export function getStatusAfterApproval(
   const normalizedLocationType = normalizeLocationType(locationType)
 
   if (normalizedLocationType === 'District') {
-    if (normalizedRole.includes('district officer') || normalizedRole.includes('zonal')) {
-      return 'issued'
+    if (normalizedRole.includes('regional manager')) {
+      return 'regional_approved'
+    }
+    if (normalizedRole.includes('district officer')) {
+      return 'district_approved'
+    }
+    if (normalizedRole.includes('zonal')) {
+      return 'zonal_approved'
     }
   }
 

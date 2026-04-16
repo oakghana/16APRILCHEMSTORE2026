@@ -35,6 +35,9 @@ export async function POST(request: Request) {
     if (roleName === 'District Officer') {
       query = query.eq('district_officer_id', userId)
         .order('district_officer_approved_at', { ascending: false })
+    } else if (roleName === 'Zonal Officer' || roleName === 'Zonal Head') {
+      query = query.eq('zonal_officer_id', userId)
+        .order('zonal_officer_approved_at', { ascending: false })
     } else if (roleName === 'District Store Keeper') {
       query = query.eq('district_store_keeper_id', userId)
         .order('district_store_keeper_approved_at', { ascending: false })

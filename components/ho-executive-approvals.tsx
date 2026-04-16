@@ -193,6 +193,7 @@ export function HOExecutiveApprovals() {
       const isRegionalManager = userRole === "Regional Manager"
       const isRegionalSK = userRole === "Regional Store Keeper"
       const isDistrictOfficer = userRole === "District Officer"
+      const isZonalOfficer = userRole === "Zonal Officer" || userRole === "Zonal Head"
       const isDistrictSK = userRole === "District Store Keeper"
       const isHOHOD = userRole === "Head Office Head of Department"
       const isHOExecutive = userRole === "Head Office Executive"
@@ -229,14 +230,38 @@ export function HOExecutiveApprovals() {
           const locationIds = locationsInRegion?.map(l => l.id) || []
           console.log("[v0] RM Region ID:", rmRegionId, "Locations in region:", locationIds)
 
-          // Regional Manager sees:
-          // 1. Only REGIONAL requisitions from any location in their region (NOT district)
-          // 2. With no RM approval yet
+          // Regional Manager sees pending regional, district, and zonal requisitions in their region.
           if (locationIds.length > 0) {
             workflowQuery = workflowQuery
               .in("requester_location_id", locationIds)
-              .eq("request_type", "regional_requisition")
+              .in("request_type", ["regional_requisition", "district_requisition"])
+              .eq("status", "pending")
               .is("regional_manager_approval", null)
+              .neq("requester_id", user?.id)
+          }
+        }
+      } else if (isZonalOfficer && userLocationId) {
+        const { data: userLocation } = await supabase
+          .from("qcc_locations")
+          .select("zone_id")
+          .eq("id", userLocationId)
+          .single()
+
+        const zoneId = userLocation?.zone_id
+        if (zoneId) {
+          const { data: zoneLocations } = await supabase
+            .from("qcc_locations")
+            .select("id")
+            .eq("zone_id", zoneId)
+
+          const locationIds = zoneLocations?.map((location) => location.id) || []
+          if (locationIds.length > 0) {
+            workflowQuery = workflowQuery
+              .eq("request_type", "district_requisition")
+              .in("requester_location_id", locationIds)
+              .eq("status", "pending")
+              .is("zonal_officer_approval", null)
+              .neq("requester_id", user?.id)
           }
         }
       } else if (isRegionalSK && userLocationId) {
@@ -781,9 +806,18 @@ export function HOExecutiveApprovals() {
             district_officer_notes: actionNotes,
             district_officer_approved_at: now,
             district_officer_id: user.id,
-            updated_at: now
+            updated_at: now,
+            status: isApproval ? "district_approved" : "rejected"
           }
-          if (!isApproval) updateData.status = "rejected"
+        } else if (userRole === "Zonal Officer" || userRole === "Zonal Head") {
+          updateData = {
+            zonal_officer_approval: isApproval ? "approved" : "rejected",
+            zonal_officer_notes: actionNotes,
+            zonal_officer_approved_at: now,
+            zonal_officer_id: user.id,
+            updated_at: now,
+            status: isApproval ? "zonal_approved" : "rejected"
+          }
         } else if (userRole === "District Store Keeper") {
           updateData = {
             district_store_keeper_approval: isApproval ? "approved" : "rejected",
@@ -1200,7 +1234,7 @@ export function HOExecutiveApprovals() {
 
       {/* Request Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department", "Regional Manager", "District Officer", "Regional Store Keeper", "District Store Keeper"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
+        <TabsList className={`grid w-full ${["Head Office Executive", "Head Office Account Head", "Head Office Head of Department", "Regional Manager", "District Officer", "Zonal Officer", "Zonal Head", "Regional Store Keeper", "District Store Keeper"].includes(user?.user_roles?.name || "") ? "grid-cols-4" : "grid-cols-3"}`}>
           <TabsTrigger value="workflow" className="gap-2">
             <ArrowRightLeft className="h-4 w-4" />
             Workflow Requests
@@ -1214,6 +1248,8 @@ export function HOExecutiveApprovals() {
             user?.user_roles?.name === "Regional Manager" ||
             user?.user_roles?.name === "Regional Store Keeper" ||
             user?.user_roles?.name === "District Officer" ||
+            user?.user_roles?.name === "Zonal Officer" ||
+            user?.user_roles?.name === "Zonal Head" ||
             user?.user_roles?.name === "District Store Keeper") && (
             <TabsTrigger value="myapproved" className="gap-2">
               <CheckCircle2 className="h-4 w-4" />
@@ -1267,12 +1303,11 @@ export function HOExecutiveApprovals() {
                 const isRegionalManager = userRole === "Regional Manager"
                 const isRegionalSK = userRole === "Regional Store Keeper"
                 const isDistrictOfficer = userRole === "District Officer"
+                const isZonalOfficer = userRole === "Zonal Officer" || userRole === "Zonal Head"
                 const isHOHOD = userRole === "Head Office Head of Department"
                 const userLocationId = user?.location_id
                 
-                // Regional Manager and Regional SK should see requests from their regional location
-                // These roles already have pre-filtered data from the API, so don't apply additional filtering
-                const shouldSkipLocationFilter = isHOExecutive || isHOAccountHead || isRegionalManager || isRegionalSK || isDistrictOfficer || isHOHOD
+                const shouldSkipLocationFilter = isHOExecutive || isHOAccountHead || isRegionalManager || isRegionalSK || isDistrictOfficer || isZonalOfficer || isHOHOD
                 
                 // Filter workflow requests by location for non-HO users (except RM who gets pre-filtered data)
                 const locationFilteredWorkflows = !shouldSkipLocationFilter && userLocationId 
@@ -1320,52 +1355,49 @@ export function HOExecutiveApprovals() {
                         const directRequesterRole = isDirect
                           ? ((req as any).requester?.user_roles?.name || (req as any).requester_role || '')
                           : ''
+                        const directLocationType = isDirect
+                          ? String((req as any).location?.type || (req as any).location_type || '')
+                          : ''
+                        const normalizedDirectRole = directRequesterRole.toLowerCase()
+                        const normalizedDirectLocationType = directLocationType.toLowerCase()
+
                         const isDirectDistrict = isDirect && (
-                          directRequesterRole === 'District Staff' ||
-                          directRequesterRole === 'District Store Keeper' ||
-                          directRequesterRole === 'District Officer' ||
-                          directRequesterRole === 'Officer in Charge' ||
-                          directRequesterRole.toLowerCase().includes('district')
+                          normalizedDirectRole.includes('district') ||
+                          normalizedDirectRole.includes('zonal') ||
+                          normalizedDirectLocationType.includes('district') ||
+                          normalizedDirectLocationType.includes('zonal') ||
+                          normalizedDirectLocationType.includes('zone')
                         )
                         const isDirectRegional = isDirect && !isDirectDistrict && (
-                          directRequesterRole === 'Regional Staff' ||
-                          directRequesterRole === 'Regional Store Keeper' ||
-                          directRequesterRole === 'Regional Manager' ||
-                          directRequesterRole.toLowerCase().includes('regional')
+                          normalizedDirectRole.includes('regional') ||
+                          normalizedDirectLocationType === 'region' ||
+                          normalizedDirectLocationType.includes('regional')
                         )
 
                         const isRegionalFlow = (!isDirect && !isRestockRequest && req.request_type === "regional_requisition") || isDirectRegional
                         const isDistrictFlow = (!isDirect && !isRestockRequest && req.request_type === "district_requisition") || isDirectDistrict
                         const isHOFlow = (isDirect && !isDirectDistrict && !isDirectRegional) || req.request_type === "ho_staff_requisition"
 
-                        // For direct requisitions, derive approval state from column IDs
                         const execDone = isDirect ? !!(req as any).executive_id : !!req.head_office_executive_approval
                         const hodDone = isDirect ? !!(req as any).hod_id : req.hod_approval === "approved"
                         const districtOfficerDone = isDirect ? !!(req as any).district_officer_id : req.district_officer_approval === "approved"
-                        const districtSKDone = isDirect ? !!(req as any).district_store_keeper_id : req.district_store_keeper_approval === "approved"
+                        const zonalOfficerDone = isDirect ? !!(req as any).zonal_officer_id : req.zonal_officer_approval === "approved"
                         const regionalManagerDone = isDirect ? !!(req as any).regional_manager_id : req.regional_manager_approval === "approved"
                         const regionalSKDone = isDirect ? !!(req as any).regional_store_keeper_id : req.regional_store_keeper_approval === "approved"
+                        const districtApprovalDone = districtOfficerDone || zonalOfficerDone || regionalManagerDone
+                        const districtIssuanceDone = String((req as any).status || '').toLowerCase() === 'issued' || String((req as any).status || '').toLowerCase() === 'inactive'
                         
-                        // For restock requests: check approval status
                         const restockRMDone = isRestockRequest && req.regional_status === "approved"
                         const restockHODone = isRestockRequest && req.ho_status === "approved"
                         const restockSourceAssigned = isRestockRequest && req.status === "source_assigned"
 
-                        // Determine if THIS user's approval step is still pending
                         const myApprovalPending =
-                          // Restock request
                           (ur === "Regional Manager" && isRestockRequest && req.regional_status === "pending") ||
-                          // Regional flow
                           (ur === "Regional Manager" && isRegionalFlow && !regionalManagerDone) ||
                           (ur === "Regional Store Keeper" && isRegionalFlow && regionalManagerDone && !regionalSKDone) ||
-                          // District flow
-                          (ur === "District Officer" && isDistrictFlow && !districtOfficerDone) ||
-                          (ur === "District Store Keeper" && isDistrictFlow && districtOfficerDone && !districtSKDone) ||
-                          // HO flow — Executive approval can override HOD (if Exec approves first, skip to Account Head)
-                          // HOD can still approve if they act first, but Executive approval takes precedence
+                          ((ur === "District Officer" || ur === "Zonal Officer" || ur === "Zonal Head" || ur === "Regional Manager") && isDistrictFlow && !districtApprovalDone && String((req as any).status || '').toLowerCase() === 'pending') ||
                           (ur === "Head Office Head of Department" && isHOFlow && !hodDone && !execDone) ||
                           (ur === "Head Office Executive" && isHOFlow && !execDone) ||
-                          // Account Head sees it when Executive approves (regardless of HOD status)
                           (ur === "Head Office Account Head" && isHOFlow && execDone && !(req as any).account_head_id && !req.head_office_account_head_approval)
                         
                         const rowKey = isDirect ? `direct-${req.id}` : `wf-${req.id}`
@@ -1408,10 +1440,10 @@ export function HOExecutiveApprovals() {
                                   <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${restockSourceAssigned ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Source</span>
                                 </>
                               ) : isDistrictFlow ? (
-                                // District workflow: DO → DSK
+                                // District/Zonal workflow: DO/ZO/RM approval → local issuance
                                 <>
-                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtOfficerDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO</span>
-                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtSKDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DSK</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtApprovalDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>DO/ZO/RM</span>
+                                  <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium border ${districtIssuanceDone ? "bg-green-50 text-green-700 border-green-200" : req.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>Issue</span>
                                 </>
                               ) : isRegionalFlow ? (
                                 // Regional workflow: RM → RSK
@@ -1730,6 +1762,8 @@ export function HOExecutiveApprovals() {
           user?.user_roles?.name === "Regional Manager" ||
           user?.user_roles?.name === "Regional Store Keeper" ||
           user?.user_roles?.name === "District Officer" ||
+          user?.user_roles?.name === "Zonal Officer" ||
+          user?.user_roles?.name === "Zonal Head" ||
           user?.user_roles?.name === "District Store Keeper") && (
           <TabsContent value="myapproved" className="mt-4">
             <Card>
@@ -1737,9 +1771,9 @@ export function HOExecutiveApprovals() {
                 <CardTitle className="text-lg">My Approved Requests</CardTitle>
                 <CardDescription>
                   {user?.user_roles?.name === "Regional Manager"
-                    ? "Requisitions you approved — now pending issuance by the Regional Store Keeper"
-                    : user?.user_roles?.name === "District Officer"
-                    ? "Requisitions you approved — now pending issuance by the District Store Keeper"
+                    ? "Requisitions you approved — now pending regional or local issuance"
+                    : user?.user_roles?.name === "District Officer" || user?.user_roles?.name === "Zonal Officer" || user?.user_roles?.name === "Zonal Head"
+                    ? "Requisitions you approved — now pending local issuance or completion"
                     : user?.user_roles?.name === "Regional Store Keeper" || user?.user_roles?.name === "District Store Keeper"
                     ? "Requisitions you have issued"
                     : "Requisitions you have approved — track their progress through the approval chain"}
@@ -1778,15 +1812,18 @@ export function HOExecutiveApprovals() {
 
                             if (ur === "Regional Manager") {
                               myApprovedAt = req.regional_manager_approved_at
-                              const rskDone = !!req.regional_store_keeper_id
-                              nextApprover = rskDone ? "Completed" : "Regional Store Keeper"
+                              const isLocalFlow = ["district", "zonal", "zone"].some((term) => String(req.location?.type || req.location_type || '').toLowerCase().includes(term))
+                              const isIssued = ["issued", "inactive"].includes(String(req.status || '').toLowerCase())
+                              nextApprover = isIssued ? "Completed" : isLocalFlow ? "District / Zonal Issuance" : "Regional Store Keeper"
                             } else if (ur === "Regional Store Keeper") {
                               myApprovedAt = req.regional_store_keeper_approved_at
                               nextApprover = "Completed"
                             } else if (ur === "District Officer") {
                               myApprovedAt = req.district_officer_approved_at
-                              const dskDone = !!req.district_store_keeper_id
-                              nextApprover = dskDone ? "Completed" : "District Store Keeper"
+                              nextApprover = ["issued", "inactive"].includes(String(req.status || '').toLowerCase()) ? "Completed" : "Local Issuance"
+                            } else if (ur === "Zonal Officer" || ur === "Zonal Head") {
+                              myApprovedAt = req.zonal_officer_approved_at
+                              nextApprover = ["issued", "inactive"].includes(String(req.status || '').toLowerCase()) ? "Completed" : "Local Issuance"
                             } else if (ur === "District Store Keeper") {
                               myApprovedAt = req.district_store_keeper_approved_at
                               nextApprover = "Completed"

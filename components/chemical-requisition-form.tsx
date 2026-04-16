@@ -228,45 +228,45 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
   }
 
   // ── Approval workflow routing ─────────────────────────────────────────
-  // Agreed approval chains:
-  //   REGION:   RM (Regional Manager) → Regional Store Keeper
-  //   DISTRICT: District Officer → District Store Keeper
-  //   HO (non-Accounts staff):  HOD → HO Executive → HO Account Head → HO CSK issues
-  //   HO (Accounts/CSK staff):  HO Executive → HO Account Head → HO CSK issues (skip HOD)
+  // Current chains:
+  //   REGIONAL: RM → Regional Store Keeper → Staff confirmation
+  //   DISTRICT/ZONAL: District Officer OR Zonal Officer/Head OR Regional Manager → District/Zonal issuance
+  //   HO (non-Accounts staff): HOD → HO Executive → HO Account Head → HO CSK issues
+  //   HO (Accounts/CSK staff): HO Executive → HO Account Head → HO CSK issues
   const routeApprovals = async (requisitionId: number, locationId: number) => {
     try {
       const { data: locData } = await supabase
         .from('qcc_locations')
-        .select('type')
+        .select('type, region_id, zone_id')
         .eq('id', locationId)
         .maybeSingle()
 
-      const locType = locData?.type || ''
+      const locType = String(locData?.type || '').trim().toLowerCase()
+      const isRegionalFlow = locType === 'region' || locType.includes('regional')
+      const isDistrictOrZonalFlow = locType.includes('district') || locType.includes('zonal') || locType.includes('zone')
 
-      if (locType === 'region') {
-        // ── REGIONAL FLOW: RM first → Regional Store Keeper second ──────────
-        // Create workflow entry
+      if (isRegionalFlow) {
         await supabase.from('request_and_approval_workflow').insert({
           request_type: 'regional_requisition',
           requester_id: user?.id,
           requester_role: user?.user_roles?.name || '',
           requester_location_id: locationId,
-          location_type: 'region',
+          location_type: 'regional',
           request_details: { requisition_id: requisitionId },
           status: 'pending',
         })
 
-        // Step 1 — Regional Manager (same region)
-        const { data: rmRole } = await supabase
-          .from('user_roles').select('id')
-          .eq('name', 'Regional Manager').maybeSingle()
-        if (rmRole) {
-          const { data: rmUser } = await supabase
-            .from('qcc_users').select('id')
-            .eq('role_id', rmRole.id)
-            .eq('location_id', locationId)
-            .maybeSingle()
-          if (rmUser) {
+        const [rmRole, rskRole] = await Promise.all([
+          supabase.from('user_roles').select('id').eq('name', 'Regional Manager').maybeSingle(),
+          supabase.from('user_roles').select('id').eq('name', 'Regional Store Keeper').maybeSingle(),
+        ])
+
+        if (rmRole.data?.id) {
+          let rmQuery = supabase.from('qcc_users').select('id').eq('role_id', rmRole.data.id)
+          rmQuery = locData?.region_id ? rmQuery.eq('region_id', locData.region_id) : rmQuery.eq('location_id', locationId)
+          const { data: rmUsers } = await rmQuery
+
+          for (const rmUser of rmUsers || []) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: rmUser.id,
@@ -276,49 +276,46 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           }
         }
 
-        // Step 2 — Regional Store Keeper (same location, waits for RM)
-        const { data: rskRole } = await supabase
-          .from('user_roles').select('id')
-          .eq('name', 'Regional Store Keeper').maybeSingle()
-        if (rskRole) {
-          const { data: rskUser } = await supabase
-            .from('qcc_users').select('id')
-            .eq('role_id', rskRole.id)
-            .eq('location_id', locationId)
-            .maybeSingle()
-          if (rskUser) {
+        if (rskRole.data?.id) {
+          let rskQuery = supabase.from('qcc_users').select('id').eq('role_id', rskRole.data.id)
+          rskQuery = locData?.region_id ? rskQuery.eq('region_id', locData.region_id) : rskQuery.eq('location_id', locationId)
+          const { data: rskUsers } = await rskQuery
+
+          for (const rskUser of rskUsers || []) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: rskUser.id,
               approval_type: 'regional_storekeeper',
-              status: 'waiting', // waits for RM to approve first
+              status: 'waiting',
             })
           }
         }
 
-      } else if (locType === 'district') {
-        // ── DISTRICT FLOW: District Officer first → District Store Keeper second
+      } else if (isDistrictOrZonalFlow) {
         await supabase.from('request_and_approval_workflow').insert({
           request_type: 'district_requisition',
           requester_id: user?.id,
           requester_role: user?.user_roles?.name || '',
           requester_location_id: locationId,
-          location_type: 'district',
-          request_details: { requisition_id: requisitionId },
+          location_type: locType.includes('zonal') ? 'zonal' : 'district',
+          request_details: { requisition_id: requisitionId, approval_scope: 'district_zonal_regional' },
           status: 'pending',
         })
 
-        // Step 1 — District Officer (same location)
-        const { data: doRole } = await supabase
-          .from('user_roles').select('id')
-          .eq('name', 'District Officer').maybeSingle()
-        if (doRole) {
-          const { data: doUser } = await supabase
-            .from('qcc_users').select('id')
+        const [{ data: doRole }, { data: rmRole }, { data: zonalRoles }] = await Promise.all([
+          supabase.from('user_roles').select('id').eq('name', 'District Officer').maybeSingle(),
+          supabase.from('user_roles').select('id').eq('name', 'Regional Manager').maybeSingle(),
+          supabase.from('user_roles').select('id').in('name', ['Zonal Officer', 'Zonal Head']),
+        ])
+
+        if (doRole?.id) {
+          const { data: doUsers } = await supabase
+            .from('qcc_users')
+            .select('id')
             .eq('role_id', doRole.id)
             .eq('location_id', locationId)
-            .maybeSingle()
-          if (doUser) {
+
+          for (const doUser of doUsers || []) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
               approver_id: doUser.id,
@@ -328,22 +325,35 @@ export function ChemicalRequisitionForm({ onStartIssuance, isHOD = false }: Chem
           }
         }
 
-        // Step 2 — District Store Keeper (same location, waits for District Officer)
-        const { data: dskRole } = await supabase
-          .from('user_roles').select('id')
-          .eq('name', 'District Store Keeper').maybeSingle()
-        if (dskRole) {
-          const { data: dskUser } = await supabase
-            .from('qcc_users').select('id')
-            .eq('role_id', dskRole.id)
-            .eq('location_id', locationId)
-            .maybeSingle()
-          if (dskUser) {
+        const zonalRoleIds = (zonalRoles || []).map((role: any) => role.id).filter(Boolean)
+        if (zonalRoleIds.length > 0) {
+          let zonalQuery = supabase.from('qcc_users').select('id').in('role_id', zonalRoleIds)
+          if (locData?.zone_id) {
+            zonalQuery = zonalQuery.eq('zone_id', locData.zone_id)
+          }
+          const { data: zonalUsers } = await zonalQuery
+
+          for (const zonalUser of zonalUsers || []) {
             await supabase.from('approval_queue').insert({
               requisition_id: requisitionId,
-              approver_id: dskUser.id,
-              approval_type: 'district_storekeeper',
-              status: 'waiting', // waits for District Officer to approve first
+              approver_id: zonalUser.id,
+              approval_type: 'zonal_officer',
+              status: 'pending',
+            })
+          }
+        }
+
+        if (rmRole?.id) {
+          let rmQuery = supabase.from('qcc_users').select('id').eq('role_id', rmRole.id)
+          rmQuery = locData?.region_id ? rmQuery.eq('region_id', locData.region_id) : rmQuery
+          const { data: rmUsers } = await rmQuery
+
+          for (const rmUser of rmUsers || []) {
+            await supabase.from('approval_queue').insert({
+              requisition_id: requisitionId,
+              approver_id: rmUser.id,
+              approval_type: 'regional_manager',
+              status: 'pending',
             })
           }
         }

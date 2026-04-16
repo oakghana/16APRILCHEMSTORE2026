@@ -81,26 +81,28 @@ function buildRequisitionSteps(r: Record<string, any>): ApprovalStep[] {
 
   if (isDistrict) {
     steps.push({
-      key: "district_or_zonal",
-      role: "District Officer / Zonal Officer",
-      label: "District or Zonal Review",
+      key: "district_zonal_regional_approval",
+      role: "District Officer / Zonal Officer / Regional Manager",
+      label: "District / Zonal / Regional Approval",
       status: approvalStatus(
-        r.district_officer_approval || r.zonal_officer_approval,
-        r.district_officer_approved_at || r.zonal_officer_approved_at,
+        r.district_officer_approval || r.zonal_officer_approval || r.regional_manager_approval,
+        r.district_officer_approved_at || r.zonal_officer_approved_at || r.regional_manager_approved_at,
         status,
-        { currentStatuses: ["pending"], doneStatuses: ["issued"] }
+        { currentStatuses: ["pending"], doneStatuses: ["district_approved", "zonal_approved", "regional_approved", "issued"] }
       ),
-      actorName: r.district_officer?.full_name || r.zonal_officer?.full_name || null,
-      actedAt: r.district_officer_approved_at || r.zonal_officer_approved_at,
-      remarks: r.district_officer_remarks || r.zonal_officer_remarks,
+      actorName: r.district_officer?.full_name || r.zonal_officer?.full_name || r.regional_manager?.full_name || null,
+      actedAt: r.district_officer_approved_at || r.zonal_officer_approved_at || r.regional_manager_approved_at,
+      remarks: r.district_officer_remarks || r.zonal_officer_remarks || r.regional_manager_remarks,
     })
 
     steps.push({
       key: "district_issuance",
-      role: "District Officer",
-      label: "District Issuance",
-      status: approvalStatus(status === 'issued' ? 'issued' : null, r.updated_at, status),
-      actorName: r.district_officer?.full_name || null,
+      role: "District Officer / Zonal Officer",
+      label: "District / Zonal Issuance",
+      status: approvalStatus(status === 'issued' ? 'issued' : null, r.updated_at, status, {
+        currentStatuses: ["district_approved", "zonal_approved", "regional_approved"],
+      }),
+      actorName: r.district_officer?.full_name || r.zonal_officer?.full_name || null,
       actedAt: status === 'issued' ? r.updated_at : null,
     })
   } else if (isRegional) {

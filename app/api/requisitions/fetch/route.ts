@@ -91,46 +91,66 @@ export async function POST(req: NextRequest) {
         break
 
       case 'Regional Manager':
-        // Regional Manager sees ONLY pending requisitions from regional locations
-        // Per spec: Requester → Regional Manager → Regional Store Keeper (issues)
-        // NO district escalation - districts handle their own workflow
-        console.log('[v0] Regional Manager fetch - looking for pending regional requisitions, locationId:', locationId)
-        
-        // Get the region info for this RM's location
+        // Regional Manager sees pending requisitions from all district, zonal, and regional locations in their region.
+        console.log('[v0] Regional Manager fetch - looking for pending requisitions in region, locationId:', locationId)
+
         const { data: rmLocation } = await supabaseAdmin
           .from('qcc_locations')
-          .select('id, type, region_id, qcc_regions(id, name)')
+          .select('id, region_id, qcc_regions(id, name)')
           .eq('id', locationId)
           .single()
-        
+
         const regionId = rmLocation?.region_id || rmLocation?.qcc_regions?.id
-        
-        // Get all regional office locations in the same region
-        const { data: regionalLocations } = await supabaseAdmin
+
+        const { data: regionLocations } = await supabaseAdmin
           .from('qcc_locations')
           .select('id')
           .eq('region_id', regionId)
-          .in('type', ['Regional Office', 'Region', 'regional', 'Regional'])
-        
-        const regionalLocationIds = (regionalLocations || []).map((l: any) => l.id)
-        if (!regionalLocationIds.includes(locationId)) {
-          regionalLocationIds.push(locationId)
+
+        const regionLocationIds = (regionLocations || []).map((l: any) => l.id)
+        if (!regionLocationIds.includes(locationId)) {
+          regionLocationIds.push(locationId)
         }
-        
-        // Query for pending regional submissions only
+
         query = query
-          .in('location_id', regionalLocationIds)
+          .in('location_id', regionLocationIds)
           .eq('status', 'pending')
           .is('regional_manager_id', null)
+          .neq('requested_by', userId)
         break
 
       case 'Regional Store Keeper':
-        // Regional SK sees regional_approved requisitions at their location to issue
-        // After RM approval, status = 'regional_approved', RSK can then issue chemicals
+        // Regional SK sees regional_approved requisitions at their location to issue.
         console.log('[v0] Regional Store Keeper fetch - looking for regional_approved requisitions at locationId:', locationId)
         query = query
           .eq('location_id', locationId)
           .eq('status', 'regional_approved')
+        break
+
+      case 'District Store Keeper':
+        // Local district/zonal issuance queue after District, Zonal, or Regional approval.
+        console.log('[v0] District/Zonal issuance fetch - looking for locally approved requisitions', { locationId, zoneId })
+        if (zoneId) {
+          const { data: zoneLocations } = await supabaseAdmin
+            .from('qcc_locations')
+            .select('id')
+            .eq('zone_id', zoneId)
+
+          const locationIds = (zoneLocations || []).map((l: any) => l.id)
+          if (locationIds.length > 0) {
+            query = query
+              .in('location_id', locationIds)
+              .in('status', ['district_approved', 'zonal_approved', 'regional_approved'])
+          } else {
+            query = query
+              .eq('location_id', locationId)
+              .in('status', ['district_approved', 'zonal_approved', 'regional_approved'])
+          }
+        } else {
+          query = query
+            .eq('location_id', locationId)
+            .in('status', ['district_approved', 'zonal_approved', 'regional_approved'])
+        }
         break
 
       case 'Head Office Head of Department':

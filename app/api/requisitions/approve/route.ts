@@ -29,6 +29,26 @@ function isHeadOfficeLocation(requisition: any): boolean {
   return locationType.includes('head office') || toNumber(requisition?.location_id) === 1
 }
 
+function normalizeRequisitionLocationType(requisition: any): 'district' | 'regional' | 'ho' {
+  const locationType = String(requisition?.qcc_locations?.type || requisition?.location_type || '').trim().toLowerCase()
+
+  if (locationType.includes('district') || locationType.includes('zonal') || locationType.includes('zone')) {
+    return 'district'
+  }
+  if (locationType === 'region' || locationType.includes('regional')) {
+    return 'regional'
+  }
+  return 'ho'
+}
+
+function isDistrictOrZonalLocation(requisition: any): boolean {
+  return normalizeRequisitionLocationType(requisition) === 'district'
+}
+
+function isRegionalLocation(requisition: any): boolean {
+  return normalizeRequisitionLocationType(requisition) === 'regional'
+}
+
 export async function POST(request: Request) {
   const supabaseAdmin = getSupabaseAdmin()
 
@@ -92,21 +112,21 @@ export async function POST(request: Request) {
       if (isAdminRole(verifiedRoleName)) return true
 
       if (isDistrictOfficerRole(verifiedRoleName)) {
-        return requisition.status === 'pending' && approverLocationId === requisitionLocationId
+        return requisition.status === 'pending' && isDistrictOrZonalLocation(requisition) && approverLocationId === requisitionLocationId
       }
 
       if (isZonalRole(verifiedRoleName)) {
-        if (requisition.status !== 'pending') return false
+        if (requisition.status !== 'pending' || !isDistrictOrZonalLocation(requisition)) return false
         if (approverZoneId && requisitionZoneId) return approverZoneId === requisitionZoneId
         return approverLocationId === requisitionLocationId
       }
 
       if (isRegionalManagerRole(verifiedRoleName)) {
-        return requisition.status === 'pending' && !!approverRegionId && approverRegionId === requisitionRegionId
+        return requisition.status === 'pending' && !!approverRegionId && approverRegionId === requisitionRegionId && (isDistrictOrZonalLocation(requisition) || isRegionalLocation(requisition))
       }
 
       if (isRegionalStoreKeeperRole(verifiedRoleName)) {
-        return requisition.status === 'regional_approved' && approverLocationId === requisitionLocationId
+        return requisition.status === 'regional_approved' && isRegionalLocation(requisition) && approverLocationId === requisitionLocationId
       }
 
       if (isHeadOfficeHodRole(verifiedRoleName)) {
@@ -139,7 +159,8 @@ export async function POST(request: Request) {
         district_officer_id: approverId,
         district_officer_approved_at: now,
         district_officer_remarks: remarks || null,
-        status: approve ? 'issued' : 'rejected',
+        district_officer_approval: approve ? 'approved' : 'rejected',
+        status: approve ? 'district_approved' : 'rejected',
       }
     } else if (isZonalRole(verifiedRoleName)) {
       updateData = {
@@ -147,13 +168,14 @@ export async function POST(request: Request) {
         zonal_officer_approved_at: now,
         zonal_officer_remarks: remarks || null,
         zonal_officer_approval: approve ? 'approved' : 'rejected',
-        status: approve ? 'issued' : 'rejected',
+        status: approve ? 'zonal_approved' : 'rejected',
       }
     } else if (isRegionalManagerRole(verifiedRoleName)) {
       updateData = {
         regional_manager_id: approverId,
         regional_manager_approved_at: now,
         regional_manager_remarks: remarks || null,
+        regional_manager_approval: approve ? 'approved' : 'rejected',
         status: approve ? 'regional_approved' : 'rejected',
       }
     } else if (isRegionalStoreKeeperRole(verifiedRoleName)) {
@@ -290,6 +312,7 @@ export async function POST(request: Request) {
           department: requisition.department,
           officer_name: requisition.officer_name,
           location_id: requisition.location_id,
+          qcc_locations: (requisition as any).qcc_locations,
         }).catch(() => null)
       }
     }
@@ -326,33 +349,62 @@ async function notifyNextApprover(
   currentStatus: string,
   requisition: any
 ) {
-  const statusToNextRole: Record<string, string> = {
-    hod_approved: 'Head Office Executive',
-    ho_approved: 'Head Office Account Head',
-    account_approved: 'Head Office Central Stores Keeper',
-    regional_approved: 'Regional Store Keeper',
+  const locationType = normalizeRequisitionLocationType(requisition)
+  const normalizedStatus = String(currentStatus || '').toLowerCase()
+
+  let targetRoles: string[] = []
+
+  if (locationType === 'district') {
+    if (['district_approved', 'zonal_approved', 'regional_approved'].includes(normalizedStatus)) {
+      targetRoles = ['District Officer', 'Zonal Officer', 'Zonal Head']
+    }
+  } else if (locationType === 'regional') {
+    if (normalizedStatus === 'regional_approved') {
+      targetRoles = ['Regional Store Keeper']
+    }
+  } else {
+    const statusToNextRoles: Record<string, string[]> = {
+      hod_approved: ['Head Office Executive'],
+      ho_approved: ['Head Office Account Head'],
+      account_approved: ['Head Office Central Stores Keeper'],
+    }
+    targetRoles = statusToNextRoles[normalizedStatus] || []
   }
 
-  const nextRole = statusToNextRole[currentStatus]
-  if (!nextRole) return
+  if (!targetRoles.length) return
+
+  const requisitionLocationId = toNumber(requisition.location_id)
+  const requisitionRegionId = toNumber(requisition.region_id || requisition?.qcc_locations?.region_id)
+  const requisitionZoneId = toNumber(requisition.zone_id || requisition?.qcc_locations?.zone_id)
 
   const { data: approvers } = await supabase
     .from('qcc_users')
-    .select('id, location_id, department, status, is_deactivated, user_roles!inner(name)')
-    .eq('user_roles.name', nextRole)
+    .select('id, location_id, region_id, zone_id, department, status, is_deactivated, user_roles!inner(name)')
     .eq('status', 'active')
     .eq('is_deactivated', false)
-    .limit(10)
+    .limit(50)
 
   if (!approvers?.length) return
 
   const scopedApprovers = approvers.filter((approver: any) => {
-    if (nextRole === 'Regional Store Keeper') {
-      return toNumber(approver.location_id) === toNumber(requisition.location_id)
+    const approverRole = String((approver.user_roles as any)?.name || '')
+    if (!targetRoles.includes(approverRole)) return false
+
+    if (approverRole === 'Regional Store Keeper') {
+      return toNumber(approver.location_id) === requisitionLocationId || (!!requisitionRegionId && toNumber(approver.region_id) === requisitionRegionId)
     }
 
-    if (nextRole === 'Head Office Head of Department' && requisition.department) {
-      return String(approver.department || '').trim().toLowerCase() === String(requisition.department || '').trim().toLowerCase()
+    if (approverRole === 'District Officer') {
+      return toNumber(approver.location_id) === requisitionLocationId
+    }
+
+    if (approverRole === 'Zonal Officer' || approverRole === 'Zonal Head') {
+      if (requisitionZoneId) return toNumber(approver.zone_id) === requisitionZoneId
+      return toNumber(approver.location_id) === requisitionLocationId
+    }
+
+    if (approverRole === 'Head Office Account Head' && requisition.department) {
+      return true
     }
 
     return true
@@ -362,8 +414,8 @@ async function notifyNextApprover(
 
   const notifications = scopedApprovers.map((approver: any) => ({
     user_id: approver.id,
-    title: `Requisition ${requisition.requisition_number} Awaiting Your Approval`,
-    description: `A ${requisition.department} requisition from ${requisition.officer_name || 'a staff member'} requires your approval.`,
+    title: `Requisition ${requisition.requisition_number} Awaiting Your Action`,
+    description: `A ${requisition.department} requisition from ${requisition.officer_name || 'a staff member'} requires your next workflow action.`,
     type: 'inspection_pending',
     related_request_id: requisitionId,
     action_url: '/dashboard?tab=approvals',

@@ -265,13 +265,11 @@ export function DigitalRequisitionWorkflow() {
     const isAccountsDept = dept === 'accounts' || dept === 'finance' || dept === 'accounts department'
     const isHOCSK = roleName === 'Head Office Central Stores Keeper'
 
-    // Regional: either location type is region/regional or role is RM/RSK/Regional Staff
     const isRegionalRole = ['Regional Manager', 'Regional Store Keeper', 'Regional Staff'].includes(roleName)
     const isRegionalLoc = locType === 'region' || locType === 'regional' || locType.includes('region')
 
-    // District: either location type is district or role is DO/DSK/District Staff
-    const isDistrictRole = ['District Officer', 'District Store Keeper', 'District Staff'].includes(roleName)
-    const isDistrictLoc = locType === 'district' || locType.includes('district')
+    const isDistrictRole = ['District Officer', 'District Store Keeper', 'District Staff', 'Zonal Officer', 'Zonal Head'].includes(roleName)
+    const isDistrictLoc = locType === 'district' || locType.includes('district') || locType.includes('zonal') || locType.includes('zone')
 
     if (isRegionalRole || isRegionalLoc) return 'regional'
     if (isDistrictRole || isDistrictLoc) return 'district'
@@ -286,12 +284,13 @@ export function DigitalRequisitionWorkflow() {
         { step: 1, role: 'You submit', icon: '1' },
         { step: 2, role: 'Regional Manager', icon: '2' },
         { step: 3, role: 'Regional Store Keeper', icon: '3' },
+        { step: 4, role: 'Staff Confirmation', icon: '4' },
       ]
     } else if (wfType === 'district') {
       return [
         { step: 1, role: 'You submit', icon: '1' },
-        { step: 2, role: 'District Officer', icon: '2' },
-        { step: 3, role: 'District Store Keeper', icon: '3' },
+        { step: 2, role: 'District Officer / Zonal Officer / Regional Manager', icon: '2' },
+        { step: 3, role: 'District / Zonal Issuance', icon: '3' },
       ]
     } else if (wfType === 'ho_accounts') {
       return [
@@ -313,8 +312,8 @@ export function DigitalRequisitionWorkflow() {
 
   const getApprovalSubtitle = () => {
     const wfType = getUserWorkflowType()
-    if (wfType === 'regional') return 'Regional Manager → Regional Store Keeper'
-    if (wfType === 'district') return 'District Officer → District Store Keeper'
+    if (wfType === 'regional') return 'Regional Manager → Regional Store Keeper → Staff Confirmation'
+    if (wfType === 'district') return 'District/Zonal/Regional Approval → District/Zonal Issuance'
     if (wfType === 'ho_accounts') return 'HO Executive → Account Head → HO Central SK'
     return 'HOD → HO Executive → Account Head → HO Central SK'
   }
@@ -336,26 +335,31 @@ export function DigitalRequisitionWorkflow() {
       locType === 'regional' ||
       locType.includes('region')
 
-    // Detect district requisition: requester is district staff/DO/DSK or location type contains "district"
+    // Detect district/zonal requisition: requester is district/zonal staff or location type contains district/zonal markers
     const isDistrict =
       requesterRole === 'District Officer' ||
       requesterRole === 'District Store Keeper' ||
       requesterRole === 'District Staff' ||
+      requesterRole === 'Zonal Officer' ||
+      requesterRole === 'Zonal Head' ||
       locType === 'district' ||
-      locType.includes('district')
+      locType.includes('district') ||
+      locType.includes('zonal') ||
+      locType.includes('zone')
 
-    // Regional workflow: Regional Manager is the FINAL APPROVER.
-    // RSK only issues — they do not appear as an approval step here.
     if (isRegional) {
-      if (!req.regional_manager_id) return { role: 'Regional Manager', field: 'regional_manager_id' }
-      return null  // RM approved → ready for issuance by RSK (no further approval needed)
+      if (!req.regional_manager_id && status === 'pending') return { role: 'Regional Manager', field: 'regional_manager_id' }
+      if (status === 'regional_approved') return { role: 'Regional Store Keeper', field: 'regional_store_keeper_id' }
+      if (status === 'issued') return { role: 'Requesting Staff Confirmation', field: 'status' }
+      return null
     }
 
-    // District workflow: District Officer is the FINAL APPROVER.
-    // DSK only issues — they do not appear as an approval step here.
     if (isDistrict) {
-      if (!req.district_officer_id) return { role: 'District Officer', field: 'district_officer_id' }
-      return null  // DO approved → ready for issuance by DSK (no further approval needed)
+      if (status === 'pending') return { role: 'District Officer / Zonal Officer / Regional Manager', field: 'district_officer_id' }
+      if (['district_approved', 'zonal_approved', 'regional_approved'].includes(status)) {
+        return { role: 'District / Zonal Issuance', field: 'status' }
+      }
+      return null
     }
 
     // HO workflow: HOD → Executive → Account Head → Central Store Keeper
@@ -742,8 +746,8 @@ export function DigitalRequisitionWorkflow() {
                         <Clock className="h-3 w-3" />
                         {req.regional_manager_id
                           ? 'Awaiting issuance by Regional Store Keeper'
-                          : req.district_officer_id
-                          ? 'Awaiting issuance by District Store Keeper'
+                          : req.district_officer_id || req.zonal_officer_id
+                          ? 'Awaiting local issuance by District/Zonal team'
                           : 'Awaiting issuance by Central Store Keeper'}
                       </p>
                     </div>

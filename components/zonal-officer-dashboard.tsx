@@ -191,7 +191,7 @@ export function ZonalOfficerDashboard() {
             .from("chemical_requisitions")
             .select("id", { count: "exact", head: true })
             .eq("location_id", loc.id)
-            .eq("status", "district_approved")
+            .eq("status", "pending")
 
           return {
             ...loc,
@@ -223,7 +223,7 @@ export function ZonalOfficerDashboard() {
       const locationIds = (zoneLocations || []).map(l => l.id)
       if (locationIds.length === 0) return
 
-      // Get pending requisitions (status = district_approved, awaiting zonal approval)
+      // Get pending requisitions awaiting zonal review or intervention
       const { data, error } = await supabase
         .from("chemical_requisitions")
         .select(`
@@ -236,8 +236,10 @@ export function ZonalOfficerDashboard() {
           )
         `)
         .in("location_id", locationIds)
-        .eq("status", "district_approved")
+        .eq("status", "pending")
         .is("zonal_officer_id", null)
+        .is("regional_manager_id", null)
+        .neq("requested_by", user.id)
         .order("created_at", { ascending: false })
 
       if (error) throw error
@@ -347,7 +349,7 @@ export function ZonalOfficerDashboard() {
           .from("chemical_requisitions")
           .select("id", { count: "exact", head: true })
           .in("location_id", locationIds)
-          .eq("status", "district_approved"),
+          .eq("status", "pending"),
         supabase
           .from("stock_transfer_requests")
           .select("id", { count: "exact", head: true })

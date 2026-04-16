@@ -187,14 +187,21 @@ export function RequestWorkflowStatus({
   }
 
   const findNextApprover = (req: any, steps: WorkflowStep[]) => {
-    // Find first pending step
+    const status = String(req.status || '').toLowerCase()
     const nextStep = steps.find(s => s.status === 'pending')
+
     if (nextStep) {
       setNextApprover(nextStep.displayName)
-    } else if (req.status === 'approved') {
+    } else if (status === 'inactive') {
+      setNextApprover('Request Complete')
+    } else if (status === 'issued') {
+      setNextApprover('Awaiting Staff Confirmation')
+    } else if (status === 'approved') {
       setNextApprover('Request Complete - Ready for Issuance')
-    } else if (req.status === 'rejected') {
+    } else if (status === 'rejected') {
       setNextApprover('Request Rejected')
+    } else {
+      setNextApprover('Workflow in progress')
     }
   }
 
@@ -215,15 +222,17 @@ export function RequestWorkflowStatus({
     return <div className="text-sm text-muted-foreground">No workflow data available</div>
   }
 
+  const isCompleteStatus = ['approved', 'issued', 'inactive'].includes(currentStatus)
+
   const statusColor =
-    currentStatus === 'approved'
+    isCompleteStatus
       ? 'bg-green-100 text-green-800'
       : currentStatus === 'rejected'
         ? 'bg-red-100 text-red-800'
         : 'bg-yellow-100 text-yellow-800'
 
   const statusIcon =
-    currentStatus === 'approved' ? (
+    isCompleteStatus ? (
       <CheckCircle2 className="h-4 w-4" />
     ) : currentStatus === 'rejected' ? (
       <AlertCircle className="h-4 w-4" />
