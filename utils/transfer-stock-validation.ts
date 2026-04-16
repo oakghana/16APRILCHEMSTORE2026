@@ -21,7 +21,9 @@ export function isMissingColumnError(error: unknown, columnName: string): boolea
 
   return (
     (message.includes(normalizedColumn) && message.includes('does not exist')) ||
-    (code === '42703' && message.includes(normalizedColumn))
+    (message.includes(normalizedColumn) && message.includes('could not find')) ||
+    (message.includes(normalizedColumn) && message.includes('schema cache')) ||
+    ((code === '42703' || code === 'pgrst204') && message.includes(normalizedColumn))
   )
 }
 

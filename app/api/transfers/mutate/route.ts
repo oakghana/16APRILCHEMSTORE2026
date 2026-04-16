@@ -101,7 +101,17 @@ async function updateTransferWithFallback(
   updatePayload: Record<string, any>
 ) {
   const nextPayload = { ...updatePayload }
-  const optionalColumns = ['updated_at', 'issued_by', 'issued_at', 'received_by', 'received_at']
+  const optionalColumns = [
+    'updated_at',
+    'approved_by',
+    'approved_at',
+    'rejection_reason',
+    'deleted_at',
+    'issued_by',
+    'issued_at',
+    'received_by',
+    'received_at',
+  ]
 
   while (true) {
     const result = await supabase

@@ -79,6 +79,7 @@ describe('transfer stock escalation', () => {
 
   it('detects missing soft-delete columns and allows a fallback query', () => {
     expect(isMissingColumnError({ message: 'column stock_transfer_requests.deleted_at does not exist' }, 'deleted_at')).toBe(true)
+    expect(isMissingColumnError({ code: 'PGRST204', message: "Could not find the 'issued_at' column of 'stock_transfer_requests' in the schema cache" }, 'issued_at')).toBe(true)
     expect(isMissingColumnError({ message: 'some other error' }, 'deleted_at')).toBe(false)
   })
 
