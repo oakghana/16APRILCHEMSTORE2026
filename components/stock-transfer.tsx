@@ -283,6 +283,7 @@ export function StockTransfer() {
       let query = supabase
         .from("stock_transfer_requests")
         .select("*")
+        .is("deleted_at", null)
         .order("created_at", { ascending: false })
 
       if (isHOViewOnly || isHOCentralKeeper || isAdmin || isHOExecutive) {
@@ -369,6 +370,7 @@ export function StockTransfer() {
       let pendingQuery = supabase
         .from("stock_transfer_requests")
         .select("*")
+        .is("deleted_at", null)
         .neq("requested_by", user.id) // never approve your own request
         .order("created_at", { ascending: false })
 
@@ -463,6 +465,37 @@ export function StockTransfer() {
         related_request_id: requestId,
       })
     }
+  }
+
+  const persistTransferMutation = async (
+    action: "update" | "approve" | "reject" | "issue" | "receive" | "soft-delete",
+    requestId: number,
+    payload?: Record<string, any>
+  ) => {
+    if (!user) {
+      throw new Error("You must be signed in to continue")
+    }
+
+    const response = await fetch("/api/transfers/mutate", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        action,
+        requestId,
+        userId: user.id,
+        payload,
+      }),
+    })
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result?.error || "Failed to save transfer changes")
+    }
+
+    return result.transfer
   }
 
   const handleCreateTransfer = async () => {
@@ -656,12 +689,7 @@ export function StockTransfer() {
         updatePayload.approved_at = new Date().toISOString()
       }
 
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .update(updatePayload)
-        .eq("id", selectedRequest.id)
-
-      if (error) throw error
+      const persistedTransfer = await persistTransferMutation("update", selectedRequest.id, updatePayload)
 
       const updatedChemical = chemicals.find((chem) => chem.id === parseInt(transferForm.chemical_id))
       const updatedRequest: TransferRequest = {
@@ -672,11 +700,13 @@ export function StockTransfer() {
         chemical_name: updatedChemical?.name || selectedRequest.chemical_name,
         quantity: newQuantity,
         unit: updatedChemical?.measurement_unit || selectedRequest.unit,
-        reason: savedReason,
-        status: shouldEscalateOnSave ? "pending_ho_approval" : selectedRequest.status,
-        approved_by: shouldEscalateOnSave ? user.id : selectedRequest.approved_by,
-        approved_by_name: shouldEscalateOnSave ? user.full_name || selectedRequest.approved_by_name : selectedRequest.approved_by_name,
-        approved_at: shouldEscalateOnSave ? new Date().toISOString() : selectedRequest.approved_at,
+        reason: persistedTransfer.reason || savedReason,
+        status: normalizeTransferWorkflowStatus(persistedTransfer.status, persistedTransfer.approved_by) as TransferRequest["status"],
+        approved_by: persistedTransfer.approved_by ?? null,
+        approved_by_name: persistedTransfer.approved_by
+          ? (persistedTransfer.approved_by === user.id ? user.full_name || selectedRequest.approved_by_name : selectedRequest.approved_by_name)
+          : null,
+        approved_at: persistedTransfer.approved_at || null,
       }
 
       setTransferRequests((prev) => {
@@ -741,14 +771,7 @@ export function StockTransfer() {
 
     try {
       setLoading(true)
-      const supabase = createClient()
-
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .delete()
-        .eq("id", requestId)
-
-      if (error) throw error
+      await persistTransferMutation("soft-delete", requestId)
 
       toast.success("Transfer request deleted successfully")
       await loadTransferRequests()
@@ -785,17 +808,10 @@ export function StockTransfer() {
           "No district stock is currently available in this RM location for this chemical."
         )
 
-        const { error: forwardError } = await supabase
-          .from("stock_transfer_requests")
-          .update({
-            status: "pending_ho_approval",
-            approved_by: user.id,
-            approved_at: new Date().toISOString(),
-            reason: forwardedReason,
-          })
-          .eq("id", selectedRequest.id)
-
-        if (forwardError) throw forwardError
+        const persistedTransfer = await persistTransferMutation("approve", selectedRequest.id, {
+          status: "pending_ho_approval",
+          reason: forwardedReason,
+        })
 
         await notifyHeadOfficeExecutives(
           supabase,
@@ -805,11 +821,11 @@ export function StockTransfer() {
 
         const forwardedRequest: TransferRequest = {
           ...selectedRequest,
-          status: "pending_ho_approval",
-          reason: forwardedReason,
-          approved_by: user.id,
+          status: normalizeTransferWorkflowStatus(persistedTransfer.status, persistedTransfer.approved_by) as TransferRequest["status"],
+          reason: persistedTransfer.reason || forwardedReason,
+          approved_by: persistedTransfer.approved_by ?? user.id,
           approved_by_name: user.full_name || selectedRequest.approved_by_name,
-          approved_at: new Date().toISOString(),
+          approved_at: persistedTransfer.approved_at || new Date().toISOString(),
         }
 
         if (typeof window !== "undefined") {
@@ -839,16 +855,9 @@ export function StockTransfer() {
       }
 
       if (isHOExecutive && selectedRequest.status === "pending_ho_approval") {
-        const { error: hoApprovalError } = await supabase
-          .from("stock_transfer_requests")
-          .update({
-            status: "ho_approved",
-            approved_by: user.id,
-            approved_at: new Date().toISOString(),
-          })
-          .eq("id", selectedRequest.id)
-
-        if (hoApprovalError) throw hoApprovalError
+        await persistTransferMutation("approve", selectedRequest.id, {
+          status: "ho_approved",
+        })
 
         const { data: hoStoreRole } = await supabase
           .from("user_roles")
@@ -890,59 +899,9 @@ export function StockTransfer() {
         return
       }
 
-      // Update transfer request status
-      const { error: updateError } = await supabase
-        .from("stock_transfer_requests")
-        .update({
-          status: "approved",
-          approved_by: user.id,
-          approved_at: new Date().toISOString(),
-        })
-        .eq("id", selectedRequest.id)
-
-      if (updateError) throw updateError
-
-      // Deduct from source district
-      const { data: fromStock } = await supabase
-        .from("chemical_stock")
-        .select("id, current_stock")
-        .eq("chemical_id", selectedRequest.chemical_id)
-        .eq("location_id", selectedRequest.from_district_id)
-        .single()
-
-      if (fromStock) {
-        await supabase
-          .from("chemical_stock")
-          .update({
-            current_stock: Math.max(0, fromStock.current_stock - selectedRequest.quantity),
-          })
-          .eq("id", fromStock.id)
-      }
-
-      // Add to destination district
-      const { data: toStock } = await supabase
-        .from("chemical_stock")
-        .select("id, current_stock")
-        .eq("chemical_id", selectedRequest.chemical_id)
-        .eq("location_id", selectedRequest.to_district_id)
-        .single()
-
-      if (toStock) {
-        await supabase
-          .from("chemical_stock")
-          .update({
-            current_stock: toStock.current_stock + selectedRequest.quantity,
-          })
-          .eq("id", toStock.id)
-      } else {
-        await supabase.from("chemical_stock").insert({
-          chemical_id: selectedRequest.chemical_id,
-          location_id: selectedRequest.to_district_id,
-          current_stock: selectedRequest.quantity,
-          minimum_stock: 0,
-          maximum_stock: 10000,
-        })
-      }
+      await persistTransferMutation("approve", selectedRequest.id, {
+        status: "approved",
+      })
 
       // Notify requester
       await supabase.from("authorization_notifications").insert({
@@ -984,16 +943,7 @@ export function StockTransfer() {
         .eq("id", request.to_district_id)
         .maybeSingle()
 
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .update({
-          status: "issued_to_region",
-          issued_by: user.id,
-          issued_at: new Date().toISOString(),
-        })
-        .eq("id", request.id)
-
-      if (error) throw error
+      await persistTransferMutation("issue", request.id)
 
       if (destinationDistrict?.region_id) {
         const { data: regionalStoreRole } = await supabase
@@ -1045,12 +995,7 @@ export function StockTransfer() {
       const supabase = createClient()
 
       // Soft delete by marking deleted_at timestamp
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .update({ deleted_at: new Date().toISOString() })
-        .eq("id", requestId)
-
-      if (error) throw error
+      await persistTransferMutation("soft-delete", requestId)
 
       toast.success("Transfer request deleted successfully")
       loadTransferRequests()
@@ -1071,17 +1016,9 @@ export function StockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
-      const { error: updateError } = await supabase
-        .from("stock_transfer_requests")
-        .update({
-          status: "rejected",
-          rejection_reason: rejectionReason,
-          approved_by: user.id,
-          approved_at: new Date().toISOString(),
-        })
-        .eq("id", selectedRequest.id)
-
-      if (updateError) throw updateError
+      await persistTransferMutation("reject", selectedRequest.id, {
+        rejection_reason: rejectionReason,
+      })
 
       // Notify requester
       await supabase.from("authorization_notifications").insert({
@@ -1116,12 +1053,7 @@ export function StockTransfer() {
       setLoading(true)
       const supabase = createClient()
 
-      const { error } = await supabase
-        .from("stock_transfer_requests")
-        .update({ status: "received", received_by: user.id, received_at: new Date().toISOString() })
-        .eq("id", request.id)
-
-      if (error) throw error
+      await persistTransferMutation("receive", request.id)
 
       toast.success(`Receipt confirmed: ${request.quantity} ${request.unit} of ${request.chemical_name} received.`)
       loadTransferRequests()

@@ -3,6 +3,17 @@ export interface TransferStockSnapshot {
   current_stock: number
 }
 
+export function assertTransferPersistence<T extends { id?: number | string }>(
+  row: T | null | undefined,
+  actionLabel = 'update'
+): T {
+  if (!row || row.id === null || row.id === undefined) {
+    throw new Error(`Transfer ${actionLabel} was not saved. Please try again.`)
+  }
+
+  return row
+}
+
 export function normalizeTransferWorkflowStatus(
   status: string,
   approvedBy?: number | null

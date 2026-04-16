@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assertTransferPersistence,
   buildRegionalManagerEscalationNote,
   getRegionalChemicalStockTotal,
   normalizeTransferWorkflowStatus,
@@ -60,5 +61,14 @@ describe('transfer stock escalation', () => {
   it('treats a pending request with RM approval attached as awaiting HO approval', () => {
     expect(normalizeTransferWorkflowStatus('pending', 42)).toBe('pending_ho_approval')
     expect(normalizeTransferWorkflowStatus('pending', null)).toBe('pending')
+  })
+
+  it('throws when a transfer mutation did not persist any row', () => {
+    expect(() => assertTransferPersistence(null, 'approval')).toThrow(/not saved/i)
+  })
+
+  it('returns the updated row when persistence succeeds', () => {
+    const persisted = { id: 13, status: 'pending_ho_approval' }
+    expect(assertTransferPersistence(persisted, 'approval')).toEqual(persisted)
   })
 })
