@@ -292,8 +292,8 @@ export function StockTransfer() {
         // TODO: Filter by zone_id when available on user
         query = query.eq("requested_by", user.id)
       } else if (isRegionalManager) {
-        // Regional Manager sees transfers they created; approvals are loaded separately
-        query = query.eq("requested_by", user.id)
+        // Regional Manager sees transfers they created and any requests they have already escalated to Head Office
+        query = query.or(`requested_by.eq.${user.id},approved_by.eq.${user.id}`)
       } else if (isRegionalStoreKeeper) {
         // Regional Store Keeper needs visibility of requests issued into their region
       } else if (isDistrictOfficer) {
@@ -650,6 +650,34 @@ export function StockTransfer() {
 
       if (error) throw error
 
+      const updatedChemical = chemicals.find((chem) => chem.id === parseInt(transferForm.chemical_id))
+      const updatedRequest: TransferRequest = {
+        ...selectedRequest,
+        from_district_id: updatedFromDistrictId,
+        to_district_id: updatedToDistrictId,
+        chemical_id: parseInt(transferForm.chemical_id),
+        chemical_name: updatedChemical?.name || selectedRequest.chemical_name,
+        quantity: newQuantity,
+        unit: updatedChemical?.measurement_unit || selectedRequest.unit,
+        reason: savedReason,
+        status: shouldEscalateOnSave ? "pending_ho_approval" : selectedRequest.status,
+        approved_by: shouldEscalateOnSave ? user.id : selectedRequest.approved_by,
+        approved_by_name: shouldEscalateOnSave ? user.full_name || selectedRequest.approved_by_name : selectedRequest.approved_by_name,
+        approved_at: shouldEscalateOnSave ? new Date().toISOString() : selectedRequest.approved_at,
+      }
+
+      setTransferRequests((prev) => {
+        const hasExisting = prev.some((request) => request.id === selectedRequest.id)
+        if (hasExisting) {
+          return prev.map((request) => request.id === selectedRequest.id ? updatedRequest : request)
+        }
+        return [updatedRequest, ...prev]
+      })
+      setPendingApprovals((prev) => shouldEscalateOnSave
+        ? prev.filter((request) => request.id !== selectedRequest.id)
+        : prev.map((request) => request.id === selectedRequest.id ? updatedRequest : request)
+      )
+
       if (shouldEscalateOnSave) {
         await notifyHeadOfficeExecutives(
           supabase,
@@ -657,6 +685,7 @@ export function StockTransfer() {
           `${selectedRequest.requested_by_name} requested ${newQuantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. Regional stock is unavailable. ${savedReason.replace(/\s+/g, ' ').trim()}`
         )
 
+        setActiveTab("request-chemical")
         toast.success("Changes saved and forwarded to Head Office Executive")
       } else {
         toast.success("Transfer request updated successfully")
@@ -756,6 +785,25 @@ export function StockTransfer() {
           selectedRequest.id,
           `${selectedRequest.requested_by_name} requested ${selectedRequest.quantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. Regional stock is unavailable. ${forwardedReason.replace(/\s+/g, ' ').trim()}`
         )
+
+        const forwardedRequest: TransferRequest = {
+          ...selectedRequest,
+          status: "pending_ho_approval",
+          reason: forwardedReason,
+          approved_by: user.id,
+          approved_by_name: user.full_name || selectedRequest.approved_by_name,
+          approved_at: new Date().toISOString(),
+        }
+
+        setPendingApprovals((prev) => prev.filter((request) => request.id !== selectedRequest.id))
+        setTransferRequests((prev) => {
+          const hasExisting = prev.some((request) => request.id === selectedRequest.id)
+          if (hasExisting) {
+            return prev.map((request) => request.id === selectedRequest.id ? forwardedRequest : request)
+          }
+          return [forwardedRequest, ...prev]
+        })
+        setActiveTab("request-chemical")
 
         toast.success("Forwarded to Head Office Executive", {
           description: "Regional stock is empty, so Head Office will decide the source of supply.",
@@ -1148,6 +1196,11 @@ export function StockTransfer() {
       .sort((a, b) => b.current_stock - a.current_stock)
   }, [districtStocks, transferForm.chemical_id])
 
+  const hoWaitingRequests = useMemo(
+    () => transferRequests.filter((request) => ["pending_ho_approval", "ho_approved", "issued_to_region"].includes(request.status)),
+    [transferRequests]
+  )
+
   // Check access permissions
   const hasAccess = Boolean(
     isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer ||
@@ -1400,9 +1453,14 @@ export function StockTransfer() {
                 </TabsTrigger>
               )}
               {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
-                <TabsTrigger value="request-chemical">
+                <TabsTrigger value="request-chemical" className="relative">
                   <Package className="h-4 w-4 mr-2" />
                   Request Chemical
+                  {hoWaitingRequests.length > 0 && (
+                    <span className="absolute -top-1 -right-1 h-5 min-w-5 rounded-full bg-blue-600 px-1 text-white text-[10px] flex items-center justify-center">
+                      {hoWaitingRequests.length}
+                    </span>
+                  )}
                 </TabsTrigger>
               )}
             </TabsList>
@@ -1755,7 +1813,35 @@ export function StockTransfer() {
 
         {/* Request Chemical Tab — for District/Zonal Officers and Regional Managers */}
         {(isDistrictOfficer || isZonalOfficer || isRegionalManager) && (
-          <TabsContent value="request-chemical" className="mt-4">
+          <TabsContent value="request-chemical" className="mt-4 space-y-4">
+            {hoWaitingRequests.length > 0 && (
+              <Card className="border-blue-200 bg-blue-50/50">
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-5 w-5 text-blue-600" />
+                    <span className="font-medium text-blue-800">
+                      {hoWaitingRequests.length} request{hoWaitingRequests.length > 1 ? "s" : ""} waiting for Head Office Executive approval
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {hoWaitingRequests.map((request) => (
+                      <div key={request.id} className="rounded border border-blue-200 bg-white p-3 text-sm">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-semibold">{request.chemical_name}</span>
+                          {getStatusBadge(request.status)}
+                        </div>
+                        <div className="text-muted-foreground">
+                          Qty: {request.quantity} {request.unit} • To: {request.to_district_name || "Pending destination"}
+                        </div>
+                        <div className="mt-1 text-xs text-blue-700">
+                          This request has left Regional Manager pending review and is now in the Head Office approval pipeline.
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
             <StockRestockRequest />
           </TabsContent>
         )}
