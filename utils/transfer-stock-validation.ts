@@ -3,6 +3,17 @@ export interface TransferStockSnapshot {
   current_stock: number
 }
 
+export function normalizeTransferWorkflowStatus(
+  status: string,
+  approvedBy?: number | null
+): string {
+  if (status === 'pending' && approvedBy) {
+    return 'pending_ho_approval'
+  }
+
+  return status
+}
+
 export function buildRegionalManagerEscalationNote(
   rmRemarks: string,
   shortageReason?: string

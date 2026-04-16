@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildRegionalManagerEscalationNote,
   getRegionalChemicalStockTotal,
+  normalizeTransferWorkflowStatus,
   shouldAllowHeadOfficeEscalation,
 } from '@/utils/transfer-stock-validation'
 
@@ -54,5 +55,10 @@ describe('transfer stock escalation', () => {
     expect(note).toContain('RM Remarks to HO Executive')
     expect(note).toContain('Regional stock is exhausted')
     expect(note).toContain('No district currently has Odimafor in stock')
+  })
+
+  it('treats a pending request with RM approval attached as awaiting HO approval', () => {
+    expect(normalizeTransferWorkflowStatus('pending', 42)).toBe('pending_ho_approval')
+    expect(normalizeTransferWorkflowStatus('pending', null)).toBe('pending')
   })
 })

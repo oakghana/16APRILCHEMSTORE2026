@@ -47,7 +47,7 @@ import { useAuth } from "@/lib/auth"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
-import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
+import { buildRegionalManagerEscalationNote, getRegionalChemicalStockTotal, normalizeTransferWorkflowStatus, shouldAllowHeadOfficeEscalation } from "@/utils/transfer-stock-validation"
 
 interface TransferRequest {
   id: number
@@ -327,7 +327,7 @@ export function StockTransfer() {
         quantity: req.quantity,
         unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
         reason: req.reason,
-        status: req.status,
+        status: normalizeTransferWorkflowStatus(req.status, req.approved_by) as TransferRequest["status"],
         requested_by: req.requested_by,
         requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
         approved_by: req.approved_by,
@@ -373,7 +373,7 @@ export function StockTransfer() {
         .order("created_at", { ascending: false })
 
       if (isHOExecutive) {
-        pendingQuery = pendingQuery.eq("status", "pending_ho_approval")
+        pendingQuery = pendingQuery.in("status", ["pending", "pending_ho_approval"])
       } else if (isRegionalManager && !isHOApprover) {
         pendingQuery = pendingQuery.eq("status", "pending")
       } else {
@@ -395,28 +395,41 @@ export function StockTransfer() {
       const locationsMap = new Map(locationsRes.data?.map(l => [l.id, l]) || [])
       const usersMap = new Map(usersRes.data?.map(u => [u.id, u]) || [])
 
-      const enrichedRequests: TransferRequest[] = (data || []).map(req => ({
-        id: req.id,
-        chemical_id: req.chemical_id,
-        chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
-        from_district_id: req.from_district_id,
-        from_district_name: locationsMap.get(req.from_district_id)?.name || "Unknown",
-        to_district_id: req.to_district_id,
-        to_district_name: locationsMap.get(req.to_district_id)?.name || "Unknown",
-        quantity: req.quantity,
-        unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
-        reason: req.reason,
-        status: req.status,
-        requested_by: req.requested_by,
-        requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
-        approved_by: null,
-        approved_by_name: null,
-        rejection_reason: null,
-        created_at: req.created_at,
-        approved_at: null,
-      }))
+      const enrichedRequests: TransferRequest[] = (data || []).map(req => {
+        const normalizedStatus = normalizeTransferWorkflowStatus(req.status, req.approved_by)
+        return {
+          id: req.id,
+          chemical_id: req.chemical_id,
+          chemical_name: chemicalsMap.get(req.chemical_id)?.name || "Unknown",
+          from_district_id: req.from_district_id,
+          from_district_name: locationsMap.get(req.from_district_id)?.name || "Unknown",
+          to_district_id: req.to_district_id,
+          to_district_name: locationsMap.get(req.to_district_id)?.name || "Unknown",
+          quantity: req.quantity,
+          unit: chemicalsMap.get(req.chemical_id)?.measurement_unit || "units",
+          reason: req.reason,
+          status: normalizedStatus as TransferRequest["status"],
+          requested_by: req.requested_by,
+          requested_by_name: usersMap.get(req.requested_by)?.full_name || "Unknown",
+          approved_by: req.approved_by,
+          approved_by_name: req.approved_by ? usersMap.get(req.approved_by)?.full_name || "Unknown" : null,
+          rejection_reason: req.rejection_reason,
+          created_at: req.created_at,
+          approved_at: req.approved_at,
+        }
+      })
 
-      setPendingApprovals(enrichedRequests)
+      const visiblePendingRequests = enrichedRequests.filter((request) => {
+        if (isRegionalManager && !isHOApprover) {
+          return request.status === "pending" && request.approved_by !== user?.id
+        }
+        if (isHOExecutive) {
+          return request.status === "pending_ho_approval"
+        }
+        return ["pending", "pending_ho_approval"].includes(request.status)
+      })
+
+      setPendingApprovals(visiblePendingRequests)
     } catch (error: any) {
       console.error("Error loading pending approvals:", error)
     }
@@ -685,6 +698,10 @@ export function StockTransfer() {
           `${selectedRequest.requested_by_name} requested ${newQuantity} ${selectedRequest.unit} of ${selectedRequest.chemical_name}. Regional stock is unavailable. ${savedReason.replace(/\s+/g, ' ').trim()}`
         )
 
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem("qcc-open-transfer-request-chemical", "1")
+          sessionStorage.removeItem("qcc-open-transfer-approve")
+        }
         setActiveTab("request-chemical")
         toast.success("Changes saved and forwarded to Head Office Executive")
       } else {
@@ -793,6 +810,11 @@ export function StockTransfer() {
           approved_by: user.id,
           approved_by_name: user.full_name || selectedRequest.approved_by_name,
           approved_at: new Date().toISOString(),
+        }
+
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem("qcc-open-transfer-request-chemical", "1")
+          sessionStorage.removeItem("qcc-open-transfer-approve")
         }
 
         setPendingApprovals((prev) => prev.filter((request) => request.id !== selectedRequest.id))
@@ -1123,10 +1145,17 @@ export function StockTransfer() {
         loadPendingApprovals()
       }
 
-      const shouldOpenApprove = typeof window !== "undefined" && sessionStorage.getItem("qcc-open-transfer-approve") === "1"
-      if (shouldOpenApprove) {
-        setActiveTab(canApprove ? "approve" : "create")
+      const shouldOpenHoWaiting = typeof window !== "undefined" && sessionStorage.getItem("qcc-open-transfer-request-chemical") === "1"
+      if (shouldOpenHoWaiting) {
+        setActiveTab("request-chemical")
+        sessionStorage.removeItem("qcc-open-transfer-request-chemical")
         sessionStorage.removeItem("qcc-open-transfer-approve")
+      } else {
+        const shouldOpenApprove = typeof window !== "undefined" && sessionStorage.getItem("qcc-open-transfer-approve") === "1"
+        if (shouldOpenApprove) {
+          setActiveTab(canApprove ? "approve" : "create")
+          sessionStorage.removeItem("qcc-open-transfer-approve")
+        }
       }
     }
   }, [user])
