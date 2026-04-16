@@ -44,6 +44,7 @@ import {
 import { createClient } from "@/lib/supabase/client"
 import { toast } from "sonner"
 import { useAuth } from "@/lib/auth"
+import { isCentralKeeperRole } from "@/lib/role-utils"
 import { RegionalStockTransfer } from "./regional-stock-transfer"
 import { RequestApprovalFlow } from "./request-approval-flow"
 import { StockRestockRequest } from "./stock-restock-request"
@@ -82,9 +83,8 @@ interface DistrictStock {
 export function StockTransfer() {
   const { user } = useAuth()
   const isExecutiveInit = user?.user_roles?.name === "Head Office Executive"
-  const isHOViewOnlyInit =
-    user?.user_roles?.name === "Head Office Central Stores Keeper" ||
-    user?.user_roles?.name === "Head Office Account Head"
+  const isCentralKeeperInit = isCentralKeeperRole(user?.user_roles?.name)
+  const isHOViewOnlyInit = user?.user_roles?.name === "Head Office Account Head"
   // District Officer and Zonal Officer submit transfers but do NOT approve them —
   // their requests go to the Regional Manager for approval.
   const canApproveInit =
@@ -93,7 +93,7 @@ export function StockTransfer() {
   const isZonalOfficerInit = user?.user_roles?.name === "Zonal Officer"
   const [activeTab, setActiveTab] = useState(
     isExecutiveInit ? "approve"
-      : isHOViewOnlyInit ? "all-transfers"
+      : (isCentralKeeperInit || isHOViewOnlyInit) ? "all-transfers"
       : "create"
   )
   const [loading, setLoading] = useState(false)
@@ -127,7 +127,7 @@ export function StockTransfer() {
   const isDistrictOfficer = user?.user_roles?.name === "District Officer"
   const isAdmin = user?.user_roles?.name === "Admin"
   const isHOExecutive = user?.user_roles?.name === "Head Office Executive"
-  const isHOCentralKeeper = user?.user_roles?.name === "Head Office Central Stores Keeper"
+  const isHOCentralKeeper = isCentralKeeperRole(user?.user_roles?.name)
   const isHOAccountHead = user?.user_roles?.name === "Head Office Account Head"
   const canIssueFromHO = isHOCentralKeeper || isAdmin
   const canViewAllTransfers = isRegionalStoreKeeper || isHOCentralKeeper || isHOAccountHead || isHOExecutive || isAdmin || isZonalOfficer
@@ -878,17 +878,19 @@ export function StockTransfer() {
           status: "ho_approved",
         })
 
-        const { data: hoStoreRole } = await supabase
+        const { data: hoStoreRoles } = await supabase
           .from("user_roles")
-          .select("id")
-          .ilike("name", "%Head Office Central Stores Keeper%")
-          .maybeSingle()
+          .select("id, name")
 
-        if (hoStoreRole?.id) {
+        const hoStoreRoleIds = (hoStoreRoles || [])
+          .filter((role: any) => isCentralKeeperRole(role.name))
+          .map((role: any) => role.id)
+
+        if (hoStoreRoleIds.length > 0) {
           const { data: hoStoreKeepers } = await supabase
             .from("qcc_users")
             .select("id")
-            .eq("role_id", hoStoreRole.id)
+            .in("role_id", hoStoreRoleIds)
 
           for (const keeper of hoStoreKeepers || []) {
             await supabase.from("authorization_notifications").insert({
@@ -1189,7 +1191,7 @@ export function StockTransfer() {
   // Check access permissions
   const hasAccess = Boolean(
     isRegionalStoreKeeper || isZonalOfficer || isDistrictOfficer ||
-    isRegionalManager || isHOViewOnly || isHOExecutive || isAdmin
+    isRegionalManager || isHOCentralKeeper || isHOViewOnly || isHOExecutive || isAdmin
   )
 
   // Show access denied if user doesn't have permission

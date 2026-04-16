@@ -9,7 +9,7 @@ import {
   isRegionalStoreKeeperRole,
   isZonalRole,
 } from '@/lib/role-utils'
-import { assertTransferPersistence, isMissingColumnError, mapTransferStatusForDatabase } from '@/utils/transfer-stock-validation'
+import { appendTransferWorkflowMarker, assertTransferPersistence, isMissingColumnError, mapTransferStatusForDatabase } from '@/utils/transfer-stock-validation'
 
 function getSupabaseAdmin() {
   return createClient(
@@ -95,6 +95,38 @@ async function moveApprovedStock(supabase: ReturnType<typeof createClient>, tran
   }
 }
 
+async function updateTransferWithFallback(
+  supabase: ReturnType<typeof createClient>,
+  transferId: number,
+  updatePayload: Record<string, any>
+) {
+  const nextPayload = { ...updatePayload }
+  const optionalColumns = ['updated_at', 'issued_by', 'issued_at', 'received_by', 'received_at']
+
+  while (true) {
+    const result = await supabase
+      .from('stock_transfer_requests')
+      .update(nextPayload)
+      .eq('id', transferId)
+      .select('*')
+      .maybeSingle()
+
+    if (!result.error) {
+      return result
+    }
+
+    const missingColumn = optionalColumns.find(
+      (column) => Object.prototype.hasOwnProperty.call(nextPayload, column) && isMissingColumnError(result.error, column)
+    )
+
+    if (!missingColumn) {
+      return result
+    }
+
+    delete nextPayload[missingColumn]
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const { action, requestId, userId, payload } = await request.json()
@@ -158,12 +190,7 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const { data: updatedRow, error: updateError } = await supabase
-        .from('stock_transfer_requests')
-        .update(updatePayload)
-        .eq('id', transferId)
-        .select('*')
-        .maybeSingle()
+      const { data: updatedRow, error: updateError } = await updateTransferWithFallback(supabase, transferId, updatePayload)
 
       if (updateError) {
         return NextResponse.json({ error: updateError.message }, { status: 400 })
@@ -195,12 +222,7 @@ export async function POST(request: NextRequest) {
         updatePayload.reason = payload.reason
       }
 
-      const { data: approvedRow, error: approveError } = await supabase
-        .from('stock_transfer_requests')
-        .update(updatePayload)
-        .eq('id', transferId)
-        .select('*')
-        .maybeSingle()
+      const { data: approvedRow, error: approveError } = await updateTransferWithFallback(supabase, transferId, updatePayload)
 
       if (approveError) {
         return NextResponse.json({ error: approveError.message }, { status: 400 })
@@ -221,18 +243,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'You are not authorized to reject this transfer' }, { status: 403 })
       }
 
-      const { data: rejectedRow, error: rejectError } = await supabase
-        .from('stock_transfer_requests')
-        .update({
-          status: 'rejected',
-          rejection_reason: String(payload?.rejection_reason || ''),
-          approved_by: actorId,
-          approved_at: now,
-          updated_at: now,
-        })
-        .eq('id', transferId)
-        .select('*')
-        .maybeSingle()
+      const { data: rejectedRow, error: rejectError } = await updateTransferWithFallback(supabase, transferId, {
+        status: 'rejected',
+        rejection_reason: String(payload?.rejection_reason || ''),
+        approved_by: actorId,
+        approved_at: now,
+        updated_at: now,
+      })
 
       if (rejectError) {
         return NextResponse.json({ error: rejectError.message }, { status: 400 })
@@ -247,17 +264,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'You are not authorized to issue this transfer' }, { status: 403 })
       }
 
-      const { data: issuedRow, error: issueError } = await supabase
-        .from('stock_transfer_requests')
-        .update({
-          status: mapTransferStatusForDatabase('issued_to_region'),
-          issued_by: actorId,
-          issued_at: now,
-          updated_at: now,
-        })
-        .eq('id', transferId)
-        .select('*')
-        .maybeSingle()
+      const { data: issuedRow, error: issueError } = await updateTransferWithFallback(supabase, transferId, {
+        status: mapTransferStatusForDatabase('issued_to_region'),
+        issued_by: actorId,
+        issued_at: now,
+        updated_at: now,
+        reason: appendTransferWorkflowMarker(transfer.reason, 'ho-issued-to-region'),
+      })
 
       if (issueError) {
         return NextResponse.json({ error: issueError.message }, { status: 400 })
@@ -272,17 +285,13 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'You are not authorized to confirm receipt' }, { status: 403 })
       }
 
-      const { data: receivedRow, error: receiveError } = await supabase
-        .from('stock_transfer_requests')
-        .update({
-          status: mapTransferStatusForDatabase('received'),
-          received_by: actorId,
-          received_at: now,
-          updated_at: now,
-        })
-        .eq('id', transferId)
-        .select('*')
-        .maybeSingle()
+      const { data: receivedRow, error: receiveError } = await updateTransferWithFallback(supabase, transferId, {
+        status: mapTransferStatusForDatabase('received'),
+        received_by: actorId,
+        received_at: now,
+        updated_at: now,
+        reason: appendTransferWorkflowMarker(transfer.reason, 'transfer-received'),
+      })
 
       if (receiveError) {
         return NextResponse.json({ error: receiveError.message }, { status: 400 })

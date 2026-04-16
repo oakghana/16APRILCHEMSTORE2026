@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  appendTransferWorkflowMarker,
   assertTransferPersistence,
   buildRegionalManagerEscalationNote,
   getExecutiveTransferTrackingRequests,
+  getHeadOfficeIssuanceRequests,
   getRegionalChemicalStockTotal,
   isMissingColumnError,
   mapTransferStatusForDatabase,
@@ -92,6 +94,14 @@ describe('transfer stock escalation', () => {
     expect(normalizeTransferWorkflowStatus('approved', 8, 'RM Remarks to HO Executive: no stock', 5, 9)).toBe('received')
   })
 
+  it('uses workflow markers when old issuance columns are missing', () => {
+    const issuedReason = appendTransferWorkflowMarker('RM Remarks to HO Executive: no stock', 'ho-issued-to-region')
+    const receivedReason = appendTransferWorkflowMarker(issuedReason, 'transfer-received')
+
+    expect(normalizeTransferWorkflowStatus('approved', 8, issuedReason, null, null)).toBe('issued_to_region')
+    expect(normalizeTransferWorkflowStatus('approved', 8, receivedReason, null, null)).toBe('received')
+  })
+
   it('returns only approved HO-tracked transfers for executive follow-up', () => {
     const requests = [
       { id: 1, status: 'pending_ho_approval' },
@@ -104,6 +114,19 @@ describe('transfer stock escalation', () => {
       { id: 2, status: 'ho_approved' },
       { id: 3, status: 'issued_to_region' },
       { id: 4, status: 'received' },
+    ])
+  })
+
+  it('returns HO issuance requests for the central stores keeper portal', () => {
+    const requests = [
+      { id: 1, status: 'pending_ho_approval' },
+      { id: 2, status: 'ho_approved' },
+      { id: 3, status: 'issued_to_region' },
+    ]
+
+    expect(getHeadOfficeIssuanceRequests(requests)).toEqual([
+      { id: 2, status: 'ho_approved' },
+      { id: 3, status: 'issued_to_region' },
     ])
   })
 })

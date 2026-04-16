@@ -25,13 +25,63 @@ export function isMissingColumnError(error: unknown, columnName: string): boolea
   )
 }
 
+export async function safeSelectWithFallback(
+  supabase: any,
+  table: string,
+  fields: string
+) {
+  // fields is a comma separated list suitable for supabase-js .select()
+  let currentFields = String(fields || '').split(',').map((f) => f.trim()).filter(Boolean)
+
+  while (currentFields.length > 0) {
+    try {
+      const sel = currentFields.join(',')
+      const res = await supabase.from(table).select(sel)
+      return res
+    } catch (err) {
+      // detect which column caused the failure from the error message
+      const msg = String((err as { message?: string } | null)?.message || err || '').toLowerCase()
+      // try to find a column name mentioned in the message
+      const offending = currentFields.find((col) => msg.includes(col.toLowerCase()) && msg.includes('does not exist'))
+      if (!offending) {
+        throw err
+      }
+
+      // remove offending column and retry
+      currentFields = currentFields.filter((c) => c !== offending)
+    }
+  }
+
+  // nothing left to select
+  throw new Error(`All requested columns are missing for table ${table}`)
+}
+
 export function usesHeadOfficeTransferEscalation(reason?: string | null): boolean {
   const normalizedReason = String(reason || '').toLowerCase()
   return normalizedReason.includes('rm remarks to ho executive') || normalizedReason.includes('inter-transfer support')
 }
 
+export function hasTransferWorkflowMarker(reason: string | null | undefined, marker: string): boolean {
+  return String(reason || '').toLowerCase().includes(`[${marker.toLowerCase()}]`)
+}
+
+export function appendTransferWorkflowMarker(reason: string | null | undefined, marker: string): string {
+  const normalizedMarker = `[${marker}]`
+  const baseReason = String(reason || '').trim()
+
+  if (hasTransferWorkflowMarker(baseReason, marker)) {
+    return baseReason
+  }
+
+  return baseReason ? `${baseReason}\n\n${normalizedMarker}` : normalizedMarker
+}
+
 export function getExecutiveTransferTrackingRequests<T extends { status?: string }>(requests: T[]): T[] {
   return requests.filter((request) => ['ho_approved', 'issued_to_region', 'received'].includes(String(request.status || '')))
+}
+
+export function getHeadOfficeIssuanceRequests<T extends { status?: string }>(requests: T[]): T[] {
+  return requests.filter((request) => ['ho_approved', 'issued_to_region'].includes(String(request.status || '')))
 }
 
 export function mapTransferStatusForDatabase(status: string): string {
@@ -54,11 +104,11 @@ export function normalizeTransferWorkflowStatus(
   issuedBy?: number | null,
   receivedBy?: number | null
 ): string {
-  if (receivedBy) {
+  if (receivedBy || hasTransferWorkflowMarker(reason, 'transfer-received')) {
     return 'received'
   }
 
-  if (issuedBy) {
+  if (issuedBy || hasTransferWorkflowMarker(reason, 'ho-issued-to-region')) {
     return 'issued_to_region'
   }
 
