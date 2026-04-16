@@ -11,6 +11,7 @@ import {
   isRegionalStoreKeeperRole,
   isZonalRole,
 } from '@/lib/role-utils'
+import { buildApprovalStockSummary } from '@/utils/approval-stock-guard'
 
 function getSupabaseAdmin() {
   return createClient(
@@ -47,6 +48,55 @@ function isDistrictOrZonalLocation(requisition: any): boolean {
 
 function isRegionalLocation(requisition: any): boolean {
   return normalizeRequisitionLocationType(requisition) === 'regional'
+}
+
+async function validateApprovalStock(supabaseAdmin: any, requisitionId: number, requisition: any) {
+  const sourceLocationId = toNumber(requisition?.target_store_id || requisition?.location_id)
+  if (!sourceLocationId) {
+    return { approvalBlocked: false, blockReason: null }
+  }
+
+  const { data: items, error: itemsError } = await supabaseAdmin
+    .from('requisition_items')
+    .select('chemical_id, quantity_figures')
+    .eq('requisition_id', requisitionId)
+
+  if (itemsError) {
+    throw new Error(itemsError.message)
+  }
+
+  const validItems = (items || []).filter((item: any) => item.chemical_id)
+  if (!validItems.length) {
+    return { approvalBlocked: false, blockReason: null }
+  }
+
+  const chemicalIds = [...new Set(validItems.map((item: any) => Number(item.chemical_id)).filter(Boolean))]
+  const { data: stockRows, error: stockError } = await supabaseAdmin
+    .from('chemical_stock')
+    .select('chemical_id, current_stock, reserved_stock')
+    .eq('location_id', sourceLocationId)
+    .in('chemical_id', chemicalIds)
+
+  if (stockError) {
+    throw new Error(stockError.message)
+  }
+
+  const stockMap = new Map((stockRows || []).map((row: any) => [Number(row.chemical_id), row]))
+  const stockSummary = buildApprovalStockSummary(
+    validItems.map((item: any) => {
+      const stockRow = stockMap.get(Number(item.chemical_id))
+      return {
+        chemical_id: item.chemical_id,
+        current_stock: Number(stockRow?.current_stock || 0),
+        reserved_stock: Number(stockRow?.reserved_stock || 0),
+        pending_requisitions: 0,
+        pending_transfers: 0,
+        requested_quantity: Number(item.quantity_figures || 0),
+      }
+    })
+  )
+
+  return stockSummary
 }
 
 export async function POST(request: Request) {
@@ -150,6 +200,16 @@ export async function POST(request: Request) {
 
     if (!canApprove) {
       return NextResponse.json({ error: 'You are not authorized to approve this requisition' }, { status: 403 })
+    }
+
+    if (approve) {
+      const stockValidation = await validateApprovalStock(supabaseAdmin, requisitionId, requisition)
+      if (stockValidation.approvalBlocked) {
+        return NextResponse.json(
+          { error: stockValidation.blockReason || 'Approval blocked because physical stock is unavailable.' },
+          { status: 400 }
+        )
+      }
     }
 
     let updateData: Record<string, any>

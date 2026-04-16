@@ -42,6 +42,7 @@ import { formatDateToDDMMYYYY } from "@/lib/date-formatter"
 import { PaginationControls } from "@/components/pagination-controls"
 import { StockLevelInfoPanel } from "@/components/stock-level-info-panel"
 import { RequestApprovalFlow } from "@/components/request-approval-flow"
+import type { ApprovalStockSummary } from "@/utils/approval-stock-guard"
 
 interface WorkflowRequest {
   id: number
@@ -148,6 +149,7 @@ export function HOExecutiveApprovals() {
   const [viewDetailRequest, setViewDetailRequest] = useState<any | null>(null)
   // Approved quantities per requisition item (itemId -> approvedQty) for HO Executive & Account Head
   const [approvedQuantities, setApprovedQuantities] = useState<Record<number, string>>({})
+  const [stockSummary, setStockSummary] = useState<ApprovalStockSummary | null>(null)
 
   // Quantity edit modal state
   const [editQuantityOpen, setEditQuantityOpen] = useState(false)
@@ -714,6 +716,12 @@ export function HOExecutiveApprovals() {
     }, 3 * 60 * 1000)
     return () => clearInterval(interval)
   }, [loadAllRequests])
+
+  useEffect(() => {
+    if (actionType !== "approve") {
+      setStockSummary(null)
+    }
+  }, [actionType, selectedRequest])
 
   const handleRefresh = () => {
     setIsRefreshing(true)
@@ -2248,6 +2256,7 @@ export function HOExecutiveApprovals() {
                   locationId={(selectedRequest as any).target_store_id || (selectedRequest as any).location_id}
                   showAggregated={true}
                   className="mb-2"
+                  onSummaryChange={setStockSummary}
                 />
               </>
             )}
@@ -2302,6 +2311,13 @@ export function HOExecutiveApprovals() {
                 </div>
               )}
 
+            {actionType === "approve" && stockSummary?.approvalBlocked && (
+              <div className="flex items-center gap-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-2">
+                <AlertTriangle className="h-4 w-4" />
+                {stockSummary.blockReason}
+              </div>
+            )}
+
             <Textarea
               placeholder={actionType === "approve" ? "Optional approval notes..." : "Reason for rejection (required)"}
               value={actionNotes}
@@ -2342,8 +2358,16 @@ export function HOExecutiveApprovals() {
             )}
             <Button
               onClick={handleAction}
-              disabled={isProcessing || (actionType === "reject" && !actionNotes)}
-              className={actionType === "approve" ? "bg-green-600 hover:bg-green-700 text-white" : "bg-red-600 hover:bg-red-700 text-white"}
+              disabled={
+                isProcessing ||
+                (actionType === "reject" && !actionNotes) ||
+                (actionType === "approve" && ((selectedRequest as any)?.requisition_items?.length > 0) && (!stockSummary || stockSummary.approvalBlocked))
+              }
+              className={actionType === "approve"
+                ? ((selectedRequest as any)?.requisition_items?.length > 0) && (!stockSummary || stockSummary.approvalBlocked)
+                  ? "bg-gray-400 hover:bg-gray-400 text-white cursor-not-allowed"
+                  : "bg-green-600 hover:bg-green-700 text-white"
+                : "bg-red-600 hover:bg-red-700 text-white"}
             >
               {isProcessing ? (
                 <>

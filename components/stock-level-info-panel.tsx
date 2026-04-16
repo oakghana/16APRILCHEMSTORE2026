@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
 import { AlertCircle, Package, TrendingUp, TrendingDown, BarChart3, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { buildApprovalStockSummary, type ApprovalStockSummary } from "@/utils/approval-stock-guard"
 
 interface ChemicalStockInfo {
   chemical_id: number
@@ -28,6 +29,7 @@ interface StockLevelInfoPanelProps {
   showAggregated?: boolean
   className?: string
   compact?: boolean
+  onSummaryChange?: (summary: ApprovalStockSummary) => void
 }
 
 export function StockLevelInfoPanel({
@@ -36,6 +38,7 @@ export function StockLevelInfoPanel({
   showAggregated = false,
   className,
   compact = false,
+  onSummaryChange,
 }: StockLevelInfoPanelProps) {
   const [stockInfo, setStockInfo] = useState<ChemicalStockInfo[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,6 +47,12 @@ export function StockLevelInfoPanel({
   useEffect(() => {
     loadStockInfo()
   }, [chemicalIds, locationId])
+
+  useEffect(() => {
+    if (onSummaryChange) {
+      onSummaryChange(buildApprovalStockSummary(stockInfo))
+    }
+  }, [stockInfo, onSummaryChange])
 
   const loadStockInfo = async () => {
     if (!chemicalIds || chemicalIds.length === 0) {
@@ -79,15 +88,21 @@ export function StockLevelInfoPanel({
       if (stockError) throw stockError
 
       // Fetch pending requisitions for these chemicals
-      const { data: pendingReqs } = await supabase
+      let pendingReqsQuery = supabase
         .from("requisition_items")
         .select(`
           chemical_id,
           quantity_figures,
-          chemical_requisitions!inner(status)
+          chemical_requisitions!inner(status, location_id)
         `)
         .in("chemical_id", chemicalIds)
         .in("chemical_requisitions.status", ["pending", "ho_executive_approved", "account_head_approved"])
+
+      if (locationId) {
+        pendingReqsQuery = pendingReqsQuery.eq("chemical_requisitions.location_id", Number(locationId))
+      }
+
+      const { data: pendingReqs } = await pendingReqsQuery
 
       // Fetch pending transfers
       const { data: pendingTransfers } = await supabase
@@ -241,11 +256,12 @@ export function StockLevelInfoPanel({
 
   // Aggregated view
   if (showAggregated) {
-    const totalStock = stockInfo.reduce((sum, s) => sum + s.current_stock, 0)
-    const totalReserved = stockInfo.reduce((sum, s) => sum + s.reserved_stock, 0)
-    const totalPending = stockInfo.reduce((sum, s) => sum + s.pending_requisitions, 0)
-    const totalAvailable = stockInfo.reduce((sum, s) => sum + s.available_stock, 0)
-    const totalForApproval = stockInfo.reduce((sum, s) => sum + s.available_for_approval, 0)
+    const stockSummary = buildApprovalStockSummary(stockInfo)
+    const totalStock = stockSummary.totalStock
+    const totalReserved = stockSummary.totalReserved
+    const totalPending = stockSummary.totalPending
+    const totalAvailable = stockSummary.totalAvailableStock
+    const totalForApproval = stockSummary.totalAvailableForApproval
     const criticalCount = stockInfo.filter(s => s.stock_status === "critical").length
     const lowCount = stockInfo.filter(s => s.stock_status === "low").length
 
@@ -290,6 +306,11 @@ export function StockLevelInfoPanel({
                 {lowCount} low
               </Badge>
             )}
+          </div>
+        )}
+        {stockSummary.approvalBlocked && (
+          <div className="rounded border border-red-200 bg-red-50 p-2 text-[11px] text-red-700">
+            <strong>Approval lock:</strong> {stockSummary.blockReason}
           </div>
         )}
       </div>
